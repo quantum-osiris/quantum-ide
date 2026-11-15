@@ -1,10 +1,11 @@
-import { clientError, requestWorkbench, SUPPORTED_API_MAJOR, WorkbenchError } from "@/lib/osiris/workbench"
+import { clientError, requestWorkbench, SUPPORTED_API_MAJOR, verifyLocalRequest, WorkbenchError } from "@/lib/osiris/workbench"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    verifyLocalRequest(req)
     const backend = await requestWorkbench("status")
     // The contract requires clients to refuse a different MAJOR api_version.
     const version = (backend as { api_version?: unknown } | null)?.api_version

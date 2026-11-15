@@ -33,6 +33,25 @@ The adapters now follow the real contract, `osiris-cli/docs/api/osiris-ide-api-v
 | `jobs` | `GET /api/v1/research/experiments` | |
 | `chat` | none | API v1 has no chat route, so local chat fails closed |
 
+## Who may call the workbench routes
+
+`lib/osiris/local-origin.ts` holds the rule, and every route under `app/api/osiris/workbench/` applies it:
+
+1. The request must arrive on a loopback address: its `Host` header names `localhost`, `127.0.0.1` or `[::1]`. A page on another site that points its own name at `127.0.0.1` (DNS rebinding) still sends its own name as `Host`, so it is refused.
+2. If the request has an `Origin` header, it must be this application on that same address. Browsers send `Origin` on every POST and on every cross-origin request.
+
+The rule reads the `Host` header, not `req.url`. Next.js builds `req.url` with the hostname `localhost` whatever address the browser used, so the earlier check (`Origin` against `req.url`) refused the notebook's own requests when it was opened at `http://127.0.0.1:<port>`.
+
+## Verified in a browser (2026-11-15)
+
+Headless Chrome opened `/dna-notebook` on a production build at `http://127.0.0.1:3100` and at `http://localhost:3100`, with the IDE service on `127.0.0.1:8765`:
+
+- The badge showed `LOCAL OSIRIS`.
+- Running a cell holding `dnalang-core/examples/bell.dna` showed the backend's result: `status` `COMPLETED`, `evidence_class` `SIMULATED`, `hardware` `false`, and a `slice.evidence` receipt with `chain_valid` `true`.
+- Running a Python cell showed `NOT EXECUTED` and sent nothing.
+- In the TTY tab, `receipts` listed the receipt of the run just made, and `ls -la` was refused.
+- The AURA tab showed `BACKEND REQUIRED`: API v1 has no chat route.
+
 The sections below are the patch's original proposal and are superseded where they differ.
 
 ## Backend contract expectations

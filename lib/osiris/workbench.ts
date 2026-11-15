@@ -3,6 +3,7 @@
  *  In particular, a public Vercel build cannot execute against a user's WSL.
  */
 import "server-only"
+import { checkLocalOrigin } from "./local-origin"
 
 export type WorkbenchOperation = "status" | "execute" | "chat" | "repos" | "governance" | "jobs" | "receipts"
 
@@ -33,8 +34,12 @@ export class WorkbenchError extends Error {
   constructor(message: string, public readonly status = 503) { super(message) }
 }
 
-function configuration(operation: WorkbenchOperation) {
+function refusePublicDeployment() {
   if (process.env.VERCEL === "1") throw new WorkbenchError("Local OSIRIS access is disabled on this public deployment.")
+}
+
+function configuration(operation: WorkbenchOperation) {
+  refusePublicDeployment()
   const base = process.env.OSIRIS_API_BASE_URL
   if (!base) throw new WorkbenchError("OSIRIS backend is disconnected. Configure OSIRIS_API_BASE_URL on your local Next.js server.")
   let url: URL
@@ -95,10 +100,15 @@ export function clientError(error: unknown) {
   return Response.json({ ok: false, error: e.message }, { status: e.status, headers: { "Cache-Control": "no-store" } })
 }
 
+/** Only this application, opened on a loopback address, may use the workbench routes (see local-origin.ts). */
+export function verifyLocalRequest(req: Request) {
+  refusePublicDeployment()
+  const verdict = checkLocalOrigin(req.headers.get("host"), req.headers.get("origin"))
+  if (!verdict.ok) throw new WorkbenchError(verdict.reason, 403)
+}
+
 export function verifyLocalPost(req: Request) {
-  const origin = req.headers.get("origin")
-  // Reject cross-origin browser requests; only the application's own UI may POST.
-  if (origin && origin !== new URL(req.url).origin) throw new WorkbenchError("Cross-origin request denied.", 403)
+  verifyLocalRequest(req)
   const contentLength = Number(req.headers.get("content-length") ?? 0)
   if (contentLength > 64_000) throw new WorkbenchError("Request is too large.", 413)
   if (!(req.headers.get("content-type") ?? "").startsWith("application/json")) throw new WorkbenchError("Expected JSON request.", 415)
