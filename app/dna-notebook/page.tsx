@@ -7,6 +7,7 @@ import { DefaultChatTransport } from "ai"
 import type { UIMessage } from "ai"
 import { OsirisTerminal } from "@/components/osiris-terminal"
 import { OsirisLocalChat } from "@/components/osiris-local-chat"
+import { highlightCell } from "@/lib/osiris/highlight"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -224,30 +225,7 @@ const INITIAL_SWARM: SwarmNode[] = [] // No agent state until the backend suppli
 const INITIAL_JOBS: HardwareJob[] = [] // Never manufacture IBM Quantum jobs.
 const INITIAL_COLLABORATORS: Collaborator[] = [] // No phantom presence indicators.
 
-// ─── Syntax Highlighting ─────────────────────────────────────────────────────
-
-function highlightSyntax(code: string, type: CellType): string {
-  let r = code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-  if (type === "markdown") return r  // escaped: this string is injected with dangerouslySetInnerHTML
-  if (type === "genomic-query") {
-    const sqlKw = ["SELECT","FROM","JOIN","ON","WHERE","AND","OR","ORDER","BY","LIMIT","DESC","ASC","AS","INSERT","UPDATE","DELETE","CREATE","DROP","ALTER","GROUP","HAVING","DISTINCT","LEFT","RIGHT","INNER","OUTER","COUNT","SUM","AVG","MAX","MIN","WITH"]
-    sqlKw.forEach(kw => { r = r.replace(new RegExp("\\b" + kw + "\\b", "gi"), `<span style="color:oklch(0.7 0.15 195);font-weight:700">$&</span>`) })
-    r = r.replace(/'([^']*)'/g, `<span style="color:oklch(0.75 0.18 85)">$&</span>`)
-    r = r.replace(/(--.*$)/gm, `<span style="color:oklch(0.4 0.02 260);font-style:italic">$1</span>`)
-    r = r.replace(/\b(\d+\.?\d*)\b/g, `<span style="color:oklch(0.65 0.18 160)">$&</span>`)
-    return r
-  }
-  const pyKw = ["from","import","def","return","class","if","else","elif","for","while","try","except","with","as","in","and","or","not","True","False","None","print","yield","async","await","lambda"]
-  pyKw.forEach(kw => { r = r.replace(new RegExp("\\b" + kw + "\\b", "g"), `<span style="color:oklch(0.7 0.15 195);font-weight:700">${kw}</span>`) })
-  const dnaKw = ["Organism","Codon","QuantumGate","CCCETracker","MolecularDock","ADMET","organism","evolve","allocate_qubits","measure","QuantumCircuit","qc"]
-  dnaKw.forEach(kw => { r = r.replace(new RegExp("\\b" + kw + "\\b", "g"), `<span style="color:oklch(0.65 0.18 160);font-weight:700">${kw}</span>`) })
-  r = r.replace(/"([^"\\]|\\.)*"/g, `<span style="color:oklch(0.75 0.18 85)">$&</span>`)
-  r = r.replace(/'([^'\\]|\\.)*'/g, `<span style="color:oklch(0.75 0.18 85)">$&</span>`)
-  r = r.replace(/(#.*)$/gm, `<span style="color:oklch(0.4 0.02 260);font-style:italic">$1</span>`)
-  r = r.replace(/\b(\d+\.?\d*)\b/g, `<span style="color:oklch(0.6 0.22 25)">$&</span>`)
-  r = r.replace(/(f"[^"]*")/g, `<span style="color:oklch(0.75 0.18 85)">$&</span>`)
-  return r
-}
+// Syntax highlighting is in lib/osiris/highlight.ts (highlightCell).
 
 // ─── Helper to get text from UIMessage parts ─────────────────────────────────
 
@@ -637,7 +615,7 @@ function NotebookCellView({
                 spellCheck={false} aria-label={`${meta.label} cell editor`} />
             ) : (
               <pre className="flex-1 text-sm font-mono leading-5 p-3 sm:pl-0 overflow-x-auto whitespace-pre-wrap">
-                <code dangerouslySetInnerHTML={{ __html: highlightSyntax(cell.content, cell.type) }} />
+                <code dangerouslySetInnerHTML={{ __html: highlightCell(cell.content, cell.type) }} />
               </pre>
             )}
           </div>
