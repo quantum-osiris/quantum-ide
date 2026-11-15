@@ -2,7 +2,7 @@
 
 State of branch `feat/osiris-integration` at `ef675f6` on 2026-11-15. This document records what already exists in this repository, what each part is connected to, and what each part needs before it can show real results.
 
-Nothing on this branch was pushed, merged or deployed. No route, page, document or design was removed.
+The owner pushed this branch to `quantum-osiris/quantum-ide` (branch `feat/osiris-integration`) on 2026-11-15. Nothing was merged or deployed. No route, page, document or design was removed.
 The owner's direction is to preserve existing routes and UI, and to inventory, connect and verify the current services rather than rewrite the platform.
 
 ## How this was produced
