@@ -42,10 +42,9 @@ export function OsirisServiceState({ className = "" }: { className?: string }) {
 
   return (
     <section className={`rounded-xl border border-border p-4 text-left ${className}`} aria-label="OSIRIS service state">
-      <div className="flex items-center gap-2 mb-3">
-        <Shield className="h-4 w-4 text-primary" />
-        <h3 className="text-sm font-semibold">OSIRIS service</h3>
-        <span className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">as the service reports it</span>
+      <div className="flex items-center gap-2">
+        <Shield className="h-4 w-4 shrink-0 text-primary" />
+        <h3 className="text-sm font-semibold whitespace-nowrap">OSIRIS service</h3>
         <button
           type="button"
           onClick={() => void load()}
@@ -56,6 +55,7 @@ export function OsirisServiceState({ className = "" }: { className?: string }) {
           <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
         </button>
       </div>
+      <p className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground mt-1 mb-3">As the service reports it</p>
 
       {service === null ? (
         <p className="text-xs text-muted-foreground" data-osiris-service="checking">
@@ -89,8 +89,10 @@ export function OsirisServiceState({ className = "" }: { className?: string }) {
                 <div className="pt-2">
                   <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1">Latest receipts</p>
                   {receipts.latest.map((receipt) => (
-                    <p key={receipt.hash} className="text-[10px] text-muted-foreground break-all">
-                      {receipt.ts} · {receipt.kind} · {receipt.hash.slice(0, 16)}...
+                    <p key={receipt.hash} className="flex flex-wrap gap-x-2 text-[10px] text-muted-foreground">
+                      <span>{receipt.ts}</span>
+                      <span>{receipt.kind}</span>
+                      <span>{receipt.hash.slice(0, 16)}...</span>
                     </p>
                   ))}
                 </div>

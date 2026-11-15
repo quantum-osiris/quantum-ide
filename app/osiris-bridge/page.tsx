@@ -504,7 +504,7 @@ bridge.sync_manifold();`)
                 NLP Translation Matrix
               </h3>
 
-              <ScrollArea className="h-[200px]">
+              <ScrollArea className="h-[320px]">
                 {intentSeeds.length === 0 ? (
                   <div className="text-center py-8 text-muted-foreground text-sm">
                     No intent seeds processed yet. Enter a command above.
@@ -553,6 +553,9 @@ bridge.sync_manifold();`)
                           >
                             {seed.plan.ok ? (
                               <>
+                                <p className="text-[10px] font-mono text-amber-400 mb-1">
+                                  NOT AUTHORIZED · nothing was executed
+                                </p>
                                 <p className="text-[10px] text-muted-foreground mb-1">
                                   OSIRIS plan (proposal): <span className="font-mono">{seed.plan.planId}</span> · intent{" "}
                                   <span className="font-mono">{seed.plan.intentId}</span>
@@ -569,9 +572,7 @@ bridge.sync_manifold();`)
                                     </li>
                                   ))}
                                 </ol>
-                                <p className="text-[10px] font-mono text-amber-400 mt-1">
-                                  NOT AUTHORIZED · nothing was executed
-                                </p>
+                                <p className="text-[10px] text-muted-foreground mt-1">Why the Executor would refuse it:</p>
                                 <ul className="text-[10px] text-muted-foreground list-disc list-inside">
                                   {seed.plan.blockers.map((blocker) => (
                                     <li key={blocker}>{blocker}</li>

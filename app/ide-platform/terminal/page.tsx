@@ -215,6 +215,7 @@ export default function TerminalPage() {
                   ${line.type === "success" ? "text-secondary" : ""}
                   ${line.type === "info" ? "text-accent" : ""}
                   ${line.type === "output" ? "text-foreground" : ""}
+                  whitespace-pre-wrap
                 `}
               >
                 {line.content || "\u00A0"}
