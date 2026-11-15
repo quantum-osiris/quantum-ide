@@ -1,0 +1,394 @@
+{
+  "generated_by": "tests/generate-plan-fixtures.mjs",
+  "reference": "lib/osiris/plan.ts: buildPlan",
+  "cases": [
+    {
+      "input": {
+        "intent": "Create a landing page",
+        "now": "2026-11-15T12:00:00.000Z"
+      },
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "input": {
+        "intent": "fix the typo in README.md",
+        "now": "2026-11-15T12:00:00.000Z"
+      },
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-9ec328e1",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "9ec328e1cdbc34b9237b1191e5c078893c6149433be6cd86d952565480568d9b",
+          "confidence": 0.5,
+          "intent": "fix the typo in README.md"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "edit_file",
+            "description": "Apply modifications"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify changes"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "edit_file",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "input": {
+        "intent": "run the test suite",
+        "now": "2026-11-15T12:00:00.000Z"
+      },
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-8874df9a",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "8874df9a2d6d65dc1ef73a7ddaaf0ff8c731b3192f8b1eb259b4e911470befe0",
+          "confidence": 0.7,
+          "intent": "run the test suite"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": []
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "run_command",
+            "description": "Execute analysis"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify results"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "run_analysis",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": 0,
+              "phi_delta": 0,
+              "gamma_estimate": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "input": {
+        "intent": "delete the old build output",
+        "domain": "example.org",
+        "now": "2026-11-15T12:00:00.000Z"
+      },
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-bf873670",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "bf8736701d21db5b0dcb69ed7b194c0aa8a21d64dec01f8bc75008e766baa151",
+          "confidence": 0.6333333333333333,
+          "intent": "delete the old build output"
+        },
+        "authority": {
+          "domain": "example.org",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "delete_file",
+            "description": "Remove specified file"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "delete_file",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "input": {
+        "intent": "what does this repository do?",
+        "now": "2026-11-15T12:00:00.000Z"
+      },
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-fc4859f6",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "fc4859f66f5451c7ed1f754d4dac1b6aad6f6ba7e4dbd6cca9f82697ceb04a51",
+          "confidence": 0.5,
+          "intent": "what does this repository do?"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "read",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": []
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "verify",
+            "description": "Process general query"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "general_query",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": 0,
+              "phi_delta": 0,
+              "gamma_estimate": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "input": {
+        "intent": "\u00bfQu\u00e9 es \u039b? \u91cf\u5b50 \ud83e\uddec",
+        "now": "2026-11-15T12:00:00.000Z"
+      },
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-4594769e",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "4594769ee0903527a782ef58b0ce6484cb84d7d74afb010f7ee7f04bc468cd7d",
+          "confidence": 0.5,
+          "intent": "\u00bfQu\u00e9 es \u039b? \u91cf\u5b50 \ud83e\uddec"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "read",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": []
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "verify",
+            "description": "Process general query"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "general_query",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": 0,
+              "phi_delta": 0,
+              "gamma_estimate": 0
+            }
+          }
+        }
+      }
+    }
+  ]
+}

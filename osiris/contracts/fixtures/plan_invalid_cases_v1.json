@@ -1,0 +1,2058 @@
+{
+  "generated_by": "tests/generate-plan-fixtures.mjs",
+  "base": "cases[0].plan of plan_from_typescript_v1.json",
+  "cases": [
+    {
+      "name": "missing_meta",
+      "path": "$",
+      "plan": {
+        "plan_version": "1.0",
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "missing_authority",
+      "path": "$",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "missing_steps",
+      "path": "$",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "missing_validation",
+      "path": "$",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "missing_plan_version",
+      "path": "$",
+      "plan": {
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "plan_version_is_not_1_0",
+      "path": "$.plan_version",
+      "plan": {
+        "plan_version": "2.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "meta_is_not_an_object",
+      "path": "$.meta",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": "meta",
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "meta_missing_plan_id",
+      "path": "$.meta",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "meta_missing_intent_id",
+      "path": "$.meta",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "meta_missing_created_at",
+      "path": "$.meta",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "meta_missing_planner_hash",
+      "path": "$.meta",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "meta_plan_id_is_a_number",
+      "path": "$.meta.plan_id",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": 1763208000000,
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "confidence_above_one",
+      "path": "$.meta.confidence",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 1.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "confidence_below_zero",
+      "path": "$.meta.confidence",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": -0.1,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "confidence_is_a_string",
+      "path": "$.meta.confidence",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": "0.9",
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "authority_missing_domain",
+      "path": "$.authority",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "authority_missing_execution_level",
+      "path": "$.authority",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "authority_missing_confirmed",
+      "path": "$.authority",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify"
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "authority_confirmed_is_a_string",
+      "path": "$.authority.confirmed",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": "false"
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "authority_confirmed_is_null",
+      "path": "$.authority.confirmed",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": null
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "authority_unknown_execution_level",
+      "path": "$.authority.execution_level",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "admin",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "constraints_write_allowed_is_a_string",
+      "path": "$.constraints.write_allowed",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": "no",
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "constraints_axes_hold_a_number",
+      "path": "$.constraints.crsm_axes_touched[0]",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            3
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "steps_is_empty",
+      "path": "$.steps",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "steps_is_not_an_array",
+      "path": "$.steps",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": {
+          "S1": {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          }
+        },
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "step_missing_id",
+      "path": "$.steps[0]",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "step_missing_type",
+      "path": "$.steps[0]",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "step_unknown_type",
+      "path": "$.steps[1].type",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "shell",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "step_id_is_a_number",
+      "path": "$.steps[0].id",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": 1,
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "step_diff_is_not_a_string",
+      "path": "$.steps[0].diff",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file",
+            "diff": [
+              "-old",
+              "+new"
+            ]
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "validation_preconditions_is_a_string",
+      "path": "$.validation.preconditions",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only",
+          "crsm_axes_touched": [
+            "chi_3_structural"
+          ]
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": "workspace_exists",
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component",
+          "crsm_projection": {
+            "projection_version": "1.0",
+            "axes": {
+              "chi_3_structural": 0.004,
+              "chi_7_entropic": 0,
+              "chi_11_sovereignty": 0
+            },
+            "invariants": {
+              "lambda_delta": -0.00002,
+              "phi_delta": 0.000008,
+              "gamma_estimate": 0.00004
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "plan_is_an_array",
+      "path": "$",
+      "plan": [
+        {
+          "plan_version": "1.0",
+          "meta": {
+            "plan_id": "plan-1794744000000",
+            "intent_id": "intent-a8e4fa1d",
+            "created_at": "2026-11-15T12:00:00.000Z",
+            "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+            "confidence": 0.5,
+            "intent": "Create a landing page"
+          },
+          "authority": {
+            "domain": "dnalang.io",
+            "execution_level": "modify",
+            "confirmed": false
+          },
+          "constraints": {
+            "write_allowed": false,
+            "network_allowed": false,
+            "quantum_domain": "read-only",
+            "crsm_axes_touched": [
+              "chi_3_structural"
+            ]
+          },
+          "steps": [
+            {
+              "id": "S1",
+              "type": "create_file",
+              "description": "Create new component file"
+            },
+            {
+              "id": "S2",
+              "type": "verify",
+              "description": "Verify TypeScript compilation"
+            }
+          ],
+          "validation": {
+            "preconditions": [
+              "workspace_exists",
+              "permissions_granted"
+            ],
+            "postconditions": [
+              "typescript_compiles",
+              "no_regressions"
+            ]
+          },
+          "annotations": {
+            "intent_class": "create_component",
+            "crsm_projection": {
+              "projection_version": "1.0",
+              "axes": {
+                "chi_3_structural": 0.004,
+                "chi_7_entropic": 0,
+                "chi_11_sovereignty": 0
+              },
+              "invariants": {
+                "lambda_delta": -0.00002,
+                "phi_delta": 0.000008,
+                "gamma_estimate": 0.00004
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "plan_is_null",
+      "path": "$",
+      "plan": null
+    }
+  ]
+}

@@ -10,7 +10,7 @@ The lockfile's `importers` specifiers were updated to match. Its `packages` and 
 |---|---|
 | Lockfile format | pnpm `lockfileVersion: '9.0'` |
 | `pnpm-lock.yaml` sha256 (after) | `ec97ff7b330c78c8741fd33337a894db1892313ee5eaf2a149c40771b0f5a625` |
-| `package.json` sha256 (after) | `6f9ff2ba09d6e83a39d541a8387fe4fdcf6eb0ef95acd65aa61fd6a76d51991a` |
+| `package.json` sha256 (after) | `e06b42a6dc58f1259f4548ce915349d16118a56f12a91575bba6e9efd207b942` |
 | Node required | `>=20.9.0` (from `next@16.0.10`) |
 
 ## Reproducing
@@ -18,6 +18,7 @@ The lockfile's `importers` specifiers were updated to match. Its `packages` and 
 ```bash
 pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile   # pnpm 10.34.9, Node 24.22.3
 pnpm audit
+pnpm test            # node --test: plan-contract tests, no dependencies
 pnpm build
 ```
 
@@ -50,7 +51,8 @@ pnpm build
 - **The build is not hermetic.** `app/layout.tsx` downloads fonts from Google at build time.
   - One of three networked builds failed, when Google returned `/l/font?kit=…` URLs that Next 16.0.10 cannot parse.
   - Self-hosting the fonts (`next/font/local`) removes both the network dependency and the flakiness.
-- **Types are not checked.** `next.config.mjs` sets `typescript.ignoreBuildErrors: true`. `tsc --noEmit` reports 36 errors, none of them in the workbench files.
+- **Types are not checked.** `next.config.mjs` sets `typescript.ignoreBuildErrors: true`. `tsc --noEmit` reports 36 errors in source files, none of them in the workbench or planner files.
+  - After a build there is a 37th, in the generated `.next/types/validator.ts`: `app/api/dnalang-quantum/status/[jobId]/route.ts` declares `params` as a plain object, and Next 16 passes a Promise.
 
 ## Open questions for review
 

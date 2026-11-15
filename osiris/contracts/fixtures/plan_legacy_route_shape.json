@@ -1,0 +1,53 @@
+{
+  "description": "The plan object POST /api/osiris/plan returned before the contract fix, for the intent 'Create a landing page'. It is kept as a regression sample: every validator must reject it.",
+  "source": "app/api/osiris/plan/route.ts at commit 9747c8c (its own deduceIntent, hashString and crsmProjector produced these values)",
+  "violations": [
+    "$.meta: missing required property \"plan_id\"",
+    "$.meta: missing required property \"intent_id\"",
+    "$.authority: missing required property \"confirmed\"",
+    "$.steps[0]: missing required property \"id\"",
+    "$.steps[1]: missing required property \"id\""
+  ],
+  "plan": {
+    "plan_id": "plan-1794744000000",
+    "plan_version": "1.0",
+    "meta": {
+      "intent": "Create a landing page",
+      "confidence": 0.5,
+      "planner_hash": "2d46171b",
+      "created_at": "2026-11-15T12:00:00.000Z"
+    },
+    "authority": {
+      "domain": "v0.dev",
+      "execution_level": "read"
+    },
+    "steps": [
+      {
+        "type": "create_file",
+        "description": "Create new component file"
+      },
+      {
+        "type": "verify",
+        "description": "Verify TypeScript compilation"
+      }
+    ],
+    "crsm_projection": {
+      "chi_3": 0.1,
+      "chi_7": 0.669,
+      "chi_11": 0.4,
+      "lambda_delta": -0.02,
+      "phi_delta": -0.02,
+      "gamma_estimate": 0.03345
+    },
+    "validation": {
+      "preconditions": [
+        "workspace_exists",
+        "permissions_granted"
+      ],
+      "postconditions": [
+        "typescript_compiles",
+        "no_regressions"
+      ]
+    }
+  }
+}
