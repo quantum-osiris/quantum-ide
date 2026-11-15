@@ -1,8 +1,9 @@
 import { type NextRequest, NextResponse } from "next/server"
 
-export async function GET(request: NextRequest, { params }: { params: { jobId: string } }) {
+export async function GET(request: NextRequest, { params }: { params: Promise<{ jobId: string }> }) {
   try {
-    const { jobId } = params
+    // Next.js 16 passes `params` as a Promise.
+    const { jobId } = await params
 
     // In a real implementation, this would query the database
     // For now, return mock data
