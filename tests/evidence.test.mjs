@@ -83,8 +83,8 @@ test("the site-wide metrics strip says its numbers are not measured", () => {
 
 test("the terminal offers `claims` as a read-only command on the contract's route", () => {
   const route = read("app/api/osiris/workbench/terminal/route.ts")
-  assert.match(route, /const COMMANDS = \["help", "status", "repos", "governance", "jobs", "receipts", "claims"\] as const/)
+  assert.match(route, /const COMMANDS = \["help", "status", "repos", "governance", "jobs", "receipts", "claims", "examples"\] as const/)
   assert.match(route, /formatClaimsRegister\(await requestWorkbench\("claims"\)\)/)
   assert.match(read("lib/osiris/workbench.ts"), /claims: "\/api\/v1\/research\/claims"/)
-  assert.match(read("components/osiris-terminal.tsx"), /receipts, claims, clear/)
+  assert.match(read("components/osiris-terminal.tsx"), /receipts, claims, examples, clear/)
 })

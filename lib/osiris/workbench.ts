@@ -5,7 +5,7 @@
 import "server-only"
 import { checkLocalOrigin } from "./local-origin"
 
-export type WorkbenchOperation = "status" | "execute" | "chat" | "repos" | "governance" | "jobs" | "receipts" | "claims"
+export type WorkbenchOperation = "status" | "execute" | "chat" | "repos" | "governance" | "jobs" | "receipts" | "claims" | "examples"
 
 const ENV_PATHS: Record<WorkbenchOperation, string> = {
   status: "OSIRIS_STATUS_PATH",
@@ -16,6 +16,7 @@ const ENV_PATHS: Record<WorkbenchOperation, string> = {
   jobs: "OSIRIS_JOBS_PATH",
   receipts: "OSIRIS_RECEIPTS_PATH",
   claims: "OSIRIS_CLAIMS_PATH",
+  examples: "OSIRIS_EXAMPLES_PATH",
 }
 
 /** Routes of OSIRIS IDE API v1 (contract: osiris-cli docs/api/osiris-ide-api-v1.json). The contract
@@ -28,6 +29,7 @@ const DEFAULT_PATHS: Partial<Record<WorkbenchOperation, string>> = {
   jobs: "/api/v1/research/experiments",
   receipts: "/api/v1/governance/receipts",
   claims: "/api/v1/research/claims",
+  examples: "/api/v1/examples",
 }
 const SESSION_HEADERS = ["X-OSIRIS-Token", "X-Session-Token", "Authorization"]
 export const SUPPORTED_API_MAJOR = "1"

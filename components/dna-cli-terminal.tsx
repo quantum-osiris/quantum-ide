@@ -10,6 +10,7 @@ import { immuneSystem } from "@/lib/dna-lang/immune-system"
 import { evolutionaryRouter } from "@/lib/dna-lang/evolutionary-router"
 import { quantumNetwork } from "@/lib/dna-lang/quantum-network"
 import { LAMBDA_PHI, calculateCoherence, DNA_LANG_VERSION } from "@/lib/dna-lang"
+import { governedOutput } from "@/lib/osiris/terminal-client"
 
 interface CommandOutput {
   command: string
@@ -87,9 +88,17 @@ export function DNACLITerminal() {
             "  monitor start       - Start real-time monitoring",
             "  benchmark           - Run performance benchmark",
             "",
+            "OSIRIS (local governed service, read-only):",
+            "  osiris status       - Show the service's status",
+            "  osiris receipts     - Show the receipt chains",
+            "  osiris claims       - Show the claims register with each verdict",
+            "  osiris <command>    - Also: repos, governance, jobs, examples",
+            "",
             "Utilities:",
             "  clear               - Clear terminal",
             "  help                - Show this help message",
+            "",
+            "Every command except 'osiris' acts on a model inside this browser tab.",
           ]
           type = "info"
           break
@@ -345,6 +354,12 @@ export function DNACLITerminal() {
             "vs Traditional Frameworks: 10-100x improvement",
           ]
           type = "success"
+          break
+
+        case "osiris":
+          // The only command here that leaves the browser: the governed, read-only terminal route.
+          output = await governedOutput("osiris", args)
+          type = output[0]?.startsWith("[ERROR]") ? "error" : "success"
           break
 
         case "clear":

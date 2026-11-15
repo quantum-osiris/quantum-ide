@@ -2,20 +2,15 @@
 
 import { useCallback, useRef, useState } from "react"
 import { Terminal, Send, Shield } from "lucide-react"
+import { formatExamples, formatResult, parseExamples, runGovernedCommand } from "@/lib/osiris/terminal-client"
 
 interface TranscriptLine { id: number; text: string; kind: "prompt" | "response" | "error" }
-
-function formatResult(value: unknown): string {
-  if (typeof value === "string") return value
-  if (value === undefined || value === null) return "No result returned."
-  return JSON.stringify(value, null, 2)
-}
 
 export function OsirisTerminal() {
   const [command, setCommand] = useState("")
   const [busy, setBusy] = useState(false)
   const [transcript, setTranscript] = useState<TranscriptLine[]>([
-    { id: 0, kind: "response", text: "OSIRIS read-only console | Commands: help, status, repos, governance, jobs, receipts, claims, clear\nAll execution is governed. Shell and GitHub writes are disabled." },
+    { id: 0, kind: "response", text: "OSIRIS read-only console | Commands: help, status, repos, governance, jobs, receipts, claims, examples, clear\nAll execution is governed. Shell and GitHub writes are disabled." },
   ])
   const history = useRef<string[]>([])
   const historyIndex = useRef(0)
@@ -35,12 +30,12 @@ export function OsirisTerminal() {
     append(`osiris> ${cmd}`, "prompt")
     setBusy(true)
     try {
-      const response = await fetch("/api/osiris/workbench/terminal", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ command: cmd }), cache: "no-store",
-      })
-      const data = await response.json() as { ok?: boolean; result?: unknown; error?: string }
-      append(data.ok ? formatResult(data.result) : (data.error ?? `Request failed (${response.status})`), data.ok ? "response" : "error")
-    } catch { append("Cannot reach the local Next.js terminal API.", "error") }
+      const reply = await runGovernedCommand(cmd)
+      // `examples` carries every source; the terminal lists the names.
+      const examples = reply.ok && cmd.toLowerCase() === "examples" ? parseExamples(reply.result) : null
+      const text = !reply.ok ? reply.error : examples ? formatExamples(examples).join("\n") : formatResult(reply.result)
+      append(text, reply.ok ? "response" : "error")
+    }
     finally { setBusy(false) }
   }
 

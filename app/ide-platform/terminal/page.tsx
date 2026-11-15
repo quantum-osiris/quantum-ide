@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button"
 import { GlassCard } from "@/components/ui/glass-card"
 import { Badge } from "@/components/ui/badge"
 import { Terminal, ChevronRight, Plus, X, Activity } from "lucide-react"
+import { claimStatus } from "@/lib/osiris/evidence"
+import { governedOutput, isTerminalVerb } from "@/lib/osiris/terminal-client"
 
 interface TerminalLine {
   type: "input" | "output" | "error" | "success" | "info"
@@ -18,21 +20,32 @@ interface TerminalLine {
 const initialLines: TerminalLine[] = [
   { type: "info", content: "DNA-Lang Quantum Terminal v4.0.0-singularity", timestamp: new Date() },
   { type: "info", content: "Type 'help' for available commands", timestamp: new Date() },
+  {
+    type: "info",
+    content: "ls, cat, express, status and osiris use the local governed OSIRIS service. [DEMO] marks sample output.",
+    timestamp: new Date(),
+  },
   { type: "info", content: "", timestamp: new Date() },
 ]
 
 const commands: Record<string, (args: string[]) => string[]> = {
   help: () => [
     "Available commands:",
+    "",
+    "Local OSIRIS service (governed, simulator only):",
+    "  ls                 - List the DNA-Lang examples the service ships",
+    "  cat <file>         - View an example's source",
+    "  express <file>     - Run an example on the simulator; prints the result and its receipt",
+    "  status             - Show the service's status",
+    "  osiris <command>   - status, repos, governance, jobs, receipts, claims, examples",
+    "",
+    "Demo output (nothing is run, created or connected):",
     "  organism <name>    - Create new organism",
-    "  express <file>     - Execute organism file",
     "  evolve <gen>       - Run evolution for N generations",
     "  habitat <name>     - Connect to quantum habitat",
     "  phi                - Show current Φ metrics",
-    "  status             - Show system status",
+    "",
     "  clear              - Clear terminal",
-    "  ls                 - List organisms",
-    "  cat <file>         - View organism source",
   ],
   phi: () => [
     "═══ CONSCIOUSNESS METRICS ═══",
@@ -42,16 +55,6 @@ const commands: Record<string, (args: string[]) => string[]> = {
     "Coherence:                 94.2%",
     "State:                     AWARE",
   ],
-  status: () => [
-    "═══ SYSTEM STATUS ═══",
-    "Quantum Runtime:    ACTIVE",
-    "Connected Habitat:  ibm_brisbane",
-    "Active Organisms:   3",
-    "QBytes Mined:       8,547",
-    "Evolution Gen:      127",
-    "Memory Usage:       2.4 GB",
-  ],
-  ls: () => ["bell_state.dna", "grover_search.dna", "vqe_molecule.dna", "qaoa_maxcut.dna"],
   habitat: (args) => {
     if (args.length === 0) return ["Current habitat: ibm_brisbane", "Use 'habitat <name>' to switch"]
     return [`Connecting to habitat: ${args[0]}...`, `[SUCCESS] Connected to ${args[0]}`, `Qubits available: 127`]
@@ -66,40 +69,18 @@ const commands: Record<string, (args: string[]) => string[]> = {
       `[SUCCESS] Evolution complete. Best fitness: 0.94`,
     ]
   },
-  express: (args) => {
-    if (args.length === 0) return ["[ERROR] Usage: express <filename>"]
-    return [
-      `Expressing organism: ${args[0]}`,
-      "[RIBOSOME] Transcribing genome...",
-      "[RIBOSOME] Compiling to native codons...",
-      "[HABITAT] Submitting to ibm_brisbane...",
-      "[MEASURE] Sampling 8192 shots...",
-      "",
-      "═══ PHENOTYPE EXPRESSION ═══",
-      "Outcome '00': 4089 (49.9%)",
-      "Outcome '11': 4103 (50.1%)",
-      "",
-      "[SUCCESS] Organism expressed. Φ: 0.847",
-    ]
-  },
   organism: (args) => {
     if (args.length === 0) return ["[ERROR] Usage: organism <name>"]
     return [`Creating organism: ${args[0]}`, `[SUCCESS] Organism ${args[0]}.dna created`]
   },
-  cat: (args) => {
-    if (args.length === 0) return ["[ERROR] Usage: cat <filename>"]
-    return [
-      `# ${args[0]}`,
-      "ORGANISM Example {",
-      "    GENOME {",
-      "        CHROMOSOME qubits: 2",
-      "        HELIX chromosome[0]",
-      "        BOND chromosome[0] -> chromosome[1]",
-      "    }",
-      "}",
-    ]
-  },
 }
+
+/** Printed before the output of the commands that have no backend: what follows is sample text. */
+const DEMO_NOTE = "[DEMO] Sample output. Nothing was run, created or connected."
+const PHI_NOTE = `[DEMO] These values are not measured. Claims register: ${claimStatus("CCCE_METRICS")}; ${claimStatus("LAMBDA_PHI")}; ${claimStatus("THETA_LOCK")}.`
+
+const lineType = (line: string): TerminalLine["type"] =>
+  line.startsWith("[ERROR]") ? "error" : line.startsWith("[SUCCESS]") ? "success" : line.startsWith("[") ? "info" : "output"
 
 export default function TerminalPage() {
   const [lines, setLines] = useState<TerminalLine[]>(initialLines)
@@ -132,17 +113,20 @@ export default function TerminalPage() {
       return
     }
 
+    if (isTerminalVerb(command)) {
+      // Answered by the governed OSIRIS service; the lines arrive when it replies.
+      setLines((prev) => [...prev, ...newLines])
+      setInput("")
+      void governedOutput(command, args).then((output) => {
+        setLines((prev) => [...prev, ...output.map((line) => ({ type: lineType(line), content: line, timestamp: new Date() }))])
+      })
+      return
+    }
+
     if (commands[command]) {
-      const output = commands[command](args)
+      const output = command === "help" ? commands[command](args) : [command === "phi" ? PHI_NOTE : DEMO_NOTE, ...commands[command](args)]
       output.forEach((line) => {
-        const type = line.startsWith("[ERROR]")
-          ? "error"
-          : line.startsWith("[SUCCESS]")
-            ? "success"
-            : line.startsWith("[")
-              ? "info"
-              : "output"
-        newLines.push({ type, content: line, timestamp: new Date() })
+        newLines.push({ type: lineType(line), content: line, timestamp: new Date() })
       })
     } else {
       newLines.push({
@@ -152,7 +136,7 @@ export default function TerminalPage() {
       })
     }
 
-    setLines([...lines, ...newLines])
+    setLines((prev) => [...prev, ...newLines])
     setInput("")
   }
 
