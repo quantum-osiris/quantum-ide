@@ -2,7 +2,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { escapeHtml, highlightCell, HIGHLIGHT_STYLES } from "../lib/osiris/highlight.ts"
+import { escapeHtml, highlightCell, highlightWithClasses, HIGHLIGHT_STYLES } from "../lib/osiris/highlight.ts"
 
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8")
 
@@ -132,4 +132,62 @@ test("the notebook page uses this module and no longer colours its own output", 
   assert.match(page, /dangerouslySetInnerHTML=\{\{ __html: highlightCell\(cell\.content, cell\.type\) \}\}/)
   assert.equal(page.match(/dangerouslySetInnerHTML/g).length, 1)
   assert.doesNotMatch(page, /function highlightSyntax/)
+})
+
+// --- the IDE editor: the same pass, with class names ---------------------------------------------
+
+const EDITOR_PALETTE = {
+  word: (w) => (["ORGANISM", "META", "GENOME"].includes(w) ? "text-primary font-medium" : ["habitat", "qubit"].includes(w) ? "text-secondary" : w === "LAMBDA_PHI" ? "text-accent" : undefined),
+  string: "text-chart-5",
+  comment: "text-muted-foreground italic",
+  number: "text-chart-4",
+}
+const EDITOR_CLASSES = ["text-primary font-medium", "text-secondary", "text-accent", "text-chart-5", "text-muted-foreground italic", "text-chart-4"]
+const classText = (html) => unescape(html.replace(/<span class="[^"]*">/g, "").replace(/<\/span>/g, ""))
+const classSpans = (html) => [...html.matchAll(/<span class="([^"]*)">([^<]*)<\/span>/g)].map((m) => [m[1], unescape(m[2])])
+
+const EDITOR_SAMPLE = `# DNA::}{::LANG Organism Definition
+ORGANISM BellStateOrganism {
+    META {
+        version: "1.0.0"
+        habitat: "ibm_brisbane"
+        consciousness_target: 0.7734
+        LAMBDA_PHI: 2.176435e-8
+    }
+    GENOME { qubit q[2] }  # two qubits, class="x" <b>
+}`
+
+test("the editor overlay shows exactly the characters of the source", () => {
+  const html = highlightWithClasses(EDITOR_SAMPLE, EDITOR_PALETTE)
+  assert.equal(classText(html), EDITOR_SAMPLE)
+  // Only our own spans, never nested, and nothing else that could be markup.
+  const rest = html.replace(/<span class="([^"]*)">[^<]*<\/span>/g, (whole, className) => {
+    assert.ok(EDITOR_CLASSES.includes(className), `unexpected class ${className}`)
+    return ""
+  })
+  assert.doesNotMatch(rest, /[<>"']/)
+})
+
+test("the editor colours each token once, with keywords, types, constants, strings, numbers and comments", () => {
+  const found = classSpans(highlightWithClasses(EDITOR_SAMPLE, EDITOR_PALETTE))
+  const has = (className, text) => assert.ok(found.some(([c, t]) => c === className && t === text), `${className}: ${text}`)
+  has("text-muted-foreground italic", "# DNA::}{::LANG Organism Definition")
+  has("text-primary font-medium", "ORGANISM")
+  has("text-primary font-medium", "META")
+  has("text-chart-5", '"1.0.0"')
+  has("text-chart-5", '"ibm_brisbane"')
+  has("text-secondary", "habitat")
+  has("text-accent", "LAMBDA_PHI")
+  has("text-chart-4", "0.7734")
+  has("text-chart-4", "2.176435e-8")
+  // The comment is one token: the markup-looking text inside it is not coloured again.
+  has("text-muted-foreground italic", '# two qubits, class="x" <b>')
+  assert.ok(!found.some(([, t]) => t === '"x"'))
+})
+
+test("the editor page uses the shared pass and no longer rewrites its own output", () => {
+  const page = read("app/ide-platform/editor/page.tsx")
+  assert.match(page, /import \{ highlightWithClasses \} from "@\/lib\/osiris\/highlight"/)
+  assert.match(page, /return highlightWithClasses\(code, \{/)
+  assert.doesNotMatch(page, /highlighted\.replace\(/)
 })

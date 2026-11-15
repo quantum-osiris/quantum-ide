@@ -26,6 +26,7 @@ import {
   Copy,
   Check,
 } from "lucide-react"
+import { highlightWithClasses } from "@/lib/osiris/highlight"
 
 // DNA-Lang syntax tokens
 const dnaLangKeywords = [
@@ -226,38 +227,20 @@ function FileTreeItem({ node, depth = 0 }: { node: FileNode; depth?: number }) {
   )
 }
 
-// Simple syntax highlighting
+// Syntax highlighting: one pass over the source (lib/osiris/highlight.ts), so the overlay shows
+// exactly the characters of the textarea under it. Keywords win over types, types over constants.
+const KEYWORD_SET = new Set(dnaLangKeywords)
+const TYPE_SET = new Set(dnaLangTypes)
+const CONSTANT_SET = new Set(dnaLangConstants)
+
 function highlightDNALang(code: string): string {
-  let highlighted = code
-
-  // Keywords
-  dnaLangKeywords.forEach((kw) => {
-    highlighted = highlighted.replace(
-      new RegExp(`\\b${kw}\\b`, "g"),
-      `<span class="text-primary font-medium">${kw}</span>`,
-    )
+  return highlightWithClasses(code, {
+    word: (w) =>
+      KEYWORD_SET.has(w) ? "text-primary font-medium" : TYPE_SET.has(w) ? "text-secondary" : CONSTANT_SET.has(w) ? "text-accent" : undefined,
+    string: "text-chart-5",
+    comment: "text-muted-foreground italic",
+    number: "text-chart-4",
   })
-
-  // Types
-  dnaLangTypes.forEach((type) => {
-    highlighted = highlighted.replace(new RegExp(`\\b${type}\\b`, "g"), `<span class="text-secondary">${type}</span>`)
-  })
-
-  // Constants
-  dnaLangConstants.forEach((c) => {
-    highlighted = highlighted.replace(new RegExp(`\\b${c}\\b`, "g"), `<span class="text-accent">${c}</span>`)
-  })
-
-  // Strings
-  highlighted = highlighted.replace(/"([^"]*)"/g, '<span class="text-chart-5">"$1"</span>')
-
-  // Comments
-  highlighted = highlighted.replace(/#(.*)$/gm, '<span class="text-muted-foreground italic">#$1</span>')
-
-  // Numbers
-  highlighted = highlighted.replace(/\b(\d+\.?\d*(?:e[+-]?\d+)?)\b/g, '<span class="text-chart-4">$1</span>')
-
-  return highlighted
 }
 
 export default function EditorPage() {

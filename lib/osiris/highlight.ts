@@ -1,5 +1,6 @@
 /**
- * Syntax colouring for notebook cells, returned as an HTML string for dangerouslySetInnerHTML.
+ * Syntax colouring for notebook cells and the IDE editor, returned as an HTML string for
+ * dangerouslySetInnerHTML.
  *
  * The source is read once, left to right. Each token is escaped and wrapped at most once, and
  * the text between tokens is escaped, so the markup added here is never matched again and
@@ -38,23 +39,30 @@ const HASH_COMMENTS = new RegExp(`(#[^\\n]*)|(${STRING})|(${NUMBER})|(${WORD})`,
 const HASH_AND_SLASH_COMMENTS = new RegExp(`(#[^\\n]*|//[^\\n]*)|(${STRING})|(${NUMBER})|(${WORD})`, "g")
 const SQL = new RegExp(String.raw`(--[^\n]*)|('[^'\n]*')|(${NUMBER})|(${WORD})`, "g")
 
-function colour(code: string, tokens: RegExp, word: (w: string) => string | undefined, numberStyle: string): string {
+type TokenKind = "comment" | "string" | "number" | "word"
+
+/** The single pass: `paint` receives each token once and returns its markup. */
+function scan(code: string, tokens: RegExp, paint: (kind: TokenKind, text: string) => string): string {
   let html = ""
   let last = 0
   for (const match of code.matchAll(tokens)) {
     const [text, comment, string, number] = match
     const start = match.index ?? 0
     html += escapeHtml(code.slice(last, start))
-    if (comment !== undefined) html += span(HIGHLIGHT_STYLES.comment, text)
-    else if (string !== undefined) html += span(HIGHLIGHT_STYLES.string, text)
-    else if (number !== undefined) html += span(numberStyle, text)
-    else {
-      const style = word(text)
-      html += style ? span(style, text) : escapeHtml(text)
-    }
+    html += paint(comment !== undefined ? "comment" : string !== undefined ? "string" : number !== undefined ? "number" : "word", text)
     last = start + text.length
   }
   return html + escapeHtml(code.slice(last))
+}
+
+function colour(code: string, tokens: RegExp, word: (w: string) => string | undefined, numberStyle: string): string {
+  return scan(code, tokens, (kind, text) => {
+    if (kind === "comment") return span(HIGHLIGHT_STYLES.comment, text)
+    if (kind === "string") return span(HIGHLIGHT_STYLES.string, text)
+    if (kind === "number") return span(numberStyle, text)
+    const style = word(text)
+    return style ? span(style, text) : escapeHtml(text)
+  })
 }
 
 /** `//` starts a comment in the organism DSL and in any cell that has a line beginning with it. */
@@ -78,4 +86,32 @@ export function highlightCell(code: string, cellType: string): string {
     (w) => (CODE_KEYWORDS.has(w) ? HIGHLIGHT_STYLES.keyword : DNA_KEYWORDS.has(w) ? HIGHLIGHT_STYLES.dna : undefined),
     HIGHLIGHT_STYLES.number,
   )
+}
+
+/** Class names for `highlightWithClasses`: the page's own palette. */
+export interface ClassPalette {
+  /** The class for a word, or undefined to leave it uncoloured. */
+  word: (word: string) => string | undefined
+  string: string
+  comment: string
+  number: string
+}
+
+// `#` comments, double-quoted strings on one line, numbers with an optional exponent, words.
+const CLASS_TOKENS = new RegExp(String.raw`(#[^\n]*)|("[^"\n]*")|(\b\d+\.?\d*(?:e[+-]?\d+)?\b)|(${WORD})`, "g")
+
+const classSpan = (className: string, text: string): string => `<span class="${escapeHtml(className)}">${escapeHtml(text)}</span>`
+
+/**
+ * The same single pass for a page that colours with class names instead of inline styles
+ * (the IDE editor, whose overlay must show exactly the characters of the textarea under it).
+ */
+export function highlightWithClasses(code: string, palette: ClassPalette): string {
+  return scan(code, CLASS_TOKENS, (kind, text) => {
+    if (kind === "comment") return classSpan(palette.comment, text)
+    if (kind === "string") return classSpan(palette.string, text)
+    if (kind === "number") return classSpan(palette.number, text)
+    const className = palette.word(text)
+    return className ? classSpan(className, text) : escapeHtml(text)
+  })
 }
