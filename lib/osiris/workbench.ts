@@ -1,0 +1,112 @@
+/** Server-only transport to the separately running, governed OSIRIS console.
+ *  No credentials or backend URL are ever returned to the browser.
+ *  In particular, a public Vercel build cannot execute against a user's WSL.
+ */
+import "server-only"
+
+export type WorkbenchOperation = "status" | "execute" | "chat" | "repos" | "governance" | "jobs" | "receipts"
+
+const ENV_PATHS: Record<WorkbenchOperation, string> = {
+  status: "OSIRIS_STATUS_PATH",
+  execute: "OSIRIS_EXECUTE_PATH",
+  chat: "OSIRIS_CHAT_PATH",
+  repos: "OSIRIS_REPOS_PATH",
+  governance: "OSIRIS_GOVERNANCE_PATH",
+  jobs: "OSIRIS_JOBS_PATH",
+  receipts: "OSIRIS_RECEIPTS_PATH",
+}
+
+export class WorkbenchError extends Error {
+  constructor(message: string, public readonly status = 503) { super(message) }
+}
+
+function configuration(operation: WorkbenchOperation) {
+  if (process.env.VERCEL === "1") throw new WorkbenchError("Local OSIRIS access is disabled on this public deployment.")
+  const base = process.env.OSIRIS_API_BASE_URL
+  if (!base) throw new WorkbenchError("OSIRIS backend is disconnected. Configure OSIRIS_API_BASE_URL on your local Next.js server.")
+  let url: URL
+  try { url = new URL(base) } catch { throw new WorkbenchError("Invalid OSIRIS_API_BASE_URL") }
+  if (url.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || url.username || url.password || url.search || url.hash) {
+    throw new WorkbenchError("OSIRIS must use a loopback HTTP address with no credentials in its URL.")
+  }
+  const path = process.env[ENV_PATHS[operation]] ?? (operation === "status" ? "/health" : undefined)
+  if (!path || !/^\/[a-zA-Z0-9/_\-.]+$/.test(path) || path.includes("..") || path.startsWith("//")) {
+    throw new WorkbenchError(`OSIRIS ${operation} endpoint is not configured.`)
+  }
+  // Explicit path, no user-controlled redirects, queries, hosts or fragments.
+  const target = new URL(path, url.origin)
+  const token = process.env.OSIRIS_API_SESSION_TOKEN
+  if (!token) throw new WorkbenchError("OSIRIS session token is missing on the local server.")
+  const header = process.env.OSIRIS_SESSION_HEADER === "Authorization" ? "Authorization" : "X-Session-Token"
+  return { target, token, header }
+}
+
+export function workbenchConfigured() {
+  try { configuration("status"); return true } catch { return false }
+}
+
+export async function requestWorkbench(operation: WorkbenchOperation, body?: Record<string, unknown>) {
+  const { target, token, header } = configuration(operation)
+  const headers: Record<string, string> = { Accept: "application/json", "Content-Type": "application/json", [header]: header === "Authorization" ? `Bearer ${token}` : token }
+  let response: Response
+  try {
+    response = await fetch(target, {
+      method: body ? "POST" : "GET",
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+      cache: "no-store",
+      redirect: "manual",
+      signal: AbortSignal.timeout(15_000),
+    })
+  } catch {
+    throw new WorkbenchError("Unable to reach the local OSIRIS server. Check its health and the configured endpoint.")
+  }
+  if (!response.ok) {
+    // Do not reflect raw backend error bodies; these may contain credentials.
+    throw new WorkbenchError(`OSIRIS rejected ${operation} (HTTP ${response.status}).`, response.status === 401 || response.status === 403 ? 403 : 502)
+  }
+  const contentType = response.headers.get("content-type") ?? ""
+  if (!contentType.includes("application/json")) throw new WorkbenchError("OSIRIS endpoint returned non-JSON data.", 502)
+  const size = Number(response.headers.get("content-length") ?? 0)
+  if (size > 512_000) throw new WorkbenchError("OSIRIS response exceeded the permitted size.", 502)
+  const responseText = await response.text()
+  if (responseText.length > 512_000) throw new WorkbenchError("OSIRIS response exceeded the permitted size.", 502)
+  try { return JSON.parse(responseText) as unknown } catch { throw new WorkbenchError("OSIRIS returned invalid JSON.", 502) }
+}
+
+export function clientError(error: unknown) {
+  const e = error instanceof WorkbenchError ? error : new WorkbenchError("OSIRIS request failed.", 500)
+  return Response.json({ ok: false, error: e.message }, { status: e.status, headers: { "Cache-Control": "no-store" } })
+}
+
+export function verifyLocalPost(req: Request) {
+  const origin = req.headers.get("origin")
+  // Reject cross-origin browser requests; only the application's own UI may POST.
+  if (origin && origin !== new URL(req.url).origin) throw new WorkbenchError("Cross-origin request denied.", 403)
+  const contentLength = Number(req.headers.get("content-length") ?? 0)
+  if (contentLength > 64_000) throw new WorkbenchError("Request is too large.", 413)
+  if (!(req.headers.get("content-type") ?? "").startsWith("application/json")) throw new WorkbenchError("Expected JSON request.", 415)
+}
+
+export async function readClientJSON(req: Request): Promise<Record<string, unknown>> {
+  verifyLocalPost(req)
+  const text = await req.text()
+  if (text.length > 64_000) throw new WorkbenchError("Request is too large.", 413)
+  let parsed: unknown
+  try { parsed = JSON.parse(text) } catch { throw new WorkbenchError("Invalid JSON body.", 400) }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new WorkbenchError("Expected a JSON object.", 400)
+  return parsed as Record<string, unknown>
+}
+
+export function prettyOSIRIS(value: unknown): string[] {
+  if (typeof value === "string") return [value]
+  if (!value || typeof value !== "object") return [String(value)]
+  const data = value as Record<string, unknown>
+  const items: string[] = []
+  if (data.status !== undefined) items.push(`Status: ${String(data.status)}`)
+  if (data.label !== undefined) items.push(`Evidence: ${String(data.label)}`)
+  if (data.stdout !== undefined) items.push(String(data.stdout))
+  if (data.output !== undefined) items.push(typeof data.output === "string" ? data.output : JSON.stringify(data.output, null, 2))
+  if (data.receipt !== undefined) items.push(`Receipt: ${JSON.stringify(data.receipt)}`)
+  return items.length ? items : [JSON.stringify(data, null, 2)]
+}

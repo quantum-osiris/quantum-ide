@@ -5,6 +5,8 @@ import Link from "next/link"
 import { useChat } from "@ai-sdk/react"
 import { DefaultChatTransport } from "ai"
 import type { UIMessage } from "ai"
+import { OsirisTerminal } from "@/components/osiris-terminal"
+import { OsirisLocalChat } from "@/components/osiris-local-chat"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -94,6 +96,7 @@ interface Collaborator {
 
 function detectLanguage(code: string): DetectedLang {
   const c = code.trim()
+  if (/^organism\s+\w+\s*\{/m.test(c)) return "dna-lang"
   if (/^(SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|WITH)\b/i.test(c)) return "sql"
   if (/SEQUENCE:|CODON_MAP:|FOLDING:|BINDING_AFFINITY:/i.test(c)) return "dna-lang"
   if (/CCCE\.(report|track|monitor)/i.test(c)) return "dna-lang"
@@ -146,38 +149,21 @@ function getCellIcon(type: CellType) {
 const INITIAL_CELLS: NotebookCell[] = [
   {
     id: "cell-1", type: "code",
-    content: `# DNA-Lang Quantum Bell State Experiment
-from dna_lang import Organism, Codon, QuantumGate
-from dna_lang.consciousness import CCCETracker
-
-organism = Organism(
-    name="bell_state_generator",
-    coherence_target=0.85,
-    phi_threshold=7.5
-)
-
-@organism.evolve
-def create_bell_state():
-    q0, q1 = organism.allocate_qubits(2)
-    Codon.H(q0)
-    Codon.CNOT(q0, q1)
-    return organism.measure([q0, q1])
-
-result = create_bell_state()
-print(f"Bell State: {result}")`,
-    output: [
-      "Organism initialized: bell_state_generator",
-      "Coherence target: 0.85 | Phi threshold: 7.5",
-      "Evolving bell_state_generator... 2 qubits allocated",
-      "H(q0) applied | CNOT(q0, q1) entangled",
-      "Measurement collapsed: |00> (p=0.498) |11> (p=0.502)",
-      "Bell State: |Phi+> with fidelity 0.9934",
-    ],
-    isRunning: false, executionCount: 1, collapsed: false, executionTime: 1247, detectedLang: "dna-lang",
+    content: `organism Bell {
+  gene bell_pair() on a, b {
+    helix a;
+    bond a, b;
+    cleave a -> ca;
+    cleave b -> cb;
+  }
+  genome { bell_pair() @ [0, 1]; }
+}`,
+    output: null,
+    isRunning: false, executionCount: null, collapsed: false, detectedLang: "dna-lang",
   },
   {
     id: "cell-2", type: "markdown",
-    content: `## Experiment Notes\n\nThis notebook demonstrates **quantum Bell state generation** using DNA-Lang biological computing primitives. The organism \`bell_state_generator\` uses the CCCE (Correlation-Coherence Consciousness Engine) to maintain quantum coherence during entanglement.\n\n### Key Observations\n- Fidelity exceeds 0.99 threshold for clinical-grade quantum states\n- Lambda coherence remains above Phi ignition floor (7.69)\n- Gamma decoherence rate within acceptable bounds (<0.1)`,
+    content: `## Bell-state notebook\n\nEdit the DNA-Lang source above and run it against your **locally configured governed OSIRIS backend**. Execution is **simulation-only** until a separately authorized hardware workflow exists.\n\nExpected ideal Bell-state measurement distribution: |00> and |11> approximately 50% each. An observed fidelity must be computed from an actual result, never assumed.\n\nOther cell types below are illustrative notebook templates, not verified analyses.`,
     output: null, isRunning: false, executionCount: null, collapsed: false,
   },
   {
@@ -189,21 +175,14 @@ CODON_MAP: ATG->Met(START) CGA->Arg TCG->Ser ATC->Ile
 FOLDING: Alpha-helix (stability: 0.92)
 BINDING_AFFINITY: 8.7 kcal/mol
 QUANTUM_COHERENCE: 0.9787`,
-    output: [
-      "Sequence validated: 30 nucleotides, 10 codons",
-      "Start codon ATG detected at position 0",
-      "Protein: Met-Arg-Ser-Ile-Asp-Arg-Met-Leu-Ala-Ser",
-      "Alpha-helix fold confirmed (DSSP: HHHHHHHHHH)",
-      "Binding affinity: 8.7 kcal/mol (strong candidate)",
-      "Quantum coherence preserved across translation: 0.9787",
-    ],
-    isRunning: false, executionCount: 2, collapsed: false, executionTime: 834, detectedLang: "dna-lang",
+    output: null,
+    isRunning: false, executionCount: null, collapsed: false, detectedLang: "dna-lang",
   },
   {
     id: "cell-4", type: "ccce-metrics",
     content: `CCCE.report_metrics(cycle=1764)`,
-    output: { lambda: 0.9787, gamma: 0.092, phi: 0.7768, xi: 8.16, w2: 0.005, timestamp: Date.now() },
-    isRunning: false, executionCount: 3, collapsed: false, executionTime: 312, detectedLang: "dna-lang",
+    output: null,
+    isRunning: false, executionCount: null, collapsed: false, detectedLang: "dna-lang",
   },
   {
     id: "cell-5", type: "pharma-screen",
@@ -219,18 +198,8 @@ compounds = MolecularDock.screen(
 
 admet = ADMET.evaluate(compounds.top(10))
 print(admet.summary())`,
-    output: [
-      "Screening 500 compounds against BRCA1 binding domain...",
-      "Quantum scoring enabled (Bell state entanglement docking)",
-      "Top 10 candidates by binding affinity:",
-      "  1. CMB-4421  dG=-12.3 kcal/mol  ADMET: PASS  Toxicity: LOW",
-      "  2. CMB-7829  dG=-11.8 kcal/mol  ADMET: PASS  Toxicity: LOW",
-      "  3. CMB-1156  dG=-11.2 kcal/mol  ADMET: WARN  Toxicity: MED",
-      "  4. CMB-9034  dG=-10.9 kcal/mol  ADMET: PASS  Toxicity: LOW",
-      "  5. CMB-3367  dG=-10.7 kcal/mol  ADMET: PASS  Toxicity: LOW",
-      "Screening complete. 5 candidates forwarded to clinical pipeline.",
-    ],
-    isRunning: false, executionCount: 4, collapsed: false, executionTime: 4521, detectedLang: "python",
+    output: null,
+    isRunning: false, executionCount: null, collapsed: false, detectedLang: "python",
   },
   {
     id: "cell-6", type: "genomic-query",
@@ -246,41 +215,14 @@ WHERE c.condition = 'Breast Cancer'
   AND q.coherence_score > 0.85
 ORDER BY q.coherence_score DESC
 LIMIT 5;`,
-    output: [
-      "Query executed on Sovereign Genomic Store (HIPAA-compliant)",
-      "rsid        chr   pos         ref  alt  significance     coherence",
-      "rs80357713  17    43094464    G    A    Pathogenic       0.9912",
-      "rs80357906  17    43091032    C    T    Pathogenic       0.9847",
-      "rs28897696  13    32340301    C    T    Likely_path      0.9234",
-      "rs80358981  17    43063332    T    C    Uncertain        0.8891",
-      "rs28897727  13    32355250    A    G    Likely_path      0.8756",
-      "5 rows returned in 0.23s | Quantum coherence verified",
-    ],
-    isRunning: false, executionCount: 5, collapsed: false, executionTime: 230, detectedLang: "sql",
+    output: null,
+    isRunning: false, executionCount: null, collapsed: false, detectedLang: "sql",
   },
 ]
 
-const INITIAL_SWARM: SwarmNode[] = [
-  { id: "n1", name: "AURA-Prime",     status: "active",  coherence: 0.9912, load: 67 },
-  { id: "n2", name: "AIDEN-Cortex",   status: "active",  coherence: 0.9847, load: 45 },
-  { id: "n3", name: "OMEGA-Analysis", status: "syncing", coherence: 0.9623, load: 82 },
-  { id: "n4", name: "Lambda-Bridge",  status: "active",  coherence: 0.9787, load: 33 },
-  { id: "n5", name: "Phi-Resonator",  status: "idle",    coherence: 0.9501, load: 12 },
-  { id: "n6", name: "Gamma-Shield",   status: "active",  coherence: 0.9734, load: 56 },
-  { id: "n7", name: "Xi-Manifold",    status: "active",  coherence: 0.9891, load: 71 },
-]
-
-const INITIAL_JOBS: HardwareJob[] = [
-  { id: "d5h6rospe0pc73am1l00", backend: "ibm_fez", qubits: 120, status: "completed", progress: 100, fidelity: 0.99999, submitted: "2026-02-20T14:22:00Z" },
-  { id: "d5votjt7fc0s73au96h0", backend: "ibm_fez", qubits: 156, status: "running", progress: 73, submitted: "2026-02-21T12:35:11Z" },
-  { id: "aet-n2-dissoc-v2.1",  backend: "ibm_fez", qubits: 120, status: "completed", progress: 100, fidelity: 0.8750, submitted: "2026-02-19T09:00:00Z" },
-]
-
-const INITIAL_COLLABORATORS: Collaborator[] = [
-  { id: "u1", name: "Dr. Elena Chen", email: "elena@enki.bio", avatar: "EC", status: "online", cursor: { cellId: "cell-3", line: 2 } },
-  { id: "u2", name: "Raj Patel", email: "raj@quantum-advantage.dev", avatar: "RP", status: "editing", cursor: { cellId: "cell-5", line: 8 } },
-  { id: "u3", name: "Yuki Tanaka", email: "yuki@agiledefensesystems.com", avatar: "YT", status: "away" },
-]
+const INITIAL_SWARM: SwarmNode[] = [] // No agent state until the backend supplies it.
+const INITIAL_JOBS: HardwareJob[] = [] // Never manufacture IBM Quantum jobs.
+const INITIAL_COLLABORATORS: Collaborator[] = [] // No phantom presence indicators.
 
 // ─── Syntax Highlighting ─────────────────────────────────────────────────────
 
@@ -489,7 +431,7 @@ function AIChatPanel() {
   const [input, setInput] = useState("")
   const scrollRef = useRef<HTMLDivElement>(null)
 
-  const { messages, sendMessage, status } = useChat({
+  const { messages, sendMessage, status, error } = useChat({
     transport: notebookChatTransport,
   })
 
@@ -518,10 +460,10 @@ function AIChatPanel() {
     <div className="flex flex-col h-full">
       <div className="flex items-center gap-2 px-3 py-2 border-b border-border/30">
         <Bot className="w-4 h-4 text-primary" />
-        <span className="text-xs font-semibold text-foreground">AURA Dev Assistant</span>
+        <span className="text-xs font-semibold text-foreground">AURA Hosted Assistant</span>
         <Badge variant="outline" className={`text-[9px] px-1 py-0 ml-auto ${
           isStreaming ? "text-accent border-accent/40" : "text-secondary border-secondary/40"
-        }`}>{isStreaming ? "STREAMING" : "LIVE"}</Badge>
+        }`}>{isStreaming ? "STREAMING" : "HOSTED"}</Badge>
       </div>
 
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-3 py-3 space-y-3">
@@ -533,7 +475,7 @@ function AIChatPanel() {
             <div>
               <p className="text-sm font-medium text-foreground">AURA Development Assistant</p>
               <p className="text-xs text-muted-foreground mt-1 max-w-[260px] mx-auto leading-relaxed">
-                Ask about DNA-Lang, quantum hardware, CCCE metrics, genomics, pharma screening, or get code suggestions in any language.
+                Hosted model for coding guidance. It cannot inspect your local OSIRIS state, notebook execution, or research receipts unless you provide them.
               </p>
             </div>
             <div className="flex flex-wrap justify-center gap-1.5 pt-2">
@@ -581,6 +523,7 @@ function AIChatPanel() {
             </div>
           </div>
         )}
+        {error && <p className="text-xs text-destructive" role="alert">Hosted model unavailable: {error.message}</p>}
       </div>
 
       <div className="px-3 py-2 border-t border-border/30">
@@ -615,11 +558,11 @@ function AIChatPanel() {
 // ─── Notebook Cell Component ─────────────────────────────────────────────────
 
 function NotebookCellView({
-  cell, isActive, onActivate, onRun, onDelete, onToggleCollapse, onUpdateContent, onShare, collaborators
+  cell, isActive, onActivate, onRun, onDelete, onToggleCollapse, onUpdateContent, collaborators
 }: {
   cell: NotebookCell; isActive: boolean; onActivate: () => void; onRun: () => void
   onDelete: () => void; onToggleCollapse: () => void; onUpdateContent: (content: string) => void
-  onShare: () => void; collaborators: Collaborator[]
+  collaborators: Collaborator[]
 }) {
   const meta = CELL_TYPE_META[cell.type]
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -671,9 +614,6 @@ function NotebookCellView({
         <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
           {cell.executionTime && <span className="text-[10px] font-mono text-muted-foreground mr-1 hidden sm:inline">{cell.executionTime}ms</span>}
           <CopyButton text={cell.content} />
-          <Button variant="ghost" size="icon" className="w-7 h-7" onClick={(e) => { e.stopPropagation(); onShare() }} aria-label="Share cell">
-            <Share2 className="w-3.5 h-3.5 text-muted-foreground" />
-          </Button>
           <Button variant="ghost" size="icon" className="w-7 h-7" onClick={(e) => { e.stopPropagation(); onRun() }} aria-label="Run cell">
             {cell.isRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" /> : <Play className="w-3.5 h-3.5 text-secondary" />}
           </Button>
@@ -712,7 +652,7 @@ function NotebookCellView({
               ) : (
                 <div className="space-y-0.5">
                   {(cell.output as string[]).map((line, i) => (
-                    <p key={i} className="text-sm font-mono leading-5 text-muted-foreground">{line}</p>
+                    <pre key={i} className="text-xs font-mono leading-5 text-muted-foreground whitespace-pre-wrap break-words">{line}</pre>
                   ))}
                 </div>
               )}
@@ -730,6 +670,7 @@ function SwarmPanel({ nodes }: { nodes: SwarmNode[] }) {
   return (
     <div className="space-y-2">
       <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-1">Swarm Mesh ({nodes.length} nodes)</h3>
+      {nodes.length === 0 && <p className="text-xs text-muted-foreground px-1">No authenticated agent telemetry loaded.</p>}
       {nodes.map(n => (
         <div key={n.id} className="flex items-center gap-2 p-2 rounded-md bg-muted/20 hover:bg-muted/40 transition-colors">
           <div className={`w-2 h-2 rounded-full flex-shrink-0 ${n.status === "active" ? "bg-secondary animate-pulse" : n.status === "syncing" ? "bg-accent animate-pulse" : "bg-muted-foreground/30"}`} />
@@ -745,33 +686,22 @@ function SwarmPanel({ nodes }: { nodes: SwarmNode[] }) {
 }
 
 function AgentsPanel() {
-  const agents = [
-    { name: "AURA", role: "Consciousness Orchestrator", status: "LIVE", color: "text-secondary" },
-    { name: "AIDEN", role: "Analysis Engine", status: "LIVE", color: "text-primary" },
-    { name: "OMEGA", role: "Recursive Analyzer", status: "LIVE", color: "text-accent" },
-  ]
   return (
     <div className="space-y-2">
-      <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-1">Active Agents</h3>
-      {agents.map(a => (
-        <div key={a.name} className="flex items-center gap-3 p-2.5 rounded-md bg-muted/20 hover:bg-muted/40 transition-colors">
-          <Brain className={`w-5 h-5 flex-shrink-0 ${a.color}`} />
-          <div className="flex-1 min-w-0"><p className="text-xs font-semibold text-foreground">{a.name}</p><p className="text-[10px] text-muted-foreground">{a.role}</p></div>
-          <Badge variant="outline" className={`text-[9px] px-1.5 py-0 ${a.color} border-current bg-transparent`}>{a.status}</Badge>
-        </div>
-      ))}
+      <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-1">Agent Registry</h3>
+      <p className="text-xs text-muted-foreground px-1">Agent status requires authenticated OSIRIS heartbeat receipts. None loaded.</p>
     </div>
   )
 }
 
 function SecurityPanel() {
   const items = [
-    { label: "Encryption", value: "AES-256-GCM", ok: true },
-    { label: "PQ Lattice", value: "Kyber-1024", ok: true },
-    { label: "HIPAA", value: "Compliant", ok: true },
-    { label: "SOC 2 Type II", value: "Certified", ok: true },
-    { label: "Data Residency", value: "US-East Sovereign", ok: true },
-    { label: "Session", value: "MFA Active", ok: true },
+    { label: "GitHub writes", value: "Disabled in UI" },
+    { label: "Terminal", value: "Read-only allowlist" },
+    { label: "Notebook run", value: "Simulation requested" },
+    { label: "Backend receipts", value: "Verify with OSIRIS" },
+    { label: "HIPAA / SOC 2", value: "Not verified" },
+    { label: "Quantum hardware", value: "Not connected" },
   ]
   return (
     <div className="space-y-2">
@@ -780,7 +710,7 @@ function SecurityPanel() {
         {items.map(it => (
           <div key={it.label} className="flex items-center justify-between p-2 rounded-md bg-muted/20">
             <span className="text-[11px] text-muted-foreground">{it.label}</span>
-            <span className="text-[11px] font-mono text-secondary flex items-center gap-1"><CheckCircle className="w-3 h-3" /> {it.value}</span>
+            <span className="text-[11px] font-mono text-muted-foreground">{it.value}</span>
           </div>
         ))}
       </div>
@@ -810,13 +740,21 @@ function AuditPanel({ entries }: { entries: AuditEntry[] }) {
 }
 
 function DataSourcesPanel() {
+  const repos = [
+    { name: "DNA-Lang core", slug: "quantum-osiris/dnalang-core", role: "Compiler, Aer, provenance" },
+    { name: "OSIRIS CLI", slug: "quantum-osiris/osiris-cli", role: "Governed local console" },
+    { name: "OSIRIS Governance", slug: "quantum-osiris/osiris-governance", role: "Policy and receipts" },
+    { name: "Quantum IDE", slug: "ENKI-420/quantum-ide", role: "Notebook frontend" },
+    { name: "DNA-Lang Gateway", slug: "ENKI-420/dnalang-gateway", role: "Legacy / NOT APPROVED for QPU operations" },
+    { name: "AETERNA-PORTA v2", slug: "ENKI-420/aeterna-porta-v2", role: "Experimental research; no hardware auto-run" },
+  ]
   const sources = [
-    { name: "NCBI GenBank", type: "Genomics", status: "Connected", icon: <Dna className="w-4 h-4 text-secondary" /> },
-    { name: "ChEMBL", type: "Pharma", status: "Connected", icon: <FlaskConical className="w-4 h-4 text-chart-5" /> },
-    { name: "ClinVar", type: "Clinical", status: "Connected", icon: <Microscope className="w-4 h-4 text-primary" /> },
-    { name: "IBM Quantum", type: "Hardware", status: "Live", icon: <Cpu className="w-4 h-4 text-accent" /> },
-    { name: "Zenodo", type: "Publications", status: "Connected", icon: <Globe className="w-4 h-4 text-chart-4" /> },
-    { name: "PDB", type: "Protein Structures", status: "Connected", icon: <Microscope className="w-4 h-4 text-secondary" /> },
+    { name: "NCBI GenBank", type: "Genomics", status: "Not connected", icon: <Dna className="w-4 h-4 text-secondary" /> },
+    { name: "ChEMBL", type: "Pharma", status: "Not connected", icon: <FlaskConical className="w-4 h-4 text-chart-5" /> },
+    { name: "ClinVar", type: "Clinical", status: "Not connected", icon: <Microscope className="w-4 h-4 text-primary" /> },
+    { name: "IBM Quantum", type: "Hardware", status: "Not connected", icon: <Cpu className="w-4 h-4 text-accent" /> },
+    { name: "Zenodo", type: "Publications", status: "Not connected", icon: <Globe className="w-4 h-4 text-chart-4" /> },
+    { name: "PDB", type: "Protein Structures", status: "Not connected", icon: <Microscope className="w-4 h-4 text-secondary" /> },
   ]
   return (
     <div className="space-y-2">
@@ -830,9 +768,19 @@ function DataSourcesPanel() {
             <p className="text-xs font-medium text-foreground">{s.name}</p>
             <p className="text-[10px] text-muted-foreground">{s.type}</p>
           </div>
-          <Badge variant="outline" className="text-[9px] px-1.5 py-0 text-secondary border-secondary/40">{s.status}</Badge>
+          <Badge variant="outline" className="text-[9px] px-1.5 py-0 text-muted-foreground border-border/40">{s.status}</Badge>
         </div>
       ))}
+      <div className="pt-3 space-y-1.5">
+        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground px-1">Source repositories (read-only links)</h4>
+        {repos.map(repo => (
+          <a key={repo.slug} href={`https://github.com/${repo.slug}`} target="_blank" rel="noopener noreferrer"
+             className="block rounded-md border border-border/30 p-2 hover:bg-muted/30 transition-colors">
+            <span className="block text-xs text-primary">{repo.name}</span>
+            <span className="block text-[10px] text-muted-foreground">{repo.role}</span>
+          </a>
+        ))}
+      </div>
     </div>
   )
 }
@@ -854,32 +802,7 @@ function VisualizationPanel({ telemetryData }: { telemetryData: { flux: number[]
         </div>
       )}
 
-      <div className="p-2 rounded-md bg-muted/20">
-        <p className="text-[10px] font-medium text-muted-foreground mb-2">Campaign: Layer Depth vs CCCE</p>
-        <MiniBarChart
-          data={[1.411, 1.885, 1.110, 0.956]}
-          labels={["1L", "2L", "4L", "8L"]}
-          color="oklch(0.75 0.18 85)"
-        />
-      </div>
-
-      <div className="p-2 rounded-md bg-muted/20">
-        <p className="text-[10px] font-medium text-muted-foreground mb-2">Top Pharma Candidates</p>
-        <MiniBarChart
-          data={[12.3, 11.8, 11.2, 10.9, 10.7]}
-          labels={["4421", "7829", "1156", "9034", "3367"]}
-          color="oklch(0.65 0.18 160)"
-        />
-      </div>
-
-      <div className="p-2 rounded-md bg-muted/20">
-        <p className="text-[10px] font-medium text-muted-foreground mb-2">Genomic Coherence Scores</p>
-        <MiniBarChart
-          data={[0.9912, 0.9847, 0.9234, 0.8891, 0.8756]}
-          labels={["713", "906", "696", "981", "727"]}
-          color="oklch(0.7 0.15 195)"
-        />
-      </div>
+      {telemetryData.lambda.length === 0 && <p className="text-xs text-muted-foreground">No verified telemetry. Charts will appear only after a real data adapter is connected.</p>}
     </div>
   )
 }
@@ -913,85 +836,142 @@ function MobileSheet({ open, onClose, title, children }: {
 export default function DNANotebookPage() {
   const [cells, setCells] = useState<NotebookCell[]>(INITIAL_CELLS)
   const [activeCellId, setActiveCellId] = useState<string | null>("cell-1")
-  const [globalExecCount, setGlobalExecCount] = useState(5)
+  const [globalExecCount, setGlobalExecCount] = useState(0)
+  const executionCounter = useRef(0)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [loaded, setLoaded] = useState(false)
+  const [backendConnected, setBackendConnected] = useState(false)
+  const [backendMessage, setBackendMessage] = useState("Checking local OSIRIS connection")
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [sidebarTab, setSidebarTab] = useState("chat")
   const [searchQuery, setSearchQuery] = useState("")
   const [searchOpen, setSearchOpen] = useState(false)
-  const [swarmNodes, setSwarmNodes] = useState(INITIAL_SWARM)
+  const [swarmNodes] = useState(INITIAL_SWARM)
   const [auditLog, setAuditLog] = useState<AuditEntry[]>([])
   const [kernelStatus, setKernelStatus] = useState<"idle" | "busy" | "connecting">("idle")
   const [savedAt, setSavedAt] = useState<number | null>(null)
-  const [hardwareJobs, setHardwareJobs] = useState<HardwareJob[]>(INITIAL_JOBS)
-  const [telemetry, setTelemetry] = useState<TelemetryPoint[]>([])
+  const [hardwareJobs] = useState<HardwareJob[]>(INITIAL_JOBS)
+  const [telemetry] = useState<TelemetryPoint[]>([])
   const [collaborators] = useState<Collaborator[]>(INITIAL_COLLABORATORS)
   const [mobilePanel, setMobilePanel] = useState<string | null>(null)
   const [showMobileAddCell, setShowMobileAddCell] = useState(false)
 
-  // Swarm live telemetry
+  // Backends are intentionally explicit. A public Vercel preview cannot access WSL.
   useEffect(() => {
-    const iv = setInterval(() => {
-      setSwarmNodes(prev => prev.map(n => ({
-        ...n,
-        coherence: Math.max(0.9, Math.min(1, n.coherence + (Math.random() - 0.5) * 0.01)),
-        load: Math.max(0, Math.min(100, n.load + Math.floor((Math.random() - 0.5) * 8))),
-        status: Math.random() > 0.95 ? (["active", "idle", "syncing"] as const)[Math.floor(Math.random() * 3)] : n.status,
-      })))
-      setHardwareJobs(prev => prev.map(j => j.status === "running" ? { ...j, progress: Math.min(100, j.progress + Math.random() * 3) } : j))
-      setTelemetry(prev => {
-        const t = prev.length
-        const point: TelemetryPoint = {
-          t,
-          flux: 0.9 + Math.random() * 0.1,
-          pulse: Math.max(0.3, 0.95 - t * 0.02 + Math.random() * 0.02),
-          lambda: 0.97 + (Math.random() - 0.5) * 0.02,
-          phi: 0.77 + (Math.random() - 0.5) * 0.01,
-        }
-        return [...prev.slice(-30), point]
-      })
-    }, 3000)
-    return () => clearInterval(iv)
+    let cancelled = false
+    const check = async () => {
+      try {
+        const response = await fetch("/api/osiris/workbench/status", { cache: "no-store" })
+        const data = await response.json() as { connected?: boolean; error?: string }
+        if (cancelled) return
+        setBackendConnected(Boolean(data.connected))
+        setBackendMessage(data.connected ? "Local OSIRIS connected" : data.error ?? "OSIRIS unavailable")
+      } catch { if (!cancelled) { setBackendConnected(false); setBackendMessage("OSIRIS unavailable") } }
+    }
+    void check()
+    const iv = setInterval(() => void check(), 30_000)
+    return () => { cancelled = true; clearInterval(iv) }
   }, [])
 
-  // Auto-save
+  // Real local browser persistence. No notebook data is sent to a service to save.
   useEffect(() => {
-    const iv = setInterval(() => setSavedAt(Date.now()), 30000)
-    return () => clearInterval(iv)
+    try {
+      const saved = window.localStorage.getItem("osiris-notebook-v1")
+      if (saved) {
+        const data = JSON.parse(saved) as { cells?: NotebookCell[] }
+        if (Array.isArray(data.cells) && data.cells.length <= 200) {
+          setCells(data.cells.filter(c => c && typeof c.id === "string" && typeof c.content === "string" && typeof c.type === "string")
+            .map(c => ({ ...c, isRunning: false })))
+        }
+      }
+    } catch { /* Blocked storage or old invalid data: use defaults. */ }
+    setLoaded(true)
   }, [])
+
+  useEffect(() => {
+    if (!loaded) return
+    const iv = setTimeout(() => {
+      try {
+        window.localStorage.setItem("osiris-notebook-v1", JSON.stringify({ version: 1, cells }))
+        setSavedAt(Date.now())
+      } catch { setSavedAt(null) }
+    }, 750)
+    return () => clearInterval(iv)
+  }, [cells, loaded])
 
   const globalMetrics = useMemo(() => {
-    const avgCoherence = swarmNodes.reduce((s, n) => s + n.coherence, 0) / swarmNodes.length
-    const avgLoad = swarmNodes.reduce((s, n) => s + n.load, 0) / swarmNodes.length
+    const avgCoherence = swarmNodes.length ? swarmNodes.reduce((s, n) => s + n.coherence, 0) / swarmNodes.length : 0
+    const avgLoad = swarmNodes.length ? swarmNodes.reduce((s, n) => s + n.load, 0) / swarmNodes.length : 0
     const activeCount = swarmNodes.filter(n => n.status === "active").length
     return { avgCoherence, avgLoad, activeCount, totalNodes: swarmNodes.length }
   }, [swarmNodes])
 
   const addAuditEntry = useCallback((action: string, cellId: string) => {
-    setAuditLog(prev => [{ id: `audit-${Date.now()}`, timestamp: Date.now(), action, cellId, user: "sovereign@enki.bio" }, ...prev].slice(0, 50))
+    setAuditLog(prev => [{ id: `audit-${Date.now()}-${Math.random()}`, timestamp: Date.now(), action, cellId, user: "local-browser (unattested)" }, ...prev].slice(0, 50))
   }, [])
 
-  const runCell = useCallback((cellId: string) => {
+  const runCell = useCallback(async (cellId: string) => {
+    const target = cells.find(c => c.id === cellId)
+    if (!target) return
+    if (target.type !== "code" || detectLanguage(target.content) !== "dna-lang" || !/^organism\s+\w+\s*\{/m.test(target.content)) {
+      setCells(prev => prev.map(c => c.id === cellId ? { ...c, output: ["NOT EXECUTED: Only dnalang-core organism DSL code cells can run. This template has no verified executable adapter."], isRunning: false } : c))
+      addAuditEntry("CELL_UNSUPPORTED", cellId)
+      return
+    }
     setKernelStatus("busy")
-    setCells(prev => prev.map(c => c.id === cellId ? { ...c, isRunning: true } : c))
-    addAuditEntry("CELL_EXECUTE", cellId)
-    const delay = 800 + Math.random() * 2000
-    setTimeout(() => {
-      const newCount = globalExecCount + 1
-      setGlobalExecCount(newCount)
-      setCells(prev => prev.map(c => c.id !== cellId ? c : { ...c, isRunning: false, executionCount: newCount, executionTime: Math.round(delay) }))
+    setCells(prev => prev.map(c => c.id === cellId ? { ...c, isRunning: true, output: ["Sending simulation request to governed OSIRIS backend..."] } : c))
+    addAuditEntry("SIMULATION_REQUEST", cellId)
+    const startedAt = performance.now()
+    let resultLines: string[] = []
+    let success = false
+    try {
+      const response = await fetch("/api/osiris/workbench/execute", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source: target.content }), cache: "no-store",
+      })
+      const data = await response.json() as { ok?: boolean; error?: string; result?: unknown }
+      if (!response.ok || !data.ok) throw new Error(data.error ?? `OSIRIS request failed (${response.status})`)
+      resultLines = ["OSIRIS backend response — simulation requested (inspect evidence and receipt below):", JSON.stringify(data.result, null, 2)]
+      success = true
+    } catch (error) {
+      resultLines = [`NOT EXECUTED: ${error instanceof Error ? error.message : "OSIRIS unavailable"}`]
+    } finally {
+      const count = ++executionCounter.current
+      setGlobalExecCount(count)
+      setCells(prev => prev.map(c => c.id !== cellId ? c : { ...c, output: resultLines, isRunning: false, executionCount: count, executionTime: Math.round(performance.now() - startedAt) }))
       setKernelStatus("idle")
-      addAuditEntry("CELL_COMPLETE", cellId)
-    }, delay)
-  }, [globalExecCount, addAuditEntry])
+      addAuditEntry(success ? "BACKEND_RESPONSE" : "BACKEND_UNAVAILABLE", cellId)
+    }
+  }, [cells, addAuditEntry])
 
-  const runAllCells = useCallback(() => {
-    let delayAccum = 0
-    cells.filter(c => c.type !== "markdown").forEach((c) => {
-      const d = 600 + Math.random() * 1500
-      delayAccum += d
-      setTimeout(() => runCell(c.id), delayAccum)
-    })
+  const runAllCells = useCallback(async () => {
+    for (const cell of cells.filter(c => c.type === "code")) await runCell(cell.id)
   }, [cells, runCell])
+
+  const exportNotebook = useCallback(() => {
+    const content = JSON.stringify({ format: "osiris-notebook-v1", savedAt: new Date().toISOString(), cells }, null, 2)
+    const url = URL.createObjectURL(new Blob([content], { type: "application/json" }))
+    const a = document.createElement("a")
+    a.href = url; a.download = "osiris-notebook.json"; a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    addAuditEntry("NOTEBOOK_EXPORTED", "all")
+  }, [cells, addAuditEntry])
+
+  const importNotebook = useCallback(async (file?: File) => {
+    if (!file) return
+    if (file.size > 1_000_000) { window.alert("Notebook exceeds the 1 MB import limit."); return }
+    try {
+      const data = JSON.parse(await file.text()) as { format?: string; cells?: NotebookCell[] }
+      const types: CellType[] = ["code", "markdown", "dna-sequence", "ccce-metrics", "pharma-screen", "genomic-query"]
+      if (data.format !== "osiris-notebook-v1" || !Array.isArray(data.cells) || data.cells.length > 200 ||
+        !data.cells.every(c => c && typeof c.id === "string" && typeof c.content === "string" && c.content.length <= 32_768 && types.includes(c.type))) {
+        throw new Error("Invalid OSIRIS notebook file")
+      }
+      setCells(data.cells.map(c => ({ ...c, output: null, executionCount: null, executionTime: undefined, isRunning: false, shared: false })))
+      setActiveCellId(data.cells[0]?.id ?? null)
+      addAuditEntry("NOTEBOOK_IMPORTED", "all")
+    } catch { window.alert("Import failed: expected a valid OSIRIS notebook JSON export.") }
+    finally { if (fileInputRef.current) fileInputRef.current.value = "" }
+  }, [addAuditEntry])
 
   const addCell = useCallback((type: CellType) => {
     const newCell: NotebookCell = {
@@ -1024,11 +1004,6 @@ export default function DNANotebookPage() {
     setCells(prev => prev.map(c => c.id === cellId ? { ...c, content, detectedLang: detectLanguage(content) } : c))
   }, [])
 
-  const shareCell = useCallback((cellId: string) => {
-    setCells(prev => prev.map(c => c.id === cellId ? { ...c, shared: true } : c))
-    addAuditEntry("CELL_SHARED", cellId)
-  }, [addAuditEntry])
-
   const filteredCells = useMemo(() => {
     if (!searchQuery.trim()) return cells
     const q = searchQuery.toLowerCase()
@@ -1056,6 +1031,7 @@ export default function DNANotebookPage() {
               <h1 className="text-sm font-bold text-foreground truncate">DNA Notebook</h1>
             </div>
             <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-primary/30 text-primary hidden sm:inline-flex">{cells.length} cells</Badge>
+            <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${backendConnected ? "text-secondary border-secondary/40" : "text-accent border-accent/40"}`} title={backendMessage}>{backendConnected ? "LOCAL OSIRIS" : "OFFLINE / PREVIEW"}</Badge>
             <div className="h-4 w-px bg-border/50 hidden md:block" aria-hidden="true" />
             <div className="flex items-center gap-1.5 hidden md:flex">
               <div className={`w-2 h-2 rounded-full ${kernelStatus === "idle" ? "bg-secondary" : kernelStatus === "busy" ? "bg-accent animate-pulse" : "bg-muted-foreground"}`} />
@@ -1067,7 +1043,7 @@ export default function DNANotebookPage() {
             <div className="h-4 w-px bg-border/50 hidden sm:block" />
             {savedAt && (
               <span className="text-[10px] text-muted-foreground items-center gap-1 hidden lg:flex">
-                <Save className="w-3 h-3" /> Saved {new Date(savedAt).toLocaleTimeString()}
+                <Save className="w-3 h-3" /> Saved locally {new Date(savedAt).toLocaleTimeString()}
               </span>
             )}
             <Button variant="ghost" size="icon" className="w-8 h-8 hidden sm:inline-flex" onClick={() => setSearchOpen(!searchOpen)} aria-label="Toggle search">
@@ -1076,6 +1052,9 @@ export default function DNANotebookPage() {
             <Button variant="ghost" size="sm" className="h-8 text-xs gap-1.5 hidden sm:inline-flex" onClick={runAllCells}>
               <Play className="w-3.5 h-3.5 text-secondary" /> <span className="hidden md:inline">Run All</span>
             </Button>
+            <input type="file" ref={fileInputRef} accept="application/json,.json" className="hidden" aria-label="Import OSIRIS notebook" onChange={event => { void importNotebook(event.target.files?.[0]) }} />
+            <Button variant="ghost" size="icon" className="w-8 h-8" title="Import notebook JSON" onClick={() => fileInputRef.current?.click()} aria-label="Import notebook"><FileCode2 className="w-4 h-4" /></Button>
+            <Button variant="ghost" size="icon" className="w-8 h-8" title="Export notebook JSON" onClick={exportNotebook} aria-label="Export notebook"><Download className="w-4 h-4" /></Button>
             <Button variant="ghost" size="icon" className="w-8 h-8 hidden md:inline-flex" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label="Toggle sidebar">
               {sidebarOpen ? <PanelRightClose className="w-4 h-4" /> : <PanelRightOpen className="w-4 h-4" />}
             </Button>
@@ -1089,11 +1068,9 @@ export default function DNANotebookPage() {
         {/* Global metrics strip */}
         <div className="flex items-center justify-between px-3 md:px-4 pb-2 overflow-x-auto scrollbar-none">
           <div className="flex items-center gap-3 md:gap-4 text-[10px] font-mono text-muted-foreground flex-shrink-0">
-            <span className="flex items-center gap-1"><Network className="w-3 h-3 text-primary" /> <span className="hidden sm:inline">Swarm:</span> {globalMetrics.activeCount}/{globalMetrics.totalNodes}</span>
-            <span className="flex items-center gap-1"><Gauge className="w-3 h-3 text-secondary" /> {"\u039B"}: {globalMetrics.avgCoherence.toFixed(4)}</span>
-            <span className="flex items-center gap-1 hidden sm:flex"><BarChart3 className="w-3 h-3 text-accent" /> Load: {globalMetrics.avgLoad.toFixed(0)}%</span>
-            <span className="flex items-center gap-1 hidden md:flex"><Lock className="w-3 h-3 text-chart-4" /> PQ-Kyber-1024</span>
-            <span className="flex items-center gap-1 hidden lg:flex"><Shield className="w-3 h-3 text-secondary" /> HIPAA</span>
+            <span className="flex items-center gap-1"><Network className="w-3 h-3 text-primary" /> <span className="hidden sm:inline">Verified swarm:</span> {globalMetrics.activeCount}/{globalMetrics.totalNodes}</span>
+            <span className="flex items-center gap-1"><Terminal className="w-3 h-3 text-secondary" /> {globalExecCount} local requests</span>
+            <span className="flex items-center gap-1 hidden md:flex"><Shield className="w-3 h-3 text-accent" /> Simulation-only request / no hardware writes</span>
           </div>
           {telemetryData.lambda.length > 3 && (
             <div className="items-center gap-3 hidden lg:flex flex-shrink-0">
@@ -1118,13 +1095,15 @@ export default function DNANotebookPage() {
         {/* Cell area */}
         <main className="flex-1 overflow-y-auto" role="main" aria-label="Notebook cells">
           <div className="max-w-4xl mx-auto px-3 md:px-4 py-4 md:py-6 space-y-3 pb-32">
+            <div className="p-3 rounded-lg border border-accent/30 bg-accent/5 text-xs text-muted-foreground" role="status">
+              <strong className="text-foreground">{backendConnected ? "OSIRIS backend detected" : "Local OSIRIS offline"}</strong> — {backendMessage}. Only <code>organism</code> DSL cells are executable through the configured adapter. Other cells are templates. Results and receipts come from the backend; this browser audit list is not a signed receipt.
+            </div>
             {filteredCells.map(cell => (
               <NotebookCellView
                 key={cell.id} cell={cell} isActive={activeCellId === cell.id}
                 onActivate={() => setActiveCellId(cell.id)} onRun={() => runCell(cell.id)}
                 onDelete={() => deleteCell(cell.id)} onToggleCollapse={() => toggleCollapse(cell.id)}
                 onUpdateContent={(content) => updateCellContent(cell.id, content)}
-                onShare={() => shareCell(cell.id)}
                 collaborators={collaborators}
               />
             ))}
@@ -1156,10 +1135,12 @@ export default function DNANotebookPage() {
         {sidebarOpen && (
           <aside className="w-80 flex-shrink-0 border-l border-border/50 bg-card/30 backdrop-blur-sm overflow-hidden flex-col hidden md:flex" aria-label="Notebook sidebar">
             <Tabs value={sidebarTab} onValueChange={setSidebarTab} className="flex flex-col h-full">
-              <TabsList className="mx-3 mt-3 bg-muted/30 h-8 flex-shrink-0">
+              <TabsList className="mx-3 mt-3 bg-muted/30 h-auto flex-shrink-0 flex flex-wrap gap-0.5">
                 <TabsTrigger value="chat" className="text-[10px] h-6 gap-1 flex-1">
-                  <MessageSquare className="w-3 h-3" /> Chat
+                  <MessageSquare className="w-3 h-3" /> Hosted
                 </TabsTrigger>
+                <TabsTrigger value="local-chat" className="text-[10px] h-6 gap-1 flex-1"><Bot className="w-3 h-3" /> AURA</TabsTrigger>
+                <TabsTrigger value="terminal" className="text-[10px] h-6 gap-1 flex-1"><Terminal className="w-3 h-3" /> TTY</TabsTrigger>
                 <TabsTrigger value="swarm" className="text-[10px] h-6 gap-1 flex-1">
                   <Network className="w-3 h-3" /> Swarm
                 </TabsTrigger>
@@ -1183,6 +1164,8 @@ export default function DNANotebookPage() {
               <TabsContent value="chat" className="mt-0 flex-1 flex flex-col overflow-hidden">
                 <AIChatPanel />
               </TabsContent>
+              <TabsContent value="local-chat" className="mt-0 flex-1 flex flex-col overflow-hidden"><OsirisLocalChat /></TabsContent>
+              <TabsContent value="terminal" className="mt-0 flex-1 flex flex-col overflow-hidden"><OsirisTerminal /></TabsContent>
 
               <ScrollArea className="flex-1 px-3 py-3">
                 <TabsContent value="swarm" className="mt-0 space-y-4">
@@ -1191,42 +1174,7 @@ export default function DNANotebookPage() {
                 </TabsContent>
                 <TabsContent value="hardware" className="mt-0">
                   <HardwarePanel jobs={hardwareJobs} />
-                  <div className="mt-4 p-2.5 rounded-md bg-muted/20 space-y-2">
-                    <h4 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">AeternaPorta v2.1 IGNITION</h4>
-                    <div className="grid grid-cols-2 gap-2">
-                      {[
-                        { label: "Backend", value: "ibm_fez" },
-                        { label: "Qubits", value: "120" },
-                        { label: "Shots", value: "100K" },
-                        { label: "Depth", value: "53" },
-                        { label: "\u039B\u03A6", value: "2.176e-8" },
-                        { label: "\u03B8_lock", value: "51.843\u00B0" },
-                        { label: "\u03A6 Thresh", value: "0.7734" },
-                        { label: "\u03C7_PC", value: "0.946" },
-                      ].map(m => (
-                        <div key={m.label} className="flex items-center justify-between">
-                          <span className="text-[10px] text-muted-foreground">{m.label}</span>
-                          <span className="text-[10px] font-mono text-foreground">{m.value}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="mt-3 p-2.5 rounded-md bg-muted/20 space-y-2">
-                    <h4 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Campaign Results</h4>
-                    <div className="space-y-1">
-                      {[
-                        { layers: 1, exp: -1.261, ccce: 1.411 },
-                        { layers: 2, exp: 2.656, ccce: 1.885 },
-                        { layers: 4, exp: -0.899, ccce: 1.110 },
-                      ].map(r => (
-                        <div key={r.layers} className="flex items-center justify-between text-[10px]">
-                          <span className="text-muted-foreground">{r.layers}L/16q</span>
-                          <span className="font-mono text-primary">E={r.exp.toFixed(3)}</span>
-                          <span className="font-mono text-accent">CCCE={r.ccce.toFixed(3)}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                  <p className="text-xs text-muted-foreground mt-3">No authenticated IBM hardware job feed is connected. Hardware submissions remain disabled.</p>
                 </TabsContent>
                 <TabsContent value="viz" className="mt-0">
                   <VisualizationPanel telemetryData={telemetryData} />
@@ -1271,14 +1219,16 @@ export default function DNANotebookPage() {
       <div className="fixed bottom-0 inset-x-0 bg-card/90 backdrop-blur-md border-t border-border/50 md:hidden z-30 safe-area-bottom">
         <div className="flex items-center justify-around px-2 py-1.5">
           {[
-            { id: "chat", icon: <MessageSquare className="w-4 h-4" />, label: "Chat" },
+            { id: "chat", icon: <MessageSquare className="w-4 h-4" />, label: "Hosted" },
+            { id: "local-chat", icon: <Bot className="w-4 h-4" />, label: "AURA" },
+            { id: "terminal", icon: <Terminal className="w-4 h-4" />, label: "TTY" },
             { id: "search", icon: <Search className="w-4 h-4" />, label: "Search" },
             { id: "run", icon: <Play className="w-4 h-4" />, label: "Run All" },
             { id: "swarm", icon: <Network className="w-4 h-4" />, label: "Swarm" },
             { id: "hardware", icon: <Cpu className="w-4 h-4" />, label: "HW" },
           ].map(item => (
             <button key={item.id}
-              className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-lg transition-colors min-h-[44px] justify-center ${
+              className={`flex flex-col items-center gap-0.5 px-1.5 py-1 rounded-lg transition-colors min-h-[44px] justify-center ${
                 mobilePanel === item.id ? "text-primary" : "text-muted-foreground"
               }`}
               onClick={() => {
@@ -1299,6 +1249,8 @@ export default function DNANotebookPage() {
       <MobileSheet open={mobilePanel === "chat"} onClose={() => setMobilePanel(null)} title="AURA Dev Assistant">
         <div className="h-[60vh]"><AIChatPanel /></div>
       </MobileSheet>
+      <MobileSheet open={mobilePanel === "local-chat"} onClose={() => setMobilePanel(null)} title="AURA Local"><div className="h-[60vh]"><OsirisLocalChat /></div></MobileSheet>
+      <MobileSheet open={mobilePanel === "terminal"} onClose={() => setMobilePanel(null)} title="OSIRIS Terminal"><div className="h-[60vh]"><OsirisTerminal /></div></MobileSheet>
 
       <MobileSheet open={mobilePanel === "swarm"} onClose={() => setMobilePanel(null)} title="Swarm Mesh">
         <div className="space-y-4">
@@ -1310,22 +1262,7 @@ export default function DNANotebookPage() {
 
       <MobileSheet open={mobilePanel === "hardware"} onClose={() => setMobilePanel(null)} title="Quantum Hardware">
         <HardwarePanel jobs={hardwareJobs} />
-        <div className="mt-4 p-2.5 rounded-md bg-muted/20 space-y-2">
-          <h4 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">AeternaPorta v2.1 IGNITION</h4>
-          <div className="grid grid-cols-2 gap-2">
-            {[
-              { label: "Backend", value: "ibm_fez" },
-              { label: "Qubits", value: "120" },
-              { label: "\u039B\u03A6", value: "2.176e-8" },
-              { label: "\u03B8_lock", value: "51.843\u00B0" },
-            ].map(m => (
-              <div key={m.label} className="flex items-center justify-between">
-                <span className="text-[10px] text-muted-foreground">{m.label}</span>
-                <span className="text-[10px] font-mono text-foreground">{m.value}</span>
-              </div>
-            ))}
-          </div>
-        </div>
+        <p className="text-xs text-muted-foreground mt-3">No authenticated job telemetry connected.</p>
       </MobileSheet>
     </div>
   )

@@ -1,0 +1,49 @@
+# OSIRIS Notebook / AURA / Terminal — local integration
+
+This branch upgrades `/dna-notebook` from an animated UI to an honest local-first workbench. It **does not deploy, push, submit quantum hardware jobs, or bypass Sprint 0 governance gates**.
+
+## Features
+
+1. **Notebook**: edit DNA::}{::lang organism DSL, run simulation requests, display the backend's JSON response and included receipt, retain cells in browser local storage, import/export the validated `osiris-notebook-v1` JSON format. Markdown and pharma/SQL/metrics templates are deliberately **not executable** until adapters and permission checks exist.
+2. **Hosted chat**: the original hosted AI SDK conversation remains available under `Hosted`, with an evidence-aware system prompt. Provider credentials and availability are not part of this patch.
+3. **AURA local chat**: calls a local-only backend chat endpoint and clearly distinguishes a model reply from policy approval.
+4. **OSIRIS TTY**: read-only `help`, `status`, `repos`, `governance`, `jobs`, `receipts`, `clear`. Arbitrary shell, GitHub writes, policy changes, hardware submission, and local subprocesses are **not implemented**.
+5. **Status**: a loopback-only health check, a visible connection badge, no fabricated collaborator/agent/job presence, and explicit offline errors.
+
+## Connect your existing WSL OSIRIS Sprint 1 backend
+
+1. From the Next.js checkout, copy `.env.local.example` to `.env.local`.
+2. Confirm your separate OSIRIS service is running locally (previous report: `http://127.0.0.1:8765/`). Read `~/osiris-assessment/SPRINT1_DEMO.md` and that backend's `docs/api/osiris-ide-api-v1.json` for the **exact route shapes, authentication header, and JSON payloads**.
+3. Set `OSIRIS_API_BASE_URL` and `OSIRIS_API_SESSION_TOKEN` locally; never expose the token as `NEXT_PUBLIC_*` or commit it. Configure `OSIRIS_SESSION_HEADER` as `X-Session-Token` or `Authorization`, to match the real server.
+4. Map each `OSIRIS_*_PATH` to a real approved path in the backend's contract. The default health path is `/health`; all other endpoints are intentionally unconfigured. If the actual backend uses other request/response schemas, update the adapters in `app/api/osiris/workbench/*/route.ts` to match them. **A healthy response is not proof that a compile/run route is wired.**
+5. Run `pnpm install --frozen-lockfile` and `pnpm dev`, then browse `http://127.0.0.1:3000/dna-notebook`. Nothing in this patch changes the existing service on port 8765.
+
+The bridge is intended for a Next.js server running on the same host/network namespace as OSIRIS. A public Vercel deployment explicitly refuses the local bridge. Browser requests go only to the same-origin Next API; the server injects the backend session header. Never point the bridge to a public URL or non-loopback host.
+
+## Backend contract expectations
+
+- `status`, `repos`, `governance`, `jobs`, `receipts`: GET with JSON responses. No side effects.
+- `execute`: POST `{ "source": "organism ...", "mode": "simulation", "language": "dna-lang" }`. Backend must independently compile, check policy, run only the authorized simulator, verify the result, and issue its own receipt. The UI does not attest, sign, or fabricate any run receipt.
+- `chat`: POST `{ "message": "..." }` with JSON reply. The frontend accepts string or structured responses.
+- All endpoints must enforce the backend's authentication and deny unauthorised requests. The bridge passes a token; it is not itself a replacement for OSIRIS governance.
+
+These are **proposed adapter payloads**, not a claim that the current local API already has these shapes. Align with the actual versioned Sprint 1 specification before declaring end-to-end success.
+
+## Security/accuracy checklist
+
+- [x] Localhost-only target and public-deployment fail-closed guard
+- [x] Backend token remains server-side; no arbitrary shell command execution
+- [x] Notebook source length limit and syntax family restriction
+- [x] Model replies distinct from simulator receipts and governance decisions
+- [x] No fake 0.99999 fidelity, HIPAA, quantum hardware, swarms or connected data sources
+- [x] Import refuses unsupported format, oversized files and unrecognized cell types
+- [ ] Confirm backend API path/payload contract against the real WSL source
+- [ ] Validate live execution + receipt under an actual signed Sprint 1 session
+- [ ] Verify all Sprint 0 security gates before any GitHub **writes**
+- [ ] Remediate the known independent Node Beta permit-signing flaw before trusting broader operations
+
+## Operational boundary
+
+The browser's `Audit` panel is a local UX event log, **not** the backend's cryptographic audit chain. Import/export and browser local storage are not encrypted; never paste credentials or regulated patient data into a notebook. Keep real scientific provenance in the governed OSIRIS backend.
+
+For related repositories and the reasons the legacy hardware gateway is currently excluded, see [ECOSYSTEM_INTEGRATION.md](./ECOSYSTEM_INTEGRATION.md).
