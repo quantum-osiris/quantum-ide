@@ -2,7 +2,7 @@
 """Osiris Planner → Executor module
 
 Provides:
-- Plan schema validation (uses jsonschema if available, otherwise a minimal check)
+- Plan schema validation (uses jsonschema if available, otherwise the same schema with the standard library)
 - CRSM axis projector (pure, side-effect free)
 - Executor gates enforcement and dry-run execution
 - REPL integration (dry-run by default)
@@ -50,29 +50,96 @@ def load_plan_schema() -> Dict[str, Any] | None:
         return None
 
 
-def validate_plan_schema(plan: Dict[str, Any]) -> List[str]:
-    """Validate plan against JSON Schema if possible, otherwise do basic checks.
+_SCHEMA_ANNOTATIONS = ("$schema", "title", "description", "format")
 
-    Returns list of errors (empty if ok).
+
+def _json_type(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, (int, float)):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, list):
+        return "array"
+    if isinstance(value, dict):
+        return "object"
+    return type(value).__name__
+
+
+def _validate_subset(value: Any, schema: Dict[str, Any], path: tuple = ()) -> List[str]:
+    """Apply the JSON Schema keywords plan_schema_v1.json uses, with the standard library only.
+
+    Supported: type, required, properties, const, enum, items, minItems, minimum, maximum.
+    `format` is an annotation, as it is for jsonschema without a format checker. Any other
+    keyword is reported as an error, so a schema change cannot be silently ignored.
     """
     errors: List[str] = []
+    where = ".".join(map(str, path))
+    actual = _json_type(value)
+    for keyword, rule in schema.items():
+        if keyword in _SCHEMA_ANNOTATIONS:
+            continue
+        if keyword == "type":
+            if not isinstance(rule, str):
+                errors.append(f"unsupported schema keyword 'type' with a list of types ({where})")
+            elif not (rule == actual or (rule == "integer" and actual == "number" and float(value).is_integer())):
+                errors.append(f"{value!r} is not of type {rule!r} ({where})")
+        elif keyword == "const":
+            if value != rule or _json_type(rule) != actual:
+                errors.append(f"{rule!r} was expected ({where})")
+        elif keyword == "enum":
+            if not any(value == option and _json_type(option) == actual for option in rule):
+                errors.append(f"{value!r} is not one of {rule!r} ({where})")
+        elif keyword == "required":
+            if actual == "object":
+                for key in rule:
+                    if key not in value:
+                        errors.append(f"{key!r} is a required property ({where})")
+        elif keyword == "properties":
+            if actual == "object":
+                for key, sub in rule.items():
+                    if key in value:
+                        errors.extend(_validate_subset(value[key], sub, path + (key,)))
+        elif keyword == "items":
+            if actual == "array":
+                for index, item in enumerate(value):
+                    errors.extend(_validate_subset(item, rule, path + (index,)))
+        elif keyword == "minItems":
+            if actual == "array" and len(value) < rule:
+                errors.append(f"{value!r} has fewer than {rule} item(s) ({where})")
+        elif keyword == "minimum":
+            if actual == "number" and value < rule:
+                errors.append(f"{value!r} is less than the minimum of {rule} ({where})")
+        elif keyword == "maximum":
+            if actual == "number" and value > rule:
+                errors.append(f"{value!r} is greater than the maximum of {rule} ({where})")
+        else:
+            errors.append(f"unsupported schema keyword {keyword!r} ({where})")
+    return errors
+
+
+def validate_plan_schema(plan: Dict[str, Any]) -> List[str]:
+    """Validate plan against plan_schema_v1.json. Returns list of errors (empty if ok).
+
+    Uses jsonschema when it is installed; without it the same schema is applied by
+    _validate_subset(). A schema that cannot be loaded, or a validator that fails to run, is
+    an error: a plan is never accepted unchecked.
+    """
     schema = load_plan_schema()
+    if not isinstance(schema, dict):
+        return [f"plan schema unavailable: {SCHEMA_PATH}"]
     try:
         import jsonschema  # type: ignore
-
+    except ImportError:
+        return _validate_subset(plan, schema)
+    try:
         validator = jsonschema.Draft7Validator(schema)
-        for e in validator.iter_errors(plan):
-            errors.append(f"{e.message} ({'.'.join(map(str,e.path))})")
-        return errors
-    except Exception:
-        # Fallback minimal validation
-        required = ["plan_version", "meta", "authority", "steps", "validation"]
-        for k in required:
-            if k not in plan:
-                errors.append(f"missing required key: {k}")
-        if "steps" in plan and (not isinstance(plan["steps"], list) or len(plan["steps"]) == 0):
-            errors.append("steps must be a non-empty array")
-        return errors
+        return [f"{e.message} ({'.'.join(map(str, e.path))})" for e in validator.iter_errors(plan)]
+    except Exception as exc:
+        return [f"plan schema validation could not run: {exc}"]
 
 
 def crsm_projector(plan: Dict[str, Any], workspace_snapshot: Dict[str, int] | None = None) -> Dict[str, Any]:
