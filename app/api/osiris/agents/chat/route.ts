@@ -1,5 +1,5 @@
 import { clientError, readClientJSON, requestWorkbench, verifyLocalRequest, WorkbenchError } from "@/lib/osiris/workbench"
-import { AGENTS, buildRequest, chooseProvider, DEFAULT_MODELS, parseTurns, REPLY_LABEL, replyText, systemPrompt, type AgentName, type Provider } from "@/lib/osiris/agents"
+import { AGENTS, buildRequest, chooseProvider, DEFAULT_MODELS, parseTurns, REPLY_LABEL, replyText, systemPrompt, type AgentName, type Provider, type Turn } from "@/lib/osiris/agents"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -38,6 +38,25 @@ async function claimLines(): Promise<string[]> {
   } catch { return [] }
 }
 
+async function askProvider(provider: Provider, model: string, system: string, turns: Turn[]): Promise<string> {
+  const request = buildRequest(provider, process.env[KEYS[provider]] as string, model, system, turns)
+  let response: Response
+  try {
+    response = await fetch(request.url, { method: "POST", headers: request.headers, body: request.body, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(60_000) })
+  } catch {
+    throw new WorkbenchError(`Could not reach ${provider}.`, 502)
+  }
+  const answer: unknown = await response.json().catch(() => null)
+  if (!response.ok) {
+    const detail = answer as { error?: { message?: unknown }; message?: unknown } | null
+    const message = typeof detail?.error?.message === "string" ? detail.error.message : typeof detail?.message === "string" ? detail.message : ""
+    throw new WorkbenchError(`${provider} refused the request (${response.status}). ${message}`.trim().slice(0, 400), 502)
+  }
+  const text = replyText(provider, answer)
+  if (!text) throw new WorkbenchError(`${provider} returned no text.`, 502)
+  return text
+}
+
 export async function POST(req: Request) {
   try {
     const body = await readClientJSON(req)
@@ -51,23 +70,23 @@ export async function POST(req: Request) {
     if (!provider) throw new WorkbenchError("No model provider is configured. Set GEMINI_API_KEY or MISTRAL_API_KEY in .env.local on this machine.", 503)
 
     const claims = await claimLines()
-    const model = process.env[MODELS[provider]] || DEFAULT_MODELS[provider]
-    const request = buildRequest(provider, process.env[KEYS[provider]] as string, model, systemPrompt(agent, { claims, project }), turns)
+    const system = systemPrompt(agent, { claims, project })
 
-    let response: Response
-    try {
-      response = await fetch(request.url, { method: "POST", headers: request.headers, body: request.body, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(60_000) })
-    } catch {
-      throw new WorkbenchError(`Could not reach ${provider}.`, 502)
+    // The role's own provider first; if it fails (rate limit, outage) the other one, and the reply says so.
+    const order = [provider, ...available().filter((p) => p !== provider)]
+    let failure: WorkbenchError | null = null
+    for (const current of order) {
+      try {
+        const model = process.env[MODELS[current]] || DEFAULT_MODELS[current]
+        const text = await askProvider(current, model, system, turns)
+        return Response.json({
+          ok: true, agent, provider: current, model, label: REPLY_LABEL, claimsInContext: claims.length, reply: text,
+          fallbackFrom: current === provider ? null : provider, fallbackReason: current === provider ? null : failure?.message ?? null,
+        }, { headers: NO_STORE })
+      } catch (error) {
+        failure = error instanceof WorkbenchError ? error : new WorkbenchError(`${current} failed.`, 502)
+      }
     }
-    const answer: unknown = await response.json().catch(() => null)
-    if (!response.ok) {
-      const detail = (answer as { error?: { message?: unknown }; message?: unknown } | null)
-      const message = typeof detail?.error?.message === "string" ? detail.error.message : typeof detail?.message === "string" ? detail.message : ""
-      throw new WorkbenchError(`${provider} refused the request (${response.status}). ${message}`.trim().slice(0, 400), 502)
-    }
-    const text = replyText(provider, answer)
-    if (!text) throw new WorkbenchError(`${provider} returned no text.`, 502)
-    return Response.json({ ok: true, agent, provider, model, label: REPLY_LABEL, claimsInContext: claims.length, reply: text }, { headers: NO_STORE })
+    throw failure ?? new WorkbenchError("No provider answered.", 502)
   } catch (error) { return clientError(error) }
 }

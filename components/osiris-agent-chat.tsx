@@ -49,11 +49,11 @@ export function OsirisAgentChat({ project, className = "" }: { project: string |
     const turns = [...history.slice(-18).map((l) => ({ role: l.role, text: l.role === "assistant" ? `[${NAMES[l.agent].name}] ${l.text}` : l.text })), { role: "user" as const, text }]
     try {
       const response = await fetch(ROUTE, { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", body: JSON.stringify({ agent: target, turns, project }) })
-      const body = (await response.json().catch(() => null)) as { ok?: boolean; reply?: string; provider?: string; model?: string; error?: string } | null
+      const body = (await response.json().catch(() => null)) as { ok?: boolean; reply?: string; provider?: string; model?: string; error?: string; fallbackFrom?: string | null } | null
       if (!response.ok || body?.ok !== true || typeof body.reply !== "string") {
         setError(body?.error ?? "The agent route did not answer.")
       } else {
-        setLines((current) => [...current, { id: nextId.current++, role: "assistant", agent: target, text: body.reply as string, via: `${body.provider} · ${body.model}` }])
+        setLines((current) => [...current, { id: nextId.current++, role: "assistant", agent: target, text: body.reply as string, via: `${body.provider} · ${body.model}${body.fallbackFrom ? ` (${body.fallbackFrom} unavailable)` : ""}` }])
       }
     } catch {
       setError("Cannot reach the local Next.js server.")
