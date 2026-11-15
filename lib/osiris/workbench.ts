@@ -5,7 +5,7 @@
 import "server-only"
 import { checkLocalOrigin } from "./local-origin"
 
-export type WorkbenchOperation = "status" | "execute" | "chat" | "repos" | "governance" | "jobs" | "receipts" | "claims" | "examples"
+export type WorkbenchOperation = "status" | "execute" | "chat" | "repos" | "governance" | "jobs" | "receipts" | "claims" | "examples" | "agentTask" | "agentTasks"
 
 const ENV_PATHS: Record<WorkbenchOperation, string> = {
   status: "OSIRIS_STATUS_PATH",
@@ -17,6 +17,8 @@ const ENV_PATHS: Record<WorkbenchOperation, string> = {
   receipts: "OSIRIS_RECEIPTS_PATH",
   claims: "OSIRIS_CLAIMS_PATH",
   examples: "OSIRIS_EXAMPLES_PATH",
+  agentTask: "OSIRIS_AGENT_TASK_PATH",
+  agentTasks: "OSIRIS_AGENT_TASKS_PATH",
 }
 
 /** Routes of OSIRIS IDE API v1 (contract: osiris-cli docs/api/osiris-ide-api-v1.json). The contract
@@ -30,6 +32,9 @@ const DEFAULT_PATHS: Partial<Record<WorkbenchOperation, string>> = {
   receipts: "/api/v1/governance/receipts",
   claims: "/api/v1/research/claims",
   examples: "/api/v1/examples",
+  // IDE API 1.1.0: OSIRIS runs AURA, AIDEN and IRIS on one objective.
+  agentTask: "/api/v1/agents/task",
+  agentTasks: "/api/v1/agents/tasks",
 }
 const SESSION_HEADERS = ["X-OSIRIS-Token", "X-Session-Token", "Authorization"]
 export const SUPPORTED_API_MAJOR = "1"
@@ -81,7 +86,8 @@ export async function requestWorkbench(operation: WorkbenchOperation, body?: Rec
       body: body ? JSON.stringify(body) : undefined,
       cache: "no-store",
       redirect: "manual",
-      signal: AbortSignal.timeout(15_000),
+      // An agent task is three model calls in sequence; everything else answers at once.
+      signal: AbortSignal.timeout(operation === "agentTask" ? 240_000 : 15_000),
     })
   } catch {
     throw new WorkbenchError("Unable to reach the local OSIRIS server. Check its health and the configured endpoint.")

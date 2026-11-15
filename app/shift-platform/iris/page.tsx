@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { DECISION_TEXT, ROLE_PURPOSE, runAgentTask } from "@/lib/osiris/agent-task"
 import {
   ArrowLeft,
   Bot,
@@ -27,6 +28,7 @@ interface WorkflowStep {
   id: string
   name: string
   agent: string
+  role: "OSIRIS" | "AURA" | "AIDEN" | "IRIS"
   status: "pending" | "active" | "complete"
   output?: string
   duration?: number
@@ -48,91 +50,57 @@ export default function IRISEnginePage() {
       id: "1",
       role: "iris",
       content:
-        "IRIS Engine initialized. I am ready to orchestrate your agentic workflows. Describe your task and I will coordinate the appropriate agents.",
+        "State an objective. OSIRIS runs it through AURA (proposes), AIDEN (reviews) and IRIS (briefs you), checks every output and records the decision. Nothing is executed.",
       timestamp: new Date(),
     },
   ])
 
   const [workflowSteps, setWorkflowSteps] = useState<WorkflowStep[]>([
-    { id: "1", name: "Assessment", agent: "Brain Agent", status: "pending" },
-    { id: "2", name: "Synthesis", agent: "Synthesis Agent", status: "pending" },
-    { id: "3", name: "Collaboration", agent: "Multi-Agent", status: "pending" },
-    { id: "4", name: "Reassessment", agent: "Review Agent", status: "pending" },
-    { id: "5", name: "Resynthesis", agent: "Output Agent", status: "pending" },
+    { id: "1", name: "Proposal", agent: "AURA proposes", role: "AURA", status: "pending" },
+    { id: "2", name: "Review", agent: "AIDEN reviews", role: "AIDEN", status: "pending" },
+    { id: "3", name: "Brief", agent: "IRIS briefs the operator", role: "IRIS", status: "pending" },
+    { id: "4", name: "Firewall and decision", agent: "OSIRIS checks every output and decides", role: "OSIRIS", status: "pending" },
+    { id: "5", name: "Receipt", agent: "OSIRIS records the task", role: "OSIRIS", status: "pending" },
   ])
 
   const [agentPool] = useState([
-    { name: "Code Agent", icon: Code2, specialty: "Code generation & review", available: true },
-    { name: "Research Agent", icon: FlaskConical, specialty: "Information gathering", available: true },
-    { name: "Data Analyst", icon: BarChart3, specialty: "Data processing", available: true },
-    { name: "Document Agent", icon: FileText, specialty: "Document analysis", available: true },
+    { name: "OSIRIS", icon: BarChart3, specialty: "Orchestrates, checks every output, decides, records", available: true },
+    { name: "AURA", icon: FlaskConical, specialty: "Proposes (model role, no authority)", available: true },
+    { name: "AIDEN", icon: Code2, specialty: "Reviews (model role, no authority)", available: true },
+    { name: "IRIS", icon: FileText, specialty: "Briefs the operator (model role, no authority)", available: true },
   ])
 
   const handleSubmit = async () => {
     if (!input.trim() || isProcessing) return
+    const objective = input.trim()
+    const say = (message: Omit<Message, "id" | "timestamp">) =>
+      setMessages((prev) => [...prev, { ...message, id: `${Date.now()}-${prev.length}`, timestamp: new Date() }])
 
-    const userMessage: Message = {
-      id: Date.now().toString(),
-      role: "user",
-      content: input,
-      timestamp: new Date(),
-    }
-
-    setMessages((prev) => [...prev, userMessage])
+    say({ role: "user", content: objective })
     setInput("")
     setIsProcessing(true)
+    setWorkflowSteps((prev) => prev.map((step, idx) => ({ ...step, status: idx === 0 ? "active" : "pending", duration: undefined })))
 
-    // Simulate workflow execution
-    for (let i = 0; i < workflowSteps.length; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 1000))
-
-      setWorkflowSteps((prev) =>
-        prev.map((step, idx) => ({
-          ...step,
-          status: idx < i ? "complete" : idx === i ? "active" : "pending",
-          duration: idx <= i ? Math.floor(Math.random() * 500) + 200 : undefined,
-        })),
-      )
-
-      if (i === 0) {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `${Date.now()}-assess`,
-            role: "agent",
-            agent: "Brain Agent",
-            content: `Analyzing task: "${userMessage.content}". Identified as a multi-step workflow requiring code generation and analysis.`,
-            timestamp: new Date(),
-          },
-        ])
-      } else if (i === 2) {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `${Date.now()}-collab`,
-            role: "agent",
-            agent: "Code Agent",
-            content: "Generating solution components. Applying AIDEN refinement patterns for optimal output.",
-            timestamp: new Date(),
-          },
-        ])
-      }
+    // The task runs in the local OSIRIS service: AURA proposes, AIDEN reviews, IRIS writes the brief
+    // and OSIRIS decides. This page shows what comes back and runs nothing itself.
+    const reply = await runAgentTask(objective, null)
+    if (!reply.ok) {
+      setWorkflowSteps((prev) => prev.map((step) => ({ ...step, status: "pending" })))
+      say({ role: "iris", content: `Not run. ${reply.error}` })
+      setIsProcessing(false)
+      return
     }
-
-    // Final output
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    setWorkflowSteps((prev) => prev.map((step) => ({ ...step, status: "complete" })))
-
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `${Date.now()}-final`,
-        role: "iris",
-        content: `Workflow complete. All agents have contributed to the solution. The AURA-AIDEN duality ensured architectural coherence (AURA) and refined execution (AIDEN). Ready for next task.`,
-        timestamp: new Date(),
-      },
-    ])
-
+    const task = reply.task
+    const done = new Set<string>(task.agents.map((a) => a.role))
+    setWorkflowSteps((prev) => prev.map((step) => ({ ...step, status: step.role === "OSIRIS" || done.has(step.role) ? "complete" : "pending" })))
+    for (const output of task.agents.filter((a) => a.role !== "IRIS")) {
+      say({ role: "agent", agent: `${output.role} · ${ROLE_PURPOSE[output.role]} · firewall ${output.firewall} · model output, not evidence`, content: output.text })
+    }
+    const brief = task.agents.find((a) => a.role === "IRIS")
+    say({
+      role: "iris",
+      content: `${brief ? `${brief.text}\n\n` : ""}OSIRIS decision: ${task.decision.replace(/_/g, " ")}. ${DECISION_TEXT[task.decision]}\nReason: ${task.reason}\nReceipt: ${task.receipt.kind} ${task.receipt.hash.slice(0, 16)}... (${task.receipt.chainValid ? "chain valid" : "CHAIN NOT VALID"})`,
+    })
     setIsProcessing(false)
   }
 
@@ -163,8 +131,8 @@ export default function IRISEnginePage() {
             </div>
             <div className="flex items-center gap-2">
               <Badge variant="outline" className="border-primary/50">
-                <Activity className="h-3 w-3 mr-1 animate-pulse" />
-                Online
+                <Activity className="h-3 w-3 mr-1" />
+                Runs through OSIRIS
               </Badge>
               <Button variant="outline" size="sm" onClick={resetWorkflow}>
                 <RotateCcw className="h-4 w-4 mr-2" />
@@ -204,7 +172,7 @@ export default function IRISEnginePage() {
                         {message.agent && (
                           <div className="text-xs text-secondary font-medium mb-1">{message.agent}</div>
                         )}
-                        <p className="text-sm">{message.content}</p>
+                        <p className="text-sm whitespace-pre-wrap break-words">{message.content}</p>
                         <div className="text-[10px] text-muted-foreground mt-1">
                           {message.timestamp.toLocaleTimeString()}
                         </div>
@@ -276,7 +244,7 @@ export default function IRISEnginePage() {
               <CardHeader className="pb-3">
                 <CardTitle className="text-sm flex items-center gap-2">
                   <Users className="h-4 w-4 text-primary" />
-                  Agent Pool
+                  Roles
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-2">
@@ -292,9 +260,6 @@ export default function IRISEnginePage() {
                       <div className="text-sm font-medium">{agent.name}</div>
                       <div className="text-xs text-muted-foreground truncate">{agent.specialty}</div>
                     </div>
-                    <div
-                      className={`w-2 h-2 rounded-full ${agent.available ? "bg-secondary animate-pulse" : "bg-muted-foreground"}`}
-                    />
                   </div>
                 ))}
               </CardContent>

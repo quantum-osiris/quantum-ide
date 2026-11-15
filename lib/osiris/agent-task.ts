@@ -1,0 +1,100 @@
+/**
+ * Display model for a task that OSIRIS ran through AURA, AIDEN and IRIS
+ * (IDE API `POST /api/v1/agents/task`, schema "osiris-agent-task/v1").
+ *
+ * The browser decides nothing: the roles' text, the firewall results, the decision and the
+ * receipt all come from the service. An answer in another shape, or one that claims authority
+ * or execution, is not shown.
+ *
+ * No imports and only erasable TypeScript, so `node --test` can load it.
+ */
+export const AGENT_TASK_ROUTE = "/api/osiris/agents/task"
+
+export const ROLES = ["AURA", "AIDEN", "IRIS"] as const
+export type Role = (typeof ROLES)[number]
+
+export const ROLE_PURPOSE: Record<Role, string> = { AURA: "proposes", AIDEN: "reviews", IRIS: "briefs the operator" }
+
+export const DECISIONS = ["PENDING_HUMAN_APPROVAL", "REVISION_REQUESTED", "HELD_BY_REVIEW", "QUARANTINED", "REJECTED", "FAILED"] as const
+export type Decision = (typeof DECISIONS)[number]
+
+export const DECISION_TEXT: Record<Decision, string> = {
+  PENDING_HUMAN_APPROVAL: "Waiting for your approval. Nothing was executed.",
+  REVISION_REQUESTED: "AIDEN asked for a revision. Nothing was executed.",
+  HELD_BY_REVIEW: "AIDEN said stop. Nothing was executed.",
+  QUARANTINED: "OSIRIS quarantined the output: it asserts something no evidence supports.",
+  REJECTED: "OSIRIS rejected the output: it restates a refuted claim or a result the evidence contradicts.",
+  FAILED: "The task did not complete.",
+}
+
+export interface Finding { kind: string; verdict: string; reason: string; sentence: string }
+export interface AgentOutput { role: Role; text: string; provider: string; firewall: "ACCEPT" | "QUARANTINE" | "REJECT"; findings: Finding[] }
+export interface TaskEvent { seq: number; actor: "OSIRIS" | Role; event: string; detail: string }
+export interface AgentTask {
+  taskId: string
+  objective: string
+  decision: Decision
+  reason: string
+  aidenVerdict: "PROCEED" | "REVISE" | "STOP" | null
+  agents: AgentOutput[]
+  events: TaskEvent[]
+  receipt: { kind: string; hash: string; chainValid: boolean }
+}
+
+const isText = (v: unknown): v is string => typeof v === "string"
+
+/** The task in a service answer, or null for any other shape. */
+export function parseAgentTask(result: unknown): AgentTask | null {
+  const r = result as Record<string, unknown> | null
+  if (!r || typeof r !== "object" || r.schema !== "osiris-agent-task/v1" || r.evidence_class !== "MODEL_OUTPUT") return null
+  const authority = r.authority as { execution?: unknown; executed?: unknown } | null
+  if (!authority || authority.execution !== "NONE" || authority.executed !== false) return null
+  if (!isText(r.task_id) || !isText(r.objective) || !isText(r.reason) || !DECISIONS.includes(r.decision as Decision)) return null
+  const verdict = r.aiden_verdict ?? null
+  if (verdict !== null && verdict !== "PROCEED" && verdict !== "REVISE" && verdict !== "STOP") return null
+  if (!Array.isArray(r.agents) || !Array.isArray(r.events)) return null
+
+  const agents: AgentOutput[] = []
+  for (const item of r.agents) {
+    const a = item as Record<string, unknown> | null
+    if (!a || !ROLES.includes(a.role as Role) || !isText(a.text) || !isText(a.provider) || !Array.isArray(a.findings)) return null
+    if (a.firewall !== "ACCEPT" && a.firewall !== "QUARANTINE" && a.firewall !== "REJECT") return null
+    const findings: Finding[] = []
+    for (const f of a.findings) {
+      const finding = f as Record<string, unknown> | null
+      if (!finding || !isText(finding.kind) || !isText(finding.verdict) || !isText(finding.reason) || !isText(finding.sentence)) return null
+      findings.push({ kind: finding.kind, verdict: finding.verdict, reason: finding.reason, sentence: finding.sentence })
+    }
+    agents.push({ role: a.role as Role, text: a.text, provider: a.provider, firewall: a.firewall, findings })
+  }
+  const events: TaskEvent[] = []
+  for (const item of r.events) {
+    const e = item as Record<string, unknown> | null
+    if (!e || typeof e.seq !== "number" || !isText(e.event) || !isText(e.detail)) return null
+    if (e.actor !== "OSIRIS" && !ROLES.includes(e.actor as Role)) return null
+    events.push({ seq: e.seq, actor: e.actor as TaskEvent["actor"], event: e.event, detail: e.detail })
+  }
+  const receipt = r.receipt as { kind?: unknown; hash?: unknown; chain_valid?: unknown } | null
+  if (!receipt || !isText(receipt.kind) || !isText(receipt.hash) || !/^[0-9a-f]{64}$/.test(receipt.hash) || typeof receipt.chain_valid !== "boolean") return null
+
+  return {
+    taskId: r.task_id, objective: r.objective, decision: r.decision as Decision, reason: r.reason,
+    aidenVerdict: verdict as AgentTask["aidenVerdict"], agents, events,
+    receipt: { kind: receipt.kind, hash: receipt.hash, chainValid: receipt.chain_valid },
+  }
+}
+
+export type TaskReply = { ok: true; task: AgentTask } | { ok: false; error: string }
+type FetchLike = (url: string, init?: Record<string, unknown>) => Promise<{ ok: boolean; json: () => Promise<unknown> }>
+
+/** Sends an objective to OSIRIS. Never throws. */
+export async function runAgentTask(objective: string, context: string | null, fetchImpl: FetchLike = fetch as unknown as FetchLike): Promise<TaskReply> {
+  let response: { ok: boolean; json: () => Promise<unknown> }
+  try {
+    response = await fetchImpl(AGENT_TASK_ROUTE, { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", body: JSON.stringify({ objective, context: context ?? "" }) })
+  } catch { return { ok: false, error: "Cannot reach the local Next.js server." } }
+  const body = (await response.json().catch(() => null)) as { ok?: unknown; result?: unknown; error?: unknown } | null
+  if (!response.ok || body?.ok !== true) return { ok: false, error: isText(body?.error) && body.error ? body.error : "OSIRIS did not run the task." }
+  const task = parseAgentTask(body.result)
+  return task ? { ok: true, task } : { ok: false, error: "OSIRIS answered in an unexpected shape; nothing is shown." }
+}

@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { OsirisServiceState } from "@/components/osiris-service-state"
-import { OsirisAgentChat } from "@/components/osiris-agent-chat"
+import { OsirisAgentTask } from "@/components/osiris-agent-task"
 import {
   GOVERNANCE_STATES, RESEARCH_KINDS, TASK_COLUMNS, summarise,
   type GovernanceState, type MissionState, type Project, type ResearchKind, type TaskColumn,
@@ -351,7 +351,7 @@ export default function MissionControlPage() {
           {/* Governance and agents */}
           <aside className="space-y-4">
             <OsirisServiceState className="bg-card/50" />
-            <OsirisAgentChat project={project ? describe(project) : null} />
+            <OsirisAgentTask context={project ? describe(project) : null} />
           </aside>
         </div>
       </div>

@@ -257,7 +257,7 @@ export default function Page() {
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center gap-3">
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold">Mission Control</p>
-            <p className="text-xs text-muted-foreground">Create a project, track tasks and milestones, record research with its evidence status, and work with AURA and AIDEN.</p>
+            <p className="text-xs text-muted-foreground">Create a project, track tasks and milestones, record research with its evidence status, and hand objectives to OSIRIS, which runs AURA, AIDEN and IRIS.</p>
           </div>
           <Link href="/mission-control">
             <Button size="sm">Open Mission Control <ChevronRight className="h-4 w-4 ml-1" /></Button>
