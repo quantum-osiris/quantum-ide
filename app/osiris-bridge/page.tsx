@@ -29,6 +29,8 @@ import {
   AlertTriangle,
 } from "lucide-react"
 import Link from "next/link"
+import { OsirisServiceState } from "@/components/osiris-service-state"
+import { planEvents, requestPlan, type PlanView } from "@/lib/osiris/plan-view"
 
 // Constants from DNA-Lang spec
 const LAMBDA_PHI_INVARIANT = 2.176435e-8
@@ -51,6 +53,8 @@ interface IntentSeed {
   timestamp: Date
   processed: boolean
   directive?: string
+  /** The planner's answer for this intent: a Plan Artifact v1 proposal, or why none was returned. */
+  plan?: PlanView
 }
 
 interface WitnessEntry {
@@ -147,8 +151,10 @@ bridge.sync_manifold();`)
       setIntentSeeds((prev) => [seed, ...prev])
       addWitnessEntry(`INTENT_SEED_INGESTED: ${hemisphere.toUpperCase()}`)
 
-      // Simulate NLP processing
-      await new Promise((resolve) => setTimeout(resolve, 1500))
+      // Ask the OSIRIS planner (POST /api/osiris/plan) for a Plan Artifact v1.
+      // The plan is a proposal: the route never authorizes it and nothing is executed.
+      const plan = await requestPlan(text)
+      for (const event of planEvents(plan)) addWitnessEntry(event)
 
       // Generate directive based on input
       let directive = ""
@@ -166,7 +172,7 @@ bridge.sync_manifold();`)
       }
 
       // Update seed with directive
-      setIntentSeeds((prev) => prev.map((s) => (s.id === seed.id ? { ...s, processed: true, directive } : s)))
+      setIntentSeeds((prev) => prev.map((s) => (s.id === seed.id ? { ...s, processed: true, directive, plan } : s)))
 
       // Update live script
       setLiveScript(`// Osiris Directive: PALS_${hemisphere.toUpperCase()}_SHIFT
@@ -177,7 +183,8 @@ bridge.sync_manifold();`)
 
       // Increment generation
       setGeneration((prev) => prev + 1)
-      addWitnessEntry(`DIRECTIVE_EXECUTED: ${hemisphere.toUpperCase()}_SHIFT`)
+      // The directive above changes this page's own settings. It is not an execution.
+      addWitnessEntry(`PALS_DIRECTIVE_APPLIED: ${hemisphere.toUpperCase()}_SHIFT (interface state only)`)
 
       setIsProcessing(false)
     },
@@ -539,6 +546,43 @@ bridge.sync_manifold();`)
                             <pre className="text-[10px] font-mono text-secondary">{seed.directive}</pre>
                           </div>
                         )}
+                        {seed.processed && seed.plan && (
+                          <div
+                            className="mt-2 p-2 bg-card rounded border border-border"
+                            data-osiris-plan={seed.plan.ok ? "proposed" : "unavailable"}
+                          >
+                            {seed.plan.ok ? (
+                              <>
+                                <p className="text-[10px] text-muted-foreground mb-1">
+                                  OSIRIS plan (proposal): <span className="font-mono">{seed.plan.planId}</span> · intent{" "}
+                                  <span className="font-mono">{seed.plan.intentId}</span>
+                                </p>
+                                <p className="text-[10px] font-mono text-muted-foreground mb-1">
+                                  {seed.plan.intentClass} · level {seed.plan.executionLevel} · domain {seed.plan.domain} ·
+                                  confidence {seed.plan.confidence.toFixed(2)}
+                                </p>
+                                <ol className="text-[10px] font-mono text-secondary list-decimal list-inside">
+                                  {seed.plan.steps.map((step) => (
+                                    <li key={step.id}>
+                                      {step.type}
+                                      {step.description ? `: ${step.description}` : ""}
+                                    </li>
+                                  ))}
+                                </ol>
+                                <p className="text-[10px] font-mono text-amber-400 mt-1">
+                                  NOT AUTHORIZED · nothing was executed
+                                </p>
+                                <ul className="text-[10px] text-muted-foreground list-disc list-inside">
+                                  {seed.plan.blockers.map((blocker) => (
+                                    <li key={blocker}>{blocker}</li>
+                                  ))}
+                                </ul>
+                              </>
+                            ) : (
+                              <p className="text-[10px] text-muted-foreground">OSIRIS plan unavailable: {seed.plan.error}</p>
+                            )}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -612,6 +656,9 @@ bridge.sync_manifold();`)
               </div>
             </div>
 
+            {/* Receipts and status from the governed OSIRIS service */}
+            <OsirisServiceState className="glass" />
+
             {/* Forensic Witness Log */}
             <div className="glass rounded-xl p-4 border border-border">
               <h3 className="text-sm font-semibold mb-3 flex items-center gap-2">
@@ -621,6 +668,11 @@ bridge.sync_manifold();`)
                   {witnessLog.length} entries
                 </Badge>
               </h3>
+
+              <p className="text-[10px] text-muted-foreground mb-2">
+                Session log of this page, kept in this browser tab. It is not a receipt chain; receipts are in the
+                OSIRIS service panel above.
+              </p>
 
               <ScrollArea className="h-[250px]">
                 <div className="space-y-2">
@@ -634,7 +686,7 @@ bridge.sync_manifold();`)
                       </div>
                       <p className="text-xs font-medium mb-1">{entry.event}</p>
                       <code className="text-[9px] font-mono text-muted-foreground break-all">
-                        SHA-256: {entry.hash.substring(0, 16)}...
+                        local id {entry.hash} (32-bit, not a receipt)
                       </code>
                     </div>
                   ))}

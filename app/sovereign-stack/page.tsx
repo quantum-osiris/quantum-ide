@@ -30,6 +30,8 @@ import {
   Terminal,
   AlertTriangle,
 } from "lucide-react"
+import { OsirisServiceState } from "@/components/osiris-service-state"
+import { claimStatus } from "@/lib/osiris/evidence"
 
 // SSRA Architecture Layers
 const architectureLayers = [
@@ -223,7 +225,7 @@ export default function SovereignStackPage() {
           </div>
 
           {/* Live Consciousness Metrics */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-4xl mx-auto mb-12">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-4xl mx-auto mb-3">
             <GlassCard className="p-4 text-center">
               <div className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Λ Coherence</div>
               <div className="text-2xl font-mono font-bold text-cyan-400">{metrics.lambda.toFixed(3)}</div>
@@ -247,6 +249,13 @@ export default function SovereignStackPage() {
               <div className="text-xs text-cyan-400">Resonance</div>
             </GlassCard>
           </div>
+          <p className="text-xs text-muted-foreground text-center max-w-4xl mx-auto mb-6" data-evidence-note="sovereign-stack">
+            Demo values, generated in the browser · not measured. Claims register: {claimStatus("CCCE_METRICS")};{" "}
+            {claimStatus("PHI_THRESHOLD")}; {claimStatus("THETA_LOCK")}.
+          </p>
+
+          {/* Actual service and governance state, from the local OSIRIS service */}
+          <OsirisServiceState className="bg-card/50 max-w-4xl mx-auto mb-12" />
 
           {/* Strategic Positioning */}
           <div className="bg-card/50 border border-border rounded-xl p-6 max-w-4xl mx-auto">
