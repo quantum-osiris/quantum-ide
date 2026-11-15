@@ -10,29 +10,48 @@ The lockfile's `importers` specifiers were updated to match. Its `packages` and 
 |---|---|
 | Lockfile format | pnpm `lockfileVersion: '9.0'` |
 | `pnpm-lock.yaml` sha256 (after) | `ec97ff7b330c78c8741fd33337a894db1892313ee5eaf2a149c40771b0f5a625` |
-| `package.json` sha256 (after) | `32bf07a1e0d9999e73d918ea53ffbcf02cc5af12f06d4eccf80c9e1802441bd6` |
+| `package.json` sha256 (after) | `6f9ff2ba09d6e83a39d541a8387fe4fdcf6eb0ef95acd65aa61fd6a76d51991a` |
 | Node required | `>=20.9.0` (from `next@16.0.10`) |
 
 ## Reproducing
 
 ```bash
-corepack enable                          # or a pinned pnpm 9/10
-pnpm install --frozen-lockfile --ignore-scripts
-pnpm audit --prod
+pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile   # pnpm 10.34.9, Node 24.22.3
+pnpm audit
 pnpm build
 ```
 
-`--frozen-lockfile` fails if `package.json` and the lock disagree. `--ignore-scripts` keeps the 48 packages that request install or build steps from running them until those steps are reviewed.
+`--frozen-lockfile` fails if `package.json` and the lock disagree. `--ignore-scripts` stops dependency lifecycle scripts from running.
 
-## Not verified yet
+## Verified build (Sprint 1.2, 2026-11-15)
 
-Node is not installed on Node Beta, so nothing above has been run. The pins and the lock consistency were checked by parsing both files:
-- Every spec is exact.
-- Every spec equals its locked version.
-- The `packages` and `snapshots` sections are byte-identical before and after.
+**Toolchain**
+
+| Tool | Version | Verification |
+|---|---|---|
+| Node.js | 24.22.3 LTS (`linux-x64`) | `SHASUMS256.txt` has a good GPG signature from Node release key `5BE8A3F6C8A5C01D106C0AD820B1A390B168D356`; tarball sha256 `4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb` |
+| pnpm | 10.34.9 (now in `packageManager`) | npm registry tarball; `sha512-9JtajqD97bRLs8DB1ldQkqU8KVDZW3rRXfEfF5dId6LeOgHAfpNOmyjOcW5RwJqUlixzBtCb4uHksYqMh2L9Mg==` matches the registry's `dist.integrity` |
+
+**Sandbox.** Every step ran under bubblewrap with a throwaway `HOME`, an empty environment, and a read-only system and toolchain. The sandbox could not see the host home directory, `gh` credentials, `/mnt/c` or any `.env` file.
+
+| Step | Command | Result |
+|---|---|---|
+| Install | `pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile` | exit 0; lockfile unchanged |
+| Malicious-package check | OSV `querybatch` over all 921 locked versions | 0 `MAL-*` entries; 39 packages with advisories |
+| Audit | `pnpm audit` | exit 1: 6 critical, 107 high, 65 moderate, 16 low |
+| Build, no network | `pnpm build` | exit 1: `next/font/google` cannot fetch IBM Plex Sans and Mono |
+| Build, network allowed | `pnpm build` | exit 0: 102 routes |
+
+**Lockfile sources.** Every package resolves from the npm registry with an integrity hash. There are no git or tarball sources, no pnpmfile and no `.npmrc`.
+
+## Findings from the build
+
+- **Do not deploy or expose this dependency set.** `next@16.0.10` has four critical unauthenticated remote-code-execution advisories, fixed in 16.4.1 or later. Use the built app on loopback only until Next is upgraded and the audit is re-run.
+- **The build is not hermetic.** `app/layout.tsx` downloads fonts from Google at build time.
+  - One of three networked builds failed, when Google returned `/l/font?kit=…` URLs that Next 16.0.10 cannot parse.
+  - Self-hosting the fonts (`next/font/local`) removes both the network dependency and the flakiness.
+- **Types are not checked.** `next.config.mjs` sets `typescript.ignoreBuildErrors: true`. `tsc --noEmit` reports 36 errors, none of them in the workbench files.
 
 ## Open questions for review
 
 - **`react-native`, `expo`, `expo-*` and `react-native-*` in a Next.js web app.** These account for most of the tree. Confirm they are used; if not, removing them shrinks the supply-chain surface the most.
-- **`next@16.0.10` and `react@19.2.0`.** Run `pnpm audit` and check the Next.js security advisories before any deployment.
-- **No `packageManager` field yet.** Add one once the pnpm version that wrote this lock is confirmed.
