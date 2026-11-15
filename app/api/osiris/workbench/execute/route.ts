@@ -9,7 +9,7 @@ export async function POST(req: Request) {
       return Response.json({ ok: false, error: "A DNA-Lang source string of at most 32768 characters is required." }, { status: 400 })
     }
     // The backend must independently authorize execution and seal its own receipt.
-    const result = await requestWorkbench("execute", { source: body.source, mode: "simulation", language: "dna-lang" })
+    const result = await requestWorkbench("execute", { source: body.source })  // POST /api/v1/slice/run: {source, shots?, seed?}; simulator only
     return Response.json({ ok: true, result, requestedMode: "simulation" }, { headers: { "Cache-Control": "no-store" } })
   } catch (error) { return clientError(error) }
 }

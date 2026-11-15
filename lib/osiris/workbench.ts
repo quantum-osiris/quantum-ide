@@ -16,6 +16,19 @@ const ENV_PATHS: Record<WorkbenchOperation, string> = {
   receipts: "OSIRIS_RECEIPTS_PATH",
 }
 
+/** Routes of OSIRIS IDE API v1 (contract: osiris-cli docs/api/osiris-ide-api-v1.json). The contract
+ *  has no chat route, so chat stays unconfigured and fails closed unless OSIRIS_CHAT_PATH is set. */
+const DEFAULT_PATHS: Partial<Record<WorkbenchOperation, string>> = {
+  status: "/api/v1/meta",
+  execute: "/api/v1/slice/run",
+  repos: "/api/v1/workspace",
+  governance: "/api/v1/governance/receipts",
+  jobs: "/api/v1/research/experiments",
+  receipts: "/api/v1/governance/receipts",
+}
+const SESSION_HEADERS = ["X-OSIRIS-Token", "X-Session-Token", "Authorization"]
+export const SUPPORTED_API_MAJOR = "1"
+
 export class WorkbenchError extends Error {
   constructor(message: string, public readonly status = 503) { super(message) }
 }
@@ -29,7 +42,7 @@ function configuration(operation: WorkbenchOperation) {
   if (url.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || url.username || url.password || url.search || url.hash) {
     throw new WorkbenchError("OSIRIS must use a loopback HTTP address with no credentials in its URL.")
   }
-  const path = process.env[ENV_PATHS[operation]] ?? (operation === "status" ? "/health" : undefined)
+  const path = process.env[ENV_PATHS[operation]] ?? DEFAULT_PATHS[operation]
   if (!path || !/^\/[a-zA-Z0-9/_\-.]+$/.test(path) || path.includes("..") || path.startsWith("//")) {
     throw new WorkbenchError(`OSIRIS ${operation} endpoint is not configured.`)
   }
@@ -37,7 +50,10 @@ function configuration(operation: WorkbenchOperation) {
   const target = new URL(path, url.origin)
   const token = process.env.OSIRIS_API_SESSION_TOKEN
   if (!token) throw new WorkbenchError("OSIRIS session token is missing on the local server.")
-  const header = process.env.OSIRIS_SESSION_HEADER === "Authorization" ? "Authorization" : "X-Session-Token"
+  // OSIRIS IDE API v1 authenticates with X-OSIRIS-Token (docs/api/osiris-ide-api-v1.json, transport.auth_header).
+  const requested = process.env.OSIRIS_SESSION_HEADER ?? "X-OSIRIS-Token"
+  if (!SESSION_HEADERS.includes(requested)) throw new WorkbenchError("Unsupported OSIRIS_SESSION_HEADER.")
+  const header = requested
   return { target, token, header }
 }
 

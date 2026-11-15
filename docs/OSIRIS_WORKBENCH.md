@@ -20,6 +20,21 @@ This branch upgrades `/dna-notebook` from an animated UI to an honest local-firs
 
 The bridge is intended for a Next.js server running on the same host/network namespace as OSIRIS. A public Vercel deployment explicitly refuses the local bridge. Browser requests go only to the same-origin Next API; the server injects the backend session header. Never point the bridge to a public URL or non-loopback host.
 
+## Mapping to OSIRIS IDE API v1 (Sprint 1.2)
+
+The adapters now follow the real contract, `osiris-cli/docs/api/osiris-ide-api-v1.json` (`api_version` 1.0.0). The header is `X-OSIRIS-Token`. The status route refuses a backend whose major version is not 1.
+
+| Workbench operation | OSIRIS route | Notes |
+|---|---|---|
+| `status` | `GET /api/v1/meta` | Version check |
+| `execute` | `POST /api/v1/slice/run` with `{source}` | Simulator only; the backend seals its own receipt |
+| `repos` | `GET /api/v1/workspace` | |
+| `governance`, `receipts` | `GET /api/v1/governance/receipts` | Both map to the same route |
+| `jobs` | `GET /api/v1/research/experiments` | |
+| `chat` | none | API v1 has no chat route, so local chat fails closed |
+
+The sections below are the patch's original proposal and are superseded where they differ.
+
 ## Backend contract expectations
 
 - `status`, `repos`, `governance`, `jobs`, `receipts`: GET with JSON responses. No side effects.

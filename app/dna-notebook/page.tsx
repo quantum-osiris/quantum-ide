@@ -227,8 +227,8 @@ const INITIAL_COLLABORATORS: Collaborator[] = [] // No phantom presence indicato
 // ─── Syntax Highlighting ─────────────────────────────────────────────────────
 
 function highlightSyntax(code: string, type: CellType): string {
-  if (type === "markdown") return code
   let r = code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  if (type === "markdown") return r  // escaped: this string is injected with dangerouslySetInnerHTML
   if (type === "genomic-query") {
     const sqlKw = ["SELECT","FROM","JOIN","ON","WHERE","AND","OR","ORDER","BY","LIMIT","DESC","ASC","AS","INSERT","UPDATE","DELETE","CREATE","DROP","ALTER","GROUP","HAVING","DISTINCT","LEFT","RIGHT","INNER","OUTER","COUNT","SUM","AVG","MAX","MIN","WITH"]
     sqlKw.forEach(kw => { r = r.replace(new RegExp("\\b" + kw + "\\b", "gi"), `<span style="color:oklch(0.7 0.15 195);font-weight:700">$&</span>`) })
