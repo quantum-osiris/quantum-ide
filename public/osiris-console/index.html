@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="osiris-api-token" content="__OSIRIS_SESSION_TOKEN__">
+  <title>OSIRIS Console</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">OSIRIS <span class="muted">console</span></div>
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="workspace" aria-selected="true">Workspace</button>
+      <button role="tab" data-tab="editor">DNA-Lang Editor</button>
+      <button role="tab" data-tab="organism">Organism Lab</button>
+      <button role="tab" data-tab="governance">Governance</button>
+      <button role="tab" data-tab="research">Research</button>
+    </nav>
+    <div id="conn" class="conn">connecting…</div>
+  </header>
+
+  <main>
+    <section id="tab-workspace" class="tab">
+      <div class="grid2">
+        <div class="card">
+          <h2>GitHub identity</h2>
+          <dl id="gh-identity" class="kv"></dl>
+          <h3>Security gates</h3>
+          <ul id="gh-gates" class="gates"></ul>
+        </div>
+        <div class="card">
+          <h2>Local branches</h2>
+          <div class="scroll"><table id="local-repos"><thead><tr><th>Repo</th><th>Branch</th><th>Head</th><th>Ahead</th><th>Push</th><th>Last commit</th></tr></thead><tbody></tbody></table></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Ecosystem repositories <span class="muted small">(allowlisted, read through the governed gateway)</span></h2>
+        <div class="scroll"><table id="remote-repos"><thead><tr><th>Repository</th><th>Permission</th><th>Default</th><th>Pushed</th><th>Status</th></tr></thead><tbody></tbody></table></div>
+      </div>
+    </section>
+
+    <section id="tab-editor" class="tab" hidden>
+      <div class="toolbar">
+        <label>Example <select id="example"></select></label>
+        <label>Shots <input id="shots" type="number" min="1" max="100000" value="2000"></label>
+        <label>Seed <input id="seed" type="number" min="0" value="1234"></label>
+        <button id="btn-compile">Compile</button>
+        <button id="btn-run" class="primary">Run slice</button>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <h2>Source</h2>
+          <textarea id="source" spellcheck="false" aria-label="DNA-Lang source"></textarea>
+          <h3>Diagnostics</h3>
+          <ul id="diagnostics" class="diag"><li class="muted">Compile to see diagnostics.</li></ul>
+        </div>
+        <div class="card">
+          <h2>Pipeline</h2>
+          <ol id="stages" class="stages"></ol>
+          <div id="claim" class="claim" hidden></div>
+          <h3>Circuit</h3>
+          <dl id="circuit" class="kv"></dl>
+          <details><summary>OpenQASM 3</summary><pre id="qasm"></pre></details>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <h2>Outcomes <span class="badge sim">SIMULATED</span></h2>
+          <div id="bars" class="bars"></div>
+          <dl id="evaluation" class="kv"></dl>
+        </div>
+        <div class="card">
+          <h2>Governance verification</h2>
+          <dl id="gov-summary" class="kv"></dl>
+          <div class="scroll"><table id="verification"><thead><tr><th>Metric</th><th>Claimed (OSIRIS)</th><th>Recomputed (governance)</th><th>Match</th></tr></thead><tbody></tbody></table></div>
+          <h3>Evidence receipt</h3>
+          <dl id="receipt" class="kv"></dl>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-organism" class="tab" hidden>
+      <div class="toolbar">
+        <label>Ticks <input id="org-ticks" type="number" min="1" max="5000" value="300"></label>
+        <label>Seed <input id="org-seed" type="number" min="0" value="0"></label>
+        <label>Burst probability <input id="org-burst" type="number" min="0" max="1" step="0.01" value="0.05"></label>
+        <button id="btn-organism" class="primary">Run organism</button>
+      </div>
+      <div class="grid2">
+        <div class="card"><h2>Trajectory <span class="badge sim">SIMULATED</span></h2><div id="org-chart"></div>
+          <p class="muted small">coherence <span class="sw c1"></span> · noise rate <span class="sw c2"></span></p></div>
+        <div class="card"><h2>Summary</h2><dl id="org-summary" class="kv"></dl></div>
+      </div>
+    </section>
+
+    <section id="tab-governance" class="tab" hidden>
+      <div class="grid2">
+        <div class="card">
+          <h2>Propose a GitHub operation</h2>
+          <p class="muted small">Proposals are decided by osiris-governance. Writes are dry-run only here; executing one needs the owner's SYS-021 grant at a terminal.</p>
+          <div class="form">
+            <label>Operation <select id="gov-op"></select></label>
+            <label>Repository <select id="gov-repo"></select></label>
+            <label>Arguments (JSON) <textarea id="gov-args" class="short" spellcheck="false">{}</textarea></label>
+            <button id="btn-propose" class="primary">Evaluate proposal</button>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Decision</h2>
+          <div id="gov-decision" class="decision muted">No proposal evaluated yet.</div>
+          <dl id="gov-decision-kv" class="kv"></dl>
+          <ul id="gov-reasons" class="diag"></ul>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Audit receipts</h2>
+        <dl id="chains" class="kv"></dl>
+        <div class="scroll"><table id="receipts"><thead><tr><th>Chain</th><th>Time</th><th>Kind</th><th>Subject</th><th>Hash</th></tr></thead><tbody></tbody></table></div>
+      </div>
+    </section>
+
+    <section id="tab-research" class="tab" hidden>
+      <div class="card">
+        <h2>Experiments <span class="muted small">(vertical-slice runs from the receipt chain)</span></h2>
+        <div class="scroll"><table id="experiments"><thead><tr><th>Time</th><th>Run</th><th>Class</th><th>Circuit</th><th>Shots</th><th>TVD</th><th>Claim</th></tr></thead><tbody></tbody></table></div>
+      </div>
+      <div class="card">
+        <h2>Claims register</h2>
+        <div class="toolbar"><label>Standing <select id="claim-filter"><option value="">all</option></select></label><span id="claim-count" class="muted"></span></div>
+        <div class="scroll"><table id="claims"><thead><tr><th>Id</th><th>Standing</th><th>Statement</th><th>Finding</th></tr></thead><tbody></tbody></table></div>
+      </div>
+    </section>
+  </main>
+  <footer class="muted small">Evidence labels: SIMULATED results come from local simulators on this machine (qiskit-aer for circuits, organism_sim for organisms). Nothing in this console is a hardware measurement.</footer>
+  <script src="app.js"></script>
+</body>
+</html>
