@@ -34,7 +34,7 @@ const RUN = {
   hardware: false,
   stages: [{ name: "compile", status: "OK" }, { name: "simulate", status: "OK" }, { name: "verify", status: "OK" }],
   compile: {},
-  simulation: { backend: "aer", label: "noiseless", shots: 2000, seed: 1234, counts: { "11": 999, "00": 1001 } },
+  simulation: { backend: "qiskit_aer.AerSimulator (noiseless, optimization_level=0)", label: "SIMULATED", shots: 2000, seed: 1234, counts: { "11": 999, "00": 1001 } },
   claim: { category: "SIMULATOR_VALIDATED", statement: "Noiseless sampling is consistent.", not_claimed: "Nothing about quantum hardware." },
   receipt: { path: "x.jsonl", hash: "ab".repeat(32), prev: "cd".repeat(32), kind: "slice.evidence", chain_valid: true },
 }
@@ -126,7 +126,7 @@ test("a run is summarised from what the service returned", () => {
   assert.deepEqual(summariseRun(RUN), [
     "Run slice-0123456789ab: COMPLETED",
     "Evidence class: SIMULATED | hardware: no",
-    "Simulator: noiseless, 2000 shots, seed 1234",
+    "Simulator: qiskit_aer.AerSimulator (noiseless, optimization_level=0), 2000 shots, seed 1234",
     "  00: 1001 (50.0%)",
     "  11: 999 (50.0%)",
     "Claim: SIMULATOR_VALIDATED",
@@ -162,7 +162,9 @@ test("a failed stage, an invalid chain and a missing receipt are all stated", ()
 
 test("only the eight most frequent outcomes are listed", () => {
   const counts = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i.toString(2).padStart(4, "0"), 100 - i]))
-  const lines = summariseRun({ ...RUN, simulation: { label: "noiseless", shots: 1134, seed: 1, counts } })
+  const lines = summariseRun({ ...RUN, simulation: { label: "SIMULATED", shots: 1134, seed: 1, counts } })
+  // Without a backend name the line still says what ran.
+  assert.ok(lines.includes("Simulator: simulator, 1134 shots, seed 1"))
   const outcomes = lines.filter((line) => /^ {2}[01]{4}: /.test(line))
   assert.equal(outcomes.length, 8)
   assert.equal(outcomes[0], "  0000: 100 (8.8%)")

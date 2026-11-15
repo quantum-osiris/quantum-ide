@@ -127,14 +127,15 @@ export function summariseRun(result: unknown): string[] | null {
     }
   }
 
-  const simulation = run.simulation as { counts?: unknown; shots?: unknown; seed?: unknown; label?: unknown } | undefined
+  const simulation = run.simulation as { counts?: unknown; shots?: unknown; seed?: unknown; backend?: unknown } | undefined
   if (simulation !== undefined && simulation !== null && typeof simulation === "object" && simulation.counts !== null && typeof simulation.counts === "object") {
     const counts = Object.entries(simulation.counts as Record<string, unknown>).filter((entry): entry is [string, number] => typeof entry[1] === "number")
     const total = counts.reduce((sum, [, n]) => sum + n, 0)
-    const label = typeof simulation.label === "string" ? simulation.label : "simulator"
+    // `backend` names the simulator; `label` repeats the evidence class, which is already printed.
+    const backend = typeof simulation.backend === "string" && simulation.backend ? simulation.backend : "simulator"
     const shots = typeof simulation.shots === "number" ? simulation.shots : total
     const seed = typeof simulation.seed === "number" ? `, seed ${simulation.seed}` : ""
-    lines.push(`Simulator: ${label}, ${shots} shots${seed}`)
+    lines.push(`Simulator: ${backend}, ${shots} shots${seed}`)
     counts.sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
     for (const [outcome, n] of counts.slice(0, MAX_OUTCOMES)) {
       lines.push(`  ${outcome}: ${n}${total > 0 ? ` (${((100 * n) / total).toFixed(1)}%)` : ""}`)
