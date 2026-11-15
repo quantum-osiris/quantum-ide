@@ -52,7 +52,13 @@ pnpm build
   - One of three networked builds failed, when Google returned `/l/font?kit=…` URLs that Next 16.0.10 cannot parse.
   - Self-hosting the fonts (`next/font/local`) removes both the network dependency and the flakiness.
 - **Types are not checked.** `next.config.mjs` sets `typescript.ignoreBuildErrors: true`. `tsc --noEmit` reports 36 errors in source files, none of them in the workbench or planner files.
-  - After a build there is a 37th, in the generated `.next/types/validator.ts`: `app/api/dnalang-quantum/status/[jobId]/route.ts` declares `params` as a plain object, and Next 16 passes a Promise.
+  - The generated Next 16 route-validator error for `app/api/dnalang-quantum/status/[jobId]/route.ts` was fixed locally in `c755ab3`: the route now types and awaits `params` as a Promise. The 36 source errors remain; `ignoreBuildErrors` is still enabled.
+
+## Sprint 1.3 revalidation (2026-11-15)
+
+- Six networked build attempts were recorded for this integration work; one failed while resolving a Google Fonts response. The latest build at `ef675f6` succeeded on the first attempt and emitted 106 route lines (`test-runs/s14-final2-build-try1.log`).
+- This does not make the build hermetic: `next/font/google` still requires network access, and the intermittent response-format failure remains. Self-hosting the fonts is still the recommended fix.
+- No dependency or lockfile change was part of Sprint 1.3. The audit findings above remain open; do not deploy this dependency set until Next.js is upgraded and the audit is repeated.
 
 ## Open questions for review
 
