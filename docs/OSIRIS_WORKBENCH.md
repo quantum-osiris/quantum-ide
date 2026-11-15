@@ -31,6 +31,7 @@ The adapters now follow the real contract, `osiris-cli/docs/api/osiris-ide-api-v
 | `repos` | `GET /api/v1/workspace` | |
 | `governance`, `receipts` | `GET /api/v1/governance/receipts` | Both map to the same route |
 | `jobs` | `GET /api/v1/research/experiments` | |
+| `claims` | `GET /api/v1/research/claims` | Terminal command `claims`: each claim with its verdict and standing |
 | `chat` | none | API v1 has no chat route, so local chat fails closed |
 
 ## Who may call the workbench routes

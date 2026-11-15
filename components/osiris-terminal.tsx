@@ -15,7 +15,7 @@ export function OsirisTerminal() {
   const [command, setCommand] = useState("")
   const [busy, setBusy] = useState(false)
   const [transcript, setTranscript] = useState<TranscriptLine[]>([
-    { id: 0, kind: "response", text: "OSIRIS read-only console | Commands: help, status, repos, governance, jobs, receipts, clear\nAll execution is governed. Shell and GitHub writes are disabled." },
+    { id: 0, kind: "response", text: "OSIRIS read-only console | Commands: help, status, repos, governance, jobs, receipts, claims, clear\nAll execution is governed. Shell and GitHub writes are disabled." },
   ])
   const history = useRef<string[]>([])
   const historyIndex = useRef(0)

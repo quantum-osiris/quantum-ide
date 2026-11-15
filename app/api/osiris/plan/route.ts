@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import planSchema from "@/osiris/contracts/plan_schema_v1.json"
+import { CLAIM_VERDICTS, CLAIMS_AS_OF, CLAIMS_REGISTER } from "@/lib/osiris/evidence"
 import {
   buildPlan,
   DEFAULT_DOMAIN,
@@ -22,16 +23,16 @@ const NO_STORE = { "Cache-Control": "no-store" }
  * The constants the earlier version of this route returned under `constants`. The planner and
  * its gates do not use them. They are kept, each with its verdict in the project's claims
  * register (osiris_cli.claims.REGISTER, served by the IDE API at GET /api/v1/research/claims)
- * as read on the date below, so a caller sees the evidence status next to the number.
+ * as recorded in lib/osiris/evidence.ts, so a caller sees the evidence status next to the number.
  */
 const RESEARCH_CONSTANTS = {
   used_by_planner: false,
-  register: "osiris_cli.claims.REGISTER",
-  as_of: "2026-11-15",
+  register: CLAIMS_REGISTER,
+  as_of: CLAIMS_AS_OF,
   items: [
-    { name: "LAMBDA_PHI", value: 2.176435e-8, claim_id: "LAMBDA_PHI", verdict: "NOT_MEASURED" },
-    { name: "THETA_LOCK", value: 51.843, claim_id: "THETA_LOCK", verdict: "REFUTED" },
-    { name: "PHI_CRITICAL", value: 0.7734, claim_id: "PHI_THRESHOLD", verdict: "ARTIFACT" },
+    { name: "LAMBDA_PHI", value: 2.176435e-8, claim_id: "LAMBDA_PHI", verdict: CLAIM_VERDICTS.LAMBDA_PHI },
+    { name: "THETA_LOCK", value: 51.843, claim_id: "THETA_LOCK", verdict: CLAIM_VERDICTS.THETA_LOCK },
+    { name: "PHI_CRITICAL", value: 0.7734, claim_id: "PHI_THRESHOLD", verdict: CLAIM_VERDICTS.PHI_THRESHOLD },
   ],
 }
 

@@ -2,8 +2,14 @@
 
 import { useState, useEffect } from "react"
 import { Activity, Zap, Waves, Thermometer } from "lucide-react"
+import { CLAIMS_AS_OF, CLAIMS_REGISTER, claimStatus } from "@/lib/osiris/evidence"
 
 const TAU_0 = 46.979
+
+// The four numbers below are drawn with Math.random() every two seconds. Nothing measures them.
+const METRICS_NOTE =
+  "These numbers are generated in the browser for display; nothing measures them. " +
+  `Claims register (${CLAIMS_REGISTER}, read ${CLAIMS_AS_OF}): ${claimStatus("CCCE_METRICS")}; \u03c4\u2080 = \u03c6\u2078: ${claimStatus("TAU_PHASE")}.`
 
 export function QuantumMetricsBar() {
   const [mounted, setMounted] = useState(false)
@@ -32,6 +38,12 @@ export function QuantumMetricsBar() {
       <div className="max-w-[1400px] mx-auto px-4 sm:px-6">
         <div className="flex items-center justify-between py-2 text-xs">
           <div className="flex items-center gap-4 sm:gap-6 overflow-x-auto">
+            <span
+              className="whitespace-nowrap rounded border border-border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide text-muted-foreground"
+              title={METRICS_NOTE}
+            >
+              Demo values · not measured
+            </span>
             <div className="flex items-center gap-1.5 whitespace-nowrap">
               <Activity className="h-3 w-3 text-secondary" />
               <span className="text-muted-foreground">Λ:</span>
