@@ -486,6 +486,17 @@ export function Navigation() {
                 </Button>
               ))}
 
+              <Link href="/mission-control">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="nav-link"
+                  aria-current={pathname === "/mission-control" ? "page" : undefined}
+                >
+                  Mission Control
+                </Button>
+              </Link>
+
               <Link href="/research-gateway">
                 <Button
                   variant="ghost"

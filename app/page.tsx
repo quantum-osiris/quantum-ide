@@ -252,6 +252,19 @@ export default function Page() {
 
   return (
     <div className="min-h-screen bg-background">
+      {/* Mission Control: projects, tasks and research records */}
+      <section className="border-b border-border bg-primary/5" data-mission-entry>
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold">Mission Control</p>
+            <p className="text-xs text-muted-foreground">Create a project, track tasks and milestones, record research with its evidence status, and work with AURA and AIDEN.</p>
+          </div>
+          <Link href="/mission-control">
+            <Button size="sm">Open Mission Control <ChevronRight className="h-4 w-4 ml-1" /></Button>
+          </Link>
+        </div>
+      </section>
+
       {/* Hero Section with Live CCCE Metrics */}
       <HeroSection />
 
