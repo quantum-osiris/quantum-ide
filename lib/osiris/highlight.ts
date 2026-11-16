@@ -115,3 +115,17 @@ export function highlightWithClasses(code: string, palette: ClassPalette): strin
     return className ? classSpan(className, text) : escapeHtml(text)
   })
 }
+
+// dna::}{::lang 0.4: `//` and `/* */` comments, double-quoted strings, numbers with an optional duration unit.
+const DNA_TOKENS = new RegExp(String.raw`(//[^\n]*|/\*[\s\S]*?(?:\*/|$))|("[^"\n]*")|(\b\d+\.?\d*(?:e[+-]?\d+)?(?:ns|us|ms|s)?\b)|(${WORD})`, "g")
+
+/** The DNA-Lang editor's overlay. `#` is not a comment in this language, so it is left uncoloured. */
+export function highlightDnaLang(code: string, palette: ClassPalette): string {
+  return scan(code, DNA_TOKENS, (kind, text) => {
+    if (kind === "comment") return classSpan(palette.comment, text)
+    if (kind === "string") return classSpan(palette.string, text)
+    if (kind === "number") return classSpan(palette.number, text)
+    const className = palette.word(text)
+    return className ? classSpan(className, text) : escapeHtml(text)
+  })
+}

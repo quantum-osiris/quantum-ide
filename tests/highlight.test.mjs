@@ -187,7 +187,8 @@ test("the editor colours each token once, with keywords, types, constants, strin
 
 test("the editor page uses the shared pass and no longer rewrites its own output", () => {
   const page = read("app/ide-platform/editor/page.tsx")
-  assert.match(page, /import \{ highlightWithClasses \} from "@\/lib\/osiris\/highlight"/)
-  assert.match(page, /return highlightWithClasses\(code, \{/)
+  // The page now colours with the DNA-Lang variant of the same single pass (// and /* */ comments).
+  assert.match(page, /import \{ highlightDnaLang \} from "@\/lib\/osiris\/highlight"/)
+  assert.match(page, /highlightDnaLang\(code, \{/)
   assert.doesNotMatch(page, /highlighted\.replace\(/)
 })
