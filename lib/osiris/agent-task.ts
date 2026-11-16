@@ -27,8 +27,23 @@ export const DECISION_TEXT: Record<Decision, string> = {
   FAILED: "The task did not complete.",
 }
 
+const isText = (v: unknown): v is string => typeof v === "string"
+
 export interface Finding { kind: string; verdict: string; reason: string; sentence: string }
-export interface AgentOutput { role: Role; text: string; provider: string; firewall: "ACCEPT" | "QUARANTINE" | "REJECT"; findings: Finding[] }
+/** Which model answered a role, as the OSIRIS model router recorded it. */
+export interface Route { runtime: string; requestedModel: string | null; resolvedModel: string; digest: string | null; leftDevice: boolean; fallbackUsed: boolean }
+export interface AgentOutput { role: Role; text: string; provider: string; firewall: "ACCEPT" | "QUARANTINE" | "REJECT"; findings: Finding[]; route: Route | null }
+
+/** The route in a role's answer; null when there is none. `undefined` means it is present but malformed. */
+function parseRoute(value: unknown): Route | null | undefined {
+  if (value === null || value === undefined) return null
+  const v = value as Record<string, unknown>
+  if (typeof v !== "object" || !isText(v.runtime) || !isText(v.resolved_model) || typeof v.left_device !== "boolean") return undefined
+  return {
+    runtime: v.runtime, requestedModel: isText(v.requested_model) ? v.requested_model : null, resolvedModel: v.resolved_model,
+    digest: isText(v.resolved_digest) ? v.resolved_digest : null, leftDevice: v.left_device, fallbackUsed: v.fallback_used === true,
+  }
+}
 export interface TaskEvent { seq: number; actor: "OSIRIS" | Role; event: string; detail: string }
 export interface AgentTask {
   taskId: string
@@ -40,8 +55,6 @@ export interface AgentTask {
   events: TaskEvent[]
   receipt: { kind: string; hash: string; chainValid: boolean }
 }
-
-const isText = (v: unknown): v is string => typeof v === "string"
 
 /** The task in a service answer, or null for any other shape. */
 export function parseAgentTask(result: unknown): AgentTask | null {
@@ -65,7 +78,9 @@ export function parseAgentTask(result: unknown): AgentTask | null {
       if (!finding || !isText(finding.kind) || !isText(finding.verdict) || !isText(finding.reason) || !isText(finding.sentence)) return null
       findings.push({ kind: finding.kind, verdict: finding.verdict, reason: finding.reason, sentence: finding.sentence })
     }
-    agents.push({ role: a.role as Role, text: a.text, provider: a.provider, firewall: a.firewall, findings })
+    const route = parseRoute(a.route)
+    if (route === undefined) return null
+    agents.push({ role: a.role as Role, text: a.text, provider: a.provider, firewall: a.firewall, findings, route })
   }
   const events: TaskEvent[] = []
   for (const item of r.events) {
@@ -88,10 +103,10 @@ export type TaskReply = { ok: true; task: AgentTask } | { ok: false; error: stri
 type FetchLike = (url: string, init?: Record<string, unknown>) => Promise<{ ok: boolean; json: () => Promise<unknown> }>
 
 /** Sends an objective to OSIRIS. Never throws. */
-export async function runAgentTask(objective: string, context: string | null, fetchImpl: FetchLike = fetch as unknown as FetchLike): Promise<TaskReply> {
+export async function runAgentTask(objective: string, context: string | null, fetchImpl: FetchLike = fetch as unknown as FetchLike, allowCloud = false): Promise<TaskReply> {
   let response: { ok: boolean; json: () => Promise<unknown> }
   try {
-    response = await fetchImpl(AGENT_TASK_ROUTE, { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", body: JSON.stringify({ objective, context: context ?? "" }) })
+    response = await fetchImpl(AGENT_TASK_ROUTE, { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", body: JSON.stringify({ objective, context: context ?? "", allow_cloud: allowCloud === true }) })
   } catch { return { ok: false, error: "Cannot reach the local Next.js server." } }
   const body = (await response.json().catch(() => null)) as { ok?: unknown; result?: unknown; error?: unknown } | null
   if (!response.ok || body?.ok !== true) return { ok: false, error: isText(body?.error) && body.error ? body.error : "OSIRIS did not run the task." }

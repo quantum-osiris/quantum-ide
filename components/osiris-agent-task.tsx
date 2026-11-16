@@ -28,13 +28,14 @@ export function OsirisAgentTask({ context = null, className = "", onTask }: { co
   const [error, setError] = useState<string | null>(null)
   const [task, setTask] = useState<AgentTask | null>(null)
   const [open, setOpen] = useState<string>("IRIS")
+  const [allowCloud, setAllowCloud] = useState(false)
 
   async function run() {
     const text = objective.trim()
     if (!text || busy) return
     setBusy(true)
     setError(null)
-    const reply = await runAgentTask(text, context)
+    const reply = await runAgentTask(text, context, undefined, allowCloud)
     if (reply.ok) { setTask(reply.task); setOpen(reply.task.agents.some((a) => a.role === "IRIS") ? "IRIS" : reply.task.agents[0]?.role ?? "AURA"); onTask?.(reply.task) }
     else setError(reply.error)
     setBusy(false)
@@ -56,11 +57,15 @@ export function OsirisAgentTask({ context = null, className = "", onTask }: { co
           className="text-sm"
           aria-label="Objective"
         />
+        <label className="flex items-start gap-2 text-[11px] text-muted-foreground">
+          <input type="checkbox" className="mt-0.5" checked={allowCloud} disabled={busy} onChange={(e) => setAllowCloud(e.target.checked)} />
+          <span>Allow Google Gemini if a local model is unavailable. Off: the objective and project text stay on this machine.</span>
+        </label>
         <Button type="submit" size="sm" className="w-full" disabled={busy || !objective.trim()}>
           {busy ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> OSIRIS is running the task…</> : <><Play className="h-4 w-4 mr-2" /> Run through OSIRIS</>}
         </Button>
       </form>
-      {busy && <p className="mt-2 text-[11px] text-muted-foreground">Three model calls in sequence; this usually takes under a minute.</p>}
+      {busy && <p className="mt-2 text-[11px] text-muted-foreground">Three model calls in sequence on local models; the first run loads them and can take a few minutes.</p>}
       {error && <p className="mt-3 text-xs text-red-400" role="alert">Not run. {error}</p>}
 
       {task && (
@@ -86,6 +91,12 @@ export function OsirisAgentTask({ context = null, className = "", onTask }: { co
                 <p className="text-[10px] font-mono text-muted-foreground mb-2">
                   {a.role} {ROLE_PURPOSE[a.role]} · {a.provider} · firewall {a.firewall} · model output, not evidence
                 </p>
+                {a.route && (
+                  <p className={`text-[10px] font-mono mb-2 ${a.route.leftDevice ? "text-amber-300" : "text-muted-foreground"}`} data-left-device={a.route.leftDevice}>
+                    {a.route.leftDevice ? "Sent to the cloud" : "Ran on this machine"} · {a.route.runtime} · {a.route.resolvedModel}
+                    {a.route.digest ? ` · ${a.route.digest.slice(0, 12)}` : ""}{a.route.fallbackUsed ? " · fallback from the first choice" : ""} · execution authority: none
+                  </p>
+                )}
                 <div className="max-h-[320px] overflow-y-auto text-sm whitespace-pre-wrap break-words">{a.text}</div>
                 {a.findings.length > 0 && (
                   <ul className="mt-2 space-y-1 border-t border-border pt-2">

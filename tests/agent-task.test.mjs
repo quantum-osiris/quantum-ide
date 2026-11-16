@@ -59,7 +59,7 @@ test("runAgentTask posts to this app's route and never throws", async () => {
   const reply = await runAgentTask("Bell baseline", "Project: Bell", async (url, init) => { calls.push({ url, init }); return { ok: true, json: async () => ({ ok: true, result: TASK }) } })
   assert.equal(reply.ok, true)
   assert.equal(calls[0].url, AGENT_TASK_ROUTE)
-  assert.deepEqual(JSON.parse(calls[0].init.body), { objective: "Bell baseline", context: "Project: Bell" })
+  assert.deepEqual(JSON.parse(calls[0].init.body), { objective: "Bell baseline", context: "Project: Bell", allow_cloud: false })
   assert.deepEqual(await runAgentTask("x", null, async () => { throw new Error("offline") }), { ok: false, error: "Cannot reach the local Next.js server." })
   assert.deepEqual(await runAgentTask("x", null, async () => ({ ok: false, json: async () => ({ ok: false, error: "OSIRIS rejected agentTask (HTTP 502)." }) })), { ok: false, error: "OSIRIS rejected agentTask (HTTP 502)." })
   assert.deepEqual(await runAgentTask("x", null, async () => ({ ok: true, json: async () => ({ ok: true, result: { ...TASK, decision: "APPROVED" } }) })), { ok: false, error: "OSIRIS answered in an unexpected shape; nothing is shown." })
@@ -67,7 +67,7 @@ test("runAgentTask posts to this app's route and never throws", async () => {
 
 test("the web app holds no model key and makes no model call: OSIRIS is the orchestrator", () => {
   const route = read("app/api/osiris/agents/task/route.ts")
-  assert.match(route, /requestWorkbench\("agentTask", \{ objective: body\.objective, context \}\)/)
+  assert.match(route, /requestWorkbench\("agentTask", \{ objective: body\.objective, context, allow_cloud: body\.allow_cloud === true \}\)/)
   assert.match(route, /readClientJSON\(req\)/)
   assert.doesNotMatch(route, /API_KEY|googleapis|mistral|fetch\(/)
   for (const gone of ["app/api/osiris/agents/chat/route.ts", "lib/osiris/agents.ts"]) assert.equal(existsSync(new URL(`../${gone}`, import.meta.url)), false, gone)
@@ -83,4 +83,23 @@ test("the IRIS page runs tasks through OSIRIS and no longer scripts its stages",
   assert.match(page, /const reply = await runAgentTask\(objective, null\)/)
   assert.doesNotMatch(page, /Math\.random|setTimeout|Simulate workflow execution|Brain Agent/)
   assert.match(page, /OSIRIS decision:/)
+})
+
+test("a route record is parsed, a malformed one hides the task, and cloud use is opt-in", async () => {
+  const { parseAgentTask, runAgentTask } = await import("../lib/osiris/agent-task.ts")
+  const agent = (route) => ({ role: "AURA", text: "t", provider: "ollama:gemma3:4b", text_sha256: "a".repeat(64), firewall: "ACCEPT", findings: [], route })
+  const task = (route) => ({
+    schema: "osiris-agent-task/v1", task_id: "task-1", objective: "o", evidence_class: "MODEL_OUTPUT", decision: "REVISION_REQUESTED", reason: "r",
+    aiden_verdict: null, authority: { execution: "NONE", executed: false }, agents: [agent(route)], events: [],
+    receipt: { kind: "agents.task", hash: "b".repeat(64), prev: "", chain_valid: true },
+  })
+  const good = parseAgentTask(task({ runtime: "ollama", requested_model: "gemma3:4b", resolved_model: "gemma3:4b", resolved_digest: "abc", left_device: false, fallback_used: false }))
+  assert.deepEqual(good.agents[0].route, { runtime: "ollama", requestedModel: "gemma3:4b", resolvedModel: "gemma3:4b", digest: "abc", leftDevice: false, fallbackUsed: false })
+  assert.equal(parseAgentTask(task(null)).agents[0].route, null)
+  assert.equal(parseAgentTask(task({ runtime: "gemini", resolved_model: "x" })), null)   // no left_device: not shown
+  const sent = []
+  const fetchImpl = async (_url, init) => { sent.push(JSON.parse(init.body)); return { ok: true, json: async () => ({ ok: true, result: task(null) }) } }
+  await runAgentTask("o", null, fetchImpl)
+  await runAgentTask("o", null, fetchImpl, true)
+  assert.deepEqual(sent.map((b) => b.allow_cloud), [false, true])
 })
