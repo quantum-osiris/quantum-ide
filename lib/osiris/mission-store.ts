@@ -23,6 +23,16 @@ export type ResearchKind = (typeof RESEARCH_KINDS)[number]
 export const GOVERNANCE_STATES = ["proposed", "approved", "verified", "unverified"] as const
 export type GovernanceState = (typeof GOVERNANCE_STATES)[number]
 
+export const COUNCIL_DECISIONS = [
+  "PENDING_HUMAN_APPROVAL",
+  "REVISION_REQUESTED",
+  "HELD_BY_REVIEW",
+  "QUARANTINED",
+  "REJECTED",
+  "FAILED",
+] as const
+export type CouncilDecision = (typeof COUNCIL_DECISIONS)[number]
+
 export interface Task { id: string; title: string; column: TaskColumn; createdAt: string; updatedAt: string }
 export interface Milestone { id: string; title: string; due: string | null; done: boolean; createdAt: string }
 export interface ResearchRecord {
@@ -36,6 +46,17 @@ export interface ResearchRecord {
   createdAt: string
   updatedAt: string
 }
+export interface SavedDisposition {
+  id: string
+  taskId: string | null
+  councilTaskId: string
+  objectiveExcerpt: string
+  decision: CouncilDecision
+  reason: string
+  aidenVerdict: "PROCEED" | "REVISE" | "STOP" | null
+  receiptHash: string
+  createdAt: string
+}
 export interface Activity { ts: string; text: string }
 export interface Project {
   id: string
@@ -47,6 +68,7 @@ export interface Project {
   tasks: Task[]
   milestones: Milestone[]
   research: ResearchRecord[]
+  dispositions?: SavedDisposition[]
   activity: Activity[]
 }
 export interface MissionState { schema: "osiris-mission-control/v1"; projects: Project[] }
@@ -85,7 +107,8 @@ export function isMissionState(value: unknown): value is MissionState {
   if (!state || typeof state !== "object" || state.schema !== "osiris-mission-control/v1" || !Array.isArray(state.projects)) return false
   return state.projects.every((p) =>
     p && typeof p.id === "string" && typeof p.name === "string" && typeof p.archived === "boolean" &&
-    Array.isArray(p.tasks) && Array.isArray(p.milestones) && Array.isArray(p.research) && Array.isArray(p.activity))
+    Array.isArray(p.tasks) && Array.isArray(p.milestones) && Array.isArray(p.research) &&
+    (p.dispositions === undefined || Array.isArray(p.dispositions)) && Array.isArray(p.activity))
 }
 
 type Action = Record<string, unknown>
@@ -111,6 +134,7 @@ export const ACTIONS = [
   "task.add", "task.move", "task.remove",
   "milestone.add", "milestone.toggle", "milestone.remove",
   "research.add", "research.approve", "research.verify", "research.unverify", "research.remove",
+  "disposition.record",
 ] as const
 
 export function apply(state: MissionState, action: Action, ctx: ApplyContext): MissionState {
@@ -121,7 +145,7 @@ export function apply(state: MissionState, action: Action, ctx: ApplyContext): M
       const project: Project = {
         id: ctx.newId(), name, description: text(action.description, "Description", MAX.description, false),
         archived: false, createdAt: ctx.now, updatedAt: ctx.now,
-        tasks: [], milestones: [], research: [], activity: [{ ts: ctx.now, text: `Project created: ${name}` }],
+        tasks: [], milestones: [], research: [], dispositions: [], activity: [{ ts: ctx.now, text: `Project created: ${name}` }],
       }
       return { ...state, projects: [project, ...state.projects] }
     }
@@ -221,6 +245,42 @@ export function apply(state: MissionState, action: Action, ctx: ApplyContext): M
       const record = find(project.research, action.recordId, "research record")
       return editProject(state, action, ctx, `Research record removed: ${record.title}`, (p) => ({ ...p, research: p.research.filter((r) => r.id !== record.id) }))
     }
+    case "disposition.record": {
+      const project = find(state.projects, action.projectId, "project")
+      const taskIdRaw = action.taskId === null || action.taskId === undefined || action.taskId === "" ? null : text(action.taskId, "Task id", 120)
+      if (taskIdRaw !== null) find(project.tasks, taskIdRaw, "task")
+      const councilTaskId = text(action.councilTaskId, "Council task id", 120)
+      const objectiveExcerpt = text(action.objectiveExcerpt, "Objective", 280)
+      const decision = oneOf(action.decision, COUNCIL_DECISIONS, "Decision")
+      const reason = text(action.reason, "Reason", 2000, false)
+      const verdictRaw = action.aidenVerdict ?? null
+      if (verdictRaw !== null && verdictRaw !== "PROCEED" && verdictRaw !== "REVISE" && verdictRaw !== "STOP") {
+        throw new MissionError("Invalid AIDEN verdict.")
+      }
+      const hash = typeof action.receiptHash === "string" ? action.receiptHash.trim().toLowerCase() : ""
+      if (!/^[0-9a-f]{64}$/.test(hash)) throw new MissionError("A receipt hash is 64 hexadecimal characters.")
+      if (ctx.receiptKnown !== true) throw new MissionError("That receipt is not in the OSIRIS service's receipt chain. Disposition was not saved.")
+      const existing = project.dispositions ?? []
+      if (existing.length >= MAX.items) throw new MissionError("Too many dispositions.")
+      const entry: SavedDisposition = {
+        id: ctx.newId(),
+        taskId: taskIdRaw,
+        councilTaskId,
+        objectiveExcerpt,
+        decision,
+        reason,
+        aidenVerdict: verdictRaw,
+        receiptHash: hash,
+        createdAt: ctx.now,
+      }
+      return editProject(
+        state,
+        action,
+        ctx,
+        `OSIRIS disposition saved (${decision}, receipt ${hash.slice(0, 12)}…): ${objectiveExcerpt.slice(0, 80)}`,
+        (p) => ({ ...p, dispositions: [entry, ...(p.dispositions ?? []).filter((d) => d.councilTaskId !== councilTaskId)] }),
+      )
+    }
     default:
       throw new MissionError("Unknown action.")
   }
@@ -234,6 +294,7 @@ export function summarise(project: Project) {
     tasks: { todo: count("todo"), doing: count("doing"), done: count("done"), total: project.tasks.length },
     milestones: { done: project.milestones.filter((m) => m.done).length, total: project.milestones.length },
     research: states,
+    dispositions: (project.dispositions ?? []).length,
   }
 }
 
@@ -250,6 +311,19 @@ export function receiptHashes(result: unknown): Set<string> | null {
       if (typeof hash !== "string") return null
       hashes.add(hash.toLowerCase())
     }
+  }
+  return hashes
+}
+
+/** The receipt hashes in an `agentTasks` answer (`GET /api/v1/agents/tasks`), or null if invalid/broken chain. */
+export function agentTaskReceiptHashes(result: unknown): Set<string> | null {
+  const payload = result as { chain_valid?: unknown; rows?: unknown } | null
+  if (!payload || typeof payload !== "object" || payload.chain_valid !== true || !Array.isArray(payload.rows)) return null
+  const hashes = new Set<string>()
+  for (const row of payload.rows) {
+    const hash = (row as { hash?: unknown } | null)?.hash
+    if (typeof hash !== "string") return null
+    hashes.add(hash.toLowerCase())
   }
   return hashes
 }

@@ -5,7 +5,22 @@
 import "server-only"
 import { checkLocalOrigin } from "./local-origin"
 
-export type WorkbenchOperation = "status" | "execute" | "chat" | "repos" | "governance" | "jobs" | "receipts" | "claims" | "examples" | "agentTask" | "agentTasks"
+export type WorkbenchOperation =
+  | "status"
+  | "execute"
+  | "chat"
+  | "repos"
+  | "governance"
+  | "jobs"
+  | "receipts"
+  | "claims"
+  | "examples"
+  | "agentTask"
+  | "agentTasks"
+  | "storeStatus"
+  | "storeProjects"
+  | "storeProject"
+  | "storeTasks"
 
 const ENV_PATHS: Record<WorkbenchOperation, string> = {
   status: "OSIRIS_STATUS_PATH",
@@ -19,6 +34,10 @@ const ENV_PATHS: Record<WorkbenchOperation, string> = {
   examples: "OSIRIS_EXAMPLES_PATH",
   agentTask: "OSIRIS_AGENT_TASK_PATH",
   agentTasks: "OSIRIS_AGENT_TASKS_PATH",
+  storeStatus: "OSIRIS_STORE_STATUS_PATH",
+  storeProjects: "OSIRIS_STORE_PROJECTS_PATH",
+  storeProject: "OSIRIS_STORE_PROJECT_PATH",
+  storeTasks: "OSIRIS_STORE_TASKS_PATH",
 }
 
 /** Routes of OSIRIS IDE API v1 (contract: osiris-cli docs/api/osiris-ide-api-v1.json). The contract
@@ -35,6 +54,11 @@ const DEFAULT_PATHS: Partial<Record<WorkbenchOperation, string>> = {
   // IDE API 1.1.0: OSIRIS runs AURA, AIDEN and IRIS on one objective.
   agentTask: "/api/v1/agents/task",
   agentTasks: "/api/v1/agents/tasks",
+  // IDE API 1.2.0: Persisted Supabase workspace workflow (projects, tasks, council dispositions).
+  storeStatus: "/api/v1/store/status",
+  storeProjects: "/api/v1/store/projects",
+  storeProject: "/api/v1/store/project",
+  storeTasks: "/api/v1/store/tasks",
 }
 const SESSION_HEADERS = ["X-OSIRIS-Token", "X-Session-Token", "Authorization"]
 export const SUPPORTED_API_MAJOR = "1"

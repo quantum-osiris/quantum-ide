@@ -45,6 +45,19 @@ function parseRoute(value: unknown): Route | null | undefined {
   }
 }
 export interface TaskEvent { seq: number; actor: "OSIRIS" | Role; event: string; detail: string }
+export interface SavedDispositionRef {
+  id: string
+  projectId: string
+  taskId: string | null
+  councilTaskId: string
+  decision: Decision
+  reason: string
+  aidenVerdict: "PROCEED" | "REVISE" | "STOP" | null
+  receiptKind: string
+  receiptHash: string
+  objectiveExcerpt: string
+  createdAt: string | null
+}
 export interface AgentTask {
   taskId: string
   objective: string
@@ -54,6 +67,33 @@ export interface AgentTask {
   agents: AgentOutput[]
   events: TaskEvent[]
   receipt: { kind: string; hash: string; chainValid: boolean }
+  savedDisposition: SavedDispositionRef | null
+}
+
+function parseSavedDisposition(value: unknown): SavedDispositionRef | null | undefined {
+  if (value === null || value === undefined) return null
+  const v = value as Record<string, unknown>
+  if (typeof v !== "object" || Array.isArray(v)) return undefined
+  if (v.executed !== false) return undefined
+  if (!isText(v.id) || !isText(v.project_id) || !isText(v.council_task_id)) return undefined
+  if (!DECISIONS.includes(v.decision as Decision)) return undefined
+  if (!isText(v.receipt_hash) || !/^[0-9a-f]{64}$/.test(v.receipt_hash)) return undefined
+  const verdict = v.aiden_verdict ?? null
+  if (verdict !== null && verdict !== "PROCEED" && verdict !== "REVISE" && verdict !== "STOP") return undefined
+  if (v.task_id !== null && v.task_id !== undefined && !isText(v.task_id)) return undefined
+  return {
+    id: v.id,
+    projectId: v.project_id,
+    taskId: isText(v.task_id) ? v.task_id : null,
+    councilTaskId: v.council_task_id,
+    decision: v.decision as Decision,
+    reason: isText(v.reason) ? v.reason : "",
+    aidenVerdict: verdict as SavedDispositionRef["aidenVerdict"],
+    receiptKind: isText(v.receipt_kind) ? v.receipt_kind : "agents.task",
+    receiptHash: v.receipt_hash,
+    objectiveExcerpt: isText(v.objective_excerpt) ? v.objective_excerpt : "",
+    createdAt: isText(v.created_at) ? v.created_at : null,
+  }
 }
 
 /** The task in a service answer, or null for any other shape. */
@@ -91,22 +131,37 @@ export function parseAgentTask(result: unknown): AgentTask | null {
   }
   const receipt = r.receipt as { kind?: unknown; hash?: unknown; chain_valid?: unknown } | null
   if (!receipt || !isText(receipt.kind) || !isText(receipt.hash) || !/^[0-9a-f]{64}$/.test(receipt.hash) || typeof receipt.chain_valid !== "boolean") return null
+  const savedDisposition = parseSavedDisposition(r.saved_disposition)
+  if (savedDisposition === undefined) return null
 
   return {
     taskId: r.task_id, objective: r.objective, decision: r.decision as Decision, reason: r.reason,
     aidenVerdict: verdict as AgentTask["aidenVerdict"], agents, events,
     receipt: { kind: receipt.kind, hash: receipt.hash, chainValid: receipt.chain_valid },
+    savedDisposition,
   }
 }
 
 export type TaskReply = { ok: true; task: AgentTask } | { ok: false; error: string }
+export interface AgentTaskScope { projectId?: string | null; taskId?: string | null }
 type FetchLike = (url: string, init?: Record<string, unknown>) => Promise<{ ok: boolean; json: () => Promise<unknown> }>
 
 /** Sends an objective to OSIRIS. Never throws. */
-export async function runAgentTask(objective: string, context: string | null, fetchImpl: FetchLike = fetch as unknown as FetchLike, allowCloud = false): Promise<TaskReply> {
+export async function runAgentTask(
+  objective: string,
+  context: string | null,
+  fetchImpl: FetchLike = fetch as unknown as FetchLike,
+  allowCloud = false,
+  scope?: AgentTaskScope,
+): Promise<TaskReply> {
   let response: { ok: boolean; json: () => Promise<unknown> }
+  const payload: Record<string, unknown> = { objective, context: context ?? "", allow_cloud: allowCloud === true }
+  if (scope?.projectId && scope.projectId.trim()) {
+    payload.project_id = scope.projectId.trim()
+    if (scope.taskId && scope.taskId.trim()) payload.task_id = scope.taskId.trim()
+  }
   try {
-    response = await fetchImpl(AGENT_TASK_ROUTE, { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", body: JSON.stringify({ objective, context: context ?? "", allow_cloud: allowCloud === true }) })
+    response = await fetchImpl(AGENT_TASK_ROUTE, { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", body: JSON.stringify(payload) })
   } catch { return { ok: false, error: "Cannot reach the local Next.js server." } }
   const body = (await response.json().catch(() => null)) as { ok?: unknown; result?: unknown; error?: unknown } | null
   if (!response.ok || body?.ok !== true) return { ok: false, error: isText(body?.error) && body.error ? body.error : "OSIRIS did not run the task." }

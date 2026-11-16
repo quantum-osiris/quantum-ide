@@ -17,8 +17,18 @@ export async function POST(req: Request) {
       return Response.json({ ok: false, error: "Objective must be between 1 and 4000 characters." }, { status: 400, headers: NO_STORE })
     }
     const context = typeof body.context === "string" ? body.context.slice(0, 12000) : ""
+    const projectId = typeof body.project_id === "string" && body.project_id.trim() ? body.project_id.trim().slice(0, 120) : null
+    const taskId = typeof body.task_id === "string" && body.task_id.trim() ? body.task_id.trim().slice(0, 120) : null
     // Only a literal true allows OSIRIS to send this task to a cloud model.
-    const result = await requestWorkbench("agentTask", { objective: body.objective, context, allow_cloud: body.allow_cloud === true })
+    const result = projectId
+      ? await requestWorkbench("agentTask", {
+          objective: body.objective,
+          context,
+          allow_cloud: body.allow_cloud === true,
+          project_id: projectId,
+          ...(taskId ? { task_id: taskId } : {}),
+        })
+      : await requestWorkbench("agentTask", { objective: body.objective, context, allow_cloud: body.allow_cloud === true })
     return Response.json({ ok: true, result }, { headers: NO_STORE })
   } catch (error) { return clientError(error) }
 }

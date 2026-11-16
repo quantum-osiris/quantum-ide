@@ -22,22 +22,53 @@ const DECISION_STYLE: Record<Decision, string> = {
  *
  * `context` is plain text about the open project, sent along with the objective.
  */
-export function OsirisAgentTask({ context = null, className = "", onTask }: { context?: string | null; className?: string; onTask?: (task: AgentTask) => void }) {
+export function OsirisAgentTask({
+  context = null,
+  projectId = null,
+  tasks = [],
+  selectedTaskId: controlledTaskId,
+  onSelectTask,
+  className = "",
+  onTask,
+}: {
+  context?: string | null
+  /** Passed only when OSIRIS's Supabase WorkspaceStore is configured, so OSIRIS persists `osiris_dispositions`. */
+  projectId?: string | null
+  tasks?: { id: string; title: string }[]
+  selectedTaskId?: string | null
+  onSelectTask?: (taskId: string | null) => void
+  className?: string
+  onTask?: (task: AgentTask, taskId: string | null) => void
+}) {
   const [objective, setObjective] = useState("")
+  const [internalTaskId, setInternalTaskId] = useState<string>("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [task, setTask] = useState<AgentTask | null>(null)
   const [open, setOpen] = useState<string>("IRIS")
   const [allowCloud, setAllowCloud] = useState(false)
 
+  const activeTaskId = controlledTaskId !== undefined ? (controlledTaskId ?? "") : internalTaskId
+  const validTaskId = tasks.some((t) => t.id === activeTaskId) ? activeTaskId : ""
+
+  function changeTask(next: string) {
+    if (onSelectTask) onSelectTask(next || null)
+    else setInternalTaskId(next)
+  }
+
   async function run() {
     const text = objective.trim()
     if (!text || busy) return
     setBusy(true)
     setError(null)
-    const reply = await runAgentTask(text, context, undefined, allowCloud)
-    if (reply.ok) { setTask(reply.task); setOpen(reply.task.agents.some((a) => a.role === "IRIS") ? "IRIS" : reply.task.agents[0]?.role ?? "AURA"); onTask?.(reply.task) }
-    else setError(reply.error)
+    const linkedTask = validTaskId || null
+    const scope = projectId ? { projectId, taskId: linkedTask } : undefined
+    const reply = await runAgentTask(text, context, undefined, allowCloud, scope)
+    if (reply.ok) {
+      setTask(reply.task)
+      setOpen(reply.task.agents.some((a) => a.role === "IRIS") ? "IRIS" : reply.task.agents[0]?.role ?? "AURA")
+      onTask?.(reply.task, linkedTask)
+    } else setError(reply.error)
     setBusy(false)
   }
 
@@ -47,6 +78,25 @@ export function OsirisAgentTask({ context = null, className = "", onTask }: { co
       <p className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground mt-1 mb-3">OSIRIS orchestrates AURA · AIDEN · IRIS</p>
 
       <form onSubmit={(e) => { e.preventDefault(); void run() }} className="space-y-2">
+        {tasks.length > 0 && (
+          <div>
+            <label className="block text-[10px] font-mono uppercase tracking-wider text-muted-foreground mb-1" htmlFor="osiris-linked-task">
+              Target project task (optional)
+            </label>
+            <select
+              id="osiris-linked-task"
+              value={validTaskId}
+              disabled={busy}
+              onChange={(e) => changeTask(e.target.value)}
+              className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+            >
+              <option value="">Project-level proposal (no specific task)</option>
+              {tasks.map((t) => (
+                <option key={t.id} value={t.id}>{t.title}</option>
+              ))}
+            </select>
+          </div>
+        )}
         <Textarea
           value={objective}
           onChange={(e) => setObjective(e.target.value)}
@@ -125,6 +175,11 @@ export function OsirisAgentTask({ context = null, className = "", onTask }: { co
           <p className="text-[11px] font-mono text-muted-foreground break-all">
             receipt {task.receipt.kind} {task.receipt.hash} · {task.receipt.chainValid ? "chain valid" : "CHAIN NOT VALID"}
           </p>
+          {task.savedDisposition && (
+            <p className="text-[11px] font-mono text-emerald-400 break-all" data-saved-disposition={task.savedDisposition.id}>
+              Saved to Supabase osiris_dispositions ({task.savedDisposition.id.slice(0, 8)}…) · executed: false
+            </p>
+          )}
         </div>
       )}
     </div>

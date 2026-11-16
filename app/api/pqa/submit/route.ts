@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import crypto from "crypto"
+import { canonicalJson, sha256Hex } from "@/lib/osiris/pqa-verify"
 
 // PCRB Entry type
 interface PCRBEntry {
@@ -17,11 +17,12 @@ interface PCRBEntry {
 const pcrbLedger: PCRBEntry[] = []
 
 function sha256(data: string): string {
-  return crypto.createHash("sha256").update(data).digest("hex")
+  return sha256Hex(data)
 }
 
 function generateExperimentId(manifest: Record<string, unknown>): string {
-  const canonical = JSON.stringify(manifest, Object.keys(manifest).sort())
+  const canonical = canonicalJson(manifest)
+  if (!canonical) throw new Error("Non-serializable manifest")
   return sha256(canonical)
 }
 
@@ -65,7 +66,7 @@ export async function POST(request: NextRequest) {
     const circuitHash = sha256(circuitQasm)
 
     // Simulate job IDs
-    const jobs = manifest.hardware.backends.map((_, i) => `job_${experimentId.slice(0, 8)}_${i}`)
+    const jobs = (manifest.hardware.backends as unknown[]).map((_: unknown, i: number) => `job_${experimentId.slice(0, 8)}_${i}`)
 
     // Create PCRB entry
     const prevHash = getLastChainHash()
@@ -90,13 +91,16 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      simulated: true,
+      evidence_class: "SIMULATED_EPHEMERAL",
+      note: "In-memory demonstration entry only; no QPU job was submitted and no durable receipt ledger was written.",
       experiment_id: experimentId,
       circuit_hash: circuitHash,
       jobs,
       pcrb: {
         chain_position: pcrbLedger.length,
         chain_hash: chainHash,
-        integrity: "VALID",
+        integrity: "EPHEMERAL_IN_MEMORY",
       },
       manifest,
     })
