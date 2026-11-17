@@ -121,7 +121,7 @@ const outcome = (marker) => `(() => { const c = ${cellBy(marker)}; const b = c?.
 // after a reload the page does not restore the selected project; select it (scripted change event on the <select>), then open the notebook with a real click
 async function reopen() {
   await waitFor(`!!document.querySelector('[aria-label="Project"] option[value="${projectId}"]')`, 20000, "project list")
-  await ev(`(() => { const sel = document.querySelector('[aria-label="Project"]'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set; set.call(sel, ${JSON.stringify(projectId)}); sel.dispatchEvent(new Event("change", { bubbles: true })) })()`)
+  await ev(`(() => { const sel = document.querySelector('select[aria-label="Project"]'); sel.value = ${JSON.stringify(projectId)}; sel.dispatchEvent(new Event("change", { bubbles: true })) })()`)
   await waitFor(`[...document.querySelectorAll("aside li button")].some((b) => b.textContent.includes("stress"))`, 15000, "notebook list")
   await click(`[...document.querySelectorAll("aside li button")].find((b) => b.textContent.includes("stress"))`, "open")
   await waitFor(`/^Saved/.test(${saveBadge})`, 15000, "reopened")
@@ -267,6 +267,8 @@ await scenario("S12-reload", "reload while a run's response is in flight", REPS,
   const t0 = (await trace()).length; await click(runBtn(m), "Run")
   await waitFor(`(window.__osirisNotebookTrace ?? []).slice(${t0}).some((e) => e.ev === "run.request")`, 10000, "run sent")
   await s("Page.reload"); inject = null
+  // the new document: its trace has no run request yet (the trace lives in the window, so a reload empties it)
+  await waitFor(`document.readyState === "complete" && !(window.__osirisNotebookTrace ?? []).some((e) => e.ev === "run.request")`, 20000, "fresh document after reload")
   await reopen()
   let n = 0; const end = Date.now() + 20000; while (Date.now() < end && (n = await receiptsFor(cid)) < 1) await sleep(250)
   const line = await waitFor(`(() => { const c = ${cellBy(m)}; return c && /Recovered from the receipt chain/.test(c.innerText) ? "recovered" : null })()`, 20000, "recovered result")
