@@ -94,7 +94,7 @@ await typeInto(`document.querySelector('[aria-label="New project name"]')`, `str
 await waitFor(`document.body.innerText.includes("No notebooks in this project.")`, 15000, "project")
 await typeInto(`document.querySelector('[aria-label="New notebook name"]')`, "stress"); await click(`document.querySelector('[title="Create notebook"]')`, "create notebook")
 await waitFor(`${cells}.length === 2`, 15000, "notebook")
-projectId = await ev(`document.querySelector('[aria-label="Project"]').value`)
+let projectId = await ev(`document.querySelector('[aria-label="Project"]').value`)
 const fileId = (await api("files.list", { project_id: projectId })).files[0].id
 const receiptsFor = async (cellId) => ((await api("runs.list", { file_id: fileId })).runs ?? []).filter((r) => r.source_binding?.cell_id === cellId).length
 const cellIdOf = (finder) => ev(`(() => { const c = ${finder}; const k = ${cells}.indexOf(c); return k })()`)
@@ -119,7 +119,6 @@ const outcome = (marker) => `(() => { const c = ${cellBy(marker)}; const b = c?.
   return { act: b.getAttribute("data-run-act"), badge: t, terminal, msg: [...c.querySelectorAll('[role="status"]')].map((e) => e.textContent).join(" | ").slice(0, 220) } })()`
 
 // after a reload the page does not restore the selected project; select it (scripted change event on the <select>), then open the notebook with a real click
-let projectId = null
 async function reopen() {
   await waitFor(`!!document.querySelector('[aria-label="Project"] option[value="${projectId}"]')`, 20000, "project list")
   await ev(`(() => { const sel = document.querySelector('[aria-label="Project"]'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set; set.call(sel, ${JSON.stringify(projectId)}); sel.dispatchEvent(new Event("change", { bubbles: true })) })()`)
