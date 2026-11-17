@@ -37,6 +37,7 @@ export type WorkbenchOperation =
   | "filesRun"
   | "filesRuns"
   | "assist"
+  | "notebookRun"
 
 const ENV_PATHS: Record<WorkbenchOperation, string> = {
   status: "OSIRIS_STATUS_PATH",
@@ -70,6 +71,7 @@ const ENV_PATHS: Record<WorkbenchOperation, string> = {
   filesRun: "OSIRIS_FILES_RUN_PATH",
   filesRuns: "OSIRIS_FILES_RUNS_PATH",
   assist: "OSIRIS_ASSIST_PATH",
+  notebookRun: "OSIRIS_NOTEBOOK_RUN_PATH",
 }
 
 /** Routes of OSIRIS IDE API v1 (contract: osiris-cli docs/api/osiris-ide-api-v1.json). The contract
@@ -108,6 +110,8 @@ const DEFAULT_PATHS: Partial<Record<WorkbenchOperation, string>> = {
   filesRun: "/api/v1/files/run",
   filesRuns: "/api/v1/files/runs",
   assist: "/api/v1/assist",
+  // IDE API 1.4.0: run one DNA-Lang cell of a stored notebook revision.
+  notebookRun: "/api/v1/notebook/run",
 }
 const SESSION_HEADERS = ["X-OSIRIS-Token", "X-Session-Token", "Authorization"]
 export const SUPPORTED_API_MAJOR = "1"

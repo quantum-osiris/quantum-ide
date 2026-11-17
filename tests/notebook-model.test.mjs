@@ -1,0 +1,96 @@
+// Rules of the OSIRIS Notebook (lib/osiris/notebook-model.ts) and what the notebook page may contain.
+// The journey against a running OSIRIS service is scripts/notebook-e2e.mjs.
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { BELL_TEMPLATE, validPath } from "../lib/osiris/editor-model.ts"
+import {
+  commit, compareCounts, deleteCell, editCell, history, insertCell, moveCell, newNotebook, notebookPath, parseNotebook,
+  redo, runPlan, runsByCell, searchCells, serialize, undo,
+} from "../lib/osiris/notebook-model.ts"
+
+let n = 0
+const ids = () => `c${++n}`
+
+test("a new notebook holds a text cell and the supported Bell template, and round-trips", () => {
+  const nb = newNotebook("Bell", BELL_TEMPLATE, ids)
+  assert.deepEqual(nb.cells.map((c) => c.type), ["markdown", "dnalang"])
+  assert.equal(nb.cells[1].source, BELL_TEMPLATE)
+  const text = serialize(nb)
+  const back = parseNotebook(text)
+  assert.ok(back.ok); assert.deepEqual(back.notebook, nb); assert.equal(serialize(back.notebook), text)
+})
+
+test("the parser refuses what the OSIRIS service refuses", () => {
+  const cell = (id, type, source = "") => ({ id, type, source })
+  const wrap = (cells, over = {}) => JSON.stringify({ format: "osiris-notebook", version: 1, title: "t", cells, ...over })
+  for (const bad of ["x", "{}", wrap([], { version: 2 }), wrap([cell("a", "python")]), wrap([cell("a", "markdown"), cell("a", "markdown")]), wrap([cell("bad id!", "markdown")]), wrap([{ id: "a", type: "markdown" }])]) {
+    assert.equal(parseNotebook(bad).ok, false, bad)
+  }
+})
+
+test("cell operations are pure and undo/redo restores each step", () => {
+  const nb0 = newNotebook("t", BELL_TEMPLATE, ids)
+  let h = history(nb0)
+  const { notebook: nb1, id } = insertCell(nb0, 1, "dnalang", ids)
+  h = commit(h, nb1)
+  h = commit(h, editCell(h.present, id, "organism X {}"))
+  h = commit(h, moveCell(h.present, id, -1))
+  assert.equal(h.present.cells[0].id, id)
+  assert.equal(nb0.cells.length, 2, "the original is unchanged")
+  h = undo(h); assert.equal(h.present.cells[1].id, id)
+  h = undo(h); assert.equal(h.present.cells[1].source, "")
+  h = redo(h); assert.equal(h.present.cells[1].source, "organism X {}")
+  h = commit(h, deleteCell(h.present, id)); assert.equal(h.future.length, 0); assert.equal(h.present.cells.length, 2)
+  assert.equal(moveCell(h.present, h.present.cells[0].id, -1), h.present, "moving past the top changes nothing")
+})
+
+test("run plans cover only DNA-Lang cells in order", () => {
+  const nb = { format: "osiris-notebook", version: 1, title: "t", cells: [
+    { id: "m1", type: "markdown", source: "" }, { id: "a", type: "dnalang", source: "" }, { id: "m2", type: "markdown", source: "" }, { id: "b", type: "dnalang", source: "" }] }
+  assert.deepEqual(runPlan(nb, "all"), ["a", "b"])
+  assert.deepEqual(runPlan(nb, "above", "m2"), ["a"])
+  assert.deepEqual(runPlan(nb, "below", "m2"), ["b"])
+  assert.deepEqual(runPlan(nb, "cell", "m1"), [])
+  assert.deepEqual(runPlan(nb, "cell", "b"), ["b"])
+})
+
+test("notebook names map to safe project paths", () => {
+  assert.equal(notebookPath("Bell State Benchmark"), "notebooks/bell-state-benchmark.dnanb")
+  assert.equal(notebookPath("x.dnanb"), "notebooks/x.dnanb")
+  assert.equal(notebookPath("   "), null)
+  const p = notebookPath("../../etc"); assert.ok(p === null || (p.startsWith("notebooks/") && p.split("/").length === 2 && !p.includes("/..")), p)
+})
+
+test("receipted runs are grouped by cell; non-notebook runs are ignored", () => {
+  const runs = [
+    { run_id: "r1", ts: "t1", kind: "slice.run", receipt_hash: "h1", counts: { "00": 5, "11": 5 }, shots: 10, source_binding: { cell_id: "a", revision: 1, cell_source_sha256: "sha256:x" } },
+    { run_id: "r2", ts: "t2", kind: "slice.run", receipt_hash: "h2", counts: null, shots: 10, source_binding: { file_id: "f" } },
+    { run_id: "r3", ts: "t3", kind: "slice.run", receipt_hash: "h3", counts: { "00": 10 }, shots: 10, source_binding: { cell_id: "a", revision: 2, cell_source_sha256: "sha256:y" } },
+  ]
+  const by = runsByCell(runs)
+  assert.deepEqual([...by.keys()], ["a"]); assert.deepEqual(by.get("a").map((r) => r.revision), [1, 2])
+  const cmp = compareCounts(by.get("a")[0].counts, by.get("a")[1].counts)
+  assert.equal(cmp.tvd, 0.5); assert.deepEqual(cmp.rows.map((r) => r.outcome), ["00", "11"])
+})
+
+test("notebook paths satisfy the editor's own path rule", () => {
+  for (const name of ["Bell State Benchmark", "a.b_c-d", "x".repeat(200), "ünïcode name"]) {
+    const p = notebookPath(name); if (p !== null) assert.ok(validPath(p), p)
+  }
+})
+
+test("search finds cells by source text", () => {
+  const nb = newNotebook("Bell", BELL_TEMPLATE, ids)
+  assert.deepEqual(searchCells(nb, "BELL_PAIR"), [nb.cells[1].id])
+  assert.deepEqual(searchCells(nb, ""), [])
+})
+
+test("the notebook page shows no invented metrics and runs only through OSIRIS", () => {
+  const src = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  for (const banned of [/consciousness/i, /\bphi\b\s*[:=]/i, /lambda\s*:/i, /Math\.random/, /coherence/i, /fidelity\s*[:=]/i, /ibm_/i, /useChat/]) {
+    assert.doesNotMatch(src, banned, String(banned))
+  }
+  assert.match(src, /api\("notebook\.run"/)
+  assert.match(src, /do not establish state fidelity/)
+})
