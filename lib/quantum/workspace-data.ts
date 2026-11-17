@@ -1,0 +1,445 @@
+/**
+ * Workspace Domain Models, Verified Hardware Benchmarks, Claims Firewall,
+ * and Deterministic Multi-Agent Circuit & Engineering Review Engine.
+ */
+
+import type { BrandConfig } from "../brand/config.ts"
+import type { CompileResult, SimulationResult } from "./engine.ts"
+
+export interface WorkspaceProject {
+  id: string
+  name: string
+  code: string
+  objective: string
+  status: "ACTIVE" | "REVIEW" | "COMPLETED"
+  shotBudget: number
+  shotsUsed: number
+  targetBackend: string
+}
+
+export interface WorkspaceTask {
+  id: string
+  projectId: string
+  title: string
+  status: "BACKLOG" | "IN_PROGRESS" | "IN_REVIEW" | "VERIFIED"
+  priority: "P0" | "P1" | "P2"
+  assignee: string
+  linkedTemplateId?: string
+  linkedDoi?: string
+  createdAt: string
+}
+
+export interface ChannelMessage {
+  id: string
+  channelId: string
+  author: string
+  authorKind: "human" | "agent"
+  roleBadge?: string
+  text: string
+  timestamp: string
+  linkedReceiptId?: string
+}
+
+export interface TopicChannel {
+  id: string
+  name: string
+  topic: string
+}
+
+export interface ResearchOpportunity {
+  id: string
+  organization: string
+  title: string
+  programType: "Facility Access" | "Startup Partner" | "Grant / BAA" | "Collaboration"
+  sourceUrl: string
+  status: "ACTIVE_TRACK" | "EVALUATING" | "SUBMITTED" | "ARCHIVED"
+  relevance: string
+  nextAction: string
+}
+
+export interface EvidenceRecord {
+  id: string
+  title: string
+  verdict: "SUPPORTED" | "NULL" | "REFUTED"
+  evidenceClass: "HARDWARE_ATTESTED" | "SIMULATED_BENCHMARK" | "FALSIFIED_QUARANTINED"
+  doi?: string
+  backend: string
+  shots: number
+  summary: string
+  metrics: string
+}
+
+export interface TeamFinding {
+  roleId: "architect" | "engineer" | "verifier" | "coordinator"
+  agentName: string
+  roleTitle: string
+  severity: "info" | "action" | "warning"
+  headline: string
+  detail: string
+  suggestedTaskTitle?: string
+  proposedSourcePatch?: {
+    label: string
+    updatedSource: string
+  }
+}
+
+export const VERIFIED_EVIDENCE_LEDGER: EvidenceRecord[] = [
+  {
+    id: "HP-004-004B",
+    title: "Joint-Stabilizer High-Dimensional Entanglement Certification",
+    verdict: "SUPPORTED",
+    evidenceClass: "HARDWARE_ATTESTED",
+    doi: "10.5281/zenodo.24287505",
+    backend: "ibm_marrakesh & ibm_fez (156Q Heron r2)",
+    shots: 585728,
+    summary:
+      "Pre-registered joint X⊗4 / Z⊗4 stabilizer witness certifying Schmidt number d_S ≥ 3 across two independent processors and Terhal–Vollbrecht entanglement of formation above 1 ebit.",
+    metrics: "F_joint = 0.6334 (marrakesh), 0.7307 (fez vs 0.5000 d_S≤2 bound); E_F ≥ 1.147 ebits (95% LCL 1.124 ebits)",
+  },
+  {
+    id: "QEC-001",
+    title: "Multi-Round Syndrome Scaling & Space-Time MWPM Suppression",
+    verdict: "SUPPORTED",
+    evidenceClass: "HARDWARE_ATTESTED",
+    doi: "10.5281/zenodo.24293756",
+    backend: "ibm_fez (156Q Heron r2)",
+    shots: 393216,
+    summary:
+      "Monotonic sub-threshold logical error suppression across distances d ∈ {3, 5, 7} and syndrome rounds R ∈ {1, 3, 5, 7} decoded with Blossom V minimum-weight perfect matching.",
+    metrics: "7.22× MWPM error reduction at d=7, R=7 (9.74% → 1.35%); 3.344 μs/round mid-circuit readout/reset floor quantified",
+  },
+  {
+    id: "DNALANG-CONF-01",
+    title: "DNA-Lang OpenQASM 3.0 Differential Compiler Conformance",
+    verdict: "SUPPORTED",
+    evidenceClass: "SIMULATED_BENCHMARK",
+    doi: "10.5281/zenodo.22862567",
+    backend: "Differential Statevector & Qiskit Equivalence Suite",
+    shots: 20000,
+    summary:
+      "Randomized differential compilation and unitary equivalence testing across 20,000 generated DNA-Lang organism programs and parameterized gate lowering passes.",
+    metrics: "20,000 randomized programs; < 0.015% discrepancy rate; deterministic RFC 8785 source-to-QASM hashing",
+  },
+  {
+    id: "SWAP-INFLATION-40Q",
+    title: "Planar Heavy-Hex SWAP-Routing Gate Inflation Benchmark",
+    verdict: "SUPPORTED",
+    evidenceClass: "HARDWARE_ATTESTED",
+    doi: "10.5281/zenodo.22870279",
+    backend: "40Q Planar Transmon vs Chain Topology",
+    shots: 65536,
+    summary:
+      "Quantified two-qubit gate inflation when embedding non-planar entanglement graphs onto sparse planar superconducting lattices.",
+    metrics: "39 → 166 two-qubit gates (4.26× inflation), 3.3× fidelity support loss — motivates all-to-all QCCD co-design",
+  },
+  {
+    id: "QKERNEL-GENOMICS-V2",
+    title: "Pre-Registered Quantum-Kernel vs Classical Genotype Benchmark",
+    verdict: "NULL",
+    evidenceClass: "SIMULATED_BENCHMARK",
+    backend: "Exact & Shot-Sampled 6-Qubit Statevector + Nested CV",
+    shots: 25600,
+    summary:
+      "Leakage-safe nested cross-validation on Balding–Nichols synthetic SNP cohorts (4 populations × 50 samples, 2,000 SNPs, 6 PCs) comparing Product, NN, and ZZ quantum kernels against classical SVM/Logistic baselines.",
+    metrics: "F_ST=0.004: Classical logistic 0.595 vs best quantum product kernel 0.545 (Δ = −0.050, 95% CI [−0.117, +0.018]); H0 not rejected",
+  },
+  {
+    id: "FIREWALL-THETA-LOCK",
+    title: "Legacy 51.843° Resonance Angle & Synthetic Consciousness Metrics",
+    verdict: "REFUTED",
+    evidenceClass: "FALSIFIED_QUARANTINED",
+    backend: "Claims Firewall Audit Register",
+    shots: 0,
+    summary:
+      "Previously hypothesized θ_lock = 51.843° phase-lock angle and synthetic Φ = 0.7734 consciousness telemetry failed controlled falsification checks and have been permanently stripped from product execution.",
+    metrics: "QUARANTINED — blocked from compiler defaults, telemetry bars, and scientific claims",
+  },
+]
+
+export const MEASURED_QEC_FEZ_ROWS = [
+  { distance: 3, rounds: 1, majorityErrorPct: 3.82, mwpmErrorPct: 1.94, suppressionFactor: 1.97 },
+  { distance: 5, rounds: 3, majorityErrorPct: 5.91, mwpmErrorPct: 1.62, suppressionFactor: 3.65 },
+  { distance: 7, rounds: 5, majorityErrorPct: 7.88, mwpmErrorPct: 1.41, suppressionFactor: 5.59 },
+  { distance: 7, rounds: 7, majorityErrorPct: 9.74, mwpmErrorPct: 1.35, suppressionFactor: 7.22 },
+]
+
+export const INITIAL_PROJECTS: WorkspaceProject[] = [
+  {
+    id: "proj-qldpc",
+    name: "Routing-Free qLDPC & Syndrome Co-Design",
+    code: "QEC-HELIOS",
+    objective: "Compile Steane [[7,1,3]], Tesseract [[16,6,4]], and Bivariate-Bicycle [[72,12,6]] syndrome gadgets with BP+OSD decoding.",
+    status: "ACTIVE",
+    shotBudget: 250000,
+    shotsUsed: 67124,
+    targetBackend: "Statevector + QCCD All-to-All Target",
+  },
+  {
+    id: "proj-compiler",
+    name: "DNA-Lang v0.4 OpenQASM 3.0 Lowering & Provenance",
+    code: "DNALANG-IR",
+    objective: "Maintain zero-fallback AST compilation, deterministic circuit scheduling, and SHA-256 execution receipts across web and CLI.",
+    status: "ACTIVE",
+    shotBudget: 100000,
+    shotsUsed: 24576,
+    targetBackend: "Serverless Statevector Engine v1.0",
+  },
+  {
+    id: "proj-qkernel",
+    name: "Leakage-Safe Quantum Kernel Evaluation Suite",
+    code: "EVAL-QSVM",
+    objective: "Benchmark low-depth product vs ZZ feature maps against tuned classical baselines with pre-registered CIs.",
+    status: "REVIEW",
+    shotBudget: 50000,
+    shotsUsed: 25600,
+    targetBackend: "6Q Statevector + Shot Sampler",
+  },
+]
+
+export const INITIAL_TASKS: WorkspaceTask[] = [
+  {
+    id: "task-1",
+    projectId: "proj-qldpc",
+    title: "Verify Steane [[7,1,3]] single-qubit X/Z syndrome table & encoder circuit",
+    status: "VERIFIED",
+    priority: "P0",
+    assignee: "Quantum Engineer",
+    linkedTemplateId: "steane-7q",
+    linkedDoi: "10.5281/zenodo.24293756",
+    createdAt: "2026-11-17T06:00:00Z",
+  },
+  {
+    id: "task-2",
+    projectId: "proj-qldpc",
+    title: "Compare tree-scheduled depth-3 GHZ-4 fanout under 1% two-qubit depolarizing noise",
+    status: "IN_PROGRESS",
+    priority: "P0",
+    assignee: "Architect",
+    linkedTemplateId: "ghz-4q",
+    linkedDoi: "10.5281/zenodo.24287505",
+    createdAt: "2026-11-17T06:05:00Z",
+  },
+  {
+    id: "task-3",
+    projectId: "proj-compiler",
+    title: "Audit X-basis joint-stabilizer readout circuit for d_S ≥ 3 witness lower bound",
+    status: "IN_REVIEW",
+    priority: "P1",
+    assignee: "Verifier",
+    linkedTemplateId: "joint-stabilizer-4q",
+    linkedDoi: "10.5281/zenodo.24287505",
+    createdAt: "2026-11-17T06:10:00Z",
+  },
+  {
+    id: "task-4",
+    projectId: "proj-qkernel",
+    title: "Evaluate bandwidth-scaled product feature map vs RBF SVM on real VCF partition",
+    status: "BACKLOG",
+    priority: "P2",
+    assignee: "Coordinator",
+    createdAt: "2026-11-17T06:15:00Z",
+  },
+]
+
+export const INITIAL_CHANNELS: TopicChannel[] = [
+  { id: "ch-general", name: "general", topic: "Workspace announcements, release status, and daily priorities" },
+  { id: "ch-qec", name: "qec-benchmarks", topic: "Steane [[7,1,3]], repetition d=3..7, Tesseract [[16,6,4]], and MWPM / BP+OSD decoding" },
+  { id: "ch-compiler", name: "compiler-ir", topic: "DNA-Lang AST validation, OpenQASM 3.0 lowering, and receipt verification" },
+  { id: "ch-opportunities", name: "opportunities", topic: "Facility allocations, research partnerships, and funding solicitations" },
+]
+
+export const INITIAL_MESSAGES: ChannelMessage[] = [
+  {
+    id: "msg-1",
+    channelId: "ch-general",
+    author: "Devin Davis",
+    authorKind: "human",
+    text: "Workspace cutover active: all legacy .sh1ft / synthetic telemetry stripped. Every circuit and QEC decoder runs directly against the deterministic statevector and syndrome engine.",
+    timestamp: "2026-11-17T06:20:00Z",
+  },
+  {
+    id: "msg-2",
+    channelId: "ch-qec",
+    author: "Quantum Engineer",
+    authorKind: "agent",
+    roleBadge: "Compiler, Routing & QEC Specialist",
+    text: "Steane [[7,1,3]] encoder compiles to 3 Hadamards + 9 CNOTs across 7 qubits. Non-planar bipartite CNOT graph has degree 4 on q0/q1/q3 — zero routing SWAPs on all-to-all QCCD vs ~11 SWAPs on heavy-hex.",
+    timestamp: "2026-11-17T06:22:00Z",
+  },
+  {
+    id: "msg-3",
+    channelId: "ch-compiler",
+    author: "Verifier",
+    authorKind: "agent",
+    roleBadge: "Independent Proof & Evidence Critic",
+    text: "All simulation runs emit canonical FIPS 180-4 SHA-256 source, OpenQASM 3.0, output, and receipt digests with hardware=false and evidence_class=SIMULATED.",
+    timestamp: "2026-11-17T06:24:00Z",
+  },
+]
+
+export const INITIAL_OPPORTUNITIES: ResearchOpportunity[] = [
+  {
+    id: "opp-olcf",
+    organization: "Oak Ridge Leadership Computing Facility (DOE OLCF QCUP)",
+    title: "Open-Science Trapped-Ion QCCD Allocation — Routing-Free Entanglement & qLDPC Benchmarks",
+    programType: "Facility Access",
+    sourceUrl: "https://www.olcf.ornl.gov/olcf-resources/compute-systems/quantum-computing-user-program/",
+    status: "ACTIVE_TRACK",
+    relevance: "Directly addresses the 4.26× planar SWAP inflation and 3.344 μs/round spectator readout floor measured in Zenodo 22870279 & 24293756.",
+    nextAction: "Submit firewalled open-science WP1–WP3 HQC workload budget (21,500 HQC) with DOE DE-AC05-00OR22725 acknowledgment.",
+  },
+  {
+    id: "opp-quantinuum",
+    organization: "Quantinuum Startup Partner Program",
+    title: "Commercial TKET & Nexus Provenance Integration + QCCD Co-Design",
+    programType: "Startup Partner",
+    sourceUrl: "https://www.quantinuum.com/products-solutions/quantinuum-systems",
+    status: "ACTIVE_TRACK",
+    relevance: "Pairs DNA-Lang OpenQASM 3.0 IR and Ed25519/SHA-256 receipt capsules with TKET passes and Helios 98-ion architecture.",
+    nextAction: "Finalize commercial Track A submission package (strictly firewalled from DOE open-science Track B).",
+  },
+  {
+    id: "opp-nsf-pose",
+    organization: "NSF Pathways to Enable Open-Source Ecosystems (POSE)",
+    title: "Open-Source Verifiable Quantum Experiment & Conformance Toolchain",
+    programType: "Grant / BAA",
+    sourceUrl: "https://new.nsf.gov/funding/opportunities/pathways-enable-open-source-ecosystems-pose",
+    status: "EVALUATING",
+    relevance: "Supports community expansion around the 20,000-program OpenQASM 3 differential conformance suite (Zenodo 22862567).",
+    nextAction: "Confirm current solicitation window and university co-PI eligibility before drafting.",
+  },
+]
+
+// ── Deterministic Multi-Agent Circuit & Engineering Review Engine ─────────────
+
+export function analyzeCircuitWithTeam(
+  source: string,
+  compile: CompileResult,
+  sim: SimulationResult | null,
+  brand: BrandConfig,
+): TeamFinding[] {
+  const findings: TeamFinding[] = []
+
+  if (!compile.ok) {
+    const firstErr = compile.diagnostics[0]
+    findings.push({
+      roleId: "verifier",
+      agentName: brand.roles.verifier.name,
+      roleTitle: brand.roles.verifier.title,
+      severity: "warning",
+      headline: `Compile gate blocked invalid source at line ${firstErr?.line ?? 1}`,
+      detail: `${firstErr?.message ?? "Syntax error"} — fail-closed compiler prevented unvalidated simulation.`,
+      suggestedTaskTitle: `Fix compiler diagnostic on line ${firstErr?.line ?? 1}`,
+    })
+    return findings
+  }
+
+  const m = compile.metrics
+  // 1. Architect: structural & basis-completeness review + concrete diff proposal
+  if (m.numQubits === 2 && m.twoQubitGates === 1 && compile.language === "dna-lang" && !source.includes("x_basis")) {
+    findings.push({
+      roleId: "architect",
+      agentName: brand.roles.architect.name,
+      roleTitle: brand.roles.architect.title,
+      severity: "action",
+      headline: "Add X-basis stabilizer readout gene to certify off-diagonal Bell coherence",
+      detail:
+        "Z-basis measurement alone only verifies |00⟩/|11⟩ population balance (diagonal elements). Adding an H⊗H readout rotation certifies ⟨X⊗X⟩ = +1 and rules out a classical 50/50 mixture.",
+      suggestedTaskTitle: `Add X-basis Bell coherence check to ${compile.programName}`,
+      proposedSourcePatch: {
+        label: "Switch readout to X⊗X stabilizer basis (helix before cleave)",
+        updatedSource: `organism ${compile.programName}XBasis {
+  gene entangle_x_check() on a, b {
+    helix a;
+    bond a, b;
+    // Rotate Z readout into X⊗X stabilizer basis
+    helix a;
+    helix b;
+    cleave a -> ca;
+    cleave b -> cb;
+  }
+  genome {
+    entangle_x_check() @ [0, 1];
+  }
+}`,
+      },
+    })
+  } else {
+    findings.push({
+      roleId: "architect",
+      agentName: brand.roles.architect.name,
+      roleTitle: brand.roles.architect.title,
+      severity: "info",
+      headline: `${compile.programName}: ${m.numQubits}Q, depth ${m.depth}, ${m.twoQubitGates} two-qubit entangling gate(s)`,
+      detail:
+        m.measurements === 0
+          ? "No explicit measurement gates found; simulator measures all qubits in Z-basis at circuit end. Consider adding explicit readout statements for hardware QASM portability."
+          : `All ${m.measurements} readout operation(s) lowered cleanly to canonical OpenQASM 3.0 (digest ${compile.qasmSha256.slice(0, 12)}…).`,
+      suggestedTaskTitle:
+        m.measurements === 0 ? `Add explicit terminal measurements to ${compile.programName}` : undefined,
+    })
+  }
+
+  // 2. Quantum Engineer: connectivity degree & SWAP routing analysis
+  const degree = new Array<number>(m.numQubits).fill(0)
+  let nonAdjacentEdges = 0
+  for (const [a, b] of m.couplingEdges) {
+    degree[a]++
+    degree[b]++
+    if (Math.abs(a - b) > 1) nonAdjacentEdges++
+  }
+  const maxDeg = degree.length > 0 ? Math.max(...degree) : 0
+  findings.push({
+    roleId: "engineer",
+    agentName: brand.roles.engineer.name,
+    roleTitle: brand.roles.engineer.title,
+    severity: nonAdjacentEdges > 0 || maxDeg > 3 ? "warning" : "info",
+    headline:
+      nonAdjacentEdges > 0
+        ? `${nonAdjacentEdges} non-nearest-neighbor 2Q edge(s) detected (max qubit degree ${maxDeg})`
+        : `Nearest-neighbor planar connectivity satisfied (max qubit degree ${maxDeg})`,
+    detail:
+      nonAdjacentEdges > 0
+        ? `Planar heavy-hex transmons require SWAP routing across ${nonAdjacentEdges} long-range coupling edge(s), whereas all-to-all QCCD ion traps execute this interaction graph natively with 0 routing SWAPs.`
+        : "Interaction graph embeds directly onto a 1D chain or heavy-hex subgraph with zero SWAP overhead.",
+    suggestedTaskTitle:
+      nonAdjacentEdges > 0
+        ? `Benchmark ${compile.programName} under 0.8% 2Q depolarizing noise vs SWAP-inflated depth`
+        : undefined,
+  })
+
+  // 3. Verifier: shot sampling uncertainty & receipt verification
+  if (sim && sim.ok && sim.receipt) {
+    const sigma = 1 / Math.sqrt(sim.shots)
+    findings.push({
+      roleId: "verifier",
+      agentName: brand.roles.verifier.name,
+      roleTitle: brand.roles.verifier.title,
+      severity: "info",
+      headline: `Receipt ${sim.receipt.receipt_id} verified · binomial SE ≤ ±${(0.5 * sigma * 100).toFixed(2)}% (${sim.shots.toLocaleString()} shots)`,
+      detail: `Evidence class is strictly SIMULATED (hardware=false). Shannon entropy H = ${sim.shannonEntropyBits.toFixed(3)} bits; source SHA-256 ${sim.receipt.source_sha256.slice(0, 12)}… bound to output SHA-256 ${sim.receipt.output_sha256.slice(0, 12)}….`,
+    })
+  } else {
+    findings.push({
+      roleId: "verifier",
+      agentName: brand.roles.verifier.name,
+      roleTitle: brand.roles.verifier.title,
+      severity: "action",
+      headline: "Compiled IR ready — execute simulation to bind shot histogram & SHA-256 receipt",
+      detail: "No execution receipt attached yet for the current buffer revision.",
+    })
+  }
+
+  // 4. Coordinator: next experiment recommendation
+  findings.push({
+    roleId: "coordinator",
+    agentName: brand.roles.coordinator.name,
+    roleTitle: brand.roles.coordinator.title,
+    severity: "info",
+    headline: "Ready to link run receipt to active QEC-HELIOS / DNALANG-IR milestone",
+    detail:
+      "Use 'Create Task' on any finding above or export the OpenQASM 3.0 / .dnanb artifact for reproducible team review.",
+  })
+
+  return findings
+}

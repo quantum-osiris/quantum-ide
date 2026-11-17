@@ -60,6 +60,8 @@ export async function POST(req: Request) {
         return ok(await osirisAsUser("filesCreate", { project_id: str(body.project_id, 64), path: str(body.path, 200), content: str(body.content ?? "", 70_000) }))
       case "files.save":
         return ok(await osirisAsUser("filesSave", { file_id: str(body.file_id, 64), base_revision: int(body.base_revision, 0), content: str(body.content, 70_000) }))
+      case "files.rename":
+        return ok(await osirisAsUser("filesRename", { file_id: str(body.file_id, 64), base_revision: int(body.base_revision, 0), path: str(body.path, 200) }))
       case "files.delete":
         return ok(await osirisAsUser("filesDelete", { file_id: str(body.file_id, 64) }))
       // ── compiler and simulator ──
@@ -69,6 +71,8 @@ export async function POST(req: Request) {
         return ok({ result: await osirisAsUser("filesRun", { file_id: str(body.file_id, 64), revision: int(body.revision, 0), shots: int(body.shots, 2000), seed: int(body.seed, 1234) }, 120_000) })
       case "run.scratch":    // unsaved text: bound to its digest only
         return ok({ result: await osiris("execute", { source: str(body.source, 70_000), shots: int(body.shots, 2000), seed: int(body.seed, 1234) }, 120_000) })
+      case "notebook.run":   // one cell of a stored notebook revision, read by OSIRIS itself
+        return ok({ result: await osirisAsUser("notebookRun", { file_id: str(body.file_id, 64), revision: int(body.revision, 0), cell_id: str(body.cell_id, 40), shots: int(body.shots, 2000), seed: int(body.seed, 1234) }, 120_000) })
       case "runs.list":
         return ok(await osirisAsUser("filesRuns", { file_id: str(body.file_id, 64) }))
       // ── assistance: text and a proposal only; nothing is applied or run ──

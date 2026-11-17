@@ -1,1247 +1,914 @@
 "use client"
 
-import { useState, useCallback, useEffect, useRef, useMemo } from "react"
+/** OSIRIS Notebook. Every cell result shown here came from the local OSIRIS service: the dnalang
+ *  compiler and the Aer simulator, run on one cell of a *stored* notebook revision, with a receipt.
+ *  Nothing on this page is simulated in the browser, and no metric is shown that OSIRIS did not return.
+ *  Notebooks are project files (`notebooks/*.dnanb`) in the same store as the DNA-Lang editor. */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
-import { useChat } from "@ai-sdk/react"
-import { DefaultChatTransport } from "ai"
-import type { UIMessage } from "ai"
-import { OsirisTerminal } from "@/components/osiris-terminal"
-import { OsirisLocalChat } from "@/components/osiris-local-chat"
-import { highlightCell } from "@/lib/osiris/highlight"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { ScrollArea } from "@/components/ui/scroll-area"
 import {
-  Play, Plus, Trash2, ChevronDown, ChevronRight, Dna, Activity,
-  Terminal, Square, Gauge, BarChart3, ArrowLeft, Loader2, Shield,
-  Eye, Copy, Search, Save, PanelRightOpen, PanelRightClose,
-  Brain, Network, Lock, CheckCircle, AlertTriangle, XCircle,
-  Pill, Database, Check, Send, MessageSquare, Bot, User, Cpu,
-  Settings, Sparkles, LineChart, Share2, Download, Globe, Zap,
-  FileCode2, Code, Microscope, FlaskConical, Menu, X, ChevronUp
+  ArrowDown, ArrowUp, BookOpen, Copy, Download, FileCode2, FolderPlus, ListChecks, Play, Plus, Redo2, RefreshCw,
+  Save, Search, Sparkles, Trash2, Type, Undo2, Upload,
 } from "lucide-react"
+import { highlightDnaLang } from "@/lib/osiris/highlight"
+import { BELL_TEMPLATE, MAX_FILE_BYTES, acceptProposal, countsView, diagnosticsOf, utf8Bytes, type Proposal, type RunState, type StoredFile } from "@/lib/osiris/editor-model"
+import {
+  NOTEBOOK_EXT, buildNotebookAssistContext, commit, compareCounts, deleteCell, describeCellExecutionKind, duplicateCell, editCell, history,
+  insertCell, isNotebookPath, isRunnableDnaLang, moveCell, newNotebook, notebookPath, parseNotebook, redo, runPlan, runsByCell,
+  searchCells, serialize, setCellType, spanTokens, undo,
+  type Cell, type CellRun, type History,
+} from "@/lib/osiris/notebook-model"
+import { DiagnosticsPanel, ModelLine, ProposalDiff, ReceiptPanel, RunPanel, Section, runBadgeClass, runStateText, type RunView } from "../ide-platform/editor/panels"
 
-// ─── Types ───────────────────────────────────────────────────────────────────
+type Rec = Record<string, unknown>
+const rec = (v: unknown): Rec => (v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : {})
 
-type CellType = "code" | "markdown" | "dna-sequence" | "ccce-metrics" | "pharma-screen" | "genomic-query"
-type DetectedLang = "python" | "javascript" | "typescript" | "rust" | "sql" | "dna-lang" | "shell" | "qiskit" | "unknown"
-
-interface NotebookCell {
-  id: string
-  type: CellType
-  content: string
-  output: string[] | CCCEOutput | null
-  isRunning: boolean
-  executionCount: number | null
-  collapsed: boolean
-  executionTime?: number
-  detectedLang?: DetectedLang
-  shared?: boolean
-}
-
-interface CCCEOutput {
-  lambda: number
-  gamma: number
-  phi: number
-  xi: number
-  w2: number
-  timestamp: number
-}
-
-interface SwarmNode {
-  id: string
-  name: string
-  status: "active" | "idle" | "syncing"
-  coherence: number
-  load: number
-}
-
-interface AuditEntry {
-  id: string
-  timestamp: number
-  action: string
-  cellId: string
-  user: string
-}
-
-interface HardwareJob {
-  id: string
-  backend: string
-  qubits: number
-  status: "queued" | "running" | "completed" | "failed"
-  progress: number
-  fidelity?: number
-  submitted: string
-}
-
-interface TelemetryPoint {
-  t: number
-  flux: number
-  pulse: number
-  lambda: number
-  phi: number
-}
-
-interface Collaborator {
-  id: string
-  name: string
-  email: string
-  avatar: string
-  status: "online" | "away" | "editing"
-  cursor?: { cellId: string; line: number }
-}
-
-// ─── Language Detection ─────────────────────────────────────────────────────
-
-function detectLanguage(code: string): DetectedLang {
-  const c = code.trim()
-  if (/^organism\s+\w+\s*\{/m.test(c)) return "dna-lang"
-  if (/^(SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|WITH)\b/i.test(c)) return "sql"
-  if (/SEQUENCE:|CODON_MAP:|FOLDING:|BINDING_AFFINITY:/i.test(c)) return "dna-lang"
-  if (/CCCE\.(report|track|monitor)/i.test(c)) return "dna-lang"
-  if (/from\s+qiskit/i.test(c) || /QuantumCircuit|qc\./i.test(c)) return "qiskit"
-  if (/^#!\/bin\/(bash|sh)|^\$\s|^(apt|pip|npm|git|docker|kubectl)\s/m.test(c)) return "shell"
-  if (/from\s+dna_lang|Organism\(|Codon\.|MolecularDock|ADMET/i.test(c)) return "dna-lang"
-  if (/\b(fn|let\s+mut|impl|struct|enum|pub\s+fn|use\s+std::)\b/.test(c)) return "rust"
-  if (/\b(import\s+type|interface\s+\w+|:\s*(string|number|boolean))\b/.test(c)) return "typescript"
-  if (/\b(const|let|var|function|=>|require\(|import\s+\{)\b/.test(c)) return "javascript"
-  if (/\b(def|class|import|from|print\(|if\s+__name__)\b/.test(c)) return "python"
-  return "unknown"
-}
-
-const LANG_LABELS: Record<DetectedLang, { label: string; color: string }> = {
-  "python":      { label: "Python",     color: "text-chart-3 border-chart-3/40" },
-  "javascript":  { label: "JavaScript", color: "text-chart-1 border-chart-1/40" },
-  "typescript":  { label: "TypeScript", color: "text-chart-1 border-chart-1/40" },
-  "rust":        { label: "Rust",       color: "text-destructive border-destructive/40" },
-  "sql":         { label: "SQL",        color: "text-chart-4 border-chart-4/40" },
-  "dna-lang":    { label: "DNA-Lang",   color: "text-secondary border-secondary/40" },
-  "shell":       { label: "Shell",      color: "text-muted-foreground border-border" },
-  "qiskit":      { label: "Qiskit",     color: "text-primary border-primary/40" },
-  "unknown":     { label: "Auto",       color: "text-muted-foreground border-border" },
-}
-
-// ─── Constants ───────────────────────────────────────────────────────────────
-
-const CELL_TYPE_META: Record<CellType, { label: string; color: string; iconColor: string }> = {
-  "code":          { label: "Code",          color: "bg-primary/10 text-primary border-primary/30",   iconColor: "text-primary" },
-  "markdown":      { label: "Markdown",      color: "bg-muted/50 text-muted-foreground border-border", iconColor: "text-muted-foreground" },
-  "dna-sequence":  { label: "DNA Sequence",  color: "bg-secondary/10 text-secondary border-secondary/30", iconColor: "text-secondary" },
-  "ccce-metrics":  { label: "CCCE Metrics",  color: "bg-accent/10 text-accent border-accent/30",     iconColor: "text-accent" },
-  "pharma-screen": { label: "Pharma Screen", color: "bg-chart-5/10 text-chart-5 border-chart-5/30",  iconColor: "text-chart-5" },
-  "genomic-query": { label: "Genomic Query", color: "bg-chart-4/10 text-chart-4 border-chart-4/30",  iconColor: "text-chart-4" },
-}
-
-function getCellIcon(type: CellType) {
-  const meta = CELL_TYPE_META[type]
-  const cls = `w-4 h-4 ${meta.iconColor}`
-  switch (type) {
-    case "code":          return <Terminal className={cls} />
-    case "markdown":      return <Square className={cls} />
-    case "dna-sequence":  return <Dna className={cls} />
-    case "ccce-metrics":  return <Gauge className={cls} />
-    case "pharma-screen": return <Pill className={cls} />
-    case "genomic-query": return <Database className={cls} />
+interface ApiOk extends Rec { ok: true }
+interface ApiFail { ok: false; status: number; kind: string; error: string }
+async function api(action: string | null, payload: Rec = {}): Promise<ApiOk | ApiFail> {
+  try {
+    const res = await fetch("/api/osiris/editor", action === null ? { cache: "no-store" } : {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...payload }), cache: "no-store",
+    })
+    const data = rec(await res.json().catch(() => null))
+    if (res.ok && data.ok === true) return data as ApiOk
+    return { ok: false, status: res.status, kind: typeof data.kind === "string" ? data.kind : "ERROR", error: typeof data.error === "string" ? data.error : `Request failed (HTTP ${res.status}).` }
+  } catch {
+    return { ok: false, status: 0, kind: "NETWORK", error: "This page could not reach its own server." }
   }
 }
 
-const INITIAL_CELLS: NotebookCell[] = [
-  {
-    id: "cell-1", type: "code",
-    content: `organism Bell {
-  gene bell_pair() on a, b {
-    helix a;
-    bond a, b;
-    cleave a -> ca;
-    cleave b -> cb;
-  }
-  genome { bell_pair() @ [0, 1]; }
-}`,
-    output: null,
-    isRunning: false, executionCount: null, collapsed: false, detectedLang: "dna-lang",
-  },
-  {
-    id: "cell-2", type: "markdown",
-    content: `## Bell-state notebook\n\nEdit the DNA-Lang source above and run it against your **locally configured governed OSIRIS backend**. Execution is **simulation-only** until a separately authorized hardware workflow exists.\n\nExpected ideal Bell-state measurement distribution: |00> and |11> approximately 50% each. An observed fidelity must be computed from an actual result, never assumed.\n\nOther cell types below are illustrative notebook templates, not verified analyses.`,
-    output: null, isRunning: false, executionCount: null, collapsed: false,
-  },
-  {
-    id: "cell-3", type: "dna-sequence",
-    content: `SEQUENCE: ATGCGATCGATCGATCGAATGCTAGCTAGC
-CODON_MAP: ATG->Met(START) CGA->Arg TCG->Ser ATC->Ile
-           GAT->Asp CGA->Arg ATG->Met CTA->Leu
-           GCT->Ala AGC->Ser
-FOLDING: Alpha-helix (stability: 0.92)
-BINDING_AFFINITY: 8.7 kcal/mol
-QUANTUM_COHERENCE: 0.9787`,
-    output: null,
-    isRunning: false, executionCount: null, collapsed: false, detectedLang: "dna-lang",
-  },
-  {
-    id: "cell-4", type: "ccce-metrics",
-    content: `CCCE.report_metrics(cycle=1764)`,
-    output: null,
-    isRunning: false, executionCount: null, collapsed: false, detectedLang: "dna-lang",
-  },
-  {
-    id: "cell-5", type: "pharma-screen",
-    content: `# Pharma compound screening via DNA-Lang
-from dna_lang.pharma import MolecularDock, ADMET
-
-compounds = MolecularDock.screen(
-    target="BRCA1_binding_domain",
-    library="ChEMBL_oncology_v2",
-    n_candidates=500,
-    quantum_scoring=True
-)
-
-admet = ADMET.evaluate(compounds.top(10))
-print(admet.summary())`,
-    output: null,
-    isRunning: false, executionCount: null, collapsed: false, detectedLang: "python",
-  },
-  {
-    id: "cell-6", type: "genomic-query",
-    content: `-- Genomic variant query via DNA-Lang SQL bridge
-SELECT v.rsid, v.chromosome, v.position,
-       v.ref_allele, v.alt_allele,
-       c.clinical_significance,
-       q.coherence_score
-FROM genomic_variants v
-JOIN clinical_annotations c ON v.rsid = c.rsid
-JOIN quantum_coherence q ON v.variant_id = q.variant_id
-WHERE c.condition = 'Breast Cancer'
-  AND q.coherence_score > 0.85
-ORDER BY q.coherence_score DESC
-LIMIT 5;`,
-    output: null,
-    isRunning: false, executionCount: null, collapsed: false, detectedLang: "sql",
-  },
-]
-
-const INITIAL_SWARM: SwarmNode[] = [] // No agent state until the backend supplies it.
-const INITIAL_JOBS: HardwareJob[] = [] // Never manufacture IBM Quantum jobs.
-const INITIAL_COLLABORATORS: Collaborator[] = [] // No phantom presence indicators.
-
-// Syntax highlighting is in lib/osiris/highlight.ts (highlightCell).
-
-// ─── Helper to get text from UIMessage parts ─────────────────────────────────
-
-function getUIMessageText(msg: UIMessage): string {
-  if (!msg.parts || !Array.isArray(msg.parts)) return ""
-  return msg.parts
-    .filter((p): p is { type: "text"; text: string } => p.type === "text")
-    .map((p) => p.text)
-    .join("")
+async function sha256Hex(text: string): Promise<string | null> {
+  try {
+    const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
+    return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("")
+  } catch { return null }
 }
 
-// ─── Sub-Components ──────────────────────────────────────────────────────────
+const storedFile = (row: Rec): StoredFile => ({ id: String(row.id), projectId: String(row.project_id), path: String(row.path), revision: Number(row.revision), contentSha256: String(row.content_sha256) })
 
-function MetricGauge({ label, symbol, value, max, color, threshold }: {
-  label: string; symbol: string; value: number; max: number; color: string; threshold?: number
-}) {
-  const pct = Math.min((value / max) * 100, 100)
-  const isAboveThreshold = threshold !== undefined && value >= threshold
-  return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-center justify-between">
-        <span className="text-xs text-muted-foreground">{symbol} {label}</span>
-        <span className={`text-sm font-mono font-semibold ${isAboveThreshold ? color : "text-muted-foreground"}`}>
-          {value.toFixed(4)}
-        </span>
-      </div>
-      <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-        <div className="h-full rounded-full transition-all duration-700 ease-out" style={{ width: `${pct}%`, background: `var(--${color.replace("text-", "color-")}, oklch(0.7 0.15 195))` }} />
-      </div>
-    </div>
-  )
-}
+const KEYWORDS = new Set(["organism", "meta", "gene", "on", "genome", "fitness", "wait", "echo", "cleave", "barrier", "dna", "metrics", "true", "false"])
+const GATES = new Set(["helix", "bond", "twist", "fold", "splice", "h", "x", "y", "z", "s", "t", "sx", "rx", "ry", "rz", "cx", "cz", "swap"])
+const paint = (code: string) => highlightDnaLang(code, {
+  word: (w) => (KEYWORDS.has(w.toLowerCase()) ? "text-primary font-medium" : GATES.has(w) ? "text-secondary" : undefined),
+  string: "text-chart-5", comment: "text-muted-foreground italic", number: "text-chart-4",
+})
 
-function CCCEMetricsCard({ metrics }: { metrics: CCCEOutput }) {
-  const status = useMemo(() => {
-    if (metrics.phi >= 0.7734 && metrics.lambda >= 0.95 && metrics.gamma < 0.1)
-      return { label: "OMEGA STATE", icon: <CheckCircle className="w-4 h-4" />, cls: "text-secondary border-secondary/40 bg-secondary/5" }
-    if (metrics.gamma > 0.3)
-      return { label: "DECOHERENCE WARNING", icon: <XCircle className="w-4 h-4" />, cls: "text-destructive border-destructive/40 bg-destructive/5" }
-    if (metrics.phi < 0.7734)
-      return { label: "REFLECTING", icon: <AlertTriangle className="w-4 h-4" />, cls: "text-accent border-accent/40 bg-accent/5" }
-    return { label: "BALANCED", icon: <Activity className="w-4 h-4" />, cls: "text-primary border-primary/40 bg-primary/5" }
-  }, [metrics])
-
-  return (
-    <div className="rounded-lg border border-border/60 bg-card/40 p-4 space-y-4">
-      <div className="flex items-center justify-between">
-        <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
-          <Activity className="w-4 h-4 text-primary" /> CRSM Manifold State
-        </h4>
-        <Badge variant="outline" className={`${status.cls} gap-1 text-xs`}>{status.icon} {status.label}</Badge>
-      </div>
-      <div className="grid grid-cols-1 gap-3">
-        <MetricGauge label="Coherence" symbol={"\u039B"} value={metrics.lambda} max={1} color="text-primary" threshold={0.95} />
-        <MetricGauge label="Decoherence" symbol={"\u0393"} value={metrics.gamma} max={1} color="text-destructive" />
-        <MetricGauge label="Consciousness" symbol={"\u03A6"} value={metrics.phi} max={1} color="text-accent" threshold={0.7734} />
-        <MetricGauge label="Manifold Health" symbol={"\u039E"} value={metrics.xi} max={10} color="text-secondary" threshold={8.0} />
-        <MetricGauge label="Drift" symbol="W2" value={metrics.w2} max={0.1} color="text-chart-4" />
-      </div>
-    </div>
-  )
-}
-
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false)
-  const handleCopy = useCallback(() => {
-    navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) })
-  }, [text])
-  return (
-    <Button variant="ghost" size="icon" className="w-7 h-7 text-muted-foreground hover:text-foreground" onClick={handleCopy} aria-label="Copy cell content">
-      {copied ? <Check className="w-3.5 h-3.5 text-secondary" /> : <Copy className="w-3.5 h-3.5" />}
-    </Button>
-  )
-}
-
-// ─── Telemetry Sparkline ─────────────────────────────────────────────────────
-
-function TelemetrySparkline({ data, color, label }: { data: number[]; color: string; label: string }) {
-  const min = Math.min(...data)
-  const max = Math.max(...data)
-  const range = max - min || 1
-  const w = 120
-  const h = 32
-  const points = data.map((v, i) => `${(i / (data.length - 1)) * w},${h - ((v - min) / range) * h}`).join(" ")
-  return (
-    <div className="flex items-center gap-2">
-      <span className="text-[10px] text-muted-foreground w-14 truncate">{label}</span>
-      <svg width={w} height={h} className="flex-shrink-0" aria-hidden="true">
-        <polyline fill="none" stroke={color} strokeWidth="1.5" points={points} />
-      </svg>
-      <span className="text-[11px] font-mono" style={{ color }}>{data[data.length - 1]?.toFixed(4)}</span>
-    </div>
-  )
-}
-
-// ─── Data Visualization Bar Chart ───────────────────────────────────────────
-
-function MiniBarChart({ data, labels, color }: { data: number[]; labels: string[]; color: string }) {
-  const max = Math.max(...data)
-  return (
-    <div className="flex items-end gap-1 h-16">
-      {data.map((val, i) => (
-        <div key={labels[i]} className="flex flex-col items-center gap-0.5 flex-1" title={`${labels[i]}: ${val.toFixed(3)}`}>
-          <div className="w-full rounded-t" style={{ height: `${(val / max) * 48}px`, background: color, minHeight: 2 }} />
-          <span className="text-[8px] text-muted-foreground truncate w-full text-center">{labels[i]}</span>
-        </div>
-      ))}
-    </div>
-  )
-}
-
-// ─── Collaboration Presence ─────────────────────────────────────────────────
-
-function CollaboratorPresence({ collaborators }: { collaborators: Collaborator[] }) {
-  return (
-    <div className="flex items-center gap-1">
-      {collaborators.map(c => (
-        <div key={c.id} className="relative group" title={`${c.name} (${c.status})`}>
-          <div className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold border-2 ${
-            c.status === "online" ? "bg-secondary/20 text-secondary border-secondary/50" :
-            c.status === "editing" ? "bg-primary/20 text-primary border-primary/50 animate-pulse" :
-            "bg-muted text-muted-foreground border-border"
-          }`}>
-            {c.avatar}
-          </div>
-          <div className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-card ${
-            c.status === "online" ? "bg-secondary" :
-            c.status === "editing" ? "bg-primary" :
-            "bg-muted-foreground/40"
-          }`} />
-        </div>
-      ))}
-    </div>
-  )
-}
-
-// ─── Hardware Jobs Panel ─────────────────────────────────────────────────────
-
-function HardwarePanel({ jobs }: { jobs: HardwareJob[] }) {
-  return (
-    <div className="space-y-2">
-      <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-1 flex items-center gap-1.5">
-        <Cpu className="w-3.5 h-3.5" /> Quantum Hardware
-      </h3>
-      {jobs.map(j => (
-        <div key={j.id} className="p-2.5 rounded-md bg-muted/20 hover:bg-muted/40 transition-colors space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-mono text-foreground truncate max-w-[140px]">{j.id.slice(0, 16)}</span>
-            <Badge variant="outline" className={`text-[9px] px-1.5 py-0 ${
-              j.status === "completed" ? "text-secondary border-secondary/40" :
-              j.status === "running" ? "text-accent border-accent/40" :
-              j.status === "failed" ? "text-destructive border-destructive/40" :
-              "text-muted-foreground border-border"
-            }`}>{j.status}</Badge>
-          </div>
-          <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
-            <span>{j.backend}</span>
-            <span className="text-border">|</span>
-            <span>{j.qubits}q</span>
-            {j.fidelity && <>
-              <span className="text-border">|</span>
-              <span className="text-secondary font-mono">F={j.fidelity}</span>
-            </>}
-          </div>
-          {j.status === "running" && (
-            <div className="h-1 rounded-full bg-muted overflow-hidden">
-              <div className="h-full rounded-full bg-accent transition-all duration-1000" style={{ width: `${j.progress}%` }} />
-            </div>
-          )}
-        </div>
-      ))}
-    </div>
-  )
-}
-
-// ─── AI Chat Panel (Live with AI SDK) ───────────────────────────────────────
-
-const notebookChatTransport = new DefaultChatTransport({ api: "/api/notebook-chat" })
-
-function AIChatPanel() {
-  const [input, setInput] = useState("")
-  const scrollRef = useRef<HTMLDivElement>(null)
-
-  const { messages, sendMessage, status, error } = useChat({
-    transport: notebookChatTransport,
-  })
-
-  const isStreaming = status === "streaming" || status === "submitted"
-
-  useEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight
-  }, [messages])
-
-  const handleSend = () => {
-    if (!input.trim() || isStreaming) return
-    sendMessage({ text: input })
-    setInput("")
-  }
-
-  const quickPrompts = [
-    "Explain CCCE metrics",
-    "Debug my Bell state cell",
-    "Pharma screening tips",
-    "Hardware job status",
-    "Write a Qiskit circuit",
-    "Genomic query help",
-  ]
-
-  return (
-    <div className="flex flex-col h-full">
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-border/30">
-        <Bot className="w-4 h-4 text-primary" />
-        <span className="text-xs font-semibold text-foreground">AURA Hosted Assistant</span>
-        <Badge variant="outline" className={`text-[9px] px-1 py-0 ml-auto ${
-          isStreaming ? "text-accent border-accent/40" : "text-secondary border-secondary/40"
-        }`}>{isStreaming ? "STREAMING" : "HOSTED"}</Badge>
-      </div>
-
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-3 py-3 space-y-3">
-        {messages.length === 0 && (
-          <div className="text-center py-8 space-y-3">
-            <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center mx-auto">
-              <Sparkles className="w-6 h-6 text-primary" />
-            </div>
-            <div>
-              <p className="text-sm font-medium text-foreground">AURA Development Assistant</p>
-              <p className="text-xs text-muted-foreground mt-1 max-w-[260px] mx-auto leading-relaxed">
-                Hosted model for coding guidance. It cannot inspect your local OSIRIS state, notebook execution, or research receipts unless you provide them.
-              </p>
-            </div>
-            <div className="flex flex-wrap justify-center gap-1.5 pt-2">
-              {quickPrompts.map(q => (
-                <button key={q} onClick={() => { sendMessage({ text: q }) }}
-                  className="text-[10px] px-2.5 py-1 rounded-full bg-muted/30 text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors border border-border/30">
-                  {q}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {messages.map(m => {
-          const text = getUIMessageText(m)
-          if (!text) return null
-          return (
-            <div key={m.id} className={`flex gap-2 ${m.role === "user" ? "flex-row-reverse" : ""}`}>
-              <div className={`w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 ${
-                m.role === "user" ? "bg-primary/20" : "bg-secondary/20"
-              }`}>
-                {m.role === "user" ? <User className="w-3 h-3 text-primary" /> : <Sparkles className="w-3 h-3 text-secondary" />}
-              </div>
-              <div className={`max-w-[85%] rounded-lg px-3 py-2 text-xs leading-relaxed ${
-                m.role === "user" ? "bg-primary/10 text-foreground" :
-                "bg-card/60 border border-border/40 text-foreground"
-              }`}>
-                <div className="whitespace-pre-wrap font-mono">{text}</div>
-              </div>
-            </div>
-          )
-        })}
-
-        {isStreaming && messages.length > 0 && !getUIMessageText(messages[messages.length - 1]) && (
-          <div className="flex gap-2">
-            <div className="w-6 h-6 rounded-full bg-secondary/20 flex items-center justify-center flex-shrink-0">
-              <Sparkles className="w-3 h-3 text-secondary animate-pulse" />
-            </div>
-            <div className="bg-card/60 border border-border/40 rounded-lg px-3 py-2">
-              <div className="flex gap-1">
-                <div className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce" style={{ animationDelay: "0ms" }} />
-                <div className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce" style={{ animationDelay: "150ms" }} />
-                <div className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce" style={{ animationDelay: "300ms" }} />
-              </div>
-            </div>
-          </div>
-        )}
-        {error && <p className="text-xs text-destructive" role="alert">Hosted model unavailable: {error.message}</p>}
-      </div>
-
-      <div className="px-3 py-2 border-t border-border/30">
-        <form onSubmit={(e) => { e.preventDefault(); handleSend() }} className="flex items-center gap-2">
-          <Input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask AURA anything..."
-            className="h-8 text-xs bg-muted/20 border-border/40"
-            disabled={isStreaming}
-            aria-label="Chat with AURA assistant"
-          />
-          <Button variant="ghost" size="icon" className="w-8 h-8 text-primary hover:text-primary flex-shrink-0" type="submit" disabled={isStreaming} aria-label="Send message">
-            {isStreaming ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-          </Button>
-        </form>
-        {messages.length > 0 && (
-          <div className="flex items-center gap-1.5 mt-1.5 overflow-x-auto scrollbar-none">
-            {["Explain this result", "Optimize performance", "Security audit"].map(q => (
-              <button key={q} onClick={() => { if (!isStreaming) sendMessage({ text: q }) }}
-                className="text-[9px] px-2 py-0.5 rounded-full bg-muted/30 text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors whitespace-nowrap flex-shrink-0">
-                {q}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
-// ─── Notebook Cell Component ─────────────────────────────────────────────────
-
-function NotebookCellView({
-  cell, isActive, onActivate, onRun, onDelete, onToggleCollapse, onUpdateContent, collaborators
-}: {
-  cell: NotebookCell; isActive: boolean; onActivate: () => void; onRun: () => void
-  onDelete: () => void; onToggleCollapse: () => void; onUpdateContent: (content: string) => void
-  collaborators: Collaborator[]
-}) {
-  const meta = CELL_TYPE_META[cell.type]
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const lang = cell.detectedLang || detectLanguage(cell.content)
-  const langMeta = LANG_LABELS[lang]
-
-  useEffect(() => {
-    if (textareaRef.current) { textareaRef.current.style.height = "auto"; textareaRef.current.style.height = textareaRef.current.scrollHeight + "px" }
-  }, [cell.content])
-  const lineCount = cell.content.split("\n").length
-  const editingHere = collaborators.filter(c => c.cursor?.cellId === cell.id)
-
-  return (
-    <div
-      className={`group relative rounded-lg border transition-all duration-200 ${
-        isActive ? "border-primary/50 shadow-[0_0_0_1px_oklch(0.7_0.15_195/0.2)]" : "border-border/40 hover:border-border/70"
-      }`}
-      onClick={onActivate}
-      role="region"
-      aria-label={`${meta.label} cell ${cell.executionCount ? `execution ${cell.executionCount}` : "not executed"}`}
-    >
-      {/* Collaborator cursors indicator */}
-      {editingHere.length > 0 && (
-        <div className="absolute -top-2.5 right-3 flex gap-1 z-10">
-          {editingHere.map(c => (
-            <div key={c.id} className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-primary/80 text-primary-foreground text-[9px] font-medium">
-              <div className="w-1.5 h-1.5 rounded-full bg-primary-foreground animate-pulse" />
-              {c.name.split(" ")[0]}
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="flex items-center justify-between px-3 py-2 bg-card/40 rounded-t-lg border-b border-border/30">
-        <div className="flex items-center gap-2 min-w-0">
-          <button onClick={(e) => { e.stopPropagation(); onToggleCollapse() }} className="p-0.5 hover:bg-muted/50 rounded flex-shrink-0" aria-label={cell.collapsed ? "Expand cell" : "Collapse cell"}>
-            {cell.collapsed ? <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" /> : <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />}
-          </button>
-          {getCellIcon(cell.type)}
-          <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${meta.color} hidden sm:inline-flex`}>{meta.label}</Badge>
-          {cell.type !== "markdown" && (
-            <Badge variant="outline" className={`text-[9px] px-1 py-0 ${langMeta.color}`}>
-              <Code className="w-2.5 h-2.5 mr-0.5" />
-              {langMeta.label}
-            </Badge>
-          )}
-          <span className="text-xs font-mono text-muted-foreground hidden sm:inline">[{cell.executionCount ?? " "}]</span>
-        </div>
-        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-          {cell.executionTime && <span className="text-[10px] font-mono text-muted-foreground mr-1 hidden sm:inline">{cell.executionTime}ms</span>}
-          <CopyButton text={cell.content} />
-          <Button variant="ghost" size="icon" className="w-7 h-7" onClick={(e) => { e.stopPropagation(); onRun() }} aria-label="Run cell">
-            {cell.isRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" /> : <Play className="w-3.5 h-3.5 text-secondary" />}
-          </Button>
-          <Button variant="ghost" size="icon" className="w-7 h-7 text-muted-foreground hover:text-destructive" onClick={(e) => { e.stopPropagation(); onDelete() }} aria-label="Delete cell">
-            <Trash2 className="w-3.5 h-3.5" />
-          </Button>
-        </div>
-      </div>
-
-      {!cell.collapsed && (
-        <div className="divide-y divide-border/20">
-          <div className="flex">
-            <div className="flex flex-col items-end pt-3 pb-3 pl-3 pr-2 select-none hidden sm:flex" aria-hidden="true">
-              {Array.from({ length: lineCount }, (_, i) => (
-                <span key={i} className="text-[11px] leading-5 font-mono text-muted-foreground/40">{i + 1}</span>
-              ))}
-            </div>
-            {isActive ? (
-              <textarea ref={textareaRef} value={cell.content} onChange={(e) => onUpdateContent(e.target.value)}
-                className="flex-1 bg-transparent text-sm font-mono leading-5 p-3 sm:pl-0 outline-none resize-none text-foreground min-h-[60px]"
-                spellCheck={false} aria-label={`${meta.label} cell editor`} />
-            ) : (
-              <pre className="flex-1 text-sm font-mono leading-5 p-3 sm:pl-0 overflow-x-auto whitespace-pre-wrap">
-                <code dangerouslySetInnerHTML={{ __html: highlightCell(cell.content, cell.type) }} />
-              </pre>
-            )}
-          </div>
-          {cell.output && (
-            <div className="bg-muted/20 px-4 py-3">
-              <div className="flex items-center gap-2 mb-2">
-                <span className="text-[10px] font-mono text-muted-foreground/60">Out [{cell.executionCount}]:</span>
-                {cell.isRunning && <Loader2 className="w-3 h-3 animate-spin text-primary" />}
-              </div>
-              {typeof cell.output === "object" && !Array.isArray(cell.output) ? (
-                <CCCEMetricsCard metrics={cell.output} />
-              ) : (
-                <div className="space-y-0.5">
-                  {(cell.output as string[]).map((line, i) => (
-                    <pre key={i} className="text-xs font-mono leading-5 text-muted-foreground whitespace-pre-wrap break-words">{line}</pre>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
-
-// ─── Sidebar Panels ──────────────────────────────────────────────────────────
-
-function SwarmPanel({ nodes }: { nodes: SwarmNode[] }) {
-  return (
-    <div className="space-y-2">
-      <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-1">Swarm Mesh ({nodes.length} nodes)</h3>
-      {nodes.length === 0 && <p className="text-xs text-muted-foreground px-1">No authenticated agent telemetry loaded.</p>}
-      {nodes.map(n => (
-        <div key={n.id} className="flex items-center gap-2 p-2 rounded-md bg-muted/20 hover:bg-muted/40 transition-colors">
-          <div className={`w-2 h-2 rounded-full flex-shrink-0 ${n.status === "active" ? "bg-secondary animate-pulse" : n.status === "syncing" ? "bg-accent animate-pulse" : "bg-muted-foreground/30"}`} />
-          <div className="flex-1 min-w-0">
-            <p className="text-xs font-medium text-foreground truncate">{n.name}</p>
-            <p className="text-[10px] text-muted-foreground font-mono">coh: {n.coherence.toFixed(4)} | load: {n.load}%</p>
-          </div>
-          <Badge variant="outline" className="text-[9px] px-1 py-0">{n.status}</Badge>
-        </div>
-      ))}
-    </div>
-  )
-}
-
-function AgentsPanel() {
-  return (
-    <div className="space-y-2">
-      <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-1">Agent Registry</h3>
-      <p className="text-xs text-muted-foreground px-1">Agent status requires authenticated OSIRIS heartbeat receipts. None loaded.</p>
-    </div>
-  )
-}
-
-function SecurityPanel() {
-  const items = [
-    { label: "GitHub writes", value: "Disabled in UI" },
-    { label: "Terminal", value: "Read-only allowlist" },
-    { label: "Notebook run", value: "Simulation requested" },
-    { label: "Backend receipts", value: "Verify with OSIRIS" },
-    { label: "HIPAA / SOC 2", value: "Not verified" },
-    { label: "Quantum hardware", value: "Not connected" },
-  ]
-  return (
-    <div className="space-y-2">
-      <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-1 flex items-center gap-1.5"><Shield className="w-3.5 h-3.5" /> Security Posture</h3>
-      <div className="space-y-1.5">
-        {items.map(it => (
-          <div key={it.label} className="flex items-center justify-between p-2 rounded-md bg-muted/20">
-            <span className="text-[11px] text-muted-foreground">{it.label}</span>
-            <span className="text-[11px] font-mono text-muted-foreground">{it.value}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-function AuditPanel({ entries }: { entries: AuditEntry[] }) {
-  return (
-    <div className="space-y-2">
-      <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-1">Audit Trail</h3>
-      {entries.length === 0 ? (
-        <p className="text-xs text-muted-foreground px-1">No actions recorded yet.</p>
-      ) : (
-        entries.map(e => (
-          <div key={e.id} className="p-2 rounded-md bg-muted/20 space-y-0.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-mono text-primary">{e.action}</span>
-              <span className="text-[9px] text-muted-foreground font-mono">{new Date(e.timestamp).toLocaleTimeString()}</span>
-            </div>
-            <p className="text-[10px] text-muted-foreground">Cell: {e.cellId} | User: {e.user}</p>
-          </div>
-        ))
-      )}
-    </div>
-  )
-}
-
-function DataSourcesPanel() {
-  const repos = [
-    { name: "DNA-Lang core", slug: "quantum-osiris/dnalang-core", role: "Compiler, Aer, provenance" },
-    { name: "OSIRIS CLI", slug: "quantum-osiris/osiris-cli", role: "Governed local console" },
-    { name: "OSIRIS Governance", slug: "quantum-osiris/osiris-governance", role: "Policy and receipts" },
-    { name: "Quantum IDE", slug: "ENKI-420/quantum-ide", role: "Notebook frontend" },
-    { name: "DNA-Lang Gateway", slug: "ENKI-420/dnalang-gateway", role: "Legacy / NOT APPROVED for QPU operations" },
-    { name: "AETERNA-PORTA v2", slug: "ENKI-420/aeterna-porta-v2", role: "Experimental research; no hardware auto-run" },
-  ]
-  const sources = [
-    { name: "NCBI GenBank", type: "Genomics", status: "Not connected", icon: <Dna className="w-4 h-4 text-secondary" /> },
-    { name: "ChEMBL", type: "Pharma", status: "Not connected", icon: <FlaskConical className="w-4 h-4 text-chart-5" /> },
-    { name: "ClinVar", type: "Clinical", status: "Not connected", icon: <Microscope className="w-4 h-4 text-primary" /> },
-    { name: "IBM Quantum", type: "Hardware", status: "Not connected", icon: <Cpu className="w-4 h-4 text-accent" /> },
-    { name: "Zenodo", type: "Publications", status: "Not connected", icon: <Globe className="w-4 h-4 text-chart-4" /> },
-    { name: "PDB", type: "Protein Structures", status: "Not connected", icon: <Microscope className="w-4 h-4 text-secondary" /> },
-  ]
-  return (
-    <div className="space-y-2">
-      <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-1 flex items-center gap-1.5">
-        <Globe className="w-3.5 h-3.5" /> Data Sources
-      </h3>
-      {sources.map(s => (
-        <div key={s.name} className="flex items-center gap-2.5 p-2 rounded-md bg-muted/20 hover:bg-muted/40 transition-colors">
-          {s.icon}
-          <div className="flex-1 min-w-0">
-            <p className="text-xs font-medium text-foreground">{s.name}</p>
-            <p className="text-[10px] text-muted-foreground">{s.type}</p>
-          </div>
-          <Badge variant="outline" className="text-[9px] px-1.5 py-0 text-muted-foreground border-border/40">{s.status}</Badge>
-        </div>
-      ))}
-      <div className="pt-3 space-y-1.5">
-        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground px-1">Source repositories (read-only links)</h4>
-        {repos.map(repo => (
-          <a key={repo.slug} href={`https://github.com/${repo.slug}`} target="_blank" rel="noopener noreferrer"
-             className="block rounded-md border border-border/30 p-2 hover:bg-muted/30 transition-colors">
-            <span className="block text-xs text-primary">{repo.name}</span>
-            <span className="block text-[10px] text-muted-foreground">{repo.role}</span>
-          </a>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-function VisualizationPanel({ telemetryData }: { telemetryData: { flux: number[]; pulse: number[]; lambda: number[]; phi: number[] } }) {
-  return (
-    <div className="space-y-3">
-      <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-1 flex items-center gap-1.5">
-        <BarChart3 className="w-3.5 h-3.5" /> Data Visualization
-      </h3>
-
-      {telemetryData.lambda.length > 3 && (
-        <div className="space-y-2 p-2 rounded-md bg-muted/20">
-          <p className="text-[10px] font-medium text-muted-foreground">Real-Time Telemetry</p>
-          <TelemetrySparkline data={telemetryData.flux} color="oklch(0.7 0.15 195)" label="Flux" />
-          <TelemetrySparkline data={telemetryData.pulse} color="oklch(0.75 0.18 85)" label="Pulse" />
-          <TelemetrySparkline data={telemetryData.lambda} color="oklch(0.65 0.18 160)" label={"\u039B"} />
-          <TelemetrySparkline data={telemetryData.phi} color="oklch(0.6 0.22 25)" label={"\u03A6"} />
-        </div>
-      )}
-
-      {telemetryData.lambda.length === 0 && <p className="text-xs text-muted-foreground">No verified telemetry. Charts will appear only after a real data adapter is connected.</p>}
-    </div>
-  )
-}
-
-// ─── Mobile Bottom Sheet ────────────────────────────────────────────────────
-
-function MobileSheet({ open, onClose, title, children }: {
-  open: boolean; onClose: () => void; title: string; children: React.ReactNode
-}) {
-  if (!open) return null
-  return (
-    <div className="fixed inset-0 z-50 md:hidden">
-      <div className="absolute inset-0 bg-background/80 backdrop-blur-sm" onClick={onClose} />
-      <div className="absolute bottom-0 inset-x-0 bg-card border-t border-border rounded-t-2xl max-h-[80vh] flex flex-col animate-sheet-up">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border/30">
-          <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-          <Button variant="ghost" size="icon" className="w-8 h-8" onClick={onClose} aria-label="Close panel">
-            <X className="w-4 h-4" />
-          </Button>
-        </div>
-        <div className="flex-1 overflow-y-auto p-4">
-          {children}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-// ─── Main Page ───────────────────────────────────────────────────────────────
-
-export default function DNANotebookPage() {
-  const [cells, setCells] = useState<NotebookCell[]>(INITIAL_CELLS)
-  const [activeCellId, setActiveCellId] = useState<string | null>("cell-1")
-  const [globalExecCount, setGlobalExecCount] = useState(0)
-  const executionCounter = useRef(0)
-  const fileInputRef = useRef<HTMLInputElement>(null)
-  const [loaded, setLoaded] = useState(false)
-  const [backendConnected, setBackendConnected] = useState(false)
-  const [backendMessage, setBackendMessage] = useState("Checking local OSIRIS connection")
-  const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [sidebarTab, setSidebarTab] = useState("chat")
-  const [searchQuery, setSearchQuery] = useState("")
-  const [searchOpen, setSearchOpen] = useState(false)
-  const [swarmNodes] = useState(INITIAL_SWARM)
-  const [auditLog, setAuditLog] = useState<AuditEntry[]>([])
-  const [kernelStatus, setKernelStatus] = useState<"idle" | "busy" | "connecting">("idle")
-  const [savedAt, setSavedAt] = useState<number | null>(null)
-  const [hardwareJobs] = useState<HardwareJob[]>(INITIAL_JOBS)
-  const [telemetry] = useState<TelemetryPoint[]>([])
-  const [collaborators] = useState<Collaborator[]>(INITIAL_COLLABORATORS)
-  const [mobilePanel, setMobilePanel] = useState<string | null>(null)
-  const [showMobileAddCell, setShowMobileAddCell] = useState(false)
-
-  // Backends are intentionally explicit. A public Vercel preview cannot access WSL.
-  useEffect(() => {
-    let cancelled = false
-    const check = async () => {
-      try {
-        const response = await fetch("/api/osiris/workbench/status", { cache: "no-store" })
-        const data = await response.json() as { connected?: boolean; error?: string }
-        if (cancelled) return
-        setBackendConnected(Boolean(data.connected))
-        setBackendMessage(data.connected ? "Local OSIRIS connected" : data.error ?? "OSIRIS unavailable")
-      } catch { if (!cancelled) { setBackendConnected(false); setBackendMessage("OSIRIS unavailable") } }
+/** Small, safe Markdown subset rendered as React elements (no HTML is ever injected). */
+function Markdown({ source }: { source: string }) {
+  const inline = (t: string, k: string) => t.split(/(`[^`]+`|\*\*[^*]+\*\*)/g).map((p, i) =>
+    p.startsWith("`") && p.endsWith("`") && p.length > 1 ? <code key={`${k}${i}`} className="rounded bg-muted px-1 font-mono text-xs">{p.slice(1, -1)}</code>
+      : p.startsWith("**") && p.endsWith("**") && p.length > 3 ? <strong key={`${k}${i}`}>{p.slice(2, -2)}</strong> : p)
+  const out: React.ReactNode[] = []
+  const lines = source.split("\n")
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]
+    if (l.startsWith("```")) {
+      const body: string[] = []
+      while (++i < lines.length && !lines[i].startsWith("```")) body.push(lines[i])
+      out.push(<pre key={i} className="my-2 overflow-auto rounded bg-muted/40 p-2 font-mono text-xs">{body.join("\n")}</pre>)
+    } else if (/^#{1,3} /.test(l)) {
+      const level = l.indexOf(" "), t = l.slice(level + 1)
+      out.push(level === 1 ? <h2 key={i} className="mt-2 text-lg font-semibold">{inline(t, `h${i}`)}</h2> : level === 2 ? <h3 key={i} className="mt-2 font-semibold">{inline(t, `h${i}`)}</h3> : <h4 key={i} className="mt-1 text-sm font-semibold">{inline(t, `h${i}`)}</h4>)
+    } else if (/^[-*] /.test(l)) {
+      out.push(<li key={i} className="ml-5 list-disc text-sm">{inline(l.slice(2), `l${i}`)}</li>)
+    } else if (l.trim()) {
+      out.push(<p key={i} className="text-sm leading-relaxed">{inline(l, `p${i}`)}</p>)
     }
-    void check()
-    const iv = setInterval(() => void check(), 30_000)
-    return () => { cancelled = true; clearInterval(iv) }
-  }, [])
+  }
+  return <div className="space-y-1">{out.length ? out : <p className="text-sm text-muted-foreground">Empty text cell.</p>}</div>
+}
 
-  // Real local browser persistence. No notebook data is sent to a service to save.
+interface CellRunState { state: RunState; result: unknown | null; message: string | null; source: string; at?: string }
+interface Open { file: StoredFile; storedText: string }
+type SaveState = { kind: "saved" | "unsaved" | "saving" | "error"; message?: string } | { kind: "conflict"; currentRevision: number }
+interface LogLine { at: string; who: "client" | "osiris"; text: string; level: "info" | "error" }
+
+const SAVE_TEXT: Record<string, string> = { saved: "Saved", unsaved: "Unsaved changes", saving: "Saving…", error: "Save failed", conflict: "Conflict: saved elsewhere" }
+
+export default function OsirisNotebook() {
+  const [conn, setConn] = useState<{ state: "checking" | "connected" | "unavailable"; message: string }>({ state: "checking", message: "Checking the OSIRIS service…" })
+  const [info, setInfo] = useState<Rec | null>(null)
+  const [user, setUser] = useState<{ id: string; email: string | null } | null>(null)
+  const [auth, setAuth] = useState({ email: "", code: "", step: "email" as "email" | "code", message: "" })
+  const [projects, setProjects] = useState<Rec[]>([])
+  const [projectId, setProjectId] = useState<string | null>(null)
+  const [files, setFiles] = useState<StoredFile[]>([])
+  const [open, setOpen] = useState<Open | null>(null)
+  const [hist, setHist] = useState<History | null>(null)
+  const [saveState, setSaveState] = useState<SaveState>({ kind: "saved" })
+  const [cellRuns, setCellRuns] = useState<Record<string, CellRunState>>({})
+  const [receipts, setReceipts] = useState<{ byCell: Map<string, CellRun[]>; chainValid: boolean | null }>({ byCell: new Map(), chainValid: null })
+  const [compiles, setCompiles] = useState<Record<string, { result: unknown; source: string }>>({})
+  const [cellSha, setCellSha] = useState<Record<string, string | null>>({})
+  const [selected, setSelected] = useState<string | null>(null)
+  const [contextCells, setContextCells] = useState<Set<string>>(new Set())
+  const [cellSelections, setCellSelections] = useState<Record<string, string>>({})
+  const [editingText, setEditingText] = useState<Set<string>>(new Set())
+  const [detail, setDetail] = useState<{ cellId: string; tab: "run" | "receipt" | "diagnostics" | "history" } | null>(null)
+  const [compare, setCompare] = useState<Record<string, string[]>>({})
+  const [query, setQuery] = useState("")
+  const [shots, setShots] = useState(2000)
+  const [seed, setSeed] = useState(1234)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [newName, setNewName] = useState({ project: "", notebook: "" })
+  const [assist, setAssist] = useState<{ cellId: string | null; action: string; instruction: string; allowCloud: boolean; includeNotebookContext: boolean; pending: boolean; text: string | null; route: unknown; status: string | null; proposal: Proposal | null }>(
+    { cellId: null, action: "propose_change", instruction: "", allowCloud: false, includeNotebookContext: true, pending: false, text: null, route: null, status: null, proposal: null })
+  const [logLines, setLog] = useState<LogLine[]>([])
+  const importRef = useRef<HTMLInputElement>(null)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [shellH, setShellH] = useState(0)
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem("osiris-notebook-v1")
-      if (saved) {
-        const data = JSON.parse(saved) as { cells?: NotebookCell[] }
-        if (Array.isArray(data.cells) && data.cells.length <= 200) {
-          setCells(data.cells.filter(c => c && typeof c.id === "string" && typeof c.content === "string" && typeof c.type === "string")
-            .map(c => ({ ...c, isRunning: false })))
-        }
-      }
-    } catch { /* Blocked storage or old invalid data: use defaults. */ }
-    setLoaded(true)
+    const el = document.querySelector<HTMLElement>('header[role="banner"]')
+    if (!el) return
+    const measure = () => setShellH(getComputedStyle(el).position === "sticky" || getComputedStyle(el).position === "fixed" ? el.offsetHeight : 0)
+    measure(); const ro = new ResizeObserver(measure); ro.observe(el); return () => ro.disconnect()
   }, [])
+  const [draftOffer, setDraftOffer] = useState<{ text: string; baseRevision: number } | null>(null)
+  const [showSidebar, setShowSidebar] = useState(false)
+  const openRef = useRef<Open | null>(null); openRef.current = open
+  const histRef = useRef<History | null>(null); histRef.current = hist
+
+  const log = useCallback((who: LogLine["who"], text: string, level: LogLine["level"] = "info") =>
+    setLog((p) => [...p.slice(-199), { at: new Date().toLocaleTimeString(), who, text, level }]), [])
+
+  const nb = hist?.present ?? null
+  const text = nb ? serialize(nb) : null
+  const dirty = !!open && text !== null && text !== open.storedText
+  const signedIn = conn.state === "connected" && !!user
+
+  // ── connection and identity ──
+  const refresh = useCallback(async () => {
+    const res = await api(null)
+    if (res.ok) { setInfo(rec(res.info)); setConn({ state: "connected", message: "" }); const u = rec(res.user); setUser(typeof u.id === "string" ? { id: u.id, email: typeof u.email === "string" ? u.email : null } : null) }
+    else { setInfo(null); setUser(null); setConn({ state: "unavailable", message: res.error }) }
+  }, [])
+  useEffect(() => { void refresh() }, [refresh])
+
+  const loadProjects = useCallback(async () => {
+    const res = await api("projects.list")
+    if (res.ok) { const list = Array.isArray(res.projects) ? (res.projects as Rec[]) : []; setProjects(list); setProjectId((p) => p ?? (list[0] ? String(list[0].id) : null)) }
+  }, [])
+  const loadFiles = useCallback(async (pid: string) => {
+    const res = await api("files.list", { project_id: pid })
+    if (res.ok) setFiles((Array.isArray(res.files) ? (res.files as Rec[]) : []).map(storedFile).filter((f) => isNotebookPath(f.path)))
+  }, [])
+  useEffect(() => { if (user) void loadProjects(); else { setProjects([]); setProjectId(null); setFiles([]) } }, [user, loadProjects])
+  useEffect(() => { if (projectId && user) void loadFiles(projectId) }, [projectId, user, loadFiles])
+
+  const loadReceipts = useCallback(async (fileId: string) => {
+    const res = await api("runs.list", { file_id: fileId })
+    if (res.ok) setReceipts({ byCell: runsByCell(res.runs), chainValid: typeof res.chain_valid === "boolean" ? res.chain_valid : null })
+  }, [])
+
+  const requestCode = async () => {
+    setBusy("auth"); const res = await api("auth.request", { email: auth.email }); setBusy(null)
+    setAuth((a) => res.ok ? { ...a, step: "code", message: "A sign-in code was sent. Enter it below." } : { ...a, message: res.error })
+  }
+  const verifyCode = async () => {
+    setBusy("auth"); const res = await api("auth.verify", { email: auth.email, code: auth.code.trim() }); setBusy(null)
+    if (!res.ok) { setAuth((a) => ({ ...a, message: res.error })); return }
+    setAuth({ email: "", code: "", step: "email", message: "" }); log("osiris", "Signed in."); await refresh()
+  }
+  const signOut = async () => { await api("auth.signout"); setOpen(null); setHist(null); log("client", "Signed out."); await refresh() }
+
+  // ── projects and notebooks ──
+  const createProject = async () => {
+    const name = newName.project.trim(); if (!name) return
+    setBusy("project"); const res = await api("projects.create", { name }); setBusy(null)
+    if (!res.ok) { log("osiris", `Project not created: ${res.error}`, "error"); return }
+    const p = rec(res.project); setNewName((n) => ({ ...n, project: "" })); await loadProjects(); setProjectId(String(p.id)); log("osiris", `Project "${name}" created.`)
+  }
+
+  const openNotebook = useCallback(async (fileId: string) => {
+    if (dirty && !window.confirm("This notebook has unsaved changes. Open another one and discard them?")) return
+    setBusy("open"); const res = await api("files.open", { file_id: fileId }); setBusy(null)
+    if (!res.ok) { log("osiris", `Could not open the notebook: ${res.error}`, "error"); return }
+    const row = rec(res.file), content = String(row.content ?? "")
+    const parsed = parseNotebook(content)
+    if (!parsed.ok) { setNotice(`${String(row.path)} is not a readable notebook: ${parsed.error}`); log("client", `${String(row.path)} is not a readable notebook: ${parsed.error}`, "error"); return }
+    setOpen({ file: storedFile(row), storedText: content }); setHist(history(parsed.notebook))
+    setSaveState({ kind: "saved" }); setCellRuns({}); setCompiles({}); setDetail(null); setNotice(null); setContextCells(new Set()); setCellSelections({})
+    setAssist((a) => ({ ...a, cellId: null, proposal: null, text: null, status: null }))
+    setSelected(parsed.notebook.cells[0]?.id ?? null); setEditingText(new Set()); setRenaming(null); setShowSidebar(false)
+    setDraftOffer(readDraft(String(row.id), content))
+    log("osiris", `Opened ${String(row.path)} at revision ${String(row.revision)}.`)
+    void loadReceipts(String(row.id))
+  }, [dirty, loadReceipts, log])
+
+  const createNotebook = async (content?: string, wanted?: string) => {
+    if (!projectId) return
+    const name = (wanted ?? newName.notebook).trim()
+    const path = notebookPath(name)
+    if (!path) { log("client", "Give the notebook a name made of letters, digits, '.', '_' or '-'.", "error"); return }
+    const body = content ?? serialize(newNotebook(name.replace(/\.dnanb$/, ""), BELL_TEMPLATE))
+    if (utf8Bytes(body) > MAX_FILE_BYTES) { log("client", "Not created: a notebook is limited to 64 KiB.", "error"); return }
+    setBusy("create"); const res = await api("files.create", { project_id: projectId, path, content: body }); setBusy(null)
+    if (!res.ok) { log("osiris", `Notebook not created: ${res.error}`, "error"); return }
+    setNewName((n) => ({ ...n, notebook: "" })); await loadFiles(projectId)
+    log("osiris", `Created ${path} (revision 1).`); await openNotebook(String(rec(res.file).id))
+  }
+  const duplicate = async () => {
+    if (!open) return
+    const base = open.file.path.replace(/^notebooks\//, "").replace(/\.dnanb$/, "")
+    await createNotebook(open.storedText, `${base}-copy-${Date.now().toString(36).slice(-4)}`)
+  }
+  const removeNotebook = async () => {
+    if (!open || !window.confirm(`Delete ${open.file.path}? Its run receipts stay in the OSIRIS receipt chain.`)) return
+    const res = await api("files.delete", { file_id: open.file.id })
+    if (!res.ok) { log("osiris", `Not deleted: ${res.error}`, "error"); return }
+    log("osiris", `Deleted ${open.file.path}.`); setOpen(null); setHist(null); if (projectId) void loadFiles(projectId)
+  }
+  const exportNotebook = () => {
+    if (!nb || !text) return
+    const a = document.createElement("a")
+    a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }))
+    a.download = (open?.file.path.split("/").pop() ?? "notebook" + NOTEBOOK_EXT); a.click(); URL.revokeObjectURL(a.href)
+    log("client", dirty ? "Exported the notebook as it is on screen, including unsaved changes." : `Exported revision ${open?.file.revision}.`)
+  }
+  const importNotebook = async (file: File) => {
+    const content = await file.text()
+    const parsed = parseNotebook(content)
+    if (!parsed.ok) { setNotice(`Import refused (${file.name}): ${parsed.error}`); log("client", `Not imported: ${parsed.error}`, "error"); return }
+    setNotice(null)
+    await createNotebook(serialize(parsed.notebook), file.name.replace(/\.dnanb$|\.json$/, ""))
+  }
+
+  // ── editing ──
+  const change = useCallback((fn: (n: NonNullable<typeof nb>) => NonNullable<typeof nb>) => {
+    setHist((h) => (h ? commit(h, fn(h.present)) : h))
+    setSaveState((s) => (s.kind === "conflict" ? s : { kind: "unsaved" }))
+  }, [])
+  const addCell = (index: number, type: Cell["type"]) => {
+    if (!nb) return
+    const { notebook, id } = insertCell(nb, index, type)
+    if (!id) { log("client", "A notebook holds at most 200 cells.", "error"); return }
+    change(() => notebook); setSelected(id); if (type === "markdown") setEditingText((s) => new Set(s).add(id))
+  }
+  const duplicateOneCell = (cellId: string) => {
+    if (!nb) return
+    const { notebook, id } = duplicateCell(nb, cellId)
+    if (!id) { log("client", "A notebook holds at most 200 cells.", "error"); return }
+    change(() => notebook); setSelected(id)
+    log("client", `Duplicated cell ${cellId} into ${id}.`)
+  }
+  const toggleContextCell = (cellId: string) => {
+    setContextCells((prev) => {
+      const next = new Set(prev)
+      if (next.has(cellId)) next.delete(cellId); else next.add(cellId)
+      return next
+    })
+  }
+
+  // ── saving (the store decides revisions and conflicts) ──
+  const saveNow = useCallback(async (overwriteRevision?: number): Promise<StoredFile | null> => {
+    const o = openRef.current, h = histRef.current
+    if (!o || !h) return null
+    const sent = serialize(h.present)
+    if (sent === o.storedText && overwriteRevision === undefined) return o.file
+    if (utf8Bytes(sent) > MAX_FILE_BYTES) { setSaveState({ kind: "error", message: "Larger than the 64 KiB file limit." }); return null }
+    setSaveState({ kind: "saving" })
+    const res = await api("files.save", { file_id: o.file.id, base_revision: overwriteRevision ?? o.file.revision, content: sent })
+    if (!res.ok) { setSaveState({ kind: "error", message: res.error }); log("osiris", `Save failed: ${res.error}`, "error"); return null }
+    if (res.status === "CONFLICT") {
+      const cur = Number(rec(res.current).revision); setSaveState({ kind: "conflict", currentRevision: cur })
+      log("osiris", `Not saved: the notebook is at revision ${cur} in the store (changed elsewhere).`, "error"); return null
+    }
+    if (res.status !== "SAVED") { setSaveState({ kind: "error", message: "OSIRIS did not confirm the save." }); return null }
+    const file = storedFile(rec(res.file))
+    openRef.current = { file, storedText: sent }          // the next queued save must see this revision now, not after a render
+    setOpen({ file, storedText: sent })
+    clearDraft(file.id)
+    setSaveState(serialize(histRef.current!.present) === sent ? { kind: "saved" } : { kind: "unsaved" })
+    log("osiris", `Saved revision ${file.revision} (SHA-256 ${file.contentSha256.slice(0, 12)}…).`)
+    return file
+  }, [log])
+  // Saves run one at a time so autosave and Run never race on the same base revision.
+  const saveChain = useRef<Promise<unknown>>(Promise.resolve())
+  const save = useCallback((overwriteRevision?: number): Promise<StoredFile | null> => {
+    const next = saveChain.current.then(() => saveNow(overwriteRevision))
+    saveChain.current = next.catch(() => null)
+    return next
+  }, [saveNow])
+
+  // autosave three seconds after the last edit
+  useEffect(() => {
+    if (!dirty || saveState.kind === "conflict" || saveState.kind === "saving" || saveState.kind === "error") return
+    const t = setTimeout(() => { void save() }, 3000)
+    return () => clearTimeout(t)
+  }, [dirty, text, saveState.kind, save])
 
   useEffect(() => {
-    if (!loaded) return
-    const iv = setTimeout(() => {
-      try {
-        window.localStorage.setItem("osiris-notebook-v1", JSON.stringify({ version: 1, cells }))
-        setSavedAt(Date.now())
-      } catch { setSavedAt(null) }
-    }, 750)
-    return () => clearInterval(iv)
-  }, [cells, loaded])
+    const onLeave = (e: BeforeUnloadEvent) => { if (dirty) { e.preventDefault(); e.returnValue = "" } }
+    window.addEventListener("beforeunload", onLeave); return () => window.removeEventListener("beforeunload", onLeave)
+  }, [dirty])
 
-  const globalMetrics = useMemo(() => {
-    const avgCoherence = swarmNodes.length ? swarmNodes.reduce((s, n) => s + n.coherence, 0) / swarmNodes.length : 0
-    const avgLoad = swarmNodes.length ? swarmNodes.reduce((s, n) => s + n.load, 0) / swarmNodes.length : 0
-    const activeCount = swarmNodes.filter(n => n.status === "active").length
-    return { avgCoherence, avgLoad, activeCount, totalNodes: swarmNodes.length }
-  }, [swarmNodes])
+  // digests of what each cell holds now, to tell whether a result belongs to the text on screen
+  useEffect(() => {
+    if (!nb) return
+    let live = true
+    void Promise.all(nb.cells.map(async (c) => [c.id, await sha256Hex(c.source)] as const)).then((pairs) => { if (live) setCellSha(Object.fromEntries(pairs)) })
+    return () => { live = false }
+  }, [nb])
 
-  const addAuditEntry = useCallback((action: string, cellId: string) => {
-    setAuditLog(prev => [{ id: `audit-${Date.now()}-${Math.random()}`, timestamp: Date.now(), action, cellId, user: "local-browser (unattested)" }, ...prev].slice(0, 50))
-  }, [])
+  const rename = async () => {
+    const o = openRef.current
+    if (!o || renaming === null) return
+    const path = notebookPath(renaming)
+    if (!path) { log("client", "Give the notebook a name made of letters, digits, '.', '_' or '-'.", "error"); return }
+    if (path === o.file.path) { setRenaming(null); return }
+    const saved = await save()                          // a rename is a new revision; save pending edits first
+    if (!saved) { log("client", "Not renamed: the notebook could not be saved first.", "error"); return }
+    const res = await api("files.rename", { file_id: saved.id, base_revision: saved.revision, path })
+    if (!res.ok) { log("osiris", `Not renamed: ${res.error}`, "error"); return }
+    if (res.status === "CONFLICT") { log("osiris", `Not renamed: the notebook changed elsewhere (now revision ${String(rec(res.current).revision)}).`, "error"); return }
+    const file = storedFile(rec(res.file))
+    setOpen((cur) => (cur ? { file, storedText: cur.storedText } : cur))
+    // the title inside the notebook follows the name; saved with the next save
+    change((n) => ({ ...n, title: renaming.trim() }))
+    setRenaming(null); log("osiris", `Renamed to ${file.path} (revision ${file.revision}). Run history is kept.`)
+    if (projectId) void loadFiles(projectId)
+  }
 
-  const runCell = useCallback(async (cellId: string) => {
-    const target = cells.find(c => c.id === cellId)
-    if (!target) return
-    if (target.type !== "code" || detectLanguage(target.content) !== "dna-lang" || !/^organism\s+\w+\s*\{/m.test(target.content)) {
-      setCells(prev => prev.map(c => c.id === cellId ? { ...c, output: ["NOT EXECUTED: Only dnalang-core organism DSL code cells can run. This template has no verified executable adapter."], isRunning: false } : c))
-      addAuditEntry("CELL_UNSUPPORTED", cellId)
+  // unsaved work is also kept in this browser until it is saved
+  useEffect(() => {
+    if (!open || !dirty || text === null) return
+    const t = setTimeout(() => writeDraft(open.file.id, text, open.file.revision), 500)
+    return () => clearTimeout(t)
+  }, [open, dirty, text])
+
+  // ── compile and run ──
+  const compileCell = async (cell: Cell) => {
+    if (!isRunnableDnaLang(cell.source)) {
+      setNotice(`Cell ${cell.id} is a template; only organism DSL cells can be compiled.`)
+      log("client", `Cell ${cell.id} is a template; only organism DSL cells can be compiled.`, "error")
       return
     }
-    setKernelStatus("busy")
-    setCells(prev => prev.map(c => c.id === cellId ? { ...c, isRunning: true, output: ["Sending simulation request to governed OSIRIS backend..."] } : c))
-    addAuditEntry("SIMULATION_REQUEST", cellId)
-    const startedAt = performance.now()
-    let resultLines: string[] = []
-    let success = false
-    try {
-      const response = await fetch("/api/osiris/workbench/execute", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source: target.content }), cache: "no-store",
-      })
-      const data = await response.json() as { ok?: boolean; error?: string; result?: unknown }
-      if (!response.ok || !data.ok) throw new Error(data.error ?? `OSIRIS request failed (${response.status})`)
-      resultLines = ["OSIRIS backend response — simulation requested (inspect evidence and receipt below):", JSON.stringify(data.result, null, 2)]
-      success = true
-    } catch (error) {
-      resultLines = [`NOT EXECUTED: ${error instanceof Error ? error.message : "OSIRIS unavailable"}`]
-    } finally {
-      const count = ++executionCounter.current
-      setGlobalExecCount(count)
-      setCells(prev => prev.map(c => c.id !== cellId ? c : { ...c, output: resultLines, isRunning: false, executionCount: count, executionTime: Math.round(performance.now() - startedAt) }))
-      setKernelStatus("idle")
-      addAuditEntry(success ? "BACKEND_RESPONSE" : "BACKEND_UNAVAILABLE", cellId)
+    setNotice(null)
+    setBusy(`compile:${cell.id}`); const res = await api("compile", { source: cell.source }); setBusy(null)
+    if (!res.ok) { log("osiris", `Compile did not run: ${res.error}`, "error"); return }
+    setCompiles((p) => ({ ...p, [cell.id]: { result: res.result, source: cell.source } })); setDetail({ cellId: cell.id, tab: "diagnostics" })
+    const errs = diagnosticsOf(res.result).filter((d) => d.severity === "error").length
+    log("osiris", rec(res.result).ok === true ? `Cell ${cell.id}: compiler accepted it.` : `Cell ${cell.id}: compiler rejected it (${errs} error(s)).`, rec(res.result).ok === true ? "info" : "error")
+  }
+
+  const runCells = async (ids: string[]) => {
+    if (!ids.length) { log("client", "No DNA-Lang cells to run there."); return }
+    const selectedCells = ids.flatMap((id) => {
+      const cell = histRef.current?.present.cells.find((candidate) => candidate.id === id)
+      return cell ? [cell] : []
+    })
+    const executable = selectedCells.filter((cell) => isRunnableDnaLang(cell.source))
+    const templates = selectedCells.filter((cell) => !isRunnableDnaLang(cell.source))
+    for (const cell of templates) log("client", `Cell ${cell.id} is a template; no compile or run request was made for it.`)
+    if (!executable.length) {
+      if (templates.length) setNotice(`Cell ${templates[0].id} is a template; no compile or run request was made for it.`)
+      else log("client", "No executable organism DSL cells were selected.")
+      return
     }
-  }, [cells, addAuditEntry])
-
-  const runAllCells = useCallback(async () => {
-    for (const cell of cells.filter(c => c.type === "code")) await runCell(cell.id)
-  }, [cells, runCell])
-
-  const exportNotebook = useCallback(() => {
-    const content = JSON.stringify({ format: "osiris-notebook-v1", savedAt: new Date().toISOString(), cells }, null, 2)
-    const url = URL.createObjectURL(new Blob([content], { type: "application/json" }))
-    const a = document.createElement("a")
-    a.href = url; a.download = "osiris-notebook.json"; a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-    addAuditEntry("NOTEBOOK_EXPORTED", "all")
-  }, [cells, addAuditEntry])
-
-  const importNotebook = useCallback(async (file?: File) => {
-    if (!file) return
-    if (file.size > 1_000_000) { window.alert("Notebook exceeds the 1 MB import limit."); return }
-    try {
-      const data = JSON.parse(await file.text()) as { format?: string; cells?: NotebookCell[] }
-      const types: CellType[] = ["code", "markdown", "dna-sequence", "ccce-metrics", "pharma-screen", "genomic-query"]
-      if (data.format !== "osiris-notebook-v1" || !Array.isArray(data.cells) || data.cells.length > 200 ||
-        !data.cells.every(c => c && typeof c.id === "string" && typeof c.content === "string" && c.content.length <= 32_768 && types.includes(c.type))) {
-        throw new Error("Invalid OSIRIS notebook file")
+    setNotice(null)
+    const file = await save()                         // a run reads the stored revision, so save first
+    if (!file) {
+      log("client", "Nothing was run: the notebook could not be saved first.", "error")
+      const cur = histRef.current?.present
+      setCellRuns((p) => { const n = { ...p }; for (const cell of executable) { const c = cur?.cells.find((x) => x.id === cell.id); if (c) n[cell.id] = { state: "REJECTED", result: null, message: "Nothing ran: the notebook could not be saved first (see the save state at the top).", source: c.source, at: new Date().toISOString() } } return n })
+      return
+    }
+    setBusy("run")
+    for (const cell of executable) {
+      const id = cell.id
+      setCellRuns((p) => ({ ...p, [id]: { state: "RUNNING", result: null, message: "Running on the OSIRIS simulator. If another run is in progress this waits for it; an admitted run cannot be cancelled.", source: cell.source, at: new Date().toISOString() } }))
+      log("client", `Run cell ${id}: revision ${file.revision}, ${shots} shots, seed ${seed}.`)
+      const res = await api("notebook.run", { file_id: file.id, revision: file.revision, cell_id: id, shots, seed })
+      const finishedAt = new Date().toISOString()
+      let next: CellRunState, stop = false
+      if (!res.ok) {
+        const busyNow = res.kind === "SIMULATOR_BUSY"
+        next = { state: res.status === 503 || res.status === 0 ? "UNAVAILABLE" : "FAILED", result: null, message: busyNow ? `${res.error} Nothing ran.` : res.error, source: cell.source, at: finishedAt }; stop = true
+        log("osiris", `Cell ${id} did not run: ${res.error}`, "error")
+        if (!busyNow && (res.status === 0 || res.kind === "OSIRIS_UNAVAILABLE")) setConn({ state: "unavailable", message: res.error })
       }
-      setCells(data.cells.map(c => ({ ...c, output: null, executionCount: null, executionTime: undefined, isRunning: false, shared: false })))
-      setActiveCellId(data.cells[0]?.id ?? null)
-      addAuditEntry("NOTEBOOK_IMPORTED", "all")
-    } catch { window.alert("Import failed: expected a valid OSIRIS notebook JSON export.") }
-    finally { if (fileInputRef.current) fileInputRef.current.value = "" }
-  }, [addAuditEntry])
-
-  const addCell = useCallback((type: CellType) => {
-    const newCell: NotebookCell = {
-      id: `cell-${Date.now()}`, type,
-      content: type === "markdown" ? "## New Section\n\nAdd your notes here."
-        : type === "dna-sequence" ? "SEQUENCE: \nCODON_MAP: \nFOLDING: "
-        : type === "ccce-metrics" ? "CCCE.report_metrics(cycle=0)"
-        : type === "genomic-query" ? "-- New genomic query\nSELECT * FROM genomic_variants LIMIT 10;"
-        : type === "pharma-screen" ? "# Pharma screening\nfrom dna_lang.pharma import MolecularDock\n"
-        : "# New code cell\n",
-      output: null, isRunning: false, executionCount: null, collapsed: false,
+      else {
+        const r = rec(res.result), st = r.status
+        const receiptTs = typeof rec(r.receipt).ts === "string" ? String(rec(r.receipt).ts) : finishedAt
+        if (st === "COMPLETED") { next = { state: "SUCCEEDED", result: r, message: null, source: cell.source, at: receiptTs }; log("osiris", `Cell ${id}: run ${String(r.run_id)} completed (SIMULATED). Receipt ${String(rec(r.receipt).hash).slice(0, 12)}….`) }
+        else if (st === "REVISION_MISMATCH") { next = { state: "REJECTED", result: null, message: `Nothing ran: the stored notebook is at revision ${String(rec(r.current).revision)}.`, source: cell.source, at: receiptTs }; stop = true }
+        else if (st === "REJECTED") { next = { state: "REJECTED", result: r, message: "Rejected before execution (compile errors or a simulator limit). Nothing ran.", source: cell.source, at: receiptTs }; setCompiles((p) => ({ ...p, [id]: { result: r.compile, source: cell.source } })); stop = true; log("osiris", `Cell ${id} rejected before execution.`, "error") }
+        else { next = { state: "FAILED", result: r, message: "A stage after admission failed. There are no results.", source: cell.source, at: receiptTs }; stop = true; log("osiris", `Cell ${id} failed.`, "error") }
+      }
+      setCellRuns((p) => ({ ...p, [id]: next }))
+      if (stop) { if (ids.length > 1) log("client", "Stopped: later cells were not run."); break }
     }
-    setCells(prev => [...prev, newCell])
-    setActiveCellId(newCell.id)
-    addAuditEntry("CELL_ADD", newCell.id)
-    setShowMobileAddCell(false)
-  }, [addAuditEntry])
+    setBusy(null); void loadReceipts(file.id)
+  }
 
-  const deleteCell = useCallback((cellId: string) => {
-    setCells(prev => prev.filter(c => c.id !== cellId))
-    addAuditEntry("CELL_DELETE", cellId)
-    if (activeCellId === cellId) setActiveCellId(null)
-  }, [activeCellId, addAuditEntry])
+  // ── AURA assistance: integrated with notebook context & selected cells; a proposal changes nothing until accepted ──
+  const askAssist = async (cell: Cell) => {
+    const currentNb = histRef.current?.present
+    const liveRun = cellRuns[cell.id]
+    const lastReceipt = (receipts.byCell.get(cell.id) ?? []).at(-1)
+    const diag = diagnosticsOf(compiles[cell.id]?.result ?? (liveRun?.result ? rec(liveRun.result).compile : null)).filter((d) => d.severity === "error").map((d) => d.message).join("\n")
+    const outcomeSummary = liveRun?.state === "SUCCEEDED" && liveRun.result
+      ? `run ${String(rec(liveRun.result).run_id)} succeeded (${JSON.stringify(rec(rec(liveRun.result).simulation).counts ?? {})})`
+      : liveRun?.message ? `${liveRun.state}: ${liveRun.message}`
+      : lastReceipt ? `recovered run ${lastReceipt.runId} r${lastReceipt.revision} (${JSON.stringify(lastReceipt.counts ?? {})})` : undefined
 
-  const toggleCollapse = useCallback((cellId: string) => {
-    setCells(prev => prev.map(c => c.id === cellId ? { ...c, collapsed: !c.collapsed } : c))
-  }, [])
+    const ctx = currentNb
+      ? buildNotebookAssistContext(currentNb, cell.id, {
+          selectedCellIds: [...contextCells],
+          highlightedText: cellSelections[cell.id],
+          instruction: assist.instruction,
+          lastOutcomeSummary: outcomeSummary,
+          includeNotebookContext: assist.includeNotebookContext,
+        })
+      : { contextSummary: "", effectiveSelection: cellSelections[cell.id] || cell.source, composedInstruction: assist.instruction, compositeSource: cell.source }
 
-  const updateCellContent = useCallback((cellId: string, content: string) => {
-    setCells(prev => prev.map(c => c.id === cellId ? { ...c, content, detectedLang: detectLanguage(content) } : c))
-  }, [])
+    const sourceForModel = assist.action.startsWith("explain") ? ctx.compositeSource : cell.source
+    setAssist((a) => ({ ...a, cellId: cell.id, pending: true, status: null, text: null, route: null, proposal: null }))
+    log("client", `AURA asked (${assist.action}) about cell ${cell.id}${assist.includeNotebookContext ? ` with notebook context (${contextCells.size} extra cell(s))` : ""}${assist.allowCloud ? ", cloud models allowed" : ", local models only"}.`)
+    const res = await api("assist", {
+      assist_action: assist.action,
+      source: sourceForModel,
+      selection: assist.action === "explain_selection" ? ctx.effectiveSelection : undefined,
+      diagnostic: assist.action === "explain_diagnostic" ? diag || "no diagnostic" : undefined,
+      instruction: !assist.action.startsWith("explain") ? ctx.composedInstruction : undefined,
+      allow_cloud: assist.allowCloud,
+    })
+    if (!res.ok) { setAssist((a) => ({ ...a, pending: false, status: res.error })); return }
+    const r = rec(res.result), route = rec(r.route)
+    if (r.status !== "ANSWERED") { setAssist((a) => ({ ...a, pending: false, status: "No model is available. The notebook works without it.", route: r.route })); return }
+    const proposal: Proposal | null = typeof r.proposed_source === "string" && !assist.action.startsWith("explain")
+      ? { baseText: cell.source, proposedText: r.proposed_source, compiles: typeof r.proposal_compiles === "boolean" ? r.proposal_compiles : null, model: typeof route.resolved_model === "string" ? route.resolved_model : null, leftDevice: typeof route.left_device === "boolean" ? route.left_device : null }
+      : null
+    setAssist((a) => ({ ...a, pending: false, text: typeof r.text === "string" ? r.text : null, route: r.route, proposal }))
+    log("osiris", `AURA answered via ${String(route.resolved_model)}${proposal ? "; a change awaits your decision" : ""}.`)
+  }
+  const acceptAssist = (cell: Cell) => {
+    if (!assist.proposal) return
+    const next = acceptProposal({ key: cell.id, kind: "file", title: cell.id, text: cell.source, stored: null, storedText: null, lastSave: null, draftWritten: false, readOnly: false }, assist.proposal)
+    if (next === null) return
+    change((n) => editCell(n, cell.id, next)); setAssist((a) => ({ ...a, proposal: null }))
+    log("client", `Accepted AURA's change into cell ${cell.id}. Not run yet; it is saved with the notebook.`)
+  }
 
-  const filteredCells = useMemo(() => {
-    if (!searchQuery.trim()) return cells
-    const q = searchQuery.toLowerCase()
-    return cells.filter(c => c.content.toLowerCase().includes(q) || c.type.includes(q))
-  }, [cells, searchQuery])
+  // keyboard: Ctrl/Cmd+S saves, Shift+Enter runs the selected cell
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void save() }
+      else if (e.shiftKey && e.key === "Enter" && selected && nb?.cells.find((c) => c.id === selected)?.type === "dnalang") { e.preventDefault(); void runCells([selected]) }
+    }
+    window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey)
+  })
 
-  const telemetryData = useMemo(() => ({
-    flux: telemetry.map(t => t.flux),
-    pulse: telemetry.map(t => t.pulse),
-    lambda: telemetry.map(t => t.lambda),
-    phi: telemetry.map(t => t.phi),
-  }), [telemetry])
+  const matches = useMemo(() => new Set(nb ? searchCells(nb, query) : []), [nb, query])
+  const simLabel = typeof rec(info?.simulator).backend === "string" ? String(rec(info?.simulator).backend) : null
 
+  // ── rendering ──
   return (
-    <div className="h-screen flex flex-col bg-background text-foreground overflow-hidden">
-      {/* ─── Top Toolbar ────────────────────────────────────────────── */}
-      <header className="flex-shrink-0 border-b border-border/50 bg-card/60 backdrop-blur-md z-20">
-        <div className="flex items-center justify-between px-3 md:px-4 py-2">
-          <div className="flex items-center gap-2 md:gap-3 min-w-0">
-            <Link href="/" className="flex items-center gap-2 hover:opacity-80 transition-opacity flex-shrink-0" aria-label="Back to home">
-              <ArrowLeft className="w-4 h-4 text-muted-foreground" />
-            </Link>
-            <div className="flex items-center gap-2 min-w-0">
-              <Dna className="w-5 h-5 text-primary flex-shrink-0" />
-              <h1 className="text-sm font-bold text-foreground truncate">DNA Notebook</h1>
-            </div>
-            <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-primary/30 text-primary hidden sm:inline-flex">{cells.length} cells</Badge>
-            <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${backendConnected ? "text-secondary border-secondary/40" : "text-accent border-accent/40"}`} title={backendMessage}>{backendConnected ? "LOCAL OSIRIS" : "OFFLINE / PREVIEW"}</Badge>
-            <div className="h-4 w-px bg-border/50 hidden md:block" aria-hidden="true" />
-            <div className="flex items-center gap-1.5 hidden md:flex">
-              <div className={`w-2 h-2 rounded-full ${kernelStatus === "idle" ? "bg-secondary" : kernelStatus === "busy" ? "bg-accent animate-pulse" : "bg-muted-foreground"}`} />
-              <span className="text-[10px] font-mono text-muted-foreground">Kernel: {kernelStatus}</span>
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5 md:gap-2">
-            <CollaboratorPresence collaborators={collaborators} />
-            <div className="h-4 w-px bg-border/50 hidden sm:block" />
-            {savedAt && (
-              <span className="text-[10px] text-muted-foreground items-center gap-1 hidden lg:flex">
-                <Save className="w-3 h-3" /> Saved locally {new Date(savedAt).toLocaleTimeString()}
-              </span>
-            )}
-            <Button variant="ghost" size="icon" className="w-8 h-8 hidden sm:inline-flex" onClick={() => setSearchOpen(!searchOpen)} aria-label="Toggle search">
-              <Search className="w-4 h-4" />
-            </Button>
-            <Button variant="ghost" size="sm" className="h-8 text-xs gap-1.5 hidden sm:inline-flex" onClick={runAllCells}>
-              <Play className="w-3.5 h-3.5 text-secondary" /> <span className="hidden md:inline">Run All</span>
-            </Button>
-            <input type="file" ref={fileInputRef} accept="application/json,.json" className="hidden" aria-label="Import OSIRIS notebook" onChange={event => { void importNotebook(event.target.files?.[0]) }} />
-            <Button variant="ghost" size="icon" className="w-8 h-8" title="Import notebook JSON" onClick={() => fileInputRef.current?.click()} aria-label="Import notebook"><FileCode2 className="w-4 h-4" /></Button>
-            <Button variant="ghost" size="icon" className="w-8 h-8" title="Export notebook JSON" onClick={exportNotebook} aria-label="Export notebook"><Download className="w-4 h-4" /></Button>
-            <Button variant="ghost" size="icon" className="w-8 h-8 hidden md:inline-flex" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label="Toggle sidebar">
-              {sidebarOpen ? <PanelRightClose className="w-4 h-4" /> : <PanelRightOpen className="w-4 h-4" />}
-            </Button>
-            {/* Mobile menu */}
-            <Button variant="ghost" size="icon" className="w-8 h-8 md:hidden" onClick={() => setMobilePanel(mobilePanel ? null : "chat")} aria-label="Open panel">
-              <Menu className="w-4 h-4" />
-            </Button>
+    <div className="min-h-screen bg-background text-foreground">
+      <header style={{ top: shellH }} className="sticky z-20 border-b border-border bg-background/95 backdrop-blur">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-2">
+          <Link href="/" className="flex items-center gap-2 font-semibold"><BookOpen className="h-5 w-5 text-primary" /> OSIRIS Notebook</Link>
+          <nav className="flex flex-wrap gap-3 text-sm text-muted-foreground">
+            <Link href="/ide-platform/editor" className="hover:text-foreground">Editor</Link>
+            <Link href="/mission-control" className="hover:text-foreground">Mission Control</Link>
+            <Link href="/dna-notebook/research" className="hover:text-foreground">Research Workbench</Link>
+          </nav>
+          <div className="ml-auto flex flex-wrap items-center gap-2 text-xs">
+            <Badge variant="outline" className={conn.state === "connected" ? "border-secondary text-secondary" : conn.state === "unavailable" ? "border-destructive text-destructive" : ""}>
+              {conn.state === "connected" ? `OSIRIS connected · dnalang ${String(rec(info?.compiler).version ?? "?")}` : conn.state === "unavailable" ? "OSIRIS unavailable" : "Checking…"}
+            </Badge>
+            <Badge variant="outline">Simulator only · no QPU</Badge>
+            {user && <span className="text-muted-foreground">{user.email}</span>}
+            {user && <Button size="sm" variant="ghost" className="h-7" onClick={() => void signOut()}>Sign out</Button>}
           </div>
         </div>
-
-        {/* Global metrics strip */}
-        <div className="flex items-center justify-between px-3 md:px-4 pb-2 overflow-x-auto scrollbar-none">
-          <div className="flex items-center gap-3 md:gap-4 text-[10px] font-mono text-muted-foreground flex-shrink-0">
-            <span className="flex items-center gap-1"><Network className="w-3 h-3 text-primary" /> <span className="hidden sm:inline">Verified swarm:</span> {globalMetrics.activeCount}/{globalMetrics.totalNodes}</span>
-            <span className="flex items-center gap-1"><Terminal className="w-3 h-3 text-secondary" /> {globalExecCount} local requests</span>
-            <span className="flex items-center gap-1 hidden md:flex"><Shield className="w-3 h-3 text-accent" /> Simulation-only request / no hardware writes</span>
-          </div>
-          {telemetryData.lambda.length > 3 && (
-            <div className="items-center gap-3 hidden lg:flex flex-shrink-0">
-              <TelemetrySparkline data={telemetryData.lambda} color="oklch(0.7 0.15 195)" label={"\u039B"} />
-              <TelemetrySparkline data={telemetryData.phi} color="oklch(0.75 0.18 85)" label={"\u03A6"} />
-            </div>
-          )}
-        </div>
-
-        {searchOpen && (
-          <div className="px-3 md:px-4 pb-2 animate-fade-in">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-              <Input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search cells by content or type..." className="pl-9 h-8 text-sm bg-muted/30" autoFocus aria-label="Search notebook cells" />
-            </div>
-          </div>
-        )}
       </header>
 
-      {/* ─── Main Content ───────────────────────────────────────────── */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Cell area */}
-        <main className="flex-1 overflow-y-auto" role="main" aria-label="Notebook cells">
-          <div className="max-w-4xl mx-auto px-3 md:px-4 py-4 md:py-6 space-y-3 pb-32">
-            <div className="p-3 rounded-lg border border-accent/30 bg-accent/5 text-xs text-muted-foreground" role="status">
-              <strong className="text-foreground">{backendConnected ? "OSIRIS backend detected" : "Local OSIRIS offline"}</strong> — {backendMessage}. Only <code>organism</code> DSL cells are executable through the configured adapter. Other cells are templates. Results and receipts come from the backend; this browser audit list is not a signed receipt.
+      {conn.state === "unavailable" && (
+        <div role="alert" className="mx-auto mt-4 max-w-3xl rounded border border-destructive/50 bg-destructive/10 p-4 text-sm">
+          <p className="font-medium">The notebook needs the local OSIRIS service, and it did not answer.</p>
+          <p className="mt-1 text-muted-foreground">{conn.message} Nothing on this page runs without it; no results are made up in its place.</p>
+          <Button size="sm" variant="outline" className="mt-2" onClick={() => void refresh()}><RefreshCw className="mr-1 h-3 w-3" /> Try again</Button>
+        </div>
+      )}
+
+      <div className="mx-auto grid max-w-7xl gap-4 px-4 py-4 lg:grid-cols-[260px_1fr]">
+        {/* ── sidebar: identity, projects, notebooks ── */}
+        {nb && <Button size="sm" variant="outline" className="lg:hidden" aria-expanded={showSidebar} onClick={() => setShowSidebar((v) => !v)}>{showSidebar ? "Hide projects and notebooks" : "Projects and notebooks"}</Button>}
+        <aside className={`space-y-4 ${nb && !showSidebar ? "hidden lg:block" : ""}`}>
+          {conn.state === "connected" && !user && (
+            <Section title="Sign in">
+              <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void (auth.step === "email" ? requestCode() : verifyCode()) }}>
+                <Input aria-label="Email" type="email" placeholder="email" value={auth.email} disabled={auth.step === "code"} onChange={(e) => setAuth((a) => ({ ...a, email: e.target.value }))} className="h-8" />
+                {auth.step === "code" && <Input aria-label="Sign-in code" inputMode="numeric" placeholder="code" value={auth.code} onChange={(e) => setAuth((a) => ({ ...a, code: e.target.value }))} className="h-8" />}
+                <Button type="submit" size="sm" disabled={busy === "auth"}>{auth.step === "email" ? "Email me a code" : "Sign in"}</Button>
+                {auth.message && <p role="status" className="text-xs text-muted-foreground">{auth.message}</p>}
+              </form>
+            </Section>
+          )}
+          {signedIn && <>
+            <Section title="Project">
+              <select aria-label="Project" className="w-full rounded border border-border bg-background px-2 py-1 text-sm" value={projectId ?? ""} onChange={(e) => setProjectId(e.target.value || null)}>
+                {projects.length === 0 && <option value="">No projects yet</option>}
+                {projects.map((p) => <option key={String(p.id)} value={String(p.id)}>{String(p.name)}</option>)}
+              </select>
+              <form className="mt-2 flex gap-1" onSubmit={(e) => { e.preventDefault(); void createProject() }}>
+                <Input aria-label="New project name" placeholder="new project" value={newName.project} onChange={(e) => setNewName((n) => ({ ...n, project: e.target.value }))} className="h-8" />
+                <Button type="submit" size="sm" variant="outline" className="h-8" disabled={busy === "project"} title="Create project"><FolderPlus className="h-4 w-4" /></Button>
+              </form>
+            </Section>
+            {projectId && (
+              <Section title="Notebooks">
+                <ul className="space-y-1">
+                  {files.length === 0 && <li className="text-xs text-muted-foreground">No notebooks in this project.</li>}
+                  {files.map((f) => (
+                    <li key={f.id}>
+                      <button className={`w-full truncate rounded px-2 py-1 text-left text-sm hover:bg-muted ${open?.file.id === f.id ? "bg-muted font-medium" : ""}`} onClick={() => void openNotebook(f.id)}>
+                        <FileCode2 className="mr-1 inline h-3 w-3" />{f.path.replace(/^notebooks\//, "")} <span className="text-xs text-muted-foreground">r{f.revision}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <form className="mt-2 flex gap-1" onSubmit={(e) => { e.preventDefault(); void createNotebook() }}>
+                  <Input aria-label="New notebook name" placeholder="new notebook" value={newName.notebook} onChange={(e) => setNewName((n) => ({ ...n, notebook: e.target.value }))} className="h-8" />
+                  <Button type="submit" size="sm" variant="outline" className="h-8" disabled={busy === "create"} title="Create notebook"><Plus className="h-4 w-4" /></Button>
+                </form>
+                <Button size="sm" variant="ghost" className="mt-1 h-7 text-xs" onClick={() => importRef.current?.click()}><Upload className="mr-1 h-3 w-3" /> Import .dnanb</Button>
+                <input ref={importRef} type="file" accept=".dnanb,.json,application/json" aria-label="Import notebook file" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void importNotebook(f); e.target.value = "" }} />
+              </Section>
+            )}
+          </>}
+          <Section title="What runs here">
+            <ul className="space-y-1 text-xs text-muted-foreground">
+              <li>Only DNA-Lang cells beginning with an organism declaration are compiled by dnalang and executed on {simLabel ?? "the OSIRIS simulator"}.</li>
+              <li>DNA sequence, CCCE, Python and SQL examples inside DNA-Lang cells are editable templates, not executable programs.</li>
+              <li>Text cells: Markdown, not executed.</li>
+              <li>Python, Qiskit and OpenQASM cells are not offered: no sandboxed kernel for them is connected yet.</li>
+              <li>A run reads the cell from the saved revision; the receipt names notebook, revision, cell and source digest.</li>
+            </ul>
+          </Section>
+        </aside>
+
+        {/* ── notebook ── */}
+        <main className="min-w-0 space-y-3">
+          {notice && (
+            <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded border border-accent/50 bg-accent/10 px-3 py-2 text-xs">
+              <span>{notice}</span>
+              <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setNotice(null)}>Dismiss notice</Button>
             </div>
-            {filteredCells.map(cell => (
-              <NotebookCellView
-                key={cell.id} cell={cell} isActive={activeCellId === cell.id}
-                onActivate={() => setActiveCellId(cell.id)} onRun={() => runCell(cell.id)}
-                onDelete={() => deleteCell(cell.id)} onToggleCollapse={() => toggleCollapse(cell.id)}
-                onUpdateContent={(content) => updateCellContent(cell.id, content)}
-                collaborators={collaborators}
-              />
-            ))}
-            {filteredCells.length === 0 && searchQuery && (
-              <div className="text-center py-12">
-                <Search className="w-8 h-8 text-muted-foreground/30 mx-auto mb-3" />
-                <p className="text-sm text-muted-foreground">{"No cells matching \""}{searchQuery}{"\""}</p>
+          )}
+          {!nb && <div className="rounded border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+            {conn.state !== "connected" ? "Waiting for the OSIRIS service." : !user ? "Sign in to create and open notebooks." : "Create or open a notebook from the sidebar."}
+          </div>}
+          {nb && open && <>
+            <div style={{ top: shellH + 49 }} className="sticky z-10 flex flex-wrap items-center gap-2 rounded border border-border bg-background/95 p-2">
+              {renaming === null
+                ? <button className="mr-1 max-w-[60vw] truncate rounded px-1 text-left font-medium hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" title="Rename notebook" onClick={() => setRenaming(open.file.path.replace(/^notebooks\//, "").replace(/\.dnanb$/, ""))}>
+                    {nb.title} <span className="font-mono text-xs text-muted-foreground">{open.file.path}</span>
+                  </button>
+                : <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); void rename() }}>
+                    <Input autoFocus aria-label="Rename notebook to" value={renaming} onChange={(e) => setRenaming(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setRenaming(null) }} className="h-7 w-48" />
+                    <Button type="submit" size="sm" className="h-7">Rename</Button>
+                    <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => setRenaming(null)}>Cancel</Button>
+                  </form>}
+              <Badge variant="outline" className={saveState.kind === "saved" && !dirty ? "border-secondary text-secondary" : saveState.kind === "conflict" || saveState.kind === "error" ? "border-destructive text-destructive" : "border-accent text-accent"}>
+                {dirty && saveState.kind === "saved" ? SAVE_TEXT.unsaved : SAVE_TEXT[saveState.kind]} · r{open.file.revision}
+              </Badge>
+              <Button size="sm" variant="outline" className="h-7" onClick={() => void save()} disabled={!dirty || saveState.kind === "saving"} title="Save (Ctrl+S)"><Save className="mr-1 h-3 w-3" />Save</Button>
+              <Button size="sm" variant="ghost" className="h-7" disabled={!hist?.past.length} onClick={() => { setHist((h) => (h ? undo(h) : h)); setSaveState({ kind: "unsaved" }) }} title="Undo"><Undo2 className="h-3 w-3" /></Button>
+              <Button size="sm" variant="ghost" className="h-7" disabled={!hist?.future.length} onClick={() => { setHist((h) => (h ? redo(h) : h)); setSaveState({ kind: "unsaved" }) }} title="Redo"><Redo2 className="h-3 w-3" /></Button>
+              <Button size="sm" className="h-7" disabled={busy === "run"} onClick={() => void runCells(runPlan(nb, "all"))}><ListChecks className="mr-1 h-3 w-3" />Run all</Button>
+              <label className="flex items-center gap-1 text-xs">shots
+                <Input aria-label="Shots" type="number" min={1} max={Number(rec(rec(info?.simulator).limits).shots ?? 100000)} value={shots} onChange={(e) => setShots(Math.max(1, Number(e.target.value) || 1))} className="h-7 w-24" />
+              </label>
+              <label className="flex items-center gap-1 text-xs">seed
+                <Input aria-label="Seed" type="number" min={0} value={seed} onChange={(e) => setSeed(Math.max(0, Math.floor(Number(e.target.value) || 0)))} className="h-7 w-24" />
+              </label>
+              <div className="relative">
+                <Search className="absolute left-2 top-2 h-3 w-3 text-muted-foreground" />
+                <Input aria-label="Search cells" placeholder="search" value={query} onChange={(e) => setQuery(e.target.value)} className="h-7 w-36 pl-6" />
+              </div>
+              {query && <span className="text-xs text-muted-foreground">{matches.size} match{matches.size === 1 ? "" : "es"}</span>}
+              <div className="ml-auto flex gap-1">
+                <Button size="sm" variant="ghost" className="h-7" onClick={exportNotebook} title="Export"><Download className="h-3 w-3" /></Button>
+                <Button size="sm" variant="ghost" className="h-7" onClick={() => void duplicate()} title="Duplicate"><Copy className="h-3 w-3" /></Button>
+                <Button size="sm" variant="ghost" className="h-7 text-destructive" onClick={() => void removeNotebook()} title="Delete notebook"><Trash2 className="h-3 w-3" /></Button>
+              </div>
+            </div>
+
+            {draftOffer && (
+              <div role="status" className="rounded border border-accent/50 bg-accent/10 p-3 text-sm">
+                This browser holds unsaved changes to this notebook (made on revision {draftOffer.baseRevision}{draftOffer.baseRevision !== open.file.revision ? `; the stored notebook is now revision ${open.file.revision}` : ""}). They are not in the store.
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" onClick={() => { const p = parseNotebook(draftOffer.text); if (p.ok) { change(() => p.notebook); log("client", "Restored unsaved changes from this browser. Not saved yet.") } setDraftOffer(null) }}>Restore them</Button>
+                  <Button size="sm" variant="ghost" onClick={() => { clearDraft(open.file.id); setDraftOffer(null) }}>Discard</Button>
+                </div>
               </div>
             )}
-            {/* Add cell row - desktop */}
-            <div className="items-center justify-center gap-2 pt-4 hidden md:flex">
-              <div className="h-px flex-1 bg-border/30" />
-              <div className="flex items-center gap-1 flex-wrap justify-center">
-                {(["code", "markdown", "dna-sequence", "ccce-metrics", "pharma-screen", "genomic-query"] as CellType[]).map(type => {
-                  const meta = CELL_TYPE_META[type]
-                  return (
-                    <Button key={type} variant="ghost" size="sm" className="h-7 text-[10px] gap-1 text-muted-foreground hover:text-foreground" onClick={() => addCell(type)} aria-label={`Add ${meta.label} cell`}>
-                      <Plus className="w-3 h-3" /> {meta.label}
-                    </Button>
-                  )
-                })}
+            {saveState.kind === "conflict" && (
+              <div role="alert" className="rounded border border-destructive/50 bg-destructive/10 p-3 text-sm">
+                The stored notebook is at revision {saveState.currentRevision}: it was saved from somewhere else. Your changes are still on screen and were not saved.
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" onClick={() => void openNotebook(open.file.id)}>Reload stored version (discard mine)</Button>
+                  <Button size="sm" variant="destructive" onClick={() => void save(saveState.currentRevision)}>Overwrite with mine</Button>
+                </div>
               </div>
-              <div className="h-px flex-1 bg-border/30" />
-            </div>
-          </div>
-        </main>
+            )}
+            {saveState.kind === "error" && <p role="alert" className="text-sm text-destructive">Save failed: {saveState.message}</p>}
+            {receipts.chainValid === false && <p role="alert" className="text-sm text-destructive">OSIRIS reports that its receipt chain does not verify. Treat recovered results with suspicion.</p>}
 
-        {/* ─── Desktop Sidebar ─────────────────────────────────────── */}
-        {sidebarOpen && (
-          <aside className="w-80 flex-shrink-0 border-l border-border/50 bg-card/30 backdrop-blur-sm overflow-hidden flex-col hidden md:flex" aria-label="Notebook sidebar">
-            <Tabs value={sidebarTab} onValueChange={setSidebarTab} className="flex flex-col h-full">
-              <TabsList className="mx-3 mt-3 bg-muted/30 h-auto flex-shrink-0 flex flex-wrap gap-0.5">
-                <TabsTrigger value="chat" className="text-[10px] h-6 gap-1 flex-1">
-                  <MessageSquare className="w-3 h-3" /> Hosted
-                </TabsTrigger>
-                <TabsTrigger value="local-chat" className="text-[10px] h-6 gap-1 flex-1"><Bot className="w-3 h-3" /> AURA</TabsTrigger>
-                <TabsTrigger value="terminal" className="text-[10px] h-6 gap-1 flex-1"><Terminal className="w-3 h-3" /> TTY</TabsTrigger>
-                <TabsTrigger value="swarm" className="text-[10px] h-6 gap-1 flex-1">
-                  <Network className="w-3 h-3" /> Swarm
-                </TabsTrigger>
-                <TabsTrigger value="hardware" className="text-[10px] h-6 gap-1 flex-1">
-                  <Cpu className="w-3 h-3" /> HW
-                </TabsTrigger>
-                <TabsTrigger value="viz" className="text-[10px] h-6 gap-1 flex-1">
-                  <BarChart3 className="w-3 h-3" /> Viz
-                </TabsTrigger>
-                <TabsTrigger value="data" className="text-[10px] h-6 gap-1 flex-1">
-                  <Globe className="w-3 h-3" /> Data
-                </TabsTrigger>
-                <TabsTrigger value="security" className="text-[10px] h-6 gap-1 flex-1">
-                  <Shield className="w-3 h-3" /> Sec
-                </TabsTrigger>
-                <TabsTrigger value="audit" className="text-[10px] h-6 gap-1 flex-1">
-                  <Eye className="w-3 h-3" /> Log
-                </TabsTrigger>
-              </TabsList>
-
-              <TabsContent value="chat" className="mt-0 flex-1 flex flex-col overflow-hidden">
-                <AIChatPanel />
-              </TabsContent>
-              <TabsContent value="local-chat" className="mt-0 flex-1 flex flex-col overflow-hidden"><OsirisLocalChat /></TabsContent>
-              <TabsContent value="terminal" className="mt-0 flex-1 flex flex-col overflow-hidden"><OsirisTerminal /></TabsContent>
-
-              <ScrollArea className="flex-1 px-3 py-3">
-                <TabsContent value="swarm" className="mt-0 space-y-4">
-                  <SwarmPanel nodes={swarmNodes} />
-                  <AgentsPanel />
-                </TabsContent>
-                <TabsContent value="hardware" className="mt-0">
-                  <HardwarePanel jobs={hardwareJobs} />
-                  <p className="text-xs text-muted-foreground mt-3">No authenticated IBM hardware job feed is connected. Hardware submissions remain disabled.</p>
-                </TabsContent>
-                <TabsContent value="viz" className="mt-0">
-                  <VisualizationPanel telemetryData={telemetryData} />
-                </TabsContent>
-                <TabsContent value="data" className="mt-0">
-                  <DataSourcesPanel />
-                </TabsContent>
-                <TabsContent value="security" className="mt-0"><SecurityPanel /></TabsContent>
-                <TabsContent value="audit" className="mt-0"><AuditPanel entries={auditLog} /></TabsContent>
-              </ScrollArea>
-            </Tabs>
-          </aside>
-        )}
-      </div>
-
-      {/* ─── Mobile FAB: Add Cell ─────────────────────────────────── */}
-      <div className="fixed bottom-24 right-4 z-40 md:hidden flex flex-col items-end gap-2">
-        {showMobileAddCell && (
-          <div className="bg-card border border-border rounded-xl shadow-lg p-2 space-y-1 animate-fade-in">
-            {(["code", "markdown", "dna-sequence", "ccce-metrics", "pharma-screen", "genomic-query"] as CellType[]).map(type => {
-              const meta = CELL_TYPE_META[type]
+            <InsertBar onAdd={(t) => addCell(0, t)} />
+            {nb.cells.map((cell, idx) => {
+              const live = cellRuns[cell.id]
+              const past = receipts.byCell.get(cell.id) ?? []
+              const lastReceipt = past[past.length - 1]
+              const shaNow = cellSha[cell.id] ?? null
+              const execKind = describeCellExecutionKind(cell)
+              const runView: RunView | null = live ? { state: live.state, result: live.result, message: live.message, stale: live.source !== cell.source } : null
+              const counts = live?.result ? countsView(rec(live.result).simulation) : lastReceipt?.counts ? countsView({ counts: lastReceipt.counts, shots: lastReceipt.shots }) : null
+              const recovered = !live && !!lastReceipt
+              const recoveredStale = recovered && shaNow !== null && lastReceipt.cellSourceSha256 !== `sha256:${shaNow}`
+              const isEditingText = editingText.has(cell.id)
+              const inContext = contextCells.has(cell.id)
+              const inlineDiags = diagnosticsOf(compiles[cell.id]?.result ?? (live?.result ? rec(live.result).compile : null)).filter((d) => d.severity === "error")
               return (
-                <button key={type} className="flex items-center gap-2 w-full px-3 py-2 rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors"
-                  onClick={() => addCell(type)}>
-                  {getCellIcon(type)}
-                  {meta.label}
-                </button>
+                <div key={cell.id}>
+                  <section aria-label={`Cell ${idx + 1}, ${cell.type === "dnalang" ? "DNA-Lang" : "text"}${selected === cell.id ? ", selected" : ""}`} onClick={() => setSelected(cell.id)} onFocusCapture={() => setSelected(cell.id)}
+                    className={`rounded border bg-card transition-colors ${selected === cell.id ? "border-primary shadow-[inset_3px_0_0_0_hsl(var(--primary))]" : "border-border"} ${query && matches.has(cell.id) ? "ring-1 ring-accent" : ""}`}>
+                    <div className="flex flex-wrap items-center gap-1 border-b border-border px-2 py-1 text-xs">
+                      <span className="font-mono text-muted-foreground">[{idx + 1}]</span>
+                      <select aria-label={`Cell ${idx + 1} type`} value={cell.type} onChange={(e) => change((n) => setCellType(n, cell.id, e.target.value as Cell["type"]))} className="rounded border border-border bg-background px-1 py-0.5">
+                        <option value="dnalang">DNA-Lang</option><option value="markdown">Text</option>
+                      </select>
+                      {execKind === "executable" && <Badge variant="outline" className="border-secondary/60 text-secondary">Executable · organism DSL</Badge>}
+                      {execKind === "template" && <Badge variant="outline">Template (not executable)</Badge>}
+                      {execKind === "markdown" && <Badge variant="outline" className="text-muted-foreground">Markdown (not executable)</Badge>}
+                      {live && <Badge variant="outline" className={runBadgeClass(live.state)}>{runStateText(live.state)}</Badge>}
+                      {recovered && <Badge variant="outline">{recoveredStale ? "last run: earlier source" : `last run: r${lastReceipt.revision}`}</Badge>}
+                      <div className="ml-auto flex flex-wrap gap-1">
+                        {cell.type === "dnalang" && <>
+                          {execKind === "executable" && <>
+                            <Button size="sm" className="h-6 px-2" disabled={busy === "run"} onClick={() => void runCells([cell.id])} title="Run (Shift+Enter)"><Play className="mr-1 h-3 w-3" />Run</Button>
+                            <Button size="sm" variant="ghost" className="h-6 px-2" disabled={busy === "run"} onClick={() => void runCells(runPlan(nb, "above", cell.id))}>Above</Button>
+                            <Button size="sm" variant="ghost" className="h-6 px-2" disabled={busy === "run"} onClick={() => void runCells(runPlan(nb, "below", cell.id))}>Below</Button>
+                            <Button size="sm" variant="ghost" className="h-6 px-2" disabled={busy === `compile:${cell.id}`} onClick={() => void compileCell(cell)}>Compile</Button>
+                          </>}
+                          <Button size="sm" variant="ghost" className="h-6 px-2" onClick={() => setAssist((a) => ({ ...a, cellId: a.cellId === cell.id ? null : cell.id, proposal: null, text: null, status: null }))}><Sparkles className="mr-1 h-3 w-3" />AURA</Button>
+                        </>}
+                        {cell.type === "markdown" && <Button size="sm" variant="ghost" className="h-6 px-2" onClick={() => setEditingText((s) => { const n = new Set(s); if (n.has(cell.id)) n.delete(cell.id); else n.add(cell.id); return n })}><Type className="mr-1 h-3 w-3" />{isEditingText ? "Preview" : "Edit"}</Button>}
+                        <Button size="sm" variant={inContext ? "secondary" : "ghost"} className="h-6 px-1.5 text-[11px]" aria-pressed={inContext} title="Include cell in AURA context" onClick={() => toggleContextCell(cell.id)}>Ctx</Button>
+                        <Button size="sm" variant="ghost" className="h-6 px-1" onClick={() => duplicateOneCell(cell.id)} title="Duplicate cell"><Copy className="h-3 w-3" /></Button>
+                        <Button size="sm" variant="ghost" className="h-6 px-1" disabled={idx === 0} onClick={() => change((n) => moveCell(n, cell.id, -1))} title="Move up"><ArrowUp className="h-3 w-3" /></Button>
+                        <Button size="sm" variant="ghost" className="h-6 px-1" disabled={idx === nb.cells.length - 1} onClick={() => change((n) => moveCell(n, cell.id, 1))} title="Move down"><ArrowDown className="h-3 w-3" /></Button>
+                        <Button size="sm" variant="ghost" className="h-6 px-1 text-destructive" onClick={() => change((n) => deleteCell(n, cell.id))} title="Delete cell"><Trash2 className="h-3 w-3" /></Button>
+                      </div>
+                    </div>
+
+                    {cell.type === "markdown" && !isEditingText
+                      ? <div className="px-3 py-2" onDoubleClick={() => setEditingText((s) => new Set(s).add(cell.id))}><Markdown source={cell.source} /></div>
+                      : <CodeArea index={idx + 1} value={cell.source} code={cell.type === "dnalang"} onChange={(v) => change((n) => editCell(n, cell.id, v))} onSelectText={(snip) => setCellSelections((prev) => (prev[cell.id] === snip ? prev : { ...prev, [cell.id]: snip }))} />}
+
+                    {cell.type === "dnalang" && (live || lastReceipt) && (
+                      <div className="border-t border-border px-3 py-2 text-xs">
+                        {live?.message && <p className={live.state === "SUCCEEDED" ? "" : "text-destructive"}>{live.message}</p>}
+                        {live && live.state !== "SUCCEEDED" && inlineDiags.length > 0 && (
+                          <ul className="mt-1 list-disc pl-4 font-mono text-[11px] text-destructive">
+                            {inlineDiags.slice(0, 4).map((d, di) => <li key={di}>{d.line ? `line ${d.line}: ` : ""}{d.message}</li>)}
+                          </ul>
+                        )}
+                        {runView?.stale && <p className="text-accent">The cell changed after this run. The result belongs to the source that was run.</p>}
+                        {recovered && <p className="text-muted-foreground">Recovered from the receipt chain: run {lastReceipt.runId} at {lastReceipt.ts}, revision {lastReceipt.revision}{recoveredStale ? " — the cell text has changed since" : ""}.</p>}
+                        {(runView?.stale || recoveredStale) && <Badge variant="outline" className="mb-1 border-accent text-accent">Result from an older version of this cell</Badge>}
+                        {counts && <div className={runView?.stale || recoveredStale ? "opacity-60" : ""}><CountsBars rows={counts.rows} total={counts.total} /></div>}
+                        <Provenance live={live?.result ?? null} liveAt={live?.at ?? null} recovered={recovered ? lastReceipt : null} />
+                        <div className="mt-1 flex flex-wrap gap-2">
+                          {(["run", "receipt", "diagnostics", "history"] as const).map((t) => (
+                            <button key={t} className={`underline-offset-2 hover:underline ${detail?.cellId === cell.id && detail.tab === t ? "font-semibold text-foreground" : "text-muted-foreground"}`} onClick={() => setDetail((d) => (d?.cellId === cell.id && d.tab === t ? null : { cellId: cell.id, tab: t }))}>
+                              {t === "history" ? `history (${past.length})` : t}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {cell.type === "dnalang" && !live && !lastReceipt && compiles[cell.id] && detail?.cellId !== cell.id && (
+                      <div className="border-t border-border px-3 py-1 text-xs"><button className="text-muted-foreground hover:underline" onClick={() => setDetail({ cellId: cell.id, tab: "diagnostics" })}>compiler output</button></div>
+                    )}
+
+                    {detail?.cellId === cell.id && (
+                      <div className="border-t border-border p-3">
+                        {detail.tab === "run" && <RunPanel run={runView} />}
+                        {detail.tab === "receipt" && (runView ? <ReceiptPanel run={runView} localSha={shaNow} /> : lastReceipt ? <RecoveredReceipt run={lastReceipt} /> : null)}
+                        {detail.tab === "diagnostics" && <DiagnosticsPanel compile={compiles[cell.id]?.result ?? (live?.result ? rec(live.result).compile : null)} stale={(compiles[cell.id]?.source ?? live?.source) !== cell.source} onExplain={() => setAssist((a) => ({ ...a, cellId: cell.id, action: "explain_diagnostic" }))} onJump={() => undefined} />}
+                        {detail.tab === "history" && <RunHistory runs={past} picked={compare[cell.id] ?? []} onPick={(ids) => setCompare((c) => ({ ...c, [cell.id]: ids }))} currentSha={shaNow} />}
+                      </div>
+                    )}
+
+                    {assist.cellId === cell.id && (
+                      <div className="space-y-2 border-t border-border p-3">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="font-medium">AURA</span>
+                          <select aria-label="AURA action" value={assist.action} onChange={(e) => setAssist((a) => ({ ...a, action: e.target.value }))} className="rounded border border-border bg-background px-1 py-0.5">
+                            <option value="propose_change">Propose a change</option>
+                            <option value="explain_selection">Explain selection / cell</option>
+                            <option value="explain_diagnostic">Explain the compiler error</option>
+                            <option value="generate_example">Generate an example</option>
+                          </select>
+                          <label className="flex items-center gap-1"><input type="checkbox" checked={assist.includeNotebookContext} onChange={(e) => setAssist((a) => ({ ...a, includeNotebookContext: e.target.checked }))} /> include notebook &amp; Ctx cells ({contextCells.size})</label>
+                          <label className="flex items-center gap-1"><input type="checkbox" checked={assist.allowCloud} onChange={(e) => setAssist((a) => ({ ...a, allowCloud: e.target.checked }))} /> allow cloud models</label>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground">
+                          Context: {assist.includeNotebookContext ? `notebook "${nb.title}" (${nb.cells.length} cells, ${contextCells.size} Ctx-pinned)` : "active cell only"}
+                          {cellSelections[cell.id] ? ` · highlighted selection (${cellSelections[cell.id].length} chars)` : " · full cell source"}
+                        </p>
+                        {!assist.action.startsWith("explain") && <Input aria-label="Instruction for AURA" placeholder="what to change" value={assist.instruction} onChange={(e) => setAssist((a) => ({ ...a, instruction: e.target.value }))} className="h-8" />}
+                        <Button size="sm" disabled={assist.pending} onClick={() => void askAssist(cell)}>{assist.pending ? "Waiting for the model…" : "Ask AURA"}</Button>
+                        {assist.status && <p role="status" className="text-sm">{assist.status}</p>}
+                        {assist.text && <Section title="Model output (not verified)"><pre className="whitespace-pre-wrap break-words font-sans text-sm">{assist.text}</pre><ModelLine route={assist.route} /></Section>}
+                        {assist.proposal && <ProposalDiff proposal={assist.proposal} canAccept={assist.proposal.baseText === cell.source} onAccept={() => acceptAssist(cell)} onDismiss={() => setAssist((a) => ({ ...a, proposal: null }))} />}
+                      </div>
+                    )}
+                  </section>
+                  <InsertBar onAdd={(t) => addCell(idx + 1, t)} />
+                </div>
               )
             })}
-          </div>
-        )}
-        <button
-          className="w-12 h-12 rounded-full bg-primary text-primary-foreground flex items-center justify-center fab shadow-lg"
-          onClick={() => setShowMobileAddCell(!showMobileAddCell)}
-          aria-label="Add new cell"
-        >
-          {showMobileAddCell ? <X className="w-5 h-5" /> : <Plus className="w-5 h-5" />}
-        </button>
+          </>}
+
+          <p aria-live="polite" className="sr-only">{logLines.at(-1)?.text ?? ""}</p>
+          <details className="rounded border border-border p-2 text-xs">
+            <summary className="cursor-pointer text-muted-foreground">Activity ({logLines.length})</summary>
+            <ol className="mt-2 max-h-60 space-y-0.5 overflow-auto font-mono">
+              {logLines.map((l, i) => <li key={i} className={l.level === "error" ? "text-destructive" : ""}>{l.at} {l.who === "osiris" ? "OSIRIS" : "page"}: {l.text}</li>)}
+            </ol>
+          </details>
+        </main>
       </div>
-
-      {/* ─── Mobile Bottom Nav for Panels ─────────────────────────── */}
-      <div className="fixed bottom-0 inset-x-0 bg-card/90 backdrop-blur-md border-t border-border/50 md:hidden z-30 safe-area-bottom">
-        <div className="flex items-center justify-around px-2 py-1.5">
-          {[
-            { id: "chat", icon: <MessageSquare className="w-4 h-4" />, label: "Hosted" },
-            { id: "local-chat", icon: <Bot className="w-4 h-4" />, label: "AURA" },
-            { id: "terminal", icon: <Terminal className="w-4 h-4" />, label: "TTY" },
-            { id: "search", icon: <Search className="w-4 h-4" />, label: "Search" },
-            { id: "run", icon: <Play className="w-4 h-4" />, label: "Run All" },
-            { id: "swarm", icon: <Network className="w-4 h-4" />, label: "Swarm" },
-            { id: "hardware", icon: <Cpu className="w-4 h-4" />, label: "HW" },
-          ].map(item => (
-            <button key={item.id}
-              className={`flex flex-col items-center gap-0.5 px-1.5 py-1 rounded-lg transition-colors min-h-[44px] justify-center ${
-                mobilePanel === item.id ? "text-primary" : "text-muted-foreground"
-              }`}
-              onClick={() => {
-                if (item.id === "run") { runAllCells() }
-                else if (item.id === "search") { setSearchOpen(!searchOpen); setMobilePanel(null) }
-                else { setMobilePanel(mobilePanel === item.id ? null : item.id) }
-              }}
-              aria-label={item.label}
-            >
-              {item.icon}
-              <span className="text-[9px]">{item.label}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* ─── Mobile Sheets ────────────────────────────────────────── */}
-      <MobileSheet open={mobilePanel === "chat"} onClose={() => setMobilePanel(null)} title="AURA Dev Assistant">
-        <div className="h-[60vh]"><AIChatPanel /></div>
-      </MobileSheet>
-      <MobileSheet open={mobilePanel === "local-chat"} onClose={() => setMobilePanel(null)} title="AURA Local"><div className="h-[60vh]"><OsirisLocalChat /></div></MobileSheet>
-      <MobileSheet open={mobilePanel === "terminal"} onClose={() => setMobilePanel(null)} title="OSIRIS Terminal"><div className="h-[60vh]"><OsirisTerminal /></div></MobileSheet>
-
-      <MobileSheet open={mobilePanel === "swarm"} onClose={() => setMobilePanel(null)} title="Swarm Mesh">
-        <div className="space-y-4">
-          <SwarmPanel nodes={swarmNodes} />
-          <AgentsPanel />
-          {telemetryData.flux.length > 3 && <VisualizationPanel telemetryData={telemetryData} />}
-        </div>
-      </MobileSheet>
-
-      <MobileSheet open={mobilePanel === "hardware"} onClose={() => setMobilePanel(null)} title="Quantum Hardware">
-        <HardwarePanel jobs={hardwareJobs} />
-        <p className="text-xs text-muted-foreground mt-3">No authenticated job telemetry connected.</p>
-      </MobileSheet>
     </div>
+  )
+}
+
+function InsertBar({ onAdd }: { onAdd: (t: Cell["type"]) => void }) {
+  return (
+    <div className="group flex justify-center gap-2 py-0.5 opacity-40 hover:opacity-100 focus-within:opacity-100">
+      <button className="rounded px-2 text-xs text-muted-foreground hover:bg-muted" onClick={() => onAdd("dnalang")}>+ DNA-Lang</button>
+      <button className="rounded px-2 text-xs text-muted-foreground hover:bg-muted" onClick={() => onAdd("markdown")}>+ Text</button>
+    </div>
+  )
+}
+
+function CodeArea({ index, value, code, onChange, onSelectText }: { index: number; value: string; code: boolean; onChange: (v: string) => void; onSelectText: (snip: string) => void }) {
+  const taRef = useRef<HTMLTextAreaElement>(null)
+  const onSelectRef = useRef(onSelectText)
+  onSelectRef.current = onSelectText
+  const rows = Math.min(30, Math.max(3, value.split("\n").length + 1))
+  const captureSelection = (el: HTMLTextAreaElement) => {
+    const start = el.selectionStart ?? 0, end = el.selectionEnd ?? 0
+    if (end > start) onSelectRef.current(el.value.slice(start, end))
+    else if (document.activeElement === el) onSelectRef.current("")
+  }
+  useEffect(() => {
+    const el = taRef.current
+    if (!el) return
+    const h = () => captureSelection(el)
+    el.addEventListener("select", h)
+    return () => el.removeEventListener("select", h)
+  }, [])
+  if (!code) {
+    return (
+      <textarea
+        ref={taRef}
+        aria-label={`Cell ${index} text source`}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onSelect={(e) => captureSelection(e.currentTarget)}
+        onKeyUp={(e) => captureSelection(e.currentTarget)}
+        onMouseUp={(e) => captureSelection(e.currentTarget)}
+        rows={rows}
+        className="block w-full resize-y bg-transparent px-3 py-2 font-mono text-sm outline-none"
+        spellCheck
+      />
+    )
+  }
+  return (
+    <div className="relative font-mono text-sm">
+      <pre aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words px-3 py-2">{spanTokens(paint(value)).map((t, i) => (t.className ? <span key={i} className={t.className}>{t.text}</span> : t.text))}{"\n"}</pre>
+      <textarea
+        ref={taRef}
+        aria-label={`Cell ${index} DNA-Lang source`}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onSelect={(e) => captureSelection(e.currentTarget)}
+        onKeyUp={(e) => captureSelection(e.currentTarget)}
+        onMouseUp={(e) => captureSelection(e.currentTarget)}
+        rows={rows}
+        spellCheck={false}
+        className="relative block w-full resize-y whitespace-pre-wrap break-words bg-transparent px-3 py-2 text-transparent caret-foreground outline-none selection:bg-primary/30"
+      />
+    </div>
+  )
+}
+
+function CountsBars({ rows, total }: { rows: { outcome: string; count: number; share: number }[]; total: number }) {
+  return (
+    <div className="mt-1 space-y-0.5" aria-label="Measurement counts">
+      {rows.map((r) => (
+        <div key={r.outcome} className="flex items-center gap-2">
+          <span className="w-16 font-mono">{r.outcome}</span>
+          <div className="h-3 flex-1 rounded bg-muted"><div className="h-3 rounded bg-primary/70" style={{ width: `${(r.share * 100).toFixed(2)}%` }} /></div>
+          <span className="w-28 text-right font-mono">{r.count} ({(r.share * 100).toFixed(1)}%)</span>
+        </div>
+      ))}
+      <p className="text-muted-foreground">{total} shots · computational-basis counts from the simulator; they do not establish state fidelity.</p>
+    </div>
+  )
+}
+
+function RecoveredReceipt({ run }: { run: CellRun }) {
+  return (
+    <Section title="Receipt (from the OSIRIS receipt chain)">
+      <dl className="grid grid-cols-[140px_1fr] gap-1 font-mono text-xs">
+        <dt className="text-muted-foreground">Run id</dt><dd>{run.runId}</dd>
+        <dt className="text-muted-foreground">Kind</dt><dd>{run.kind}</dd>
+        <dt className="text-muted-foreground">Time</dt><dd>{run.ts}</dd>
+        <dt className="text-muted-foreground">Revision</dt><dd>{run.revision}</dd>
+        <dt className="text-muted-foreground">Cell source</dt><dd className="break-all">{run.cellSourceSha256}</dd>
+        <dt className="text-muted-foreground">Entry hash</dt><dd className="break-all">{run.receiptHash}</dd>
+      </dl>
+    </Section>
+  )
+}
+
+function RunHistory({ runs, picked, onPick, currentSha }: { runs: CellRun[]; picked: string[]; onPick: (ids: string[]) => void; currentSha: string | null }) {
+  if (!runs.length) return <p className="text-xs text-muted-foreground">No receipted runs of this cell yet.</p>
+  const toggle = (id: string) => onPick(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id].slice(-2))
+  const [a, b] = picked.map((id) => runs.find((r) => r.runId === id)).filter(Boolean) as CellRun[]
+  const cmp = a?.counts && b?.counts ? compareCounts(a.counts, b.counts) : null
+  return (
+    <div className="space-y-2 text-xs">
+      <p className="text-muted-foreground">Pick two runs to compare.</p>
+      <div className="overflow-x-auto"><table className="w-full">
+        <thead className="text-left text-muted-foreground"><tr><th></th><th>Run</th><th>Time</th><th>Rev</th><th>Source</th><th className="text-right">Shots</th></tr></thead>
+        <tbody>
+          {[...runs].reverse().map((r) => (
+            <tr key={r.runId}>
+              <td><input type="checkbox" aria-label={`compare ${r.runId}`} checked={picked.includes(r.runId)} onChange={() => toggle(r.runId)} /></td>
+              <td className="font-mono">{r.runId}</td><td>{r.ts}</td><td>{r.revision}</td>
+              <td className="font-mono">{r.cellSourceSha256.replace("sha256:", "").slice(0, 10)}{currentSha && r.cellSourceSha256 === `sha256:${currentSha}` ? " (current)" : ""}</td>
+              <td className="text-right">{r.shots ?? "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
+      {cmp && (
+        <Section title={`Comparison: ${a.runId} vs ${b.runId}`}>
+          <table className="w-full font-mono">
+            <thead className="text-left text-muted-foreground"><tr><th>Outcome</th><th className="text-right">A</th><th className="text-right">B</th></tr></thead>
+            <tbody>{cmp.rows.map((r) => <tr key={r.outcome}><td>{r.outcome}</td><td className="text-right">{(r.a * 100).toFixed(2)}%</td><td className="text-right">{(r.b * 100).toFixed(2)}%</td></tr>)}</tbody>
+          </table>
+          <p className="mt-1">Total variation distance between the two count distributions: {cmp.tvd.toFixed(4)}</p>
+          <p className="text-muted-foreground">{a.cellSourceSha256 === b.cellSourceSha256 ? "Same cell source in both runs: any difference comes from the seed or shot count." : "The cell source differs between the runs."}</p>
+        </Section>
+      )}
+    </div>
+  )
+}
+
+// ── browser drafts of unsaved work (this browser only; never sent anywhere) ──
+const draftKey = (fileId: string) => `osiris-notebook-draft:${fileId}`
+function writeDraft(fileId: string, text: string, baseRevision: number) {
+  try { window.localStorage.setItem(draftKey(fileId), JSON.stringify({ text, baseRevision, at: new Date().toISOString() })) } catch { /* storage unavailable */ }
+}
+function clearDraft(fileId: string) { try { window.localStorage.removeItem(draftKey(fileId)) } catch { /* ignore */ } }
+function readDraft(fileId: string, stored: string): { text: string; baseRevision: number } | null {
+  try {
+    const d = JSON.parse(window.localStorage.getItem(draftKey(fileId)) ?? "null")
+    if (!d || typeof d.text !== "string" || typeof d.baseRevision !== "number" || d.text === stored) return null
+    return parseNotebook(d.text).ok ? { text: d.text, baseRevision: d.baseRevision } : null
+  } catch { return null }
+}
+
+/** What a result does and does not establish. Compilation, execution and scientific correctness are separate. */
+function Provenance({ live, liveAt, recovered }: { live: unknown | null; liveAt: string | null; recovered: CellRun | null }) {
+  const r = rec(live), sim = rec(r.simulation), b = rec(r.source_binding), rcpt = rec(r.receipt)
+  const compiled = live ? rec(r.compile).ok === true : recovered ? true : null
+  const executed = live ? r.status === "COMPLETED" : recovered ? true : null
+  const backend = typeof sim.backend === "string" ? sim.backend : recovered ? "OSIRIS simulator (from receipt)" : null
+  const ts = typeof rcpt.ts === "string" ? rcpt.ts : liveAt ?? recovered?.ts ?? null
+  const receiptHash = typeof rcpt.hash === "string" ? rcpt.hash : recovered?.receiptHash ?? null
+  return (
+    <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px]">
+      <dt className="text-muted-foreground">Compiled</dt><dd>{compiled === null ? "—" : compiled ? "yes (dnalang accepted it)" : "no"}</dd>
+      <dt className="text-muted-foreground">Executed</dt><dd>{executed === null ? "—" : executed ? `yes, SIMULATED${backend ? ` on ${backend}` : ""}; no hardware` : "no"}</dd>
+      <dt className="text-muted-foreground">Correct?</dt><dd>Not assessed. Counts show what this circuit does, not whether it does what you intended.</dd>
+      <dt className="text-muted-foreground">Run</dt>
+      <dd className="break-all font-mono">{live ? `${String(r.run_id ?? "—")} · r${String(b.revision ?? "—")} · ${String(sim.shots ?? rec(r.requested).shots ?? "—")} shots · seed ${String(sim.seed ?? rec(r.requested).seed ?? "—")}${ts ? ` · ${ts}` : ""}` : recovered ? `${recovered.runId} · r${recovered.revision} · ${recovered.shots ?? "?"} shots · seed ${recovered.seed ?? "?"} · ${recovered.ts}` : "—"}</dd>
+      {receiptHash && <><dt className="text-muted-foreground">Receipt</dt><dd className="break-all font-mono">sha256:{receiptHash.replace(/^sha256:/, "")}</dd></>}
+    </dl>
   )
 }

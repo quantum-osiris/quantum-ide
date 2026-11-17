@@ -127,10 +127,10 @@ test("an unclosed quote does not swallow the following lines", () => {
 })
 
 test("the notebook page uses this module and no longer colours its own output", () => {
+  // The OSIRIS Notebook (claude/notebook) highlights with the editor's React-element pass and injects no HTML.
   const page = read("app/dna-notebook/page.tsx")
-  assert.match(page, /import \{ highlightCell \} from "@\/lib\/osiris\/highlight"/)
-  assert.match(page, /dangerouslySetInnerHTML=\{\{ __html: highlightCell\(cell\.content, cell\.type\) \}\}/)
-  assert.equal(page.match(/dangerouslySetInnerHTML/g).length, 1)
+  assert.match(page, /import \{ highlightDnaLang \} from "@\/lib\/osiris\/highlight"/)
+  assert.doesNotMatch(page, /dangerouslySetInnerHTML/)
   assert.doesNotMatch(page, /function highlightSyntax/)
 })
 

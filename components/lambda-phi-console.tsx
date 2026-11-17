@@ -1,7 +1,7 @@
 "use client"
 
 import { useRef, useMemo } from "react"
-import { useFrame } from "@react-three/fiber"
+import { Canvas, useFrame } from "@react-three/fiber"
 import { Text } from "@react-three/drei"
 import * as THREE from "three"
 
@@ -71,7 +71,7 @@ export function ToroidalManifold() {
       {/* Coherence field particles */}
       <points ref={particlesRef}>
         <bufferGeometry>
-          <bufferAttribute attach="attributes-position" count={particleCount} array={positions} itemSize={3} />
+          <bufferAttribute attach="attributes-position" args={[positions, 3]} count={particleCount} array={positions} itemSize={3} />
         </bufferGeometry>
         <pointsMaterial size={0.03} color="#10b981" transparent opacity={0.6} sizeAttenuation />
       </points>
@@ -154,5 +154,17 @@ export function PhaseConjugateField() {
     <mesh ref={fieldRef} material={shaderMaterial}>
       <planeGeometry args={[8, 8, 32, 32]} />
     </mesh>
+  )
+}
+
+export function LambdaPhiConsole() {
+  return (
+    <div className="h-[320px] w-full rounded-lg overflow-hidden">
+      <Canvas camera={{ position: [0, 0, 7], fov: 50 }}>
+        <ambientLight intensity={0.6} />
+        <ToroidalManifold />
+        <PhaseConjugateField />
+      </Canvas>
+    </div>
   )
 }

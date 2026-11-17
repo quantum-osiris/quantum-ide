@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import {
   Archive, ArchiveRestore, ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Circle, Code2, Database, FlaskConical,
-  FolderPlus, Flag, ListTodo, Plus, Terminal, Trash2, Waypoints, Workflow,
+  FolderPlus, Flag, ListTodo, Plus, Terminal, Trash2, UserRound, Waypoints, Workflow,
 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -55,6 +55,7 @@ const DISPOSITION_STYLE: Record<CouncilDecision, string> = {
 }
 
 const WORKSPACE_LINKS = [
+  { href: "/mission-control/workspace", label: "Open workspace", icon: UserRound },
   { href: "/ide-platform/editor", label: "Editor", icon: Code2 },
   { href: "/ide-platform/terminal", label: "Terminal", icon: Terminal },
   { href: "/dna-notebook", label: "Notebook", icon: BookOpen },

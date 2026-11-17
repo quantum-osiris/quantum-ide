@@ -32,8 +32,12 @@ const KIND_MESSAGE: Record<string, string> = {
   EDITOR_BAD_CONFIG: "The OSIRIS file store is misconfigured.",
   EDITOR_WRONG_PROJECT: "The OSIRIS file store points at an unexpected project.",
   EDITOR_UNAVAILABLE: "The file store did not answer.",
-  NO_ROUTE: "This OSIRIS service is older than the editor needs (IDE API 1.3.0).",
+  NO_ROUTE: "This OSIRIS service is older than this page needs (IDE API 1.3.0 for the editor, 1.5.0 for notebooks).",
   TOKEN_REQUIRED: "The local OSIRIS session token is out of date.",
+  SIMULATOR_BUSY: "The simulator already has the maximum number of runs waiting. Try again in a moment.",
+  NOTEBOOK_INVALID: "This file is not an OSIRIS notebook the service can read.",
+  NOTEBOOK_CELL_NOT_FOUND: "The saved notebook revision has no such cell. Save and try again.",
+  NOTEBOOK_CELL_NOT_EXECUTABLE: "Only DNA-Lang cells run.",
 }
 
 export function failure(result: DetailedResult): EditorError {
