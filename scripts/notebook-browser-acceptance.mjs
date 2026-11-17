@@ -81,6 +81,11 @@ async function newPage(browserContextId) {
     async front() { if (frontTab !== page) { await s("Page.bringToFront"); frontTab = page; await sleep(100) } },
     async click(finder, what = finder) {
       await page.front()
+      // a press on a disabled control starts nothing (this is how B9 failed: Run was still disabled by the previous
+      // step's run). Wait for the control to be enabled, with a deadline, and record that we waited.
+      const t0 = Date.now()
+      await page.waitFor(`(() => { const e = ${finder}; return !!e && !e.disabled })()`, 60000, `${what} enabled`)
+      if (Date.now() - t0 > 250) console.log(`  · waited ${Date.now() - t0} ms for ${what} to be enabled`)
       // scroll instantly (the site sets smooth scrolling, which would move the target after we measured it),
       // then confirm the target itself is under the pointer: a covered control is a defect, not a click
       const box = await page.eval(`new Promise((done) => { const e = ${finder}; if (!e) return done(null); e.scrollIntoView({ block: "center", behavior: "instant" })

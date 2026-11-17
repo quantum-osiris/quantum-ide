@@ -15,6 +15,7 @@ import { join } from "node:path"
 import { tmpdir } from "node:os"
 
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d }
+const ONLY = arg("only", "") ? new Set(arg("only").split(",")) : null
 const BASE = arg("base", "http://127.0.0.1:3102"), OUTBOX = arg("outbox"), CHROME = arg("chrome"), OUT = arg("out"), REPS = Number(arg("reps", "4"))
 if (!OUTBOX || !CHROME || !OUT) { console.error("need --outbox, --chrome and --out"); process.exit(2) }
 mkdirSync(OUT, { recursive: true })
@@ -128,6 +129,7 @@ async function reopen() {
 }
 const results = []
 async function scenario(id, name, reps, injected, body) {
+  if (ONLY && !ONLY.has(id)) return
   for (let r = 1; r <= reps; r++) {
     const marker = `${id}-r${r}-${stamp}`
     const t0 = (await trace()).length
@@ -274,6 +276,30 @@ await scenario("S12-reload", "reload while a run's response is in flight", REPS,
   const line = await waitFor(`(() => { const c = ${cellBy(m)}; return c && /Recovered from the receipt chain/.test(c.innerText) ? "recovered" : null })()`, 20000, "recovered result")
   if (n !== 1) throw new Error(`receipts ${n}`)
   return { observed: `after reload: ${line}; receipts 1 (no duplicate)` }
+})
+
+// S13: the B9 mechanism, deterministically. Cell A's run is held open; a new broken cell B is added and its Run clicked.
+// Uses only press capture, the DOM and receipts, so it runs on builds with or without the page trace.
+await scenario("S13-b9", "Run on a new cell while another cell's run is open (B9 mechanism)", REPS, "notebook.run response delayed 4000 ms for cell A", async (m) => {
+  const a = `A-${m}`, b = `B-${m}`
+  await newCell(GOOD(a), a); await click(`document.querySelector('[title="Save (Ctrl+S)"]')`, "Save"); await waitFor(`/^Saved · r/.test(${saveBadge})`, 10000, "saved")
+  inject = { action: "notebook.run", stage: "Response", delay: 4000 }
+  await click(runBtn(a), "Run A")
+  await waitFor(`${runBtn(a)}?.disabled === true`, 5000, "A's run open (Run disabled)")
+  await newCell(BROKEN(b), b)
+  const pressB = await click(runBtn(b), "Run B while A runs")
+  // A finishes: Run is enabled again; at that moment B's state is final for the first press (nothing is pending for it)
+  await waitFor(`${runBtn(a)}?.disabled === false && /Not assessed/.test(${cellBy(a)}.innerText)`, 30000, "A finished")
+  inject = null
+  const bText = await ev(`${cellBy(b)}.innerText`)
+  const bOutcome = /Rejected before execution|did not run|could not be saved|Saving before run|Submitted|Running on/.test(bText)
+  const bReceipts = await receiptsFor(await storeCellId(b))
+  const first = `B's first press landed on a ${pressB.press?.disabled ? "DISABLED" : "enabled"} Run; B outcome after A finished: ${bOutcome ? "yes" : "NONE"}; B receipts ${bReceipts}`
+  // the user's retry, once Run is enabled, gives the outcome
+  await click(runBtn(b), "Run B again")
+  await waitFor(`/Rejected before execution/.test(${cellBy(b)}.innerText)`, 30000, "B rejected")
+  if (!pressB.press?.disabled || bOutcome) throw new Error(`mechanism not reproduced: ${first}`)
+  return { observed: `${first}; second press -> Rejected (B9 symptom reproduced: a press on a disabled Run starts nothing and shows nothing on that cell)`, extra: { pressB: pressB.press } }
 })
 
 const summary = { browser: version.product, base: BASE, at: new Date().toISOString(), reps: REPS, passed: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, results }
