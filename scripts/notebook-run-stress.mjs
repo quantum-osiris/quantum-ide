@@ -74,9 +74,10 @@ listeners.push(async (m) => {
   const p = m.params, response = p.responseStatusCode !== undefined
   let action = null; try { action = JSON.parse(p.request.postData ?? "{}").action } catch { /* GET */ }
   try {
-    if (inject && action === inject.action && (inject.stage === "Response") === response) {
-      if (inject.delay) await sleep(inject.delay)
-      if (inject.drop) return void (await s("Fetch.failRequest", { requestId: p.requestId, errorReason: "ConnectionReset" }))
+    const inj = inject   // the scenario may clear inject while this request is held
+    if (inj && action === inj.action && (inj.stage === "Response") === response) {
+      if (inj.delay) await sleep(inj.delay)
+      if (inj.drop) return void (await s("Fetch.failRequest", { requestId: p.requestId, errorReason: "ConnectionReset" }))
     }
     await s(response ? "Fetch.continueResponse" : "Fetch.continueRequest", { requestId: p.requestId })
   } catch { /* request gone (navigation) */ }
@@ -289,7 +290,7 @@ await scenario("S13-b9", "Run on a new cell while another cell's run is open (B9
   await newCell(BROKEN(b), b)
   const pressB = await click(runBtn(b), "Run B while A runs")
   // A finishes: Run is enabled again; at that moment B's state is final for the first press (nothing is pending for it)
-  await waitFor(`${runBtn(a)}?.disabled === false && /Not assessed/.test(${cellBy(a)}.innerText)`, 30000, "A finished")
+  await waitFor(`(() => { const o = ${outcome(a)}; return !!o && o.terminal })()`, 30000, "A finished")
   inject = null
   const bText = await ev(`${cellBy(b)}.innerText`)
   const bOutcome = /Rejected before execution|did not run|could not be saved|Saving before run|Submitted|Running on|Not started: another run is in progress/.test(bText)
