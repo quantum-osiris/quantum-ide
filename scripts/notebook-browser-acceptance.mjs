@@ -458,7 +458,8 @@ try {
         await A.eval(`(() => { const s = ${cell(i)}.querySelector('[aria-label="AURA action"]'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set; set.call(s, "propose_change"); s.dispatchEvent(new Event("change", { bubbles: true })) })()`)
         await A.type(`${cell(i)}.querySelector('[aria-label="Instruction for AURA"]')`, "Add a comment line at the top naming the circuit. Change nothing else.")
         await A.click(byText("Ask AURA", cell(i)))
-        return A.waitFor(`${byText("Accept into editor", cell(i))} ? "proposal" : (${cell(i)}.querySelector('[role="status"]')?.innerText || null)`, 180000, "AURA answer")
+        // outcomes: a proposal, a status line from the AURA panel, or model text without a proposal (reported, not waited out)
+        return A.waitFor(`${byText("Accept into editor", cell(i))} ? "proposal" : ([...${cell(i)}.querySelectorAll("h3, h4, div, span")].some((e) => e.textContent.trim() === "Model output (not verified)") ? "model answered without a proposal" : ([...${cell(i)}.querySelectorAll('[role="status"]')].map((e) => e.innerText).find((t) => /model|AURA/i.test(t)) || null))`, 180000, "AURA answer")
       }
       let r = await ask()
       if (r !== "proposal") throw new Error(`no proposal: ${r}`)
