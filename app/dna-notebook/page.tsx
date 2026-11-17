@@ -532,7 +532,7 @@ export default function OsirisNotebook() {
             {draftOffer && (
               <div role="status" className="rounded border border-accent/50 bg-accent/10 p-3 text-sm">
                 This browser holds unsaved changes to this notebook (made on revision {draftOffer.baseRevision}{draftOffer.baseRevision !== open.file.revision ? `; the stored notebook is now revision ${open.file.revision}` : ""}). They are not in the store.
-                <div className="mt-2 flex gap-2">
+                <div className="mt-2 flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" onClick={() => { const p = parseNotebook(draftOffer.text); if (p.ok) { change(() => p.notebook); log("client", "Restored unsaved changes from this browser. Not saved yet.") } setDraftOffer(null) }}>Restore them</Button>
                   <Button size="sm" variant="ghost" onClick={() => { clearDraft(open.file.id); setDraftOffer(null) }}>Discard</Button>
                 </div>
@@ -541,7 +541,7 @@ export default function OsirisNotebook() {
             {saveState.kind === "conflict" && (
               <div role="alert" className="rounded border border-destructive/50 bg-destructive/10 p-3 text-sm">
                 The stored notebook is at revision {saveState.currentRevision}: it was saved from somewhere else. Your changes are still on screen and were not saved.
-                <div className="mt-2 flex gap-2">
+                <div className="mt-2 flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" onClick={() => void openNotebook(open.file.id)}>Reload stored version (discard mine)</Button>
                   <Button size="sm" variant="destructive" onClick={() => void save(saveState.currentRevision)}>Overwrite with mine</Button>
                 </div>

@@ -55,6 +55,7 @@ const send = (method, params = {}, sessionId) => new Promise((res, rej) => {
 })
 const version = await send("Browser.getVersion")
 
+let frontTab = null
 async function newPage(browserContextId) {
   const { targetId } = await send("Target.createTarget", { url: "about:blank", ...(browserContextId ? { browserContextId } : {}) })
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true })
@@ -74,7 +75,10 @@ async function newPage(browserContextId) {
     },
     async goto(url) { await s("Page.navigate", { url }); await page.waitFor("document.readyState === 'complete'", 30000) },
     // real mouse click at the centre of the element matched by a page-side finder expression
+    // headless Chromium does not run animation frames in a background tab, so act only on the front tab
+    async front() { if (frontTab !== page) { await s("Page.bringToFront"); frontTab = page; await sleep(100) } },
     async click(finder, what = finder) {
+      await page.front()
       // scroll instantly (the site sets smooth scrolling, which would move the target after we measured it),
       // then confirm the target itself is under the pointer: a covered control is a defect, not a click
       const box = await page.eval(`new Promise((done) => { const e = ${finder}; if (!e) return done(null); e.scrollIntoView({ block: "center", behavior: "instant" })
@@ -91,6 +95,7 @@ async function newPage(browserContextId) {
       await s("Input.insertText", { text })
     },
     async key(key, mods = 0, code = key) {
+      await page.front()
       const vk = { Tab: 9, Enter: 13, Escape: 27, s: 83 }[key] ?? 0
       await s("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code, modifiers: mods, windowsVirtualKeyCode: vk })
       if (key === "Enter") await s("Input.dispatchKeyEvent", { type: "char", key, text: "\r", modifiers: mods })
@@ -506,9 +511,21 @@ try {
     const shown = await A.eval(`getComputedStyle(document.querySelector("aside")).display !== "none"`)
     await A.shot("mobile-390-sidebar")
     await A.click(byText("Hide projects and notebooks"))
+    // the same width with the save-conflict banner showing: someone else saves, then this tab saves
+    const path = await A.eval(`[...document.querySelectorAll("div.sticky button")].map((b) => b.textContent).find((t) => t.includes("notebooks/")).split(" ").find((w) => w.startsWith("notebooks/"))`)
+    const fid = (await listNow()).find((x) => x.path === path).id
+    const cur = (await A.api("files.open", { file_id: fid })).file
+    await A.api("files.save", { file_id: fid, base_revision: cur.revision, content: cur.content.replace(/\n$/, "\n\n") })
+    const ti = await A.eval(`${cells}.findIndex((c) => c.getAttribute("aria-label").includes("text"))`)
+    await editText(A, ti, "narrow-screen conflict")
+    await A.click(byTitle("Save (Ctrl+S)"))
+    await A.waitFor(`/Conflict/.test(${saveBadge})`, 10000, "conflict at 390 px")
+    const c = await A.eval(`({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth })`)
+    await A.shot("mobile-390-conflict")
+    await A.click(byText("Reload stored version (discard mine)")); await A.waitFor(`/^Saved/.test(${saveBadge})`, 10000, "reloaded")
     await A.s("Emulation.clearDeviceMetricsOverride")
-    const msg = `scrollWidth ${m.sw} / clientWidth ${m.cw}; toggle ${m.toggle}; sidebar hidden ${m.asideHidden}, shown after toggle ${shown}${m.wide.length ? "; overflowing: " + m.wide.join(", ") : ""}`
-    if (m.sw > m.cw || !m.toggle || !m.asideHidden || !shown) throw new Error(msg)
+    const msg = `scrollWidth ${m.sw} / clientWidth ${m.cw}; with the conflict banner ${c.sw} / ${c.cw}; toggle ${m.toggle}; sidebar hidden ${m.asideHidden}, shown after toggle ${shown}${m.wide.length ? "; overflowing: " + m.wide.join(", ") : ""}`
+    if (m.sw > m.cw || c.sw > c.cw || !m.toggle || !m.asideHidden || !shown) throw new Error(msg)
     return msg
   })
   await step("B27", "account isolation: another account sees nothing and cannot open the first account's file", async () => {

@@ -178,3 +178,9 @@ test("saves are queued, and a run that cannot save says so on the cell", () => {
   assert.match(page, /openRef\.current = \{ file, storedText: sent \}/)
   assert.match(page, /Nothing ran: the notebook could not be saved first \(see the save state at the top\)/)
 })
+
+test("banner actions wrap on narrow screens (conflict and draft banners)", () => {
+  const page = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  assert.doesNotMatch(page, /<div className="mt-2 flex gap-2">/)
+  assert.equal([...page.matchAll(/<div className="mt-2 flex flex-wrap gap-2">/g)].length, 2)
+})
