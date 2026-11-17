@@ -94,7 +94,8 @@ await typeInto(`document.querySelector('[aria-label="New project name"]')`, `str
 await waitFor(`document.body.innerText.includes("No notebooks in this project.")`, 15000, "project")
 await typeInto(`document.querySelector('[aria-label="New notebook name"]')`, "stress"); await click(`document.querySelector('[title="Create notebook"]')`, "create notebook")
 await waitFor(`${cells}.length === 2`, 15000, "notebook")
-const fileId = (await api("files.list", { project_id: await ev(`document.querySelector('[aria-label="Project"]').value`) })).files[0].id
+projectId = await ev(`document.querySelector('[aria-label="Project"]').value`)
+const fileId = (await api("files.list", { project_id: projectId })).files[0].id
 const receiptsFor = async (cellId) => ((await api("runs.list", { file_id: fileId })).runs ?? []).filter((r) => r.source_binding?.cell_id === cellId).length
 const cellIdOf = (finder) => ev(`(() => { const c = ${finder}; const k = ${cells}.indexOf(c); return k })()`)
 
@@ -117,6 +118,15 @@ const outcome = (marker) => `(() => { const c = ${cellBy(marker)}; const b = c?.
   const t = b.textContent.trim(); const terminal = !/^(Saving before run|Submitted)$/.test(t)
   return { act: b.getAttribute("data-run-act"), badge: t, terminal, msg: [...c.querySelectorAll('[role="status"]')].map((e) => e.textContent).join(" | ").slice(0, 220) } })()`
 
+// after a reload the page does not restore the selected project; select it (scripted change event on the <select>), then open the notebook with a real click
+let projectId = null
+async function reopen() {
+  await waitFor(`!!document.querySelector('[aria-label="Project"] option[value="${projectId}"]')`, 20000, "project list")
+  await ev(`(() => { const sel = document.querySelector('[aria-label="Project"]'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set; set.call(sel, ${JSON.stringify(projectId)}); sel.dispatchEvent(new Event("change", { bubbles: true })) })()`)
+  await waitFor(`[...document.querySelectorAll("aside li button")].some((b) => b.textContent.includes("stress"))`, 15000, "notebook list")
+  await click(`[...document.querySelectorAll("aside li button")].find((b) => b.textContent.includes("stress"))`, "open")
+  await waitFor(`/^Saved/.test(${saveBadge})`, 15000, "reopened")
+}
 const results = []
 async function scenario(id, name, reps, injected, body) {
   for (let r = 1; r <= reps; r++) {
@@ -132,16 +142,14 @@ async function scenario(id, name, reps, injected, body) {
     // recover a sane page for the next repetition
     if (!ok || /reload|conflict/.test(id)) {
       await s("Page.navigate", { url: `${BASE}/dna-notebook` }).catch(() => null)
-      await waitFor(`!!document.querySelector("aside li button")`, 20000, "list").catch(() => null)
-      await click(`[...document.querySelectorAll("aside li button")].find((b) => b.textContent.includes("stress"))`, "open").catch(() => null)
-      await waitFor(`/^Saved/.test(${saveBadge})`, 15000, "reopened").catch(() => null)
+      await reopen().catch(() => null)
       const draft = await ev(`!!${byText("Discard")}`).catch(() => false); if (draft) await click(byText("Discard"), "discard draft").catch(() => null)
     }
   }
 }
 // wait for a terminal outcome for THIS activation (the act id comes from the trace, not from the DOM)
 async function terminal(marker, actSince, ms = 90000) {
-  const act = await waitFor(`(window.__osirisNotebookTrace ?? []).slice(${actSince}).filter((e) => e.ev === "run.activate").map((e) => e.act).at(-1) ?? null`, 5000, "activation in trace")
+  const act = await waitFor(`(() => { const tr = (window.__osirisNotebookTrace ?? []).slice(${actSince}); const refused = new Set(tr.filter((e) => e.ev === "run.refused").map((e) => e.act)); return tr.filter((e) => e.ev === "run.activate" && !refused.has(e.act)).map((e) => e.act).at(-1) ?? null })()`, 5000, "accepted activation in trace")
     .catch(async () => { throw new Error(`no run activation reached the page; last presses: ${JSON.stringify(await ev("(window.__harnessPresses ?? []).slice(-3)"))}`) })
   const o = await waitFor(`(() => { const o = ${outcome(marker)}; return o && o.act === ${JSON.stringify(act)} && o.terminal ? o : null })()`, ms, `terminal outcome for ${act}`)
   return { act, ...o }
@@ -260,8 +268,7 @@ await scenario("S12-reload", "reload while a run's response is in flight", REPS,
   const t0 = (await trace()).length; await click(runBtn(m), "Run")
   await waitFor(`(window.__osirisNotebookTrace ?? []).slice(${t0}).some((e) => e.ev === "run.request")`, 10000, "run sent")
   await s("Page.reload"); inject = null
-  await waitFor(`!!document.querySelector("aside li button")`, 20000, "list")
-  await click(`[...document.querySelectorAll("aside li button")].find((b) => b.textContent.includes("stress"))`, "open")
+  await reopen()
   let n = 0; const end = Date.now() + 20000; while (Date.now() < end && (n = await receiptsFor(cid)) < 1) await sleep(250)
   const line = await waitFor(`(() => { const c = ${cellBy(m)}; return c && /Recovered from the receipt chain/.test(c.innerText) ? "recovered" : null })()`, 20000, "recovered result")
   if (n !== 1) throw new Error(`receipts ${n}`)
