@@ -46,7 +46,13 @@ ws.addEventListener("message", (ev) => {
   if (m.id && pending.has(m.id)) { const { res, rej } = pending.get(m.id); pending.delete(m.id); m.error ? rej(new Error(m.error.message)) : res(m.result) }
   else for (const l of listeners) l(m)
 })
-const send = (method, params = {}, sessionId) => new Promise((res, rej) => { const id = ++seq; pending.set(id, { res, rej }); ws.send(JSON.stringify({ id, method, params, sessionId })) })
+// every protocol command has a deadline, so a hang is reported with the command that hung
+const send = (method, params = {}, sessionId) => new Promise((res, rej) => {
+  const id = ++seq
+  const t = setTimeout(() => { if (pending.delete(id)) rej(new Error(`CDP ${method} did not answer in 30 s`)) }, 30000)
+  pending.set(id, { res: (v) => { clearTimeout(t); res(v) }, rej: (e) => { clearTimeout(t); rej(e) } })
+  ws.send(JSON.stringify({ id, method, params, sessionId }))
+})
 const version = await send("Browser.getVersion")
 
 async function newPage(browserContextId) {
@@ -137,7 +143,10 @@ const emailA = `browser-a-${stamp}@osiris.local`, emailB = `browser-b-${stamp}@o
 const BROKEN = "organism Broken { genome { nothing_here() @ [0]; } }"
 let A, A2, Bp
 async function step(id, name, fn, kind = "real") {
-  try { const obs = await fn(); record(id, name, true, obs, kind) } catch (e) {
+  try {
+    const obs = await Promise.race([fn(), sleep(240000).then(() => { throw new Error("step did not finish in 240 s") })])
+    record(id, name, true, obs, kind)
+  } catch (e) {
     record(id, name, false, String(e.message ?? e).slice(0, 400), kind)
     if (A && id !== "B1") await A.shot(`fail-${id}`).catch(() => null)     // never while a sign-in code is on screen
   }
