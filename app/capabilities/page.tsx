@@ -32,9 +32,25 @@ import {
   RefreshCw,
   Dna,
 } from "lucide-react"
-import { Tooltip } from "@/components/ui/tooltip"
+import type React from "react"
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 
-const capabilityCategories = { /* same as your current object */ }
+interface CapabilityFeature {
+  title: string
+  description: string
+  href: string
+  icon: React.ComponentType<{ className?: string }>
+  highlights: string[]
+}
+
+interface CapabilityCategory {
+  title: string
+  description: string
+  icon: React.ComponentType<{ className?: string }>
+  features: CapabilityFeature[]
+}
+
+const capabilityCategories: Record<string, CapabilityCategory> = {}
 
 export default function CapabilitiesPage() {
   const [activeTab, setActiveTab] = useState("core-ide")
@@ -66,9 +82,16 @@ export default function CapabilitiesPage() {
                 value={key}
                 className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground px-4 py-2 rounded-full flex items-center gap-2 transition-colors"
               >
-                <Tooltip content={category.title}>
-                  <category.icon className="h-4 w-4" />
-                </Tooltip>
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span>
+                        <category.icon className="h-4 w-4" />
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>{category.title}</TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
                 <span className="hidden sm:inline">{category.title}</span>
               </TabsTrigger>
             ))}
@@ -98,11 +121,16 @@ export default function CapabilitiesPage() {
                         <p className="text-sm text-muted-foreground mb-4">{feature.description}</p>
                         <div className="flex flex-wrap gap-2 mb-4">
                           {feature.highlights.map((highlight) => (
-                            <Tooltip key={highlight} content={highlight}>
-                              <Badge variant="secondary" className="text-xs cursor-default">
-                                {highlight}
-                              </Badge>
-                            </Tooltip>
+                            <TooltipProvider key={highlight}>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Badge variant="secondary" className="text-xs cursor-default">
+                                    {highlight}
+                                  </Badge>
+                                </TooltipTrigger>
+                                <TooltipContent>{highlight}</TooltipContent>
+                              </Tooltip>
+                            </TooltipProvider>
                           ))}
                         </div>
                         <Link href={feature.href}>

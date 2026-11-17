@@ -1,19 +1,13 @@
 import { NextResponse } from "next/server"
+import { backendRequiredRefusal } from "@/lib/osiris/contracts"
 
-const FLASK_API_URL = process.env.SCIMITAR_ION_API_URL || "http://localhost:5000"
+export const runtime = "nodejs"
 
-export async function POST(request: Request) {
-  try {
-    const body = await request.json()
-    const response = await fetch(`${FLASK_API_URL}/api/scimitar-ion/sweep/start`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    })
+const NO_STORE = { "Cache-Control": "no-store" }
 
-    const data = await response.json()
-    return NextResponse.json(data)
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to start sweep" }, { status: 500 })
-  }
+export async function POST() {
+  return NextResponse.json(backendRequiredRefusal("POST /api/scimitar-ion/sweep/start"), {
+    status: 503,
+    headers: NO_STORE,
+  })
 }

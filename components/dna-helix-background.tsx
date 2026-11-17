@@ -54,7 +54,7 @@ export function RecursiveDNAHelix() {
       nucleotidesRef.current.rotation.y = -t * 0.08
 
       // Pulsing nucleotides based on active capability
-      nucleotidesRef.current.children.forEach((child, i) => {
+      nucleotidesRef.current.children.forEach((child: THREE.Object3D, i: number) => {
         if (child instanceof THREE.Group) {
           const pulse = Math.sin(t * 2 + i * 0.1) * 0.1 + 1
           child.scale.set(pulse, pulse, pulse)
@@ -194,8 +194,8 @@ export function RecursiveDNAHelix() {
           return (
             <group key={i}>
               {/* Connection bridge with capability encoding */}
-              <mesh position={[midX, pair.pos1[1], midZ]} rotation={[0, 0, angle]}>
-                <cylinderGeometry args={[0.06, 0.06, distance, 8]} rotation={[0, 0, Math.PI / 2]} />
+              <mesh position={[midX, pair.pos1[1], midZ]} rotation={[0, 0, angle + Math.PI / 2]}>
+                <cylinderGeometry args={[0.06, 0.06, distance, 8]} />
                 <meshStandardMaterial
                   color={capData.color}
                   emissive={capData.color}
@@ -319,8 +319,8 @@ export function CapabilityField() {
     <>
       <points ref={particlesRef}>
         <bufferGeometry>
-          <bufferAttribute attach="attributes-position" count={2000} array={positions} itemSize={3} />
-          <bufferAttribute attach="attributes-color" count={2000} array={colors} itemSize={3} />
+          <bufferAttribute attach="attributes-position" args={[positions, 3]} count={2000} array={positions} itemSize={3} />
+          <bufferAttribute attach="attributes-color" args={[colors, 3]} count={2000} array={colors} itemSize={3} />
         </bufferGeometry>
         <pointsMaterial
           size={0.08}

@@ -10,7 +10,16 @@ export * from "./protein-synthesis"
 
 // Re-export 11D-CRSM modules
 export * from "../11dcrsm"
-export * from "../11dcrsm/hooks"
+export {
+  useResonance,
+  useDecoherenceMonitor,
+  useIntentProcessor,
+  useGeodesicNavigation,
+  useOsirisBridge,
+  usePhiMeter,
+  useThetaResonance,
+  useQuantumState as useCrsmQuantumState,
+} from "../11dcrsm/hooks"
 export * from "../11dcrsm/kyber-security"
 
 // Lambda-Phi Universal Memory Constant

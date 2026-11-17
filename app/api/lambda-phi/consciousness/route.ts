@@ -1,20 +1,13 @@
 import { NextResponse } from "next/server"
+import { backendRequiredRefusal } from "@/lib/osiris/contracts"
 
-export async function POST(request: Request) {
-  const body = await request.json()
+export const runtime = "nodejs"
 
-  const entropy = body.entropy || Math.random()
-  const phi = Math.log2(1 + entropy) * 0.7734 // Consciousness threshold
-  const coherence = Math.exp(-entropy * 0.1)
+const NO_STORE = { "Cache-Control": "no-store" }
 
-  return NextResponse.json({
-    phi,
-    coherence,
-    entanglement: Math.sqrt(phi * coherence),
-    phaseConjugate: {
-      forward: phi,
-      reverse: phi * Math.cos((51.843 * Math.PI) / 180),
-    },
-    lambdaPhiModulation: phi * 2.176435e-8,
+export async function POST() {
+  return NextResponse.json(backendRequiredRefusal("POST /api/lambda-phi/consciousness"), {
+    status: 503,
+    headers: NO_STORE,
   })
 }

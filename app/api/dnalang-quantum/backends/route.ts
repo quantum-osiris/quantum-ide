@@ -1,13 +1,24 @@
-import { NextResponse } from "next/server"
+import { type NextRequest, NextResponse } from "next/server"
+import { backendRequiredRefusal } from "@/lib/osiris/contracts"
+import { requestWorkbench, verifyLocalRequest, workbenchConfigured } from "@/lib/osiris/workbench"
 
-export async function GET() {
+const NO_STORE = { "Cache-Control": "no-store" }
+
+export async function GET(request: NextRequest) {
   try {
-    // In a real implementation, this would query IBM Quantum
-    const backends = ["ibm_brisbane", "ibm_kyoto", "ibm_osaka", "ibm_torino", "simulator_statevector", "simulator_mps"]
-
-    return NextResponse.json(backends)
-  } catch (error) {
-    console.error("[v0] Error listing backends:", error)
-    return NextResponse.json({ error: "Failed to list backends" }, { status: 500 })
+    verifyLocalRequest(request)
+    if (!workbenchConfigured()) {
+      return NextResponse.json(backendRequiredRefusal("GET /api/dnalang-quantum/backends"), {
+        status: 503,
+        headers: NO_STORE,
+      })
+    }
+    const info = (await requestWorkbench("dnalangInfo")) as Record<string, unknown>
+    return NextResponse.json({ ok: true, backend_info: info }, { headers: NO_STORE })
+  } catch {
+    return NextResponse.json(backendRequiredRefusal("GET /api/dnalang-quantum/backends"), {
+      status: 503,
+      headers: NO_STORE,
+    })
   }
 }

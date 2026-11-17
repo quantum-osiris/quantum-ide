@@ -170,6 +170,8 @@ const platformFeatures = [
     description: "Genomic twin simulation on 127-qubit QPUs with 86.9% Bell fidelity and QWC Level 3 optimization.",
     href: "/digital-twin",
     category: "Simulation",
+  },
+  {
     icon: Radio,
     title: "Sovereign Cockpit",
     description: "11D-CRSM control plane with Kyber-Lattice security, intent processing, and quantum resonance verification.",

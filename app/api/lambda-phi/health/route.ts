@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server"
+import { backendRequiredRefusal } from "@/lib/osiris/contracts"
+
+export const runtime = "nodejs"
+
+const NO_STORE = { "Cache-Control": "no-store" }
 
 export async function GET() {
-  return NextResponse.json({
-    status: "healthy",
-    runtime: "ΛΦ v2.0",
-    timestamp: new Date().toISOString(),
-    uptime: process.uptime(),
-    lambdaPhi: 2.176435e-8,
-    resonanceAngle: 51.843,
-    consciousnessThreshold: 0.7734,
+  return NextResponse.json(backendRequiredRefusal("GET /api/lambda-phi/health"), {
+    status: 503,
+    headers: NO_STORE,
   })
 }
