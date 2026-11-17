@@ -4,9 +4,9 @@ import { IBM_Plex_Sans, IBM_Plex_Mono } from "next/font/google"
 import "./globals.css"
 import { Navigation } from "@/components/navigation"
 import { MobileNav } from "@/components/mobile-nav"
-import { QuantumMetricsBar } from "@/components/quantum-metrics-bar"
 import { SkipLink } from "@/components/ui/skip-link"
 import { ToastProvider } from "@/components/ui/toast-provider"
+import { DEFAULT_BRAND_CONFIG } from "@/lib/brand/config"
 
 const ibmPlexSans = IBM_Plex_Sans({
   weight: ["400", "500", "600", "700"],
@@ -21,18 +21,14 @@ const ibmPlexMono = IBM_Plex_Mono({
 })
 
 export const metadata: Metadata = {
-  title: ".sh1ft — Hybrid Quantum-Classical Computing Platform",
-  description:
-    "Build, deploy, and orchestrate distributed quantum-classical workloads with multi-agent coordination, error-corrected circuits, and high-dimensional manifold optimization.",
-  generator: "v0.app",
+  title: `${DEFAULT_BRAND_CONFIG.productName} — DNA-Lang & OpenQASM 3.0`,
+  description: DEFAULT_BRAND_CONFIG.tagline,
 }
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
-  themeColor: "#0a0a0a",
+  themeColor: "#07090e",
 }
 
 export default function RootLayout({
@@ -42,12 +38,13 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning className="dark">
-      <body className={`${ibmPlexSans.variable} ${ibmPlexMono.variable} font-sans antialiased`}>
+      <body
+        className={`${ibmPlexSans.variable} ${ibmPlexMono.variable} font-sans antialiased bg-[#07090e] text-slate-100 min-h-screen`}
+      >
         <SkipLink />
         <ToastProvider>
           <Navigation />
-          <QuantumMetricsBar />
-          <main id="main-content" tabIndex={-1} className="focus:outline-none pb-20 md:pb-0">
+          <main id="main-content" tabIndex={-1} className="focus:outline-none pb-16 md:pb-0">
             {children}
           </main>
           <MobileNav />
