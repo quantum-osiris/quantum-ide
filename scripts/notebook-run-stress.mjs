@@ -285,21 +285,24 @@ await scenario("S13-b9", "Run on a new cell while another cell's run is open (B9
   await newCell(GOOD(a), a); await click(`document.querySelector('[title="Save (Ctrl+S)"]')`, "Save"); await waitFor(`/^Saved · r/.test(${saveBadge})`, 10000, "saved")
   inject = { action: "notebook.run", stage: "Response", delay: 4000 }
   await click(runBtn(a), "Run A")
-  await waitFor(`${runBtn(a)}?.disabled === true`, 5000, "A's run open (Run disabled)")
+  await waitFor(`(() => { const o = ${outcome(a)}; return !!o && !o.terminal })() || ${runBtn(a)}?.disabled === true`, 5000, "A's run open")
   await newCell(BROKEN(b), b)
   const pressB = await click(runBtn(b), "Run B while A runs")
   // A finishes: Run is enabled again; at that moment B's state is final for the first press (nothing is pending for it)
   await waitFor(`${runBtn(a)}?.disabled === false && /Not assessed/.test(${cellBy(a)}.innerText)`, 30000, "A finished")
   inject = null
   const bText = await ev(`${cellBy(b)}.innerText`)
-  const bOutcome = /Rejected before execution|did not run|could not be saved|Saving before run|Submitted|Running on/.test(bText)
+  const bOutcome = /Rejected before execution|did not run|could not be saved|Saving before run|Submitted|Running on|Not started: another run is in progress/.test(bText)
   const bReceipts = await receiptsFor(await storeCellId(b))
-  const first = `B's first press landed on a ${pressB.press?.disabled ? "DISABLED" : "enabled"} Run; B outcome after A finished: ${bOutcome ? "yes" : "NONE"}; B receipts ${bReceipts}`
+  // a disabled button receives no mouse events at all, so the press record is null and box.disabled tells
+  const disabled = pressB.disabled || !!pressB.press?.disabled
+  const first = `B's first press: Run was ${disabled ? "DISABLED" : "enabled"}${pressB.press ? "" : " (no mousedown reached the page)"}; B visible outcome: ${bOutcome ? JSON.stringify(bText.match(/Not started[^\n]*|Rejected[^\n]*/)?.[0] ?? "yes") : "NONE"}; B receipts ${bReceipts}`
   // the user's retry, once Run is enabled, gives the outcome
   await click(runBtn(b), "Run B again")
   await waitFor(`/Rejected before execution/.test(${cellBy(b)}.innerText)`, 30000, "B rejected")
-  if (!pressB.press?.disabled || bOutcome) throw new Error(`mechanism not reproduced: ${first}`)
-  return { observed: `${first}; second press -> Rejected (B9 symptom reproduced: a press on a disabled Run starts nothing and shows nothing on that cell)`, extra: { pressB: pressB.press } }
+  // contract: the press yields a visible outcome on B (an explicit refusal), and nothing ran for it
+  if (!bOutcome || bReceipts !== 0) throw new Error(`silent inaction (the B9 symptom): ${first}`)
+  return { observed: `${first}; second press -> Rejected`, extra: { pressB: { disabled, press: pressB.press } } }
 })
 
 const summary = { browser: version.product, base: BASE, at: new Date().toISOString(), reps: REPS, passed: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, results }
