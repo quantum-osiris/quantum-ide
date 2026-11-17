@@ -69,8 +69,13 @@ async function newPage(browserContextId) {
     async goto(url) { await s("Page.navigate", { url }); await page.waitFor("document.readyState === 'complete'", 30000) },
     // real mouse click at the centre of the element matched by a page-side finder expression
     async click(finder, what = finder) {
-      const box = await page.eval(`(() => { const e = ${finder}; if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width } })()`)
+      // scroll instantly (the site sets smooth scrolling, which would move the target after we measured it),
+      // then confirm the target itself is under the pointer: a covered control is a defect, not a click
+      const box = await page.eval(`new Promise((done) => { const e = ${finder}; if (!e) return done(null); e.scrollIntoView({ block: "center", behavior: "instant" })
+        requestAnimationFrame(() => requestAnimationFrame(() => { const r = e.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2
+          const hit = document.elementFromPoint(x, y); done({ x, y, w: r.width, covered: hit && !e.contains(hit) && !hit.contains(e) ? (hit.tagName.toLowerCase() + "." + String(hit.className).split(" ").slice(0, 3).join(".")) : null }) })) })`)
       if (!box || !box.w) throw new Error(`no visible element: ${what}`)
+      if (box.covered) throw new Error(`${what} is covered by ${box.covered} at its centre`)
       for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await s("Input.dispatchMouseEvent", { type, x: box.x, y: box.y, button: "left", clickCount: 1 })
     },
     // focus a field, select its contents, and type over it with real text input
