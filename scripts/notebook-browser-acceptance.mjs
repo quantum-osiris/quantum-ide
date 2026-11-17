@@ -153,7 +153,14 @@ async function step(id, name, fn, kind = "real") {
     record(id, name, true, obs, kind)
   } catch (e) {
     record(id, name, false, String(e.message ?? e).slice(0, 400), kind)
-    if (A && id !== "B1") await A.shot(`fail-${id}`).catch(() => null)     // never while a sign-in code is on screen
+    if (A && id !== "B1") {                                                    // never while a sign-in code is on screen
+      await A.shot(`fail-${id}`).catch(() => null)
+      const diag = await A.eval(`({ log: [...document.querySelectorAll("details ol li")].slice(-10).map((l) => l.textContent),
+        badge: ${saveBadge}, disabledRun: [...document.querySelectorAll('[title="Run (Shift+Enter)"]')].map((b) => b.disabled),
+        aura: [...document.querySelectorAll("section[aria-label^='Cell '] button")].filter((b) => b.textContent.trim() === "AURA").length,
+        panels: document.querySelectorAll('[aria-label="AURA action"]').length })`).catch((x) => ({ error: String(x) }))
+      writeFileSync(join(OUT, `fail-${id}.json`), JSON.stringify(diag, null, 1))
+    }
   }
 }
 const fileButton = (match, not) => `[...document.querySelectorAll("aside li button")].find((b) => b.textContent.includes(${JSON.stringify(match)})${not ? ` && !b.textContent.includes(${JSON.stringify(not)})` : ""})`
@@ -433,7 +440,7 @@ try {
       const i = await A.eval(dna)
       const before = await A.eval(`${cell(i)}.querySelector('textarea').value`)
       const ask = async () => {
-        await A.click(`[...${cell(i)}.querySelectorAll("button")].find((b) => b.textContent.trim() === "AURA")`).catch(() => null)
+        if (!(await A.eval(`!!${cell(i)}.querySelector('[aria-label="AURA action"]')`))) await A.click(`[...${cell(i)}.querySelectorAll("button")].find((b) => b.textContent.trim() === "AURA")`, "AURA button")
         await A.waitFor(`!!${cell(i)}.querySelector('[aria-label="AURA action"]')`, 5000, "AURA panel")
         await A.eval(`(() => { const s = ${cell(i)}.querySelector('[aria-label="AURA action"]'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set; set.call(s, "propose_change"); s.dispatchEvent(new Event("change", { bubbles: true })) })()`)
         await A.type(`${cell(i)}.querySelector('[aria-label="Instruction for AURA"]')`, "Add a comment line at the top naming the circuit. Change nothing else.")
