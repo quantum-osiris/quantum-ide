@@ -405,7 +405,7 @@ try {
     listeners.push(h)
     return async () => { listeners.splice(listeners.indexOf(h), 1); await page.s("Fetch.disable") }
   }
-  await step("B19", "disconnected: the cell says the outcome is unknown, the banner names the unreachable hop, no run happened, recovery works", async () => {
+  await step("B19", "disconnected: the cell says the outcome is unknown, the banner names the unreachable hop, recovery works", async () => {
     const off = await intercept(A, "notebook.run", (id) => A.s("Fetch.failRequest", { requestId: id, errorReason: "ConnectionRefused" }))
     const i = await A.eval(dna)
     await A.click(`${cell(i)}.querySelector('[title="Run (Shift+Enter)"]')`)
