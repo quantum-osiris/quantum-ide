@@ -289,6 +289,10 @@ test("run path: one activation, one visible outcome; no second concurrent run; t
   // deadlines on save and run
   assert.match(page, /api\("files\.save", [^\n]*SAVE_TIMEOUT_MS\)/)
   assert.match(page, /api\("notebook\.run", [^\n]*RUN_TIMEOUT_MS\)/)
+  // run controls are not disabled by an open run: a press is refused visibly on the pressed cell instead (B9)
+  assert.doesNotMatch(page, /disabled=\{busy === "run"\} onClick=\{\(\) => void runCells/)
+  assert.match(page, /setRefusedFor\((ids|runIds)\)/)
+  assert.match(page, /Not started: another run is in progress\. Run this cell again when it finishes\./)
   // every entry point says how it was activated
   for (const via of ['"key"', '"click"', '"above"', '"below"', '"run-all"']) assert.ok(body.length && page.includes(`, ${via})`), via)
 })

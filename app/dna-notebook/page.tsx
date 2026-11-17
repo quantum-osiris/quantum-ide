@@ -115,6 +115,7 @@ const SAVE_TEXT: Record<string, string> = { saved: "Saved", unsaved: "Unsaved ch
 export default function OsirisNotebook() {
   const [conn, setConn] = useState<{ state: "checking" | "connected" | "unavailable"; message: string; cause?: "web" | "osiris" }>({ state: "checking", message: "Checking the OSIRIS service…" })
   const [runNotice, setRunNotice] = useState<string | null>(null)
+  const [refusedFor, setRefusedFor] = useState<string[]>([])   // cells whose Run was pressed while another run was open
   const runningRef = useRef(false)
   const [info, setInfo] = useState<Rec | null>(null)
   const [user, setUser] = useState<{ id: string; email: string | null } | null>(null)
@@ -402,10 +403,10 @@ export default function OsirisNotebook() {
     const runIds = executable.map((cell) => cell.id)
     if (runningRef.current) {
       // refused, visibly; never a second concurrent run from a double click or a repeated key
-      setRunNotice("A run is already in progress. This one was not started."); log("client", "Run not started: another run is in progress.")
+      setRunNotice("A run is already in progress. This one was not started."); setRefusedFor(runIds); log("client", "Run not started: another run is in progress.")
       trace("run.refused", { act, reason: "busy" }); return
     }
-    runningRef.current = true; setBusy("run"); setRunNotice(null); setNotice(null)
+    runningRef.current = true; setBusy("run"); setRunNotice(null); setNotice(null); setRefusedFor([])
     const set = (id: string, v: Omit<CellRunState, "act">) => { trace("cellRuns.set", { act, cell: id, state: v.state, phase: v.phase ?? null }); setCellRuns((p) => ({ ...p, [id]: { at: new Date().toISOString(), ...v, act } })) }
     let fileId: string | null = null
     try {
@@ -644,7 +645,7 @@ export default function OsirisNotebook() {
               <Button size="sm" variant="outline" className="h-7" onClick={() => void save()} disabled={!dirty || saveState.kind === "saving"} title="Save (Ctrl+S)"><Save className="mr-1 h-3 w-3" />Save</Button>
               <Button size="sm" variant="ghost" className="h-7" disabled={!hist?.past.length} onClick={() => { setHist((h) => (h ? undo(h) : h)); setSaveState({ kind: "unsaved" }) }} title="Undo"><Undo2 className="h-3 w-3" /></Button>
               <Button size="sm" variant="ghost" className="h-7" disabled={!hist?.future.length} onClick={() => { setHist((h) => (h ? redo(h) : h)); setSaveState({ kind: "unsaved" }) }} title="Redo"><Redo2 className="h-3 w-3" /></Button>
-              <Button size="sm" className="h-7" disabled={busy === "run"} onClick={() => void runCells(runPlan(nb, "all"), "run-all")}><ListChecks className="mr-1 h-3 w-3" />Run all</Button>
+              <Button size="sm" className="h-7" onClick={() => void runCells(runPlan(nb, "all"), "run-all")}><ListChecks className="mr-1 h-3 w-3" />Run all</Button>
               <label className="flex items-center gap-1 text-xs">shots
                 <Input aria-label="Shots" type="number" min={1} max={Number(rec(rec(info?.simulator).limits).shots ?? 100000)} value={shots} onChange={(e) => setShots(Math.max(1, Number(e.target.value) || 1))} className="h-7 w-24" />
               </label>
@@ -666,7 +667,7 @@ export default function OsirisNotebook() {
             {runNotice && (
               <div role="status" className="flex items-center justify-between gap-2 rounded border border-border bg-muted/40 px-3 py-2 text-sm">
                 <span>{runNotice}</span>
-                <Button size="sm" variant="ghost" className="h-6" onClick={() => setRunNotice(null)}>Dismiss</Button>
+                <Button size="sm" variant="ghost" className="h-6" onClick={() => { setRunNotice(null); setRefusedFor([]) }}>Dismiss</Button>
               </div>
             )}
             {draftOffer && (
@@ -721,9 +722,9 @@ export default function OsirisNotebook() {
                       <div className="ml-auto flex flex-wrap gap-1">
                         {cell.type === "dnalang" && <>
                           {execKind === "executable" && <>
-                            <Button size="sm" className="h-6 px-2" disabled={busy === "run"} onClick={() => void runCells([cell.id], "click")} title="Run (Shift+Enter)"><Play className="mr-1 h-3 w-3" />Run</Button>
-                            <Button size="sm" variant="ghost" className="h-6 px-2" disabled={busy === "run"} onClick={() => void runCells(runPlan(nb, "above", cell.id), "above")}>Above</Button>
-                            <Button size="sm" variant="ghost" className="h-6 px-2" disabled={busy === "run"} onClick={() => void runCells(runPlan(nb, "below", cell.id), "below")}>Below</Button>
+                            <Button size="sm" className="h-6 px-2" onClick={() => void runCells([cell.id], "click")} title="Run (Shift+Enter)"><Play className="mr-1 h-3 w-3" />Run</Button>
+                            <Button size="sm" variant="ghost" className="h-6 px-2" onClick={() => void runCells(runPlan(nb, "above", cell.id), "above")}>Above</Button>
+                            <Button size="sm" variant="ghost" className="h-6 px-2" onClick={() => void runCells(runPlan(nb, "below", cell.id), "below")}>Below</Button>
                             <Button size="sm" variant="ghost" className="h-6 px-2" disabled={busy === `compile:${cell.id}`} onClick={() => void compileCell(cell)}>Compile</Button>
                           </>}
                           <Button size="sm" variant="ghost" className="h-6 px-2" onClick={() => setAssist((a) => ({ ...a, cellId: a.cellId === cell.id ? null : cell.id, proposal: null, text: null, status: null }))}><Sparkles className="mr-1 h-3 w-3" />AURA</Button>
@@ -741,6 +742,7 @@ export default function OsirisNotebook() {
                       ? <div className="px-3 py-2" onDoubleClick={() => setEditingText((s) => new Set(s).add(cell.id))}><Markdown source={cell.source} /></div>
                       : <CodeArea index={idx + 1} value={cell.source} code={cell.type === "dnalang"} onChange={(v) => change((n) => editCell(n, cell.id, v))} onSelectText={(snip) => setCellSelections((prev) => (prev[cell.id] === snip ? prev : { ...prev, [cell.id]: snip }))} />}
 
+                    {refusedFor.includes(cell.id) && <p role="status" className="border-t border-border px-3 py-2 text-xs text-accent">Not started: another run is in progress. Run this cell again when it finishes.</p>}
                     {cell.type === "dnalang" && (live || lastReceipt) && (
                       <div className="border-t border-border px-3 py-2 text-xs">
                         {live?.message && <p role="status" className={live.state === "SUCCEEDED" || live.phase === "saving" || live.phase === "submitted" ? "" : live.phase === "unknown" ? "text-accent" : "text-destructive"}>{live.message}</p>}
