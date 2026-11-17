@@ -58,6 +58,8 @@ async function newPage(browserContextId) {
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true })
   const s = (m, p) => send(m, p, sessionId)
   await s("Page.enable"); await s("Runtime.enable"); await s("Accessibility.enable")
+  // which element received each mouse press; written into failure diagnostics
+  await s("Page.addScriptToEvaluateOnNewDocument", { source: `window.__harnessPresses = []; addEventListener("mousedown", (e) => { const t = e.target; window.__harnessPresses.push({ t: Math.round(performance.now()), tag: t.tagName, title: t.closest?.("button")?.getAttribute("title") ?? null, text: (t.closest?.("button")?.textContent ?? "").trim().slice(0, 20), disabled: !!t.closest?.("button")?.disabled }) }, true)` })
   const page = {
     sessionId, targetId, s, dialogs: [],
     async eval(expr) {
@@ -141,9 +143,20 @@ const emailA = `browser-a-${stamp}@osiris.local`, emailB = `browser-b-${stamp}@o
 const BROKEN = "organism Broken { genome { nothing_here() @ [0]; } }"
 let A, A2, Bp
 async function step(id, name, fn, kind = "real") {
-  try { const obs = await fn(); record(id, name, true, obs, kind) } catch (e) {
+  try {
+    const obs = await Promise.race([fn(), sleep(240000).then(() => { throw new Error("step did not finish in 240 s") })])
+    record(id, name, true, obs, kind)
+  } catch (e) {
     record(id, name, false, String(e.message ?? e).slice(0, 400), kind)
-    if (A && id !== "B1") await A.shot(`fail-${id}`).catch(() => null)     // never while a sign-in code is on screen
+    if (A && id !== "B1") {     // never while a sign-in code is on screen
+      await A.shot(`fail-${id}`).catch(() => null)
+      const diag = await A.eval(`({ log: [...document.querySelectorAll("details ol li")].slice(-12).map((l) => l.textContent),
+        badge: ${saveBadge}, disabledRun: [...document.querySelectorAll('[title="Run (Shift+Enter)"]')].map((b) => b.disabled),
+        aura: [...document.querySelectorAll("section[aria-label^='Cell '] button")].filter((b) => b.textContent.trim() === "AURA").length,
+        panels: document.querySelectorAll('[aria-label="AURA action"]').length,
+        presses: (window.__harnessPresses ?? []).slice(-6), trace: (window.__osirisNotebookTrace ?? []).slice(-25) })`).catch((x) => ({ error: String(x) }))
+      writeFileSync(join(OUT, `fail-${id}.json`), JSON.stringify(diag, null, 1))
+    }
   }
 }
 const fileButton = (match, not) => `[...document.querySelectorAll("aside li button")].find((b) => b.textContent.includes(${JSON.stringify(match)})${not ? ` && !b.textContent.includes(${JSON.stringify(not)})` : ""})`
@@ -248,8 +261,8 @@ try {
     const end = Date.now() + 120000
     while (Date.now() < end) {
       const t = await A.eval(`${cell(i)}.innerText`)
-      if (/Running on the OSIRIS simulator/.test(t)) sawRunning = true
-      if (/Measurement counts|Compiled/.test(t) && /Not assessed/.test(t) && /sha256:[0-9a-f]{64}/.test(t)) break
+      if (/Running on the OSIRIS simulator|Saving the notebook first|Submitted to OSIRIS/.test(t)) sawRunning = true
+      if (/Measurement counts|Compiled/.test(t) && /Not assessed/.test(t) && /sha256:[0-9a-f]{64}/.test(t) && !/Running on the OSIRIS simulator|Saving the notebook first|Submitted to OSIRIS/.test(t)) break
       await sleep(80)
     }
     const t = await A.eval(`${cell(i)}.innerText`)
@@ -267,17 +280,22 @@ try {
     await A.type(`${cell(i)}.querySelector('textarea')`, BROKEN)
     await A.waitFor(`!${cell(i)}.querySelector('[title="Run (Shift+Enter)"]').disabled`, 30000, "Run enabled for broken cell")
     await A.click(`${cell(i)}.querySelector('[title="Run (Shift+Enter)"]')`)
-    await A.waitFor(`/Rejected before execution|did not run|failed/i.test(${cell(i)}.innerText)`, 60000, "rejection message")
+    await A.waitFor(`/Rejected before execution/.test(${cell(i)}.innerText)`, 60000, "rejection message")
       .catch(async (e) => { throw new Error(`${e.message}; cell shows: ${JSON.stringify((await A.eval(`${cell(i)}.innerText`)).slice(0, 300))}`) })
-    const msg = (await A.eval(`${cell(i)}.innerText`)).split("\n").find((l) => /Rejected|did not run|failed/i.test(l))
+    const msg = (await A.eval(`${cell(i)}.innerText`)).split("\n").find((l) => /Rejected before execution/.test(l))
+    if (!(await A.eval(`/Diagnostics \\((?!0\\))\\d+\\)/i.test(${cell(i)}.innerText)`))) {
+      const tabExpr = `(${byText("diagnostics", cell(i))}) ?? (${byText("compiler output", cell(i))})`
+      await A.click(tabExpr, "diagnostics tab")
+    }
+    const diag = await A.waitFor(`(${cell(i)}.innerText.match(/Diagnostics \\(([1-9]\\d*)\\)/i) ?? [])[1] ?? null`, 10000, "at least one compiler diagnostic")
     await A.click(`${cell(i)}.querySelector('[title="Delete cell"]')`)
-    return msg
+    return `${msg}; ${diag} compiler diagnostic(s) displayed`
   })
   await step("B10", "second run, per-cell history and comparison", async () => {
     const i = await A.eval(dna)
     await A.type(byLabel("Seed"), "8")
     await A.click(`${cell(i)}.querySelector('[title="Run (Shift+Enter)"]')`)
-    await A.waitFor(`!/Running on the OSIRIS simulator/.test(${cell(i)}.innerText) && /Not assessed/.test(${cell(i)}.innerText)`, 60000, "second result")
+    await A.waitFor(`!/Running on the OSIRIS simulator|Saving the notebook first|Submitted to OSIRIS/.test(${cell(i)}.innerText) && /Not assessed/.test(${cell(i)}.innerText)`, 60000, "second result")
     await A.waitFor(`/history \\(2\\)/.test(${cell(i)}.innerText)`, 15000, "history (2)")
     await A.click(`[...${cell(i)}.querySelectorAll("button")].find((b) => b.textContent.startsWith("history"))`)
     const boxes = await A.eval(`${cell(i)}.querySelectorAll('input[aria-label^="compare "]').length`)
@@ -411,19 +429,22 @@ try {
     listeners.push(h)
     return async () => { listeners.splice(listeners.indexOf(h), 1); await page.s("Fetch.disable") }
   }
-  await step("B19", "disconnected: the run fails visibly, the page says OSIRIS is unreachable, recovery works", async () => {
+  await step("B19", "disconnected: the cell says the outcome is unknown, the banner names the unreachable hop, recovery works", async () => {
     const off = await intercept(A, "notebook.run", (id) => A.s("Fetch.failRequest", { requestId: id, errorReason: "ConnectionRefused" }))
     const i = await A.eval(dna)
     await A.click(`${cell(i)}.querySelector('[title="Run (Shift+Enter)"]')`)
     await A.waitFor(`/could not reach/.test(${cell(i)}.innerText)`, 15000, "cell error")
+    const badge = await A.eval(`${cell(i)}.querySelector("[data-run-act]")?.textContent ?? null`)
+    if (badge !== "Outcome unknown") throw new Error(`badge "${badge}", expected "Outcome unknown"`)
     const banner = await A.waitFor(`document.querySelector('[role="alert"]')?.innerText.split("\\n")[0]`, 5000, "alert")
+    if (!/cannot reach the notebook's web server/.test(banner)) throw new Error(`banner "${banner}" does not name the web-server hop`)
     await A.shot("desktop-disconnected")
     await off()
     await A.click(byText("Try again"))
     await A.waitFor(`${bodyText}.includes("OSIRIS connected")`, 15000, "reconnected")
     await A.click(`${cell(i)}.querySelector('[title="Run (Shift+Enter)"]')`)
-    await A.waitFor(`/Not assessed/.test(${cell(i)}.innerText) && !/could not reach|Running on/.test(${cell(i)}.innerText)`, 60000, "run after recovery")
-    return `cell: "This page could not reach its own server."; banner: "${banner}"; after Try again the run completed`
+    await A.waitFor(`/Not assessed/.test(${cell(i)}.innerText) && !/could not reach|Running on|Saving the notebook first|Submitted to OSIRIS/.test(${cell(i)}.innerText)`, 60000, "run after recovery")
+    return `cell badge: "${badge}"; banner: "${banner}"; after Try again the run completed`
   }, "simulated: request failed in the browser")
   await step("B20", "simulator busy: refused with a clear message, nothing ran", async () => {
     const off = await intercept(A, "notebook.run", (id) => A.s("Fetch.fulfillRequest", { requestId: id, responseCode: 503, responseHeaders: [{ name: "Content-Type", value: "application/json" }],
@@ -440,30 +461,39 @@ try {
     const off = await intercept(A, "assist", (id) => A.s("Fetch.fulfillRequest", { requestId: id, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "application/json" }],
       body: Buffer.from(JSON.stringify({ ok: true, result: { status: "NO_MODEL", route: null } })).toString("base64") }))
     const i = await A.eval(dna)
-    await A.click(`[...${cell(i)}.querySelectorAll("button")].find((b) => b.textContent.trim() === "AURA")`)
-    await A.click(byText("Ask AURA"))
-    const st = await A.waitFor(`${cell(i)}.querySelector('[role="status"]')?.innerText`, 15000, "AURA status")
+    if (!(await A.eval(`!!${cell(i)}.querySelector('[aria-label="AURA action"]')`))) {
+      await A.click(`[...${cell(i)}.querySelectorAll("button")].find((b) => b.textContent.trim() === "AURA")`)
+    }
+    await A.click(byText("Ask AURA", cell(i)))
+    const st = await A.waitFor(`[...${cell(i)}.querySelectorAll('[role="status"]')].map((e) => e.innerText).find((t) => /No model is available/i.test(t)) ?? null`, 15000, "AURA NO_MODEL status")
     await off()
     await A.click(`${cell(i)}.querySelector('[title="Run (Shift+Enter)"]')`)
-    await A.waitFor(`/Not assessed/.test(${cell(i)}.innerText) && !/Running on/.test(${cell(i)}.innerText)`, 60000, "run without AURA")
-    await A.click(`[...${cell(i)}.querySelectorAll("button")].find((b) => b.textContent.trim() === "AURA")`)
-    return `"${st}"; a run then completed`
+    await A.waitFor(`/Not assessed/.test(${cell(i)}.innerText) && !/Running on|Saving the notebook first|Submitted to OSIRIS/.test(${cell(i)}.innerText)`, 60000, "run without AURA")
+    if (await A.eval(`!!${cell(i)}.querySelector('[aria-label="AURA action"]')`)) {
+      await A.click(`[...${cell(i)}.querySelectorAll("button")].find((b) => b.textContent.trim() === "AURA")`)
+    }
+    return `"${st.split("\n")[0]}"; a run then completed`
   }, "simulated: no-model answer injected")
-  await step("B21b", "AURA sends notebook + Ctx-pinned cells + highlighted selection, shows proposal diff, Dismiss/Accept obey non-execution", async () => {
+  await step("B21b", "AURA context (# stripped), plain-text non-proposal failure + recovery button, and validated proposal diff (Dismiss/Accept obey non-execution)", async () => {
     const i = await A.eval(dna)
     const ti = await A.eval(`${cells}.findIndex((c) => c.getAttribute("aria-label").includes("text"))`)
     const before = await A.eval(`${cell(i)}.querySelector('textarea').value`)
-    // Pin text cell into AURA context
     await A.click(`${cell(ti)}.querySelector('[title="Include cell in AURA context"]')`)
-    // Highlight a specific substring in the DNA-Lang textarea
     await A.eval(`(() => { const ta = ${cell(i)}.querySelector('textarea'); const pos = ta.value.indexOf("organism "); ta.focus(); ta.setSelectionRange(pos, pos + 18); ta.dispatchEvent(new Event("select", { bubbles: true })) })()`)
     const captured = []
+    let proposeAttempt = 0
     const off = await intercept(A, "assist", (id, body) => {
       captured.push(body)
       const isExplain = body.assist_action === "explain_selection"
-      const resp = isExplain
-        ? { ok: true, result: { status: "ANSWERED", action: "explain_selection", text: "Declares the Bell organism header.", proposed_source: null, proposal_compiles: null, route: { runtime: "offline-test", resolved_model: "offline-stub", left_device: false } } }
-        : { ok: true, result: { status: "ANSWERED", action: "propose_change", text: "Added top circuit header comment.", proposed_source: "// Governed Bell circuit\n" + before, proposal_compiles: true, route: { runtime: "offline-test", resolved_model: "offline-stub", left_device: false } } }
+      let resp
+      if (isExplain) {
+        resp = { ok: true, result: { status: "ANSWERED", action: "explain_selection", text: "Declares the Bell organism header.", proposed_source: null, proposal_compiles: null, route: { runtime: "offline-test", resolved_model: "offline-stub", left_device: false } } }
+      } else if (++proposeAttempt === 1) {
+        // First propose_change returns conversational plain text without a valid proposal: UI must refuse to fabricate a proposal and offer recovery.
+        resp = { ok: true, result: { status: "ANSWERED", action: "propose_change", text: "Try adding a comment at the top.", proposed_source: null, proposal_compiles: null, proposal_diagnostics: null, route: { runtime: "offline-test", resolved_model: "offline-stub", left_device: false } } }
+      } else {
+        resp = { ok: true, result: { status: "ANSWERED", action: "propose_change", text: "Added top circuit header comment.", proposed_source: "// Governed Bell circuit\n" + before, proposal_compiles: true, proposal_diagnostics: [], route: { runtime: "offline-test", resolved_model: "offline-stub", left_device: false } } }
+      }
       return A.s("Fetch.fulfillRequest", { requestId: id, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify(resp)).toString("base64") })
     })
     try {
@@ -478,13 +508,23 @@ try {
       if (!captured[0]?.selection?.startsWith("organism ") || !captured[0]?.source?.includes("Notebook context")) {
         throw new Error(`explain payload missing selection/context: ${JSON.stringify(captured[0]).slice(0, 200)}`)
       }
-      // 2. propose_change sends notebook + Ctx cell context in instruction, renders diff, Dismiss/Accept work
+      // 2. propose_change first receives plain text: no proposal is fabricated, failure alert + Retry on active cell only appear
       await A.eval(`(() => { const s = ${cell(i)}.querySelector('[aria-label="AURA action"]'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set; set.call(s, "propose_change"); s.dispatchEvent(new Event("change", { bubbles: true })) })()`)
       await A.type(`${cell(i)}.querySelector('[aria-label="Instruction for AURA"]')`, "Add a top comment.")
       await A.click(byText("Ask AURA", cell(i)))
-      await A.waitFor(`!!${byText("Accept into editor", cell(i))}`, 5000, "proposal diff")
-      if (!captured[1]?.instruction?.includes("[Notebook context]") || !captured[1]?.instruction?.includes("SELECTED markdown")) {
-        throw new Error(`propose payload missing notebook/Ctx context: ${JSON.stringify(captured[1]?.instruction)}`)
+      await A.waitFor(`!!${cell(i)}.querySelector('[data-aura-failure="plain_text_only"]')`, 5000, "plain-text proposal refusal")
+      if (await A.eval(`!!${byText("Accept into editor", cell(i))}`)) throw new Error("fabricated proposal from plain-text answer")
+      if (!captured[1]?.instruction?.includes("[Notebook context") || !captured[1]?.instruction?.includes("SELECTED markdown") || /\]\s*#\s/.test(captured[1]?.instruction ?? "")) {
+        throw new Error(`propose payload missing notebook/Ctx context or kept raw #: ${JSON.stringify(captured[1]?.instruction)}`)
+      }
+      // 3. Clicking recovery action retries on active cell only and receives a validated structured proposal
+      await A.click(byText("Retry on active cell only", cell(i)))
+      await A.waitFor(`!!${byText("Accept into editor", cell(i))}`, 5000, "validated proposal diff after recovery")
+      if (captured[2]?.instruction?.includes("[Notebook context")) {
+        throw new Error(`recovery retry kept notebook context: ${JSON.stringify(captured[2]?.instruction)}`)
+      }
+      if (!(await A.eval(`${cell(i)}.innerText.includes("Intended change: Added top circuit header comment.")`))) {
+        throw new Error("missing structured intended-change summary on proposal")
       }
       await A.click(byText("Dismiss", cell(i)))
       const afterDismiss = await A.eval(`${cell(i)}.querySelector('textarea').value`)
@@ -498,9 +538,11 @@ try {
         throw new Error(`dismiss=${afterDismiss === before} accept=${afterAccept.slice(0, 30)} runs=${runsBefore}→${runsAfter}`)
       }
       await A.click(byTitle("Undo"))
-      return `selection (${captured[0].selection.length} chars) & Ctx cell forwarded; diff dismissed then accepted without running (history ${runsAfter})`
+      return `selection (${captured[0].selection.length} chars) & Ctx cell (# stripped) forwarded; plain-text refused without fabricating code; recovery retry succeeded; diff dismissed then accepted without running (history ${runsAfter})`
     } finally {
       await off()
+      // Re-enable includeNotebookContext checkbox so live B22 tests full notebook-context mode
+      await A.eval(`(() => { const cb = [...${cell(i)}.querySelectorAll('input[type="checkbox"]')][0]; if (cb && !cb.checked) cb.click() })()`).catch(() => null)
       await A.eval(`(() => { const ta = ${cell(i)}.querySelector('textarea'); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); ta.dispatchEvent(new Event("select", { bubbles: true })) } })()`).catch(() => null)
       if (await A.eval(`${cell(ti)}.querySelector('[title="Include cell in AURA context"]')?.getAttribute("aria-pressed") === "true"`).catch(() => false)) {
         await A.click(`${cell(ti)}.querySelector('[title="Include cell in AURA context"]')`).catch(() => null)
@@ -516,13 +558,13 @@ try {
       const before = await A.eval(`${cell(i)}.querySelector('textarea').value`)
       const ask = async () => {
         if (!(await A.eval(`!!${cell(i)}.querySelector('[aria-label="AURA action"]')`))) {
-          await A.click(`[...${cell(i)}.querySelectorAll("button")].find((b) => b.textContent.trim() === "AURA")`)
+          await A.click(`[...${cell(i)}.querySelectorAll("button")].find((b) => b.textContent.trim() === "AURA")`, "AURA button")
         }
         await A.waitFor(`!!${cell(i)}.querySelector('[aria-label="AURA action"]')`, 5000, "AURA panel")
         await A.eval(`(() => { const s = ${cell(i)}.querySelector('[aria-label="AURA action"]'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set; set.call(s, "propose_change"); s.dispatchEvent(new Event("change", { bubbles: true })) })()`)
         await A.type(`${cell(i)}.querySelector('[aria-label="Instruction for AURA"]')`, "Add a comment line at the top naming the circuit. Change nothing else.")
         await A.click(byText("Ask AURA", cell(i)))
-        return A.waitFor(`${byText("Accept into editor", cell(i))} ? "proposal" : (${cell(i)}.querySelector('[role="status"]')?.innerText || null)`, 180000, "AURA answer")
+        return A.waitFor(`${byText("Accept into editor", cell(i))} ? "proposal" : (${cell(i)}.querySelector("[data-aura-failure]")?.innerText.split("\\n")[0] || ([...${cell(i)}.querySelectorAll("h3, h4, div, span")].some((e) => e.textContent.trim() === "Model output (not verified)") ? "model answered without a proposal" : null))`, 180000, "AURA answer")
       }
       let r = await ask()
       if (r !== "proposal") throw new Error(`no proposal: ${r}`)
@@ -537,7 +579,9 @@ try {
       const runsAfter = (await A.eval(`(${cell(i)}.innerText.match(/history \\((\\d+)\\)/) ?? [])[1]`))
       if (afterDismiss !== before || afterAccept === before || runsAfter !== runsBefore) throw new Error(`dismiss changed=${afterDismiss !== before} accept changed=${afterAccept !== before} runs ${runsBefore}→${runsAfter}`)
       await A.click(byTitle("Undo"))
-      await A.click(`[...${cell(i)}.querySelectorAll("button")].find((b) => b.textContent.trim() === "AURA")`).catch(() => null)
+      if (await A.eval(`!!${cell(i)}.querySelector('[aria-label="AURA action"]')`)) {
+        await A.click(`[...${cell(i)}.querySelectorAll("button")].find((b) => b.textContent.trim() === "AURA")`).catch(() => null)
+      }
       return `dismiss: cell unchanged; accept: cell changed, badge "${badge}", history still (${runsAfter}) — nothing ran; undone afterwards`
     }, "real: local model")
   }
