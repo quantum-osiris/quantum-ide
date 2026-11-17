@@ -5,7 +5,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { BELL_TEMPLATE, validPath } from "../lib/osiris/editor-model.ts"
 import {
-  commit, compareCounts, deleteCell, editCell, history, insertCell, moveCell, newNotebook, notebookPath, parseNotebook,
+  commit, compareCounts, deleteCell, editCell, history, insertCell, isRunnableDnaLang, moveCell, newNotebook, notebookPath, parseNotebook,
   redo, runPlan, runsByCell, searchCells, serialize, undo,
 } from "../lib/osiris/notebook-model.ts"
 
@@ -53,6 +53,24 @@ test("run plans cover only DNA-Lang cells in order", () => {
   assert.deepEqual(runPlan(nb, "below", "m2"), ["b"])
   assert.deepEqual(runPlan(nb, "cell", "m1"), [])
   assert.deepEqual(runPlan(nb, "cell", "b"), ["b"])
+})
+
+test("only organism DSL declarations are eligible for notebook execution", () => {
+  assert.equal(isRunnableDnaLang(BELL_TEMPLATE), true)
+  assert.equal(isRunnableDnaLang(" \n// Bell experiment\n/* governed example */\norganism Bell {\n}"), true)
+  assert.equal(isRunnableDnaLang("organism Bell {"), true, "syntax errors still reach the compiler")
+  for (const template of [
+    "SEQUENCE: ATGCGATCGATC",
+    "CCCE.report_metrics(cycle=1764)",
+    "from dna_lang.pharma import MolecularDock",
+    "-- genomic query\nSELECT * FROM variants",
+    "// organism Fake {}\nCCCE.report_metrics(cycle=1)",
+    "/* organism Fake {} */\nSELECT * FROM variants",
+    "const example = 'organism Fake {}'",
+    "organism",
+  ]) {
+    assert.equal(isRunnableDnaLang(template), false, template)
+  }
 })
 
 test("notebook names map to safe project paths", () => {
@@ -103,9 +121,45 @@ test("the page separates compilation, execution and correctness, and never claim
   for (const claim of [/>\s*Verified\s*</i, /high[- ]fidelity/i, /\bis correct\b/i, /✓ correct/i]) assert.doesNotMatch(src, claim, String(claim))
   assert.match(src, /Result from an older version of this cell/)
   assert.match(src, /api\("files\.rename"/)
+  assert.match(src, /no backend request was made/)
+  assert.match(src, /Template · not executable/)
 })
 
 test("recovered runs keep their seed", () => {
   const by = runsByCell([{ run_id: "r", ts: "t", kind: "k", receipt_hash: "h", counts: { "0": 1 }, shots: 1, seed: 7, source_binding: { cell_id: "a", revision: 1 } }])
   assert.equal(by.get("a")[0].seed, 7)
+})
+
+test("import refuses malformed notebooks with a reason, and accepts a round-trip of an export", () => {
+  const good = newNotebook("imp", BELL_TEMPLATE, () => `c${++n}`)
+  const back = parseNotebook(serialize(good))
+  assert.equal(back.ok, true); assert.deepEqual(back.notebook, good)
+  const cell = (o) => JSON.stringify({ format: good.format, version: good.version, title: "t", cells: [o] })
+  const bad = {
+    "not JSON": "{oops",
+    "a JSON array": "[]",
+    "wrong format": JSON.stringify({ ...JSON.parse(serialize(good)), format: "jupyter" }),
+    "wrong version": JSON.stringify({ ...JSON.parse(serialize(good)), version: 2 }),
+    "python cell": cell({ id: "p", type: "python", source: "import os" }),
+    "qiskit cell": cell({ id: "q", type: "qiskit", source: "" }),
+    "openqasm cell": cell({ id: "o", type: "openqasm", source: "" }),
+    "bad cell id": cell({ id: "../x", type: "dnalang", source: "" }),
+    "missing source": cell({ id: "a", type: "dnalang" }),
+    "too many cells": JSON.stringify({ format: good.format, version: good.version, title: "t", cells: Array.from({ length: 201 }, (_, i) => ({ id: `c${i}`, type: "markdown", source: "" })) }),
+    "duplicate ids": JSON.stringify({ format: good.format, version: good.version, title: "t", cells: [{ id: "a", type: "markdown", source: "" }, { id: "a", type: "markdown", source: "" }] }),
+  }
+  for (const [why, text] of Object.entries(bad)) {
+    const r = parseNotebook(text)
+    assert.equal(r.ok, false, why); assert.ok(r.error.length > 10, why)
+  }
+})
+
+test("duplicate and import create a new file and never write to the original", () => {
+  const src = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  const body = (name) => src.slice(src.indexOf(`const ${name} = async`), src.indexOf("\n  }\n", src.indexOf(`const ${name} = async`)))
+  for (const name of ["duplicate", "importNotebook"]) {
+    assert.match(body(name), /createNotebook\(/, name)
+    assert.doesNotMatch(body(name), /files\.(save|delete|rename)|api\(/, name)
+  }
+  assert.match(body("importNotebook"), /if \(!parsed\.ok\)[^\n]*return/)
 })
