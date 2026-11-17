@@ -29,18 +29,36 @@ const rec = (v: unknown): Rec => (v && typeof v === "object" && !Array.isArray(v
 
 interface ApiOk extends Rec { ok: true }
 interface ApiFail { ok: false; status: number; kind: string; error: string }
-async function api(action: string | null, payload: Rec = {}): Promise<ApiOk | ApiFail> {
+async function api(action: string | null, payload: Rec = {}, timeoutMs = 0): Promise<ApiOk | ApiFail> {
+  const ctl = new AbortController()
+  const timer = timeoutMs ? setTimeout(() => ctl.abort(), timeoutMs) : null
   try {
-    const res = await fetch("/api/osiris/editor", action === null ? { cache: "no-store" } : {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...payload }), cache: "no-store",
+    const res = await fetch("/api/osiris/editor", action === null ? { cache: "no-store", signal: ctl.signal } : {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...payload }), cache: "no-store", signal: ctl.signal,
     })
     const data = rec(await res.json().catch(() => null))
     if (res.ok && data.ok === true) return data as ApiOk
     return { ok: false, status: res.status, kind: typeof data.kind === "string" ? data.kind : "ERROR", error: typeof data.error === "string" ? data.error : `Request failed (HTTP ${res.status}).` }
   } catch {
-    return { ok: false, status: 0, kind: "NETWORK", error: "This page could not reach its own server." }
-  }
+    if (ctl.signal.aborted) return { ok: false, status: 0, kind: "TIMEOUT", error: `No answer from the notebook's web server within ${Math.round(timeoutMs / 1000)} s.` }
+    return { ok: false, status: 0, kind: "NETWORK", error: "This page could not reach the notebook's web server." }
+  } finally { if (timer) clearTimeout(timer) }
 }
+
+/** Diagnostics for the run path, kept in this tab only (window.__osirisNotebookTrace, last 1000 events).
+ * Identifiers, revisions, states and timings only: never cell text, tokens, cookies or sign-in codes. */
+type TraceEvent = Record<string, string | number | boolean | null>
+function trace(ev: string, data: TraceEvent = {}) {
+  try {
+    const w = window as unknown as { __osirisNotebookTrace?: TraceEvent[] }
+    const t = (w.__osirisNotebookTrace ??= [])
+    t.push({ t: Math.round(performance.now()), ev, ...data })
+    if (t.length > 1000) t.splice(0, t.length - 1000)
+  } catch { /* diagnostics must never break the page */ }
+}
+let actSeq = 0
+const SAVE_TIMEOUT_MS = 30_000
+const RUN_TIMEOUT_MS = 150_000   // the web server gives OSIRIS 120 s
 
 async function sha256Hex(text: string): Promise<string | null> {
   try {
@@ -83,7 +101,11 @@ function Markdown({ source }: { source: string }) {
   return <div className="space-y-1">{out.length ? out : <p className="text-sm text-muted-foreground">Empty text cell.</p>}</div>
 }
 
-interface CellRunState { state: RunState; result: unknown | null; message: string | null; source: string; at?: string }
+// phase refines state for the notebook: saving (before submission), submitted (request sent; OSIRIS is running it or
+// it is waiting for the simulator; this page cannot tell which), unknown (the request may or may not have run).
+type RunPhase = "saving" | "submitted" | "unknown" | null
+interface CellRunState { state: RunState; result: unknown | null; message: string | null; source: string; phase?: RunPhase; act?: string; at?: string }
+const PHASE_TEXT: Record<Exclude<RunPhase, null>, string> = { saving: "Saving before run", submitted: "Submitted", unknown: "Outcome unknown" }
 interface Open { file: StoredFile; storedText: string }
 type SaveState = { kind: "saved" | "unsaved" | "saving" | "error"; message?: string } | { kind: "conflict"; currentRevision: number }
 interface LogLine { at: string; who: "client" | "osiris"; text: string; level: "info" | "error" }
@@ -91,7 +113,9 @@ interface LogLine { at: string; who: "client" | "osiris"; text: string; level: "
 const SAVE_TEXT: Record<string, string> = { saved: "Saved", unsaved: "Unsaved changes", saving: "Saving…", error: "Save failed", conflict: "Conflict: saved elsewhere" }
 
 export default function OsirisNotebook() {
-  const [conn, setConn] = useState<{ state: "checking" | "connected" | "unavailable"; message: string }>({ state: "checking", message: "Checking the OSIRIS service…" })
+  const [conn, setConn] = useState<{ state: "checking" | "connected" | "unavailable"; message: string; cause?: "web" | "osiris" }>({ state: "checking", message: "Checking the OSIRIS service…" })
+  const [runNotice, setRunNotice] = useState<string | null>(null)
+  const runningRef = useRef(false)
   const [info, setInfo] = useState<Rec | null>(null)
   const [user, setUser] = useState<{ id: string; email: string | null } | null>(null)
   const [auth, setAuth] = useState({ email: "", code: "", step: "email" as "email" | "code", message: "" })
@@ -146,7 +170,7 @@ export default function OsirisNotebook() {
   const refresh = useCallback(async () => {
     const res = await api(null)
     if (res.ok) { setInfo(rec(res.info)); setConn({ state: "connected", message: "" }); const u = rec(res.user); setUser(typeof u.id === "string" ? { id: u.id, email: typeof u.email === "string" ? u.email : null } : null) }
-    else { setInfo(null); setUser(null); setConn({ state: "unavailable", message: res.error }) }
+    else { setInfo(null); setUser(null); setConn({ state: "unavailable", message: res.error, cause: res.status === 0 ? "web" : "osiris" }) }
   }, [])
   useEffect(() => { void refresh() }, [refresh])
 
@@ -193,6 +217,7 @@ export default function OsirisNotebook() {
     const parsed = parseNotebook(content)
     if (!parsed.ok) { setNotice(`${String(row.path)} is not a readable notebook: ${parsed.error}`); log("client", `${String(row.path)} is not a readable notebook: ${parsed.error}`, "error"); return }
     setOpen({ file: storedFile(row), storedText: content }); setHist(history(parsed.notebook))
+    trace("cellRuns.clear", { reason: "open", file: String(row.id) })
     setSaveState({ kind: "saved" }); setCellRuns({}); setCompiles({}); setDetail(null); setNotice(null); setContextCells(new Set()); setCellSelections({})
     setAssist((a) => ({ ...a, cellId: null, proposal: null, text: null, status: null }))
     setSelected(parsed.notebook.cells[0]?.id ?? null); setEditingText(new Set()); setRenaming(null); setShowSidebar(false)
@@ -273,7 +298,10 @@ export default function OsirisNotebook() {
     if (sent === o.storedText && overwriteRevision === undefined) return o.file
     if (utf8Bytes(sent) > MAX_FILE_BYTES) { setSaveState({ kind: "error", message: "Larger than the 64 KiB file limit." }); return null }
     setSaveState({ kind: "saving" })
-    const res = await api("files.save", { file_id: o.file.id, base_revision: overwriteRevision ?? o.file.revision, content: sent })
+    const sv = `s${++actSeq}`, base = overwriteRevision ?? o.file.revision
+    trace("save.request", { sv, base })
+    const res = await api("files.save", { file_id: o.file.id, base_revision: base, content: sent }, SAVE_TIMEOUT_MS)
+    trace("save.response", { sv, ok: res.ok, status: res.ok ? String(res.status) : res.kind, revision: res.ok ? Number(rec(res.file).revision ?? rec(res.current).revision) : null })
     if (!res.ok) { setSaveState({ kind: "error", message: res.error }); log("osiris", `Save failed: ${res.error}`, "error"); return null }
     if (res.status === "CONFLICT") {
       const cur = Number(rec(res.current).revision); setSaveState({ kind: "conflict", currentRevision: cur })
@@ -357,54 +385,87 @@ export default function OsirisNotebook() {
     log("osiris", rec(res.result).ok === true ? `Cell ${cell.id}: compiler accepted it.` : `Cell ${cell.id}: compiler rejected it (${errs} error(s)).`, rec(res.result).ok === true ? "info" : "error")
   }
 
-  const runCells = async (ids: string[]) => {
-    if (!ids.length) { log("client", "No DNA-Lang cells to run there."); return }
-    const selectedCells = ids.flatMap((id) => {
-      const cell = histRef.current?.present.cells.find((candidate) => candidate.id === id)
-      return cell ? [cell] : []
-    })
+  const runCells = async (ids: string[], via: string) => {
+    const act = `a${++actSeq}`
+    trace("run.activate", { act, via, cells: ids.length })
+    if (!ids.length) { log("client", "No DNA-Lang cells to run there."); setRunNotice("No DNA-Lang cells to run there."); trace("run.refused", { act, reason: "no-cells" }); return }
+    const selectedCells = ids.flatMap((id) => { const cell = histRef.current?.present.cells.find((c) => c.id === id); return cell ? [cell] : [] })
     const executable = selectedCells.filter((cell) => isRunnableDnaLang(cell.source))
     const templates = selectedCells.filter((cell) => !isRunnableDnaLang(cell.source))
     for (const cell of templates) log("client", `Cell ${cell.id} is a template; no compile or run request was made for it.`)
     if (!executable.length) {
+      // refused before any request, visibly
       if (templates.length) setNotice(`Cell ${templates[0].id} is a template; no compile or run request was made for it.`)
-      else log("client", "No executable organism DSL cells were selected.")
-      return
+      else { log("client", "No executable organism DSL cells were selected."); setRunNotice("No executable organism DSL cells were selected.") }
+      trace("run.refused", { act, reason: templates.length ? "template" : "no-executable" }); return
     }
-    setNotice(null)
-    const file = await save()                         // a run reads the stored revision, so save first
-    if (!file) {
-      log("client", "Nothing was run: the notebook could not be saved first.", "error")
-      const cur = histRef.current?.present
-      setCellRuns((p) => { const n = { ...p }; for (const cell of executable) { const c = cur?.cells.find((x) => x.id === cell.id); if (c) n[cell.id] = { state: "REJECTED", result: null, message: "Nothing ran: the notebook could not be saved first (see the save state at the top).", source: c.source, at: new Date().toISOString() } } return n })
-      return
+    const runIds = executable.map((cell) => cell.id)
+    if (runningRef.current) {
+      // refused, visibly; never a second concurrent run from a double click or a repeated key
+      setRunNotice("A run is already in progress. This one was not started."); log("client", "Run not started: another run is in progress.")
+      trace("run.refused", { act, reason: "busy" }); return
     }
-    setBusy("run")
-    for (const cell of executable) {
-      const id = cell.id
-      setCellRuns((p) => ({ ...p, [id]: { state: "RUNNING", result: null, message: "Running on the OSIRIS simulator. If another run is in progress this waits for it; an admitted run cannot be cancelled.", source: cell.source, at: new Date().toISOString() } }))
-      log("client", `Run cell ${id}: revision ${file.revision}, ${shots} shots, seed ${seed}.`)
-      const res = await api("notebook.run", { file_id: file.id, revision: file.revision, cell_id: id, shots, seed })
-      const finishedAt = new Date().toISOString()
-      let next: CellRunState, stop = false
-      if (!res.ok) {
-        const busyNow = res.kind === "SIMULATOR_BUSY"
-        next = { state: res.status === 503 || res.status === 0 ? "UNAVAILABLE" : "FAILED", result: null, message: busyNow ? `${res.error} Nothing ran.` : res.error, source: cell.source, at: finishedAt }; stop = true
-        log("osiris", `Cell ${id} did not run: ${res.error}`, "error")
-        if (!busyNow && (res.status === 0 || res.kind === "OSIRIS_UNAVAILABLE")) setConn({ state: "unavailable", message: res.error })
+    runningRef.current = true; setBusy("run"); setRunNotice(null); setNotice(null)
+    const set = (id: string, v: Omit<CellRunState, "act">) => { trace("cellRuns.set", { act, cell: id, state: v.state, phase: v.phase ?? null }); setCellRuns((p) => ({ ...p, [id]: { at: new Date().toISOString(), ...v, act } })) }
+    let fileId: string | null = null
+    try {
+      const start = histRef.current?.present
+      for (const id of runIds) { const c = start?.cells.find((x) => x.id === id); if (c) set(id, { state: "RUNNING", phase: "saving", result: null, message: "Saving the notebook first; the run reads the saved revision.", source: c.source }) }
+      const file = await save()                         // a run reads the stored revision, so save first
+      trace("run.saved", { act, ok: !!file, revision: file?.revision ?? null })
+      if (!file) {
+        log("client", "Nothing was run: the notebook could not be saved first.", "error")
+        for (const id of runIds) { const c = histRef.current?.present.cells.find((x) => x.id === id); if (c) set(id, { state: "REJECTED", phase: null, result: null, message: "Nothing ran: the notebook could not be saved first (see the save state at the top).", source: c.source }) }
+        return
       }
-      else {
-        const r = rec(res.result), st = r.status
-        const receiptTs = typeof rec(r.receipt).ts === "string" ? String(rec(r.receipt).ts) : finishedAt
-        if (st === "COMPLETED") { next = { state: "SUCCEEDED", result: r, message: null, source: cell.source, at: receiptTs }; log("osiris", `Cell ${id}: run ${String(r.run_id)} completed (SIMULATED). Receipt ${String(rec(r.receipt).hash).slice(0, 12)}….`) }
-        else if (st === "REVISION_MISMATCH") { next = { state: "REJECTED", result: null, message: `Nothing ran: the stored notebook is at revision ${String(rec(r.current).revision)}.`, source: cell.source, at: receiptTs }; stop = true }
-        else if (st === "REJECTED") { next = { state: "REJECTED", result: r, message: "Rejected before execution (compile errors or a simulator limit). Nothing ran.", source: cell.source, at: receiptTs }; setCompiles((p) => ({ ...p, [id]: { result: r.compile, source: cell.source } })); stop = true; log("osiris", `Cell ${id} rejected before execution.`, "error") }
-        else { next = { state: "FAILED", result: r, message: "A stage after admission failed. There are no results.", source: cell.source, at: receiptTs }; stop = true; log("osiris", `Cell ${id} failed.`, "error") }
+      fileId = file.id
+      const h = histRef.current!
+      for (let k = 0; k < runIds.length; k++) {
+        const id = runIds[k]
+        const cell = h.present.cells.find((c) => c.id === id)
+        if (!cell) { trace("run.skip", { act, cell: id, reason: "cell-gone" }); log("client", `Cell ${id} is no longer in the notebook; not run.`); continue }
+        set(id, { state: "RUNNING", phase: "submitted", result: null, message: `Submitted to OSIRIS for revision ${file.revision}. It is running or waiting for the simulator; this page cannot tell which. An admitted run cannot be cancelled.`, source: cell.source })
+        log("client", `Run cell ${id}: revision ${file.revision}, ${shots} shots, seed ${seed}.`)
+        trace("run.request", { act, cell: id, revision: file.revision })
+        const res = await api("notebook.run", { file_id: file.id, revision: file.revision, cell_id: id, shots, seed }, RUN_TIMEOUT_MS)
+        let next: Omit<CellRunState, "act">, stop = false
+        if (!res.ok) {
+          trace("run.response", { act, cell: id, ok: false, http: res.status, kind: res.kind })
+          stop = true
+          if (res.kind === "NETWORK" || res.kind === "TIMEOUT") {
+            // the request may have reached OSIRIS: say so, never call it failed or not run
+            next = { state: "UNAVAILABLE", phase: "unknown", result: null, message: `${res.error} The run may or may not have happened; if it did, it appears in this cell's history once the page reconnects.`, source: cell.source }
+            setConn({ state: "unavailable", message: res.error, cause: "web" })
+          } else if (res.kind === "SIMULATOR_BUSY") {
+            next = { state: "UNAVAILABLE", phase: null, result: null, message: `${res.error} Nothing ran.`, source: cell.source }
+          } else {
+            next = { state: res.status === 503 ? "UNAVAILABLE" : "FAILED", phase: null, result: null, message: res.error, source: cell.source }
+            if (res.kind === "OSIRIS_UNAVAILABLE") setConn({ state: "unavailable", message: res.error, cause: "osiris" })
+          }
+          log("osiris", `Cell ${id} did not complete: ${res.error}`, "error")
+        } else {
+          const r = rec(res.result), st = r.status
+          const at = typeof rec(r.receipt).ts === "string" ? String(rec(r.receipt).ts) : new Date().toISOString()
+          trace("run.response", { act, cell: id, ok: true, status: String(st), run: typeof r.run_id === "string" ? r.run_id : null, receipt: typeof rec(r.receipt).hash === "string" ? String(rec(r.receipt).hash).slice(0, 16) : null })
+          if (st === "COMPLETED") { next = { state: "SUCCEEDED", phase: null, result: r, message: null, source: cell.source, at }; log("osiris", `Cell ${id}: run ${String(r.run_id)} completed (SIMULATED). Receipt ${String(rec(r.receipt).hash).slice(0, 12)}….`) }
+          else if (st === "REVISION_MISMATCH") { next = { state: "REJECTED", phase: null, result: null, message: `Nothing ran: the stored notebook is at revision ${String(rec(r.current).revision)}.`, source: cell.source, at }; stop = true }
+          else if (st === "REJECTED") { next = { state: "REJECTED", phase: null, result: r, message: "Rejected before execution (compile errors or a simulator limit). Nothing ran.", source: cell.source, at }; setCompiles((p) => ({ ...p, [id]: { result: r.compile, source: cell.source } })); stop = true; log("osiris", `Cell ${id} rejected before execution.`, "error") }
+          else { next = { state: "FAILED", phase: null, result: r, message: "A stage after admission failed. There are no results.", source: cell.source, at }; stop = true; log("osiris", `Cell ${id} failed.`, "error") }
+        }
+        set(id, next)
+        if (stop) {
+          for (const later of runIds.slice(k + 1)) { const c = h.present.cells.find((x) => x.id === later); if (c) set(later, { state: "REJECTED", phase: null, result: null, message: "Not run: an earlier cell in this run did not complete.", source: c.source }) }
+          break
+        }
       }
-      setCellRuns((p) => ({ ...p, [id]: next }))
-      if (stop) { if (ids.length > 1) log("client", "Stopped: later cells were not run."); break }
+    } catch (e) {
+      trace("run.error", { act, message: String(e).slice(0, 120) })
+      for (const id of ids) setCellRuns((p) => (p[id]?.act === act && p[id]?.phase ? { ...p, [id]: { ...p[id], state: "UNAVAILABLE", phase: "unknown", message: "The page hit an error while running. The run may or may not have happened; check this cell's history." } } : p))
+      log("client", `Run error: ${String(e)}`, "error")
+    } finally {
+      runningRef.current = false; setBusy(null); trace("run.done", { act })
+      if (fileId) void loadReceipts(fileId)
     }
-    setBusy(null); void loadReceipts(file.id)
   }
 
   // ── AURA assistance: integrated with notebook context & selected cells; a proposal changes nothing until accepted ──
@@ -460,7 +521,7 @@ export default function OsirisNotebook() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void save() }
-      else if (e.shiftKey && e.key === "Enter" && selected && nb?.cells.find((c) => c.id === selected)?.type === "dnalang") { e.preventDefault(); void runCells([selected]) }
+      else if (e.shiftKey && e.key === "Enter" && selected && nb?.cells.find((c) => c.id === selected)?.type === "dnalang") { e.preventDefault(); void runCells([selected], "key") }
     }
     window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey)
   })
@@ -492,7 +553,7 @@ export default function OsirisNotebook() {
 
       {conn.state === "unavailable" && (
         <div role="alert" className="mx-auto mt-4 max-w-3xl rounded border border-destructive/50 bg-destructive/10 p-4 text-sm">
-          <p className="font-medium">The notebook needs the local OSIRIS service, and it did not answer.</p>
+          <p className="font-medium">{conn.cause === "web" ? "This page cannot reach the notebook's web server. OSIRIS itself may be fine." : "The notebook's web server answered, but the OSIRIS service behind it did not."}</p>
           <p className="mt-1 text-muted-foreground">{conn.message} Nothing on this page runs without it; no results are made up in its place.</p>
           <Button size="sm" variant="outline" className="mt-2" onClick={() => void refresh()}><RefreshCw className="mr-1 h-3 w-3" /> Try again</Button>
         </div>
@@ -583,7 +644,7 @@ export default function OsirisNotebook() {
               <Button size="sm" variant="outline" className="h-7" onClick={() => void save()} disabled={!dirty || saveState.kind === "saving"} title="Save (Ctrl+S)"><Save className="mr-1 h-3 w-3" />Save</Button>
               <Button size="sm" variant="ghost" className="h-7" disabled={!hist?.past.length} onClick={() => { setHist((h) => (h ? undo(h) : h)); setSaveState({ kind: "unsaved" }) }} title="Undo"><Undo2 className="h-3 w-3" /></Button>
               <Button size="sm" variant="ghost" className="h-7" disabled={!hist?.future.length} onClick={() => { setHist((h) => (h ? redo(h) : h)); setSaveState({ kind: "unsaved" }) }} title="Redo"><Redo2 className="h-3 w-3" /></Button>
-              <Button size="sm" className="h-7" disabled={busy === "run"} onClick={() => void runCells(runPlan(nb, "all"))}><ListChecks className="mr-1 h-3 w-3" />Run all</Button>
+              <Button size="sm" className="h-7" disabled={busy === "run"} onClick={() => void runCells(runPlan(nb, "all"), "run-all")}><ListChecks className="mr-1 h-3 w-3" />Run all</Button>
               <label className="flex items-center gap-1 text-xs">shots
                 <Input aria-label="Shots" type="number" min={1} max={Number(rec(rec(info?.simulator).limits).shots ?? 100000)} value={shots} onChange={(e) => setShots(Math.max(1, Number(e.target.value) || 1))} className="h-7 w-24" />
               </label>
@@ -602,6 +663,12 @@ export default function OsirisNotebook() {
               </div>
             </div>
 
+            {runNotice && (
+              <div role="status" className="flex items-center justify-between gap-2 rounded border border-border bg-muted/40 px-3 py-2 text-sm">
+                <span>{runNotice}</span>
+                <Button size="sm" variant="ghost" className="h-6" onClick={() => setRunNotice(null)}>Dismiss</Button>
+              </div>
+            )}
             {draftOffer && (
               <div role="status" className="rounded border border-accent/50 bg-accent/10 p-3 text-sm">
                 This browser holds unsaved changes to this notebook (made on revision {draftOffer.baseRevision}{draftOffer.baseRevision !== open.file.revision ? `; the stored notebook is now revision ${open.file.revision}` : ""}). They are not in the store.
@@ -649,14 +716,14 @@ export default function OsirisNotebook() {
                       {execKind === "executable" && <Badge variant="outline" className="border-secondary/60 text-secondary">Executable · organism DSL</Badge>}
                       {execKind === "template" && <Badge variant="outline">Template (not executable)</Badge>}
                       {execKind === "markdown" && <Badge variant="outline" className="text-muted-foreground">Markdown (not executable)</Badge>}
-                      {live && <Badge variant="outline" className={runBadgeClass(live.state)}>{runStateText(live.state)}</Badge>}
+                      {live && <Badge variant="outline" data-run-act={live.act} className={live.phase === "unknown" ? "border-accent text-accent" : runBadgeClass(live.state)}>{live.phase ? PHASE_TEXT[live.phase] : runStateText(live.state)}</Badge>}
                       {recovered && <Badge variant="outline">{recoveredStale ? "last run: earlier source" : `last run: r${lastReceipt.revision}`}</Badge>}
                       <div className="ml-auto flex flex-wrap gap-1">
                         {cell.type === "dnalang" && <>
                           {execKind === "executable" && <>
-                            <Button size="sm" className="h-6 px-2" disabled={busy === "run"} onClick={() => void runCells([cell.id])} title="Run (Shift+Enter)"><Play className="mr-1 h-3 w-3" />Run</Button>
-                            <Button size="sm" variant="ghost" className="h-6 px-2" disabled={busy === "run"} onClick={() => void runCells(runPlan(nb, "above", cell.id))}>Above</Button>
-                            <Button size="sm" variant="ghost" className="h-6 px-2" disabled={busy === "run"} onClick={() => void runCells(runPlan(nb, "below", cell.id))}>Below</Button>
+                            <Button size="sm" className="h-6 px-2" disabled={busy === "run"} onClick={() => void runCells([cell.id], "click")} title="Run (Shift+Enter)"><Play className="mr-1 h-3 w-3" />Run</Button>
+                            <Button size="sm" variant="ghost" className="h-6 px-2" disabled={busy === "run"} onClick={() => void runCells(runPlan(nb, "above", cell.id), "above")}>Above</Button>
+                            <Button size="sm" variant="ghost" className="h-6 px-2" disabled={busy === "run"} onClick={() => void runCells(runPlan(nb, "below", cell.id), "below")}>Below</Button>
                             <Button size="sm" variant="ghost" className="h-6 px-2" disabled={busy === `compile:${cell.id}`} onClick={() => void compileCell(cell)}>Compile</Button>
                           </>}
                           <Button size="sm" variant="ghost" className="h-6 px-2" onClick={() => setAssist((a) => ({ ...a, cellId: a.cellId === cell.id ? null : cell.id, proposal: null, text: null, status: null }))}><Sparkles className="mr-1 h-3 w-3" />AURA</Button>
@@ -676,7 +743,7 @@ export default function OsirisNotebook() {
 
                     {cell.type === "dnalang" && (live || lastReceipt) && (
                       <div className="border-t border-border px-3 py-2 text-xs">
-                        {live?.message && <p className={live.state === "SUCCEEDED" ? "" : "text-destructive"}>{live.message}</p>}
+                        {live?.message && <p role="status" className={live.state === "SUCCEEDED" || live.phase === "saving" || live.phase === "submitted" ? "" : live.phase === "unknown" ? "text-accent" : "text-destructive"}>{live.message}</p>}
                         {live && live.state !== "SUCCEEDED" && inlineDiags.length > 0 && (
                           <ul className="mt-1 list-disc pl-4 font-mono text-[11px] text-destructive">
                             {inlineDiags.slice(0, 4).map((d, di) => <li key={di}>{d.line ? `line ${d.line}: ` : ""}{d.message}</li>)}
