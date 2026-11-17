@@ -264,3 +264,47 @@ test("saves are queued, and a run that cannot save says so on the cell", () => {
   assert.match(page, /openRef\.current = \{ file, storedText: sent \}/)
   assert.match(page, /Nothing ran: the notebook could not be saved first \(see the save state at the top\)/)
 })
+
+test("banner actions wrap on narrow screens (conflict and draft banners)", () => {
+  const page = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  assert.doesNotMatch(page, /<div className="mt-2 flex gap-2">/)
+  assert.equal([...page.matchAll(/<div className="mt-2 flex flex-wrap gap-2">/g)].length, 2)
+})
+
+test("run path: one activation, one visible outcome; no second concurrent run; truthful pending and unknown states", () => {
+  const page = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  const body = page.slice(page.indexOf("const runCells = async"), page.indexOf("// ── AURA assistance"))
+  // re-entry is refused visibly and before any request
+  assert.match(body, /if \(runningRef\.current\) \{[\s\S]*?setRunNotice\("A run is already in progress\. This one was not started\."\)[\s\S]*?return/)
+  assert.ok(body.indexOf("runningRef.current = true") < body.indexOf("await save()"), "the guard is taken before the save")
+  // visible feedback before the save and after submission
+  assert.ok(body.indexOf('phase: "saving"') < body.indexOf("await save()"))
+  assert.match(body, /phase: "submitted"/)
+  // a lost response is "unknown", never "failed" or "not run"
+  assert.match(body, /res\.kind === "NETWORK" \|\| res\.kind === "TIMEOUT"[\s\S]*?phase: "unknown"[\s\S]*?may or may not have happened/)
+  // always released, even after an exception
+  assert.match(body, /finally \{\s*runningRef\.current = false; setBusy\(null\)/)
+  // no queue position is invented
+  assert.doesNotMatch(page, /["'`>]\s*Queued|queue position|position in (the )?queue/i)   // user-visible text only
+  // deadlines on save and run
+  assert.match(page, /api\("files\.save", [^\n]*SAVE_TIMEOUT_MS\)/)
+  assert.match(page, /api\("notebook\.run", [^\n]*RUN_TIMEOUT_MS\)/)
+  // run controls are not disabled by an open run: a press is refused visibly on the pressed cell instead (B9)
+  assert.doesNotMatch(page, /disabled=\{busy === "run"\} onClick=\{\(\) => void runCells/)
+  assert.match(page, /setRefusedFor\((ids|runIds)\)/)
+  assert.match(page, /Not started: another run is in progress\. Run this cell again when it finishes\./)
+  // every entry point says how it was activated
+  for (const via of ['"key"', '"click"', '"above"', '"below"', '"run-all"']) assert.ok(body.length && page.includes(`, ${via})`), via)
+})
+
+test("disconnection says which hop failed", () => {
+  const page = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  assert.match(page, /cannot reach the notebook's web server\. OSIRIS itself may be fine\./)
+  assert.match(page, /The notebook's web server answered, but the OSIRIS service behind it did not\./)
+  assert.doesNotMatch(page, /The notebook needs the local OSIRIS service, and it did not answer\./)
+})
+
+test("the run trace never records cell text or credentials", () => {
+  const page = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  for (const m of page.matchAll(/trace\("[^"]+", \{([^}]*)\}\)/g)) assert.doesNotMatch(m[1], /source|content|token|code|email|cookie/i, m[1])
+})
