@@ -151,7 +151,7 @@ export function IDESidebar() {
           {!collapsed && (
             <div className="p-3 border-t border-border">
               <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span>DNA-Lang v1.0.0</span>
+                <span>DNA-Lang</span>
                 <Badge variant="outline" className="text-[10px] px-1.5 py-0">
                   Quantum
                 </Badge>
@@ -211,7 +211,7 @@ export function IDESidebar() {
           </div>
           <div className="p-4 border-t border-border">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>DNA-Lang v1.0.0</span>
+              <span>DNA-Lang</span>
               <Badge variant="outline" className="text-[10px] px-1.5 py-0">
                 Quantum
               </Badge>

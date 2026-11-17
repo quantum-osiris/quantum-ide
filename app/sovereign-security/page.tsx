@@ -57,7 +57,7 @@ function MetricCard({
   title: string
   value: string | number
   unit: string
-  icon: React.ElementType
+  icon: React.ComponentType<{ className?: string }>
   colorClass: string
   percentage: number
 }) {
@@ -91,10 +91,12 @@ export default function SovereignSecurityPage() {
   const [geoStability, setGeo] = useState(0.04)
   const [infoEfficiency, setInfo] = useState(84.0)
   const [decoRate, setDeco] = useState(0.12)
-  const [nwnAgents, setNwnAgents] = useState([
-    { name: "AURA", role: "Observer", phase: 51.843, status: "LOCKED" as const },
-    { name: "AIDEN", role: "Executor", phase: 51.843, status: "LOCKED" as const },
-    { name: "CHEOPS", role: "432Hz Clock", phase: 51.843, status: "LOCKED" as const },
+  const [nwnAgents, setNwnAgents] = useState<
+    Array<{ name: string; role: string; phase: number; status: "LOCKED" | "DRIFTING" }>
+  >([
+    { name: "AURA", role: "Observer", phase: 51.843, status: "LOCKED" },
+    { name: "AIDEN", role: "Executor", phase: 51.843, status: "LOCKED" },
+    { name: "CHEOPS", role: "432Hz Clock", phase: 51.843, status: "LOCKED" },
   ])
   const [logs, setLogs] = useState<string[]>([
     "System initialized | Sovereign mesh active",

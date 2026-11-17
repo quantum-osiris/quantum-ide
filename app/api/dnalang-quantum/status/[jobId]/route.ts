@@ -1,38 +1,44 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { backendRequiredRefusal } from "@/lib/osiris/contracts"
+import { requestWorkbench, verifyLocalRequest, workbenchConfigured } from "@/lib/osiris/workbench"
+
+const NO_STORE = { "Cache-Control": "no-store" }
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ jobId: string }> }) {
+  const { jobId } = await params
   try {
-    // Next.js 16 passes `params` as a Promise.
-    const { jobId } = await params
-
-    // In a real implementation, this would query the database
-    // For now, return mock data
-    const mockJob = {
-      jobId,
-      organismId: "organism-001",
-      geneId: "FIDELITY_CHECK",
-      status: "completed",
-      backend: "ibm_brisbane",
-      submittedAt: new Date(Date.now() - 10000).toISOString(),
-      completedAt: new Date().toISOString(),
-      result: {
-        counts: {
-          "00": 512,
-          "01": 12,
-          "10": 8,
-          "11": 492,
-        },
-        shots: 1024,
-        fidelity: 0.9234,
-        w1Distance: 0.0766,
-        executionTime: 8.5,
-        quantumCoherence: 0.8772,
-      },
+    verifyLocalRequest(request)
+    if (!workbenchConfigured()) {
+      return NextResponse.json(backendRequiredRefusal(`GET /api/dnalang-quantum/status/${jobId}`), {
+        status: 503,
+        headers: NO_STORE,
+      })
     }
-
-    return NextResponse.json(mockJob)
-  } catch (error) {
-    console.error("[v0] Error getting job status:", error)
-    return NextResponse.json({ error: "Failed to get job status" }, { status: 500 })
+    const experiments = (await requestWorkbench("jobs")) as Record<string, unknown>
+    const list = Array.isArray(experiments.experiments) ? experiments.experiments : []
+    const matched = list.find(
+      (item: unknown) =>
+        typeof item === "object" &&
+        item !== null &&
+        ((item as Record<string, unknown>).id === jobId || (item as Record<string, unknown>).job_id === jobId),
+    )
+    if (!matched) {
+      return NextResponse.json(
+        {
+          error_code: "BACKEND_REQUIRED",
+          status: "REFUSED",
+          message: `No verified experiment or job record found for '${jobId}' in /api/v1/research/experiments`,
+          violating_fields: [],
+          policy_blockers: ["UNKNOWN_JOB_ID"],
+        },
+        { status: 404, headers: NO_STORE },
+      )
+    }
+    return NextResponse.json({ ok: true, job: matched }, { headers: NO_STORE })
+  } catch {
+    return NextResponse.json(backendRequiredRefusal(`GET /api/dnalang-quantum/status/${jobId}`), {
+      status: 503,
+      headers: NO_STORE,
+    })
   }
 }

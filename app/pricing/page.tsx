@@ -349,9 +349,9 @@ export default function PricingPage() {
                       <>
                         <span className="text-4xl font-bold">${isAnnual ? price.annual : price.monthly}</span>
                         <span className="text-muted-foreground">/month</span>
-                        {isAnnual && price.monthly > 0 && (
+                        {isAnnual && Number(price.monthly) > 0 && (
                           <p className="text-xs text-muted-foreground mt-1">
-                            Billed annually (${(isAnnual ? price.annual : price.monthly) * 12}/year)
+                            Billed annually (${Number(isAnnual ? price.annual : price.monthly) * 12}/year)
                           </p>
                         )}
                       </>

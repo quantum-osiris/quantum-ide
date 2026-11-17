@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import planSchema from "@/osiris/contracts/plan_schema_v1.json"
+import { validateContract } from "@/lib/osiris/contracts"
 import { CLAIM_VERDICTS, CLAIMS_AS_OF, CLAIMS_REGISTER } from "@/lib/osiris/evidence"
 import {
   buildPlan,
@@ -77,6 +78,10 @@ export async function POST(request: NextRequest) {
   if (violations.length > 0) {
     console.error("[OSIRIS] planner emitted an artifact that violates plan_schema_v1:", violations)
     return NextResponse.json({ error: "Planner produced an invalid plan artifact", violations }, { status: 500, headers: NO_STORE })
+  }
+  const canonicalCheck = validateContract("plan_v1.json", plan)
+  if (!canonicalCheck.ok) {
+    return NextResponse.json(canonicalCheck.refusal, { status: 500, headers: NO_STORE })
   }
 
   return NextResponse.json(

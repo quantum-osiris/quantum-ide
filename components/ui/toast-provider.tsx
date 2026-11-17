@@ -29,7 +29,7 @@ export function useToast() {
   return context
 }
 
-const toastIcons: Record<ToastType, React.ElementType> = {
+const toastIcons: Record<ToastType, React.ComponentType<{ className?: string }>> = {
   success: CheckCircle2,
   error: AlertCircle,
   warning: AlertTriangle,

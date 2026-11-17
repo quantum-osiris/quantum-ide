@@ -51,7 +51,7 @@ export class QuantumJWTCache {
     if (!state && typeof window !== "undefined") {
       const stored = localStorage.getItem(`qjwt_${userId}`)
       if (stored) {
-        state = this.decodeQuantumState(stored)
+        state = this.decodeQuantumState(stored) ?? undefined
       }
     }
 

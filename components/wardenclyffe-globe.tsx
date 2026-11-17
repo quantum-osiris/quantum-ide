@@ -38,7 +38,7 @@ export function WardenclyffleGlobe({ className }: WardenclyffleGlobeProps) {
   const [selectedNode, setSelectedNode] = useState<string | null>(null)
   const [isTransitioning, setIsTransitioning] = useState(false)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const animationRef = useRef<number>()
+  const animationRef = useRef<number | undefined>(undefined)
 
   const sovereignty = sovereigntySigmoid(phi)
   const isCoherent = phi >= PHI_C
