@@ -240,7 +240,7 @@ try {
     const end = Date.now() + 60000
     while (Date.now() < end) {
       const t = await A.eval(`${cell(i)}.innerText`)
-      if (/Running on the OSIRIS simulator/.test(t)) sawRunning = true
+      if (/Running on the OSIRIS simulator|Saving the notebook first|Submitted to OSIRIS/.test(t)) sawRunning = true
       if (/Measurement counts|Compiled/.test(t) && /Not assessed/.test(t)) break
       await sleep(60)
     }
@@ -268,7 +268,7 @@ try {
     const i = await A.eval(dna)
     await A.type(byLabel("Seed"), "8")
     await A.click(`${cell(i)}.querySelector('[title="Run (Shift+Enter)"]')`)
-    await A.waitFor(`!/Running on the OSIRIS simulator/.test(${cell(i)}.innerText) && /Not assessed/.test(${cell(i)}.innerText)`, 60000, "second result")
+    await A.waitFor(`!/Running on the OSIRIS simulator|Saving the notebook first|Submitted to OSIRIS/.test(${cell(i)}.innerText) && /Not assessed/.test(${cell(i)}.innerText)`, 60000, "second result")
     await A.waitFor(`/history \\(2\\)/.test(${cell(i)}.innerText)`, 15000, "history (2)")
     await A.click(`[...${cell(i)}.querySelectorAll("button")].find((b) => b.textContent.startsWith("history"))`)
     const boxes = await A.eval(`${cell(i)}.querySelectorAll('input[aria-label^="compare "]').length`)
@@ -400,19 +400,22 @@ try {
     listeners.push(h)
     return async () => { listeners.splice(listeners.indexOf(h), 1); await page.s("Fetch.disable") }
   }
-  await step("B19", "disconnected: the run fails visibly, the page says OSIRIS is unreachable, recovery works", async () => {
+  await step("B19", "disconnected: the cell says the outcome is unknown, the banner names the unreachable hop, no run happened, recovery works", async () => {
     const off = await intercept(A, "notebook.run", (id) => A.s("Fetch.failRequest", { requestId: id, errorReason: "ConnectionRefused" }))
     const i = await A.eval(dna)
     await A.click(`${cell(i)}.querySelector('[title="Run (Shift+Enter)"]')`)
     await A.waitFor(`/could not reach/.test(${cell(i)}.innerText)`, 15000, "cell error")
+    const badge = await A.eval(`${cell(i)}.querySelector("[data-run-act]")?.textContent ?? null`)
+    if (badge !== null && badge !== "Outcome unknown") throw new Error(`badge "${badge}", expected "Outcome unknown"`)
     const banner = await A.waitFor(`document.querySelector('[role="alert"]')?.innerText.split("\\n")[0]`, 5000, "alert")
+    if (badge !== null && !/cannot reach the notebook's web server/.test(banner)) throw new Error(`banner "${banner}" does not name the web-server hop`)
     await A.shot("desktop-disconnected")
     await off()
     await A.click(byText("Try again"))
     await A.waitFor(`${bodyText}.includes("OSIRIS connected")`, 15000, "reconnected")
     await A.click(`${cell(i)}.querySelector('[title="Run (Shift+Enter)"]')`)
-    await A.waitFor(`/Not assessed/.test(${cell(i)}.innerText) && !/could not reach|Running on/.test(${cell(i)}.innerText)`, 60000, "run after recovery")
-    return `cell: "This page could not reach its own server."; banner: "${banner}"; after Try again the run completed`
+    await A.waitFor(`/Not assessed/.test(${cell(i)}.innerText) && !/could not reach|Running on|Saving the notebook first|Submitted to OSIRIS/.test(${cell(i)}.innerText)`, 60000, "run after recovery")
+    return `cell badge: "${badge ?? "(build without run phases)"}"; banner: "${banner}"; after Try again the run completed`
   }, "simulated: request failed in the browser")
   await step("B20", "simulator busy: refused with a clear message, nothing ran", async () => {
     const off = await intercept(A, "notebook.run", (id) => A.s("Fetch.fulfillRequest", { requestId: id, responseCode: 503, responseHeaders: [{ name: "Content-Type", value: "application/json" }],
@@ -434,7 +437,7 @@ try {
     const st = await A.waitFor(`${cell(i)}.querySelector('[role="status"]')?.innerText`, 15000, "AURA status")
     await off()
     await A.click(`${cell(i)}.querySelector('[title="Run (Shift+Enter)"]')`)
-    await A.waitFor(`/Not assessed/.test(${cell(i)}.innerText) && !/Running on/.test(${cell(i)}.innerText)`, 60000, "run without AURA")
+    await A.waitFor(`/Not assessed/.test(${cell(i)}.innerText) && !/Running on|Saving the notebook first|Submitted to OSIRIS/.test(${cell(i)}.innerText)`, 60000, "run without AURA")
     await A.click(`[...${cell(i)}.querySelectorAll("button")].find((b) => b.textContent.trim() === "AURA")`)
     return `"${st}"; a run then completed`
   }, "simulated: no-model answer injected")
