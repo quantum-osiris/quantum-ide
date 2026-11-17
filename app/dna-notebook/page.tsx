@@ -17,8 +17,9 @@ import {
 import { highlightDnaLang } from "@/lib/osiris/highlight"
 import { BELL_TEMPLATE, MAX_FILE_BYTES, acceptProposal, countsView, diagnosticsOf, utf8Bytes, type Proposal, type RunState, type StoredFile } from "@/lib/osiris/editor-model"
 import {
-  NOTEBOOK_EXT, commit, compareCounts, deleteCell, editCell, history, insertCell, isNotebookPath, moveCell, newNotebook,
-  notebookPath, parseNotebook, redo, runPlan, runsByCell, searchCells, serialize, setCellType, undo,
+  NOTEBOOK_EXT, buildNotebookAssistContext, commit, compareCounts, deleteCell, describeCellExecutionKind, duplicateCell, editCell, history,
+  insertCell, isNotebookPath, isRunnableDnaLang, moveCell, newNotebook, notebookPath, parseNotebook, redo, runPlan, runsByCell,
+  searchCells, serialize, setCellType, spanTokens, undo,
   type Cell, type CellRun, type History,
 } from "@/lib/osiris/notebook-model"
 import { DiagnosticsPanel, ModelLine, ProposalDiff, ReceiptPanel, RunPanel, Section, runBadgeClass, runStateText, type RunView } from "../ide-platform/editor/panels"
@@ -82,7 +83,7 @@ function Markdown({ source }: { source: string }) {
   return <div className="space-y-1">{out.length ? out : <p className="text-sm text-muted-foreground">Empty text cell.</p>}</div>
 }
 
-interface CellRunState { state: RunState; result: unknown | null; message: string | null; source: string }
+interface CellRunState { state: RunState; result: unknown | null; message: string | null; source: string; at?: string }
 interface Open { file: StoredFile; storedText: string }
 type SaveState = { kind: "saved" | "unsaved" | "saving" | "error"; message?: string } | { kind: "conflict"; currentRevision: number }
 interface LogLine { at: string; who: "client" | "osiris"; text: string; level: "info" | "error" }
@@ -105,6 +106,8 @@ export default function OsirisNotebook() {
   const [compiles, setCompiles] = useState<Record<string, { result: unknown; source: string }>>({})
   const [cellSha, setCellSha] = useState<Record<string, string | null>>({})
   const [selected, setSelected] = useState<string | null>(null)
+  const [contextCells, setContextCells] = useState<Set<string>>(new Set())
+  const [cellSelections, setCellSelections] = useState<Record<string, string>>({})
   const [editingText, setEditingText] = useState<Set<string>>(new Set())
   const [detail, setDetail] = useState<{ cellId: string; tab: "run" | "receipt" | "diagnostics" | "history" } | null>(null)
   const [compare, setCompare] = useState<Record<string, string[]>>({})
@@ -112,12 +115,20 @@ export default function OsirisNotebook() {
   const [shots, setShots] = useState(2000)
   const [seed, setSeed] = useState(1234)
   const [busy, setBusy] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [newName, setNewName] = useState({ project: "", notebook: "" })
-  const [assist, setAssist] = useState<{ cellId: string | null; action: string; instruction: string; allowCloud: boolean; pending: boolean; text: string | null; route: unknown; status: string | null; proposal: Proposal | null }>(
-    { cellId: null, action: "propose_change", instruction: "", allowCloud: false, pending: false, text: null, route: null, status: null, proposal: null })
+  const [assist, setAssist] = useState<{ cellId: string | null; action: string; instruction: string; allowCloud: boolean; includeNotebookContext: boolean; pending: boolean; text: string | null; route: unknown; status: string | null; proposal: Proposal | null }>(
+    { cellId: null, action: "propose_change", instruction: "", allowCloud: false, includeNotebookContext: true, pending: false, text: null, route: null, status: null, proposal: null })
   const [logLines, setLog] = useState<LogLine[]>([])
   const importRef = useRef<HTMLInputElement>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
+  const [shellH, setShellH] = useState(0)
+  useEffect(() => {
+    const el = document.querySelector<HTMLElement>('header[role="banner"]')
+    if (!el) return
+    const measure = () => setShellH(getComputedStyle(el).position === "sticky" || getComputedStyle(el).position === "fixed" ? el.offsetHeight : 0)
+    measure(); const ro = new ResizeObserver(measure); ro.observe(el); return () => ro.disconnect()
+  }, [])
   const [draftOffer, setDraftOffer] = useState<{ text: string; baseRevision: number } | null>(null)
   const [showSidebar, setShowSidebar] = useState(false)
   const openRef = useRef<Open | null>(null); openRef.current = open
@@ -180,9 +191,10 @@ export default function OsirisNotebook() {
     if (!res.ok) { log("osiris", `Could not open the notebook: ${res.error}`, "error"); return }
     const row = rec(res.file), content = String(row.content ?? "")
     const parsed = parseNotebook(content)
-    if (!parsed.ok) { log("client", `${String(row.path)} is not a readable notebook: ${parsed.error}`, "error"); return }
+    if (!parsed.ok) { setNotice(`${String(row.path)} is not a readable notebook: ${parsed.error}`); log("client", `${String(row.path)} is not a readable notebook: ${parsed.error}`, "error"); return }
     setOpen({ file: storedFile(row), storedText: content }); setHist(history(parsed.notebook))
-    setSaveState({ kind: "saved" }); setCellRuns({}); setCompiles({}); setDetail(null); setAssist((a) => ({ ...a, cellId: null, proposal: null, text: null, status: null }))
+    setSaveState({ kind: "saved" }); setCellRuns({}); setCompiles({}); setDetail(null); setNotice(null); setContextCells(new Set()); setCellSelections({})
+    setAssist((a) => ({ ...a, cellId: null, proposal: null, text: null, status: null }))
     setSelected(parsed.notebook.cells[0]?.id ?? null); setEditingText(new Set()); setRenaming(null); setShowSidebar(false)
     setDraftOffer(readDraft(String(row.id), content))
     log("osiris", `Opened ${String(row.path)} at revision ${String(row.revision)}.`)
@@ -222,7 +234,8 @@ export default function OsirisNotebook() {
   const importNotebook = async (file: File) => {
     const content = await file.text()
     const parsed = parseNotebook(content)
-    if (!parsed.ok) { log("client", `Not imported: ${parsed.error}`, "error"); return }
+    if (!parsed.ok) { setNotice(`Import refused (${file.name}): ${parsed.error}`); log("client", `Not imported: ${parsed.error}`, "error"); return }
+    setNotice(null)
     await createNotebook(serialize(parsed.notebook), file.name.replace(/\.dnanb$|\.json$/, ""))
   }
 
@@ -237,9 +250,23 @@ export default function OsirisNotebook() {
     if (!id) { log("client", "A notebook holds at most 200 cells.", "error"); return }
     change(() => notebook); setSelected(id); if (type === "markdown") setEditingText((s) => new Set(s).add(id))
   }
+  const duplicateOneCell = (cellId: string) => {
+    if (!nb) return
+    const { notebook, id } = duplicateCell(nb, cellId)
+    if (!id) { log("client", "A notebook holds at most 200 cells.", "error"); return }
+    change(() => notebook); setSelected(id)
+    log("client", `Duplicated cell ${cellId} into ${id}.`)
+  }
+  const toggleContextCell = (cellId: string) => {
+    setContextCells((prev) => {
+      const next = new Set(prev)
+      if (next.has(cellId)) next.delete(cellId); else next.add(cellId)
+      return next
+    })
+  }
 
   // ── saving (the store decides revisions and conflicts) ──
-  const save = useCallback(async (overwriteRevision?: number): Promise<StoredFile | null> => {
+  const saveNow = useCallback(async (overwriteRevision?: number): Promise<StoredFile | null> => {
     const o = openRef.current, h = histRef.current
     if (!o || !h) return null
     const sent = serialize(h.present)
@@ -254,12 +281,20 @@ export default function OsirisNotebook() {
     }
     if (res.status !== "SAVED") { setSaveState({ kind: "error", message: "OSIRIS did not confirm the save." }); return null }
     const file = storedFile(rec(res.file))
+    openRef.current = { file, storedText: sent }          // the next queued save must see this revision now, not after a render
     setOpen({ file, storedText: sent })
     clearDraft(file.id)
     setSaveState(serialize(histRef.current!.present) === sent ? { kind: "saved" } : { kind: "unsaved" })
     log("osiris", `Saved revision ${file.revision} (SHA-256 ${file.contentSha256.slice(0, 12)}…).`)
     return file
   }, [log])
+  // Saves run one at a time so autosave and Run never race on the same base revision.
+  const saveChain = useRef<Promise<unknown>>(Promise.resolve())
+  const save = useCallback((overwriteRevision?: number): Promise<StoredFile | null> => {
+    const next = saveChain.current.then(() => saveNow(overwriteRevision))
+    saveChain.current = next.catch(() => null)
+    return next
+  }, [saveNow])
 
   // autosave three seconds after the last edit
   useEffect(() => {
@@ -309,6 +344,12 @@ export default function OsirisNotebook() {
 
   // ── compile and run ──
   const compileCell = async (cell: Cell) => {
+    if (!isRunnableDnaLang(cell.source)) {
+      setNotice(`Cell ${cell.id} is a template; only organism DSL cells can be compiled.`)
+      log("client", `Cell ${cell.id} is a template; only organism DSL cells can be compiled.`, "error")
+      return
+    }
+    setNotice(null)
     setBusy(`compile:${cell.id}`); const res = await api("compile", { source: cell.source }); setBusy(null)
     if (!res.ok) { log("osiris", `Compile did not run: ${res.error}`, "error"); return }
     setCompiles((p) => ({ ...p, [cell.id]: { result: res.result, source: cell.source } })); setDetail({ cellId: cell.id, tab: "diagnostics" })
@@ -318,28 +359,47 @@ export default function OsirisNotebook() {
 
   const runCells = async (ids: string[]) => {
     if (!ids.length) { log("client", "No DNA-Lang cells to run there."); return }
+    const selectedCells = ids.flatMap((id) => {
+      const cell = histRef.current?.present.cells.find((candidate) => candidate.id === id)
+      return cell ? [cell] : []
+    })
+    const executable = selectedCells.filter((cell) => isRunnableDnaLang(cell.source))
+    const templates = selectedCells.filter((cell) => !isRunnableDnaLang(cell.source))
+    for (const cell of templates) log("client", `Cell ${cell.id} is a template; no compile or run request was made for it.`)
+    if (!executable.length) {
+      if (templates.length) setNotice(`Cell ${templates[0].id} is a template; no compile or run request was made for it.`)
+      else log("client", "No executable organism DSL cells were selected.")
+      return
+    }
+    setNotice(null)
     const file = await save()                         // a run reads the stored revision, so save first
-    if (!file) { log("client", "Nothing was run: the notebook could not be saved first.", "error"); return }
-    const h = histRef.current!
+    if (!file) {
+      log("client", "Nothing was run: the notebook could not be saved first.", "error")
+      const cur = histRef.current?.present
+      setCellRuns((p) => { const n = { ...p }; for (const cell of executable) { const c = cur?.cells.find((x) => x.id === cell.id); if (c) n[cell.id] = { state: "REJECTED", result: null, message: "Nothing ran: the notebook could not be saved first (see the save state at the top).", source: c.source, at: new Date().toISOString() } } return n })
+      return
+    }
     setBusy("run")
-    for (const id of ids) {
-      const cell = h.present.cells.find((c) => c.id === id); if (!cell) continue
-      setCellRuns((p) => ({ ...p, [id]: { state: "RUNNING", result: null, message: "Running on the OSIRIS simulator. If another run is in progress this waits for it; an admitted run cannot be cancelled.", source: cell.source } }))
+    for (const cell of executable) {
+      const id = cell.id
+      setCellRuns((p) => ({ ...p, [id]: { state: "RUNNING", result: null, message: "Running on the OSIRIS simulator. If another run is in progress this waits for it; an admitted run cannot be cancelled.", source: cell.source, at: new Date().toISOString() } }))
       log("client", `Run cell ${id}: revision ${file.revision}, ${shots} shots, seed ${seed}.`)
       const res = await api("notebook.run", { file_id: file.id, revision: file.revision, cell_id: id, shots, seed })
+      const finishedAt = new Date().toISOString()
       let next: CellRunState, stop = false
       if (!res.ok) {
         const busyNow = res.kind === "SIMULATOR_BUSY"
-        next = { state: res.status === 503 || res.status === 0 ? "UNAVAILABLE" : "FAILED", result: null, message: busyNow ? `${res.error} Nothing ran.` : res.error, source: cell.source }; stop = true
+        next = { state: res.status === 503 || res.status === 0 ? "UNAVAILABLE" : "FAILED", result: null, message: busyNow ? `${res.error} Nothing ran.` : res.error, source: cell.source, at: finishedAt }; stop = true
         log("osiris", `Cell ${id} did not run: ${res.error}`, "error")
         if (!busyNow && (res.status === 0 || res.kind === "OSIRIS_UNAVAILABLE")) setConn({ state: "unavailable", message: res.error })
       }
       else {
         const r = rec(res.result), st = r.status
-        if (st === "COMPLETED") { next = { state: "SUCCEEDED", result: r, message: null, source: cell.source }; log("osiris", `Cell ${id}: run ${String(r.run_id)} completed (SIMULATED). Receipt ${String(rec(r.receipt).hash).slice(0, 12)}….`) }
-        else if (st === "REVISION_MISMATCH") { next = { state: "REJECTED", result: null, message: `Nothing ran: the stored notebook is at revision ${String(rec(r.current).revision)}.`, source: cell.source }; stop = true }
-        else if (st === "REJECTED") { next = { state: "REJECTED", result: r, message: "Rejected before execution (compile errors or a simulator limit). Nothing ran.", source: cell.source }; setCompiles((p) => ({ ...p, [id]: { result: r.compile, source: cell.source } })); stop = true; log("osiris", `Cell ${id} rejected before execution.`, "error") }
-        else { next = { state: "FAILED", result: r, message: "A stage after admission failed. There are no results.", source: cell.source }; stop = true; log("osiris", `Cell ${id} failed.`, "error") }
+        const receiptTs = typeof rec(r.receipt).ts === "string" ? String(rec(r.receipt).ts) : finishedAt
+        if (st === "COMPLETED") { next = { state: "SUCCEEDED", result: r, message: null, source: cell.source, at: receiptTs }; log("osiris", `Cell ${id}: run ${String(r.run_id)} completed (SIMULATED). Receipt ${String(rec(r.receipt).hash).slice(0, 12)}….`) }
+        else if (st === "REVISION_MISMATCH") { next = { state: "REJECTED", result: null, message: `Nothing ran: the stored notebook is at revision ${String(rec(r.current).revision)}.`, source: cell.source, at: receiptTs }; stop = true }
+        else if (st === "REJECTED") { next = { state: "REJECTED", result: r, message: "Rejected before execution (compile errors or a simulator limit). Nothing ran.", source: cell.source, at: receiptTs }; setCompiles((p) => ({ ...p, [id]: { result: r.compile, source: cell.source } })); stop = true; log("osiris", `Cell ${id} rejected before execution.`, "error") }
+        else { next = { state: "FAILED", result: r, message: "A stage after admission failed. There are no results.", source: cell.source, at: receiptTs }; stop = true; log("osiris", `Cell ${id} failed.`, "error") }
       }
       setCellRuns((p) => ({ ...p, [id]: next }))
       if (stop) { if (ids.length > 1) log("client", "Stopped: later cells were not run."); break }
@@ -347,12 +407,38 @@ export default function OsirisNotebook() {
     setBusy(null); void loadReceipts(file.id)
   }
 
-  // ── AURA assistance: a proposal changes nothing until accepted ──
+  // ── AURA assistance: integrated with notebook context & selected cells; a proposal changes nothing until accepted ──
   const askAssist = async (cell: Cell) => {
+    const currentNb = histRef.current?.present
+    const liveRun = cellRuns[cell.id]
+    const lastReceipt = (receipts.byCell.get(cell.id) ?? []).at(-1)
+    const diag = diagnosticsOf(compiles[cell.id]?.result ?? (liveRun?.result ? rec(liveRun.result).compile : null)).filter((d) => d.severity === "error").map((d) => d.message).join("\n")
+    const outcomeSummary = liveRun?.state === "SUCCEEDED" && liveRun.result
+      ? `run ${String(rec(liveRun.result).run_id)} succeeded (${JSON.stringify(rec(rec(liveRun.result).simulation).counts ?? {})})`
+      : liveRun?.message ? `${liveRun.state}: ${liveRun.message}`
+      : lastReceipt ? `recovered run ${lastReceipt.runId} r${lastReceipt.revision} (${JSON.stringify(lastReceipt.counts ?? {})})` : undefined
+
+    const ctx = currentNb
+      ? buildNotebookAssistContext(currentNb, cell.id, {
+          selectedCellIds: [...contextCells],
+          highlightedText: cellSelections[cell.id],
+          instruction: assist.instruction,
+          lastOutcomeSummary: outcomeSummary,
+          includeNotebookContext: assist.includeNotebookContext,
+        })
+      : { contextSummary: "", effectiveSelection: cellSelections[cell.id] || cell.source, composedInstruction: assist.instruction, compositeSource: cell.source }
+
+    const sourceForModel = assist.action.startsWith("explain") ? ctx.compositeSource : cell.source
     setAssist((a) => ({ ...a, cellId: cell.id, pending: true, status: null, text: null, route: null, proposal: null }))
-    log("client", `AURA asked (${assist.action}) about cell ${cell.id}${assist.allowCloud ? ", cloud models allowed" : ", local models only"}.`)
-    const diag = diagnosticsOf(compiles[cell.id]?.result).filter((d) => d.severity === "error").map((d) => d.message).join("\n")
-    const res = await api("assist", { assist_action: assist.action, source: cell.source, selection: assist.action === "explain_selection" ? cell.source : undefined, diagnostic: assist.action === "explain_diagnostic" ? diag || "no diagnostic" : undefined, instruction: assist.instruction, allow_cloud: assist.allowCloud })
+    log("client", `AURA asked (${assist.action}) about cell ${cell.id}${assist.includeNotebookContext ? ` with notebook context (${contextCells.size} extra cell(s))` : ""}${assist.allowCloud ? ", cloud models allowed" : ", local models only"}.`)
+    const res = await api("assist", {
+      assist_action: assist.action,
+      source: sourceForModel,
+      selection: assist.action === "explain_selection" ? ctx.effectiveSelection : undefined,
+      diagnostic: assist.action === "explain_diagnostic" ? diag || "no diagnostic" : undefined,
+      instruction: !assist.action.startsWith("explain") ? ctx.composedInstruction : undefined,
+      allow_cloud: assist.allowCloud,
+    })
     if (!res.ok) { setAssist((a) => ({ ...a, pending: false, status: res.error })); return }
     const r = rec(res.result), route = rec(r.route)
     if (r.status !== "ANSWERED") { setAssist((a) => ({ ...a, pending: false, status: "No model is available. The notebook works without it.", route: r.route })); return }
@@ -385,12 +471,13 @@ export default function OsirisNotebook() {
   // ── rendering ──
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur">
+      <header style={{ top: shellH }} className="sticky z-20 border-b border-border bg-background/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-2">
           <Link href="/" className="flex items-center gap-2 font-semibold"><BookOpen className="h-5 w-5 text-primary" /> OSIRIS Notebook</Link>
-          <nav className="flex gap-3 text-sm text-muted-foreground">
+          <nav className="flex flex-wrap gap-3 text-sm text-muted-foreground">
             <Link href="/ide-platform/editor" className="hover:text-foreground">Editor</Link>
             <Link href="/mission-control" className="hover:text-foreground">Mission Control</Link>
+            <Link href="/dna-notebook/research" className="hover:text-foreground">Research Workbench</Link>
           </nav>
           <div className="ml-auto flex flex-wrap items-center gap-2 text-xs">
             <Badge variant="outline" className={conn.state === "connected" ? "border-secondary text-secondary" : conn.state === "unavailable" ? "border-destructive text-destructive" : ""}>
@@ -453,13 +540,14 @@ export default function OsirisNotebook() {
                   <Button type="submit" size="sm" variant="outline" className="h-8" disabled={busy === "create"} title="Create notebook"><Plus className="h-4 w-4" /></Button>
                 </form>
                 <Button size="sm" variant="ghost" className="mt-1 h-7 text-xs" onClick={() => importRef.current?.click()}><Upload className="mr-1 h-3 w-3" /> Import .dnanb</Button>
-                <input ref={importRef} type="file" accept=".dnanb,.json,application/json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void importNotebook(f); e.target.value = "" }} />
+                <input ref={importRef} type="file" accept=".dnanb,.json,application/json" aria-label="Import notebook file" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void importNotebook(f); e.target.value = "" }} />
               </Section>
             )}
           </>}
           <Section title="What runs here">
             <ul className="space-y-1 text-xs text-muted-foreground">
-              <li>DNA-Lang cells: compiled by dnalang, executed on {simLabel ?? "the OSIRIS simulator"}.</li>
+              <li>Only DNA-Lang cells beginning with an organism declaration are compiled by dnalang and executed on {simLabel ?? "the OSIRIS simulator"}.</li>
+              <li>DNA sequence, CCCE, Python and SQL examples inside DNA-Lang cells are editable templates, not executable programs.</li>
               <li>Text cells: Markdown, not executed.</li>
               <li>Python, Qiskit and OpenQASM cells are not offered: no sandboxed kernel for them is connected yet.</li>
               <li>A run reads the cell from the saved revision; the receipt names notebook, revision, cell and source digest.</li>
@@ -469,17 +557,23 @@ export default function OsirisNotebook() {
 
         {/* ── notebook ── */}
         <main className="min-w-0 space-y-3">
+          {notice && (
+            <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded border border-accent/50 bg-accent/10 px-3 py-2 text-xs">
+              <span>{notice}</span>
+              <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setNotice(null)}>Dismiss notice</Button>
+            </div>
+          )}
           {!nb && <div className="rounded border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
             {conn.state !== "connected" ? "Waiting for the OSIRIS service." : !user ? "Sign in to create and open notebooks." : "Create or open a notebook from the sidebar."}
           </div>}
           {nb && open && <>
-            <div className="sticky top-[49px] z-10 flex flex-wrap items-center gap-2 rounded border border-border bg-background/95 p-2">
+            <div style={{ top: shellH + 49 }} className="sticky z-10 flex flex-wrap items-center gap-2 rounded border border-border bg-background/95 p-2">
               {renaming === null
                 ? <button className="mr-1 max-w-[60vw] truncate rounded px-1 text-left font-medium hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" title="Rename notebook" onClick={() => setRenaming(open.file.path.replace(/^notebooks\//, "").replace(/\.dnanb$/, ""))}>
                     {nb.title} <span className="font-mono text-xs text-muted-foreground">{open.file.path}</span>
                   </button>
                 : <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); void rename() }}>
-                    <Input autoFocus aria-label="New notebook name" value={renaming} onChange={(e) => setRenaming(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setRenaming(null) }} className="h-7 w-48" />
+                    <Input autoFocus aria-label="Rename notebook to" value={renaming} onChange={(e) => setRenaming(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setRenaming(null) }} className="h-7 w-48" />
                     <Button type="submit" size="sm" className="h-7">Rename</Button>
                     <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => setRenaming(null)}>Cancel</Button>
                   </form>}
@@ -511,7 +605,7 @@ export default function OsirisNotebook() {
             {draftOffer && (
               <div role="status" className="rounded border border-accent/50 bg-accent/10 p-3 text-sm">
                 This browser holds unsaved changes to this notebook (made on revision {draftOffer.baseRevision}{draftOffer.baseRevision !== open.file.revision ? `; the stored notebook is now revision ${open.file.revision}` : ""}). They are not in the store.
-                <div className="mt-2 flex gap-2">
+                <div className="mt-2 flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" onClick={() => { const p = parseNotebook(draftOffer.text); if (p.ok) { change(() => p.notebook); log("client", "Restored unsaved changes from this browser. Not saved yet.") } setDraftOffer(null) }}>Restore them</Button>
                   <Button size="sm" variant="ghost" onClick={() => { clearDraft(open.file.id); setDraftOffer(null) }}>Discard</Button>
                 </div>
@@ -520,7 +614,7 @@ export default function OsirisNotebook() {
             {saveState.kind === "conflict" && (
               <div role="alert" className="rounded border border-destructive/50 bg-destructive/10 p-3 text-sm">
                 The stored notebook is at revision {saveState.currentRevision}: it was saved from somewhere else. Your changes are still on screen and were not saved.
-                <div className="mt-2 flex gap-2">
+                <div className="mt-2 flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" onClick={() => void openNotebook(open.file.id)}>Reload stored version (discard mine)</Button>
                   <Button size="sm" variant="destructive" onClick={() => void save(saveState.currentRevision)}>Overwrite with mine</Button>
                 </div>
@@ -535,31 +629,41 @@ export default function OsirisNotebook() {
               const past = receipts.byCell.get(cell.id) ?? []
               const lastReceipt = past[past.length - 1]
               const shaNow = cellSha[cell.id] ?? null
+              const execKind = describeCellExecutionKind(cell)
               const runView: RunView | null = live ? { state: live.state, result: live.result, message: live.message, stale: live.source !== cell.source } : null
               const counts = live?.result ? countsView(rec(live.result).simulation) : lastReceipt?.counts ? countsView({ counts: lastReceipt.counts, shots: lastReceipt.shots }) : null
               const recovered = !live && !!lastReceipt
               const recoveredStale = recovered && shaNow !== null && lastReceipt.cellSourceSha256 !== `sha256:${shaNow}`
               const isEditingText = editingText.has(cell.id)
+              const inContext = contextCells.has(cell.id)
+              const inlineDiags = diagnosticsOf(compiles[cell.id]?.result ?? (live?.result ? rec(live.result).compile : null)).filter((d) => d.severity === "error")
               return (
                 <div key={cell.id}>
                   <section aria-label={`Cell ${idx + 1}, ${cell.type === "dnalang" ? "DNA-Lang" : "text"}${selected === cell.id ? ", selected" : ""}`} onClick={() => setSelected(cell.id)} onFocusCapture={() => setSelected(cell.id)}
                     className={`rounded border bg-card transition-colors ${selected === cell.id ? "border-primary shadow-[inset_3px_0_0_0_hsl(var(--primary))]" : "border-border"} ${query && matches.has(cell.id) ? "ring-1 ring-accent" : ""}`}>
                     <div className="flex flex-wrap items-center gap-1 border-b border-border px-2 py-1 text-xs">
                       <span className="font-mono text-muted-foreground">[{idx + 1}]</span>
-                      <select aria-label="Cell type" value={cell.type} onChange={(e) => change((n) => setCellType(n, cell.id, e.target.value as Cell["type"]))} className="rounded border border-border bg-background px-1 py-0.5">
+                      <select aria-label={`Cell ${idx + 1} type`} value={cell.type} onChange={(e) => change((n) => setCellType(n, cell.id, e.target.value as Cell["type"]))} className="rounded border border-border bg-background px-1 py-0.5">
                         <option value="dnalang">DNA-Lang</option><option value="markdown">Text</option>
                       </select>
+                      {execKind === "executable" && <Badge variant="outline" className="border-secondary/60 text-secondary">Executable · organism DSL</Badge>}
+                      {execKind === "template" && <Badge variant="outline">Template (not executable)</Badge>}
+                      {execKind === "markdown" && <Badge variant="outline" className="text-muted-foreground">Markdown (not executable)</Badge>}
                       {live && <Badge variant="outline" className={runBadgeClass(live.state)}>{runStateText(live.state)}</Badge>}
                       {recovered && <Badge variant="outline">{recoveredStale ? "last run: earlier source" : `last run: r${lastReceipt.revision}`}</Badge>}
                       <div className="ml-auto flex flex-wrap gap-1">
                         {cell.type === "dnalang" && <>
-                          <Button size="sm" className="h-6 px-2" disabled={busy === "run"} onClick={() => void runCells([cell.id])} title="Run (Shift+Enter)"><Play className="mr-1 h-3 w-3" />Run</Button>
-                          <Button size="sm" variant="ghost" className="h-6 px-2" disabled={busy === "run"} onClick={() => void runCells(runPlan(nb, "above", cell.id))}>Above</Button>
-                          <Button size="sm" variant="ghost" className="h-6 px-2" disabled={busy === "run"} onClick={() => void runCells(runPlan(nb, "below", cell.id))}>Below</Button>
-                          <Button size="sm" variant="ghost" className="h-6 px-2" disabled={busy === `compile:${cell.id}`} onClick={() => void compileCell(cell)}>Compile</Button>
+                          {execKind === "executable" && <>
+                            <Button size="sm" className="h-6 px-2" disabled={busy === "run"} onClick={() => void runCells([cell.id])} title="Run (Shift+Enter)"><Play className="mr-1 h-3 w-3" />Run</Button>
+                            <Button size="sm" variant="ghost" className="h-6 px-2" disabled={busy === "run"} onClick={() => void runCells(runPlan(nb, "above", cell.id))}>Above</Button>
+                            <Button size="sm" variant="ghost" className="h-6 px-2" disabled={busy === "run"} onClick={() => void runCells(runPlan(nb, "below", cell.id))}>Below</Button>
+                            <Button size="sm" variant="ghost" className="h-6 px-2" disabled={busy === `compile:${cell.id}`} onClick={() => void compileCell(cell)}>Compile</Button>
+                          </>}
                           <Button size="sm" variant="ghost" className="h-6 px-2" onClick={() => setAssist((a) => ({ ...a, cellId: a.cellId === cell.id ? null : cell.id, proposal: null, text: null, status: null }))}><Sparkles className="mr-1 h-3 w-3" />AURA</Button>
                         </>}
                         {cell.type === "markdown" && <Button size="sm" variant="ghost" className="h-6 px-2" onClick={() => setEditingText((s) => { const n = new Set(s); if (n.has(cell.id)) n.delete(cell.id); else n.add(cell.id); return n })}><Type className="mr-1 h-3 w-3" />{isEditingText ? "Preview" : "Edit"}</Button>}
+                        <Button size="sm" variant={inContext ? "secondary" : "ghost"} className="h-6 px-1.5 text-[11px]" aria-pressed={inContext} title="Include cell in AURA context" onClick={() => toggleContextCell(cell.id)}>Ctx</Button>
+                        <Button size="sm" variant="ghost" className="h-6 px-1" onClick={() => duplicateOneCell(cell.id)} title="Duplicate cell"><Copy className="h-3 w-3" /></Button>
                         <Button size="sm" variant="ghost" className="h-6 px-1" disabled={idx === 0} onClick={() => change((n) => moveCell(n, cell.id, -1))} title="Move up"><ArrowUp className="h-3 w-3" /></Button>
                         <Button size="sm" variant="ghost" className="h-6 px-1" disabled={idx === nb.cells.length - 1} onClick={() => change((n) => moveCell(n, cell.id, 1))} title="Move down"><ArrowDown className="h-3 w-3" /></Button>
                         <Button size="sm" variant="ghost" className="h-6 px-1 text-destructive" onClick={() => change((n) => deleteCell(n, cell.id))} title="Delete cell"><Trash2 className="h-3 w-3" /></Button>
@@ -568,16 +672,21 @@ export default function OsirisNotebook() {
 
                     {cell.type === "markdown" && !isEditingText
                       ? <div className="px-3 py-2" onDoubleClick={() => setEditingText((s) => new Set(s).add(cell.id))}><Markdown source={cell.source} /></div>
-                      : <CodeArea value={cell.source} code={cell.type === "dnalang"} onChange={(v) => change((n) => editCell(n, cell.id, v))} />}
+                      : <CodeArea index={idx + 1} value={cell.source} code={cell.type === "dnalang"} onChange={(v) => change((n) => editCell(n, cell.id, v))} onSelectText={(snip) => setCellSelections((prev) => (prev[cell.id] === snip ? prev : { ...prev, [cell.id]: snip }))} />}
 
                     {cell.type === "dnalang" && (live || lastReceipt) && (
                       <div className="border-t border-border px-3 py-2 text-xs">
                         {live?.message && <p className={live.state === "SUCCEEDED" ? "" : "text-destructive"}>{live.message}</p>}
+                        {live && live.state !== "SUCCEEDED" && inlineDiags.length > 0 && (
+                          <ul className="mt-1 list-disc pl-4 font-mono text-[11px] text-destructive">
+                            {inlineDiags.slice(0, 4).map((d, di) => <li key={di}>{d.line ? `line ${d.line}: ` : ""}{d.message}</li>)}
+                          </ul>
+                        )}
                         {runView?.stale && <p className="text-accent">The cell changed after this run. The result belongs to the source that was run.</p>}
                         {recovered && <p className="text-muted-foreground">Recovered from the receipt chain: run {lastReceipt.runId} at {lastReceipt.ts}, revision {lastReceipt.revision}{recoveredStale ? " — the cell text has changed since" : ""}.</p>}
                         {(runView?.stale || recoveredStale) && <Badge variant="outline" className="mb-1 border-accent text-accent">Result from an older version of this cell</Badge>}
                         {counts && <div className={runView?.stale || recoveredStale ? "opacity-60" : ""}><CountsBars rows={counts.rows} total={counts.total} /></div>}
-                        <Provenance live={live?.result ?? null} recovered={recovered ? lastReceipt : null} />
+                        <Provenance live={live?.result ?? null} liveAt={live?.at ?? null} recovered={recovered ? lastReceipt : null} />
                         <div className="mt-1 flex flex-wrap gap-2">
                           {(["run", "receipt", "diagnostics", "history"] as const).map((t) => (
                             <button key={t} className={`underline-offset-2 hover:underline ${detail?.cellId === cell.id && detail.tab === t ? "font-semibold text-foreground" : "text-muted-foreground"}`} onClick={() => setDetail((d) => (d?.cellId === cell.id && d.tab === t ? null : { cellId: cell.id, tab: t }))}>
@@ -606,12 +715,17 @@ export default function OsirisNotebook() {
                           <span className="font-medium">AURA</span>
                           <select aria-label="AURA action" value={assist.action} onChange={(e) => setAssist((a) => ({ ...a, action: e.target.value }))} className="rounded border border-border bg-background px-1 py-0.5">
                             <option value="propose_change">Propose a change</option>
-                            <option value="explain_selection">Explain this cell</option>
+                            <option value="explain_selection">Explain selection / cell</option>
                             <option value="explain_diagnostic">Explain the compiler error</option>
                             <option value="generate_example">Generate an example</option>
                           </select>
+                          <label className="flex items-center gap-1"><input type="checkbox" checked={assist.includeNotebookContext} onChange={(e) => setAssist((a) => ({ ...a, includeNotebookContext: e.target.checked }))} /> include notebook &amp; Ctx cells ({contextCells.size})</label>
                           <label className="flex items-center gap-1"><input type="checkbox" checked={assist.allowCloud} onChange={(e) => setAssist((a) => ({ ...a, allowCloud: e.target.checked }))} /> allow cloud models</label>
                         </div>
+                        <p className="text-[11px] text-muted-foreground">
+                          Context: {assist.includeNotebookContext ? `notebook "${nb.title}" (${nb.cells.length} cells, ${contextCells.size} Ctx-pinned)` : "active cell only"}
+                          {cellSelections[cell.id] ? ` · highlighted selection (${cellSelections[cell.id].length} chars)` : " · full cell source"}
+                        </p>
                         {!assist.action.startsWith("explain") && <Input aria-label="Instruction for AURA" placeholder="what to change" value={assist.instruction} onChange={(e) => setAssist((a) => ({ ...a, instruction: e.target.value }))} className="h-8" />}
                         <Button size="sm" disabled={assist.pending} onClick={() => void askAssist(cell)}>{assist.pending ? "Waiting for the model…" : "Ask AURA"}</Button>
                         {assist.status && <p role="status" className="text-sm">{assist.status}</p>}
@@ -648,14 +762,54 @@ function InsertBar({ onAdd }: { onAdd: (t: Cell["type"]) => void }) {
   )
 }
 
-function CodeArea({ value, code, onChange }: { value: string; code: boolean; onChange: (v: string) => void }) {
+function CodeArea({ index, value, code, onChange, onSelectText }: { index: number; value: string; code: boolean; onChange: (v: string) => void; onSelectText: (snip: string) => void }) {
+  const taRef = useRef<HTMLTextAreaElement>(null)
+  const onSelectRef = useRef(onSelectText)
+  onSelectRef.current = onSelectText
   const rows = Math.min(30, Math.max(3, value.split("\n").length + 1))
-  if (!code) return <textarea aria-label="Text cell source" value={value} onChange={(e) => onChange(e.target.value)} rows={rows} className="block w-full resize-y bg-transparent px-3 py-2 font-mono text-sm outline-none" spellCheck />
+  const captureSelection = (el: HTMLTextAreaElement) => {
+    const start = el.selectionStart ?? 0, end = el.selectionEnd ?? 0
+    if (end > start) onSelectRef.current(el.value.slice(start, end))
+    else if (document.activeElement === el) onSelectRef.current("")
+  }
+  useEffect(() => {
+    const el = taRef.current
+    if (!el) return
+    const h = () => captureSelection(el)
+    el.addEventListener("select", h)
+    return () => el.removeEventListener("select", h)
+  }, [])
+  if (!code) {
+    return (
+      <textarea
+        ref={taRef}
+        aria-label={`Cell ${index} text source`}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onSelect={(e) => captureSelection(e.currentTarget)}
+        onKeyUp={(e) => captureSelection(e.currentTarget)}
+        onMouseUp={(e) => captureSelection(e.currentTarget)}
+        rows={rows}
+        className="block w-full resize-y bg-transparent px-3 py-2 font-mono text-sm outline-none"
+        spellCheck
+      />
+    )
+  }
   return (
     <div className="relative font-mono text-sm">
-      <pre aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words px-3 py-2">{paint(value)}{"\n"}</pre>
-      <textarea aria-label="DNA-Lang cell source" value={value} onChange={(e) => onChange(e.target.value)} rows={rows} spellCheck={false}
-        className="relative block w-full resize-y whitespace-pre-wrap break-words bg-transparent px-3 py-2 text-transparent caret-foreground outline-none selection:bg-primary/30" />
+      <pre aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words px-3 py-2">{spanTokens(paint(value)).map((t, i) => (t.className ? <span key={i} className={t.className}>{t.text}</span> : t.text))}{"\n"}</pre>
+      <textarea
+        ref={taRef}
+        aria-label={`Cell ${index} DNA-Lang source`}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onSelect={(e) => captureSelection(e.currentTarget)}
+        onKeyUp={(e) => captureSelection(e.currentTarget)}
+        onMouseUp={(e) => captureSelection(e.currentTarget)}
+        rows={rows}
+        spellCheck={false}
+        className="relative block w-full resize-y whitespace-pre-wrap break-words bg-transparent px-3 py-2 text-transparent caret-foreground outline-none selection:bg-primary/30"
+      />
     </div>
   )
 }
@@ -698,7 +852,7 @@ function RunHistory({ runs, picked, onPick, currentSha }: { runs: CellRun[]; pic
   return (
     <div className="space-y-2 text-xs">
       <p className="text-muted-foreground">Pick two runs to compare.</p>
-      <table className="w-full">
+      <div className="overflow-x-auto"><table className="w-full">
         <thead className="text-left text-muted-foreground"><tr><th></th><th>Run</th><th>Time</th><th>Rev</th><th>Source</th><th className="text-right">Shots</th></tr></thead>
         <tbody>
           {[...runs].reverse().map((r) => (
@@ -710,7 +864,7 @@ function RunHistory({ runs, picked, onPick, currentSha }: { runs: CellRun[]; pic
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       {cmp && (
         <Section title={`Comparison: ${a.runId} vs ${b.runId}`}>
           <table className="w-full font-mono">
@@ -740,18 +894,21 @@ function readDraft(fileId: string, stored: string): { text: string; baseRevision
 }
 
 /** What a result does and does not establish. Compilation, execution and scientific correctness are separate. */
-function Provenance({ live, recovered }: { live: unknown | null; recovered: CellRun | null }) {
-  const r = rec(live), sim = rec(r.simulation), b = rec(r.source_binding)
+function Provenance({ live, liveAt, recovered }: { live: unknown | null; liveAt: string | null; recovered: CellRun | null }) {
+  const r = rec(live), sim = rec(r.simulation), b = rec(r.source_binding), rcpt = rec(r.receipt)
   const compiled = live ? rec(r.compile).ok === true : recovered ? true : null
   const executed = live ? r.status === "COMPLETED" : recovered ? true : null
   const backend = typeof sim.backend === "string" ? sim.backend : recovered ? "OSIRIS simulator (from receipt)" : null
+  const ts = typeof rcpt.ts === "string" ? rcpt.ts : liveAt ?? recovered?.ts ?? null
+  const receiptHash = typeof rcpt.hash === "string" ? rcpt.hash : recovered?.receiptHash ?? null
   return (
     <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px]">
       <dt className="text-muted-foreground">Compiled</dt><dd>{compiled === null ? "—" : compiled ? "yes (dnalang accepted it)" : "no"}</dd>
       <dt className="text-muted-foreground">Executed</dt><dd>{executed === null ? "—" : executed ? `yes, SIMULATED${backend ? ` on ${backend}` : ""}; no hardware` : "no"}</dd>
       <dt className="text-muted-foreground">Correct?</dt><dd>Not assessed. Counts show what this circuit does, not whether it does what you intended.</dd>
       <dt className="text-muted-foreground">Run</dt>
-      <dd className="font-mono">{live ? `${String(r.run_id)} · r${String(b.revision)} · ${String(sim.shots ?? rec(r.requested).shots)} shots · seed ${String(sim.seed ?? rec(r.requested).seed)}` : recovered ? `${recovered.runId} · r${recovered.revision} · ${recovered.shots ?? "?"} shots · seed ${recovered.seed ?? "?"} · ${recovered.ts}` : "—"}</dd>
+      <dd className="break-all font-mono">{live ? `${String(r.run_id ?? "—")} · r${String(b.revision ?? "—")} · ${String(sim.shots ?? rec(r.requested).shots ?? "—")} shots · seed ${String(sim.seed ?? rec(r.requested).seed ?? "—")}${ts ? ` · ${ts}` : ""}` : recovered ? `${recovered.runId} · r${recovered.revision} · ${recovered.shots ?? "?"} shots · seed ${recovered.seed ?? "?"} · ${recovered.ts}` : "—"}</dd>
+      {receiptHash && <><dt className="text-muted-foreground">Receipt</dt><dd className="break-all font-mono">sha256:{receiptHash.replace(/^sha256:/, "")}</dd></>}
     </dl>
   )
 }

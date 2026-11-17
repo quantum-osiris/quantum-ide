@@ -1,12 +1,13 @@
 // Rules of the OSIRIS Notebook (lib/osiris/notebook-model.ts) and what the notebook page may contain.
-// The journey against a running OSIRIS service is scripts/notebook-e2e.mjs.
+// The journey against a running OSIRIS service is scripts/notebook-e2e.mjs; full browser journey is scripts/notebook-browser-acceptance.mjs.
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { BELL_TEMPLATE, validPath } from "../lib/osiris/editor-model.ts"
 import {
-  commit, compareCounts, deleteCell, editCell, history, insertCell, moveCell, newNotebook, notebookPath, parseNotebook,
-  redo, runPlan, runsByCell, searchCells, serialize, undo,
+  MAX_CELLS, buildNotebookAssistContext, commit, compareCounts, deleteCell, describeCellExecutionKind, duplicateCell,
+  editCell, history, insertCell, isRunnableDnaLang, moveCell, newNotebook, notebookPath, parseNotebook, redo, runPlan,
+  runsByCell, searchCells, serialize, undo,
 } from "../lib/osiris/notebook-model.ts"
 
 let n = 0
@@ -29,20 +30,31 @@ test("the parser refuses what the OSIRIS service refuses", () => {
   }
 })
 
-test("cell operations are pure and undo/redo restores each step", () => {
+test("cell operations including duplicateCell are pure and undo/redo restores each step", () => {
   const nb0 = newNotebook("t", BELL_TEMPLATE, ids)
   let h = history(nb0)
   const { notebook: nb1, id } = insertCell(nb0, 1, "dnalang", ids)
   h = commit(h, nb1)
   h = commit(h, editCell(h.present, id, "organism X {}"))
+  const { notebook: nbDup, id: dupId } = duplicateCell(h.present, id, ids)
+  assert.notEqual(dupId, id)
+  assert.equal(nbDup.cells[2].id, dupId)
+  assert.equal(nbDup.cells[2].source, "organism X {}")
+  h = commit(h, nbDup)
+  assert.equal(h.present.cells.length, 4)
+  h = undo(h); assert.equal(h.present.cells.length, 3)
+  h = redo(h); assert.equal(h.present.cells.length, 4); assert.equal(h.present.cells[2].id, dupId)
+  h = commit(h, deleteCell(h.present, dupId))
   h = commit(h, moveCell(h.present, id, -1))
   assert.equal(h.present.cells[0].id, id)
   assert.equal(nb0.cells.length, 2, "the original is unchanged")
   h = undo(h); assert.equal(h.present.cells[1].id, id)
-  h = undo(h); assert.equal(h.present.cells[1].source, "")
-  h = redo(h); assert.equal(h.present.cells[1].source, "organism X {}")
   h = commit(h, deleteCell(h.present, id)); assert.equal(h.future.length, 0); assert.equal(h.present.cells.length, 2)
   assert.equal(moveCell(h.present, h.present.cells[0].id, -1), h.present, "moving past the top changes nothing")
+
+  const full = { format: "osiris-notebook", version: 1, title: "full", cells: Array.from({ length: MAX_CELLS }, (_, i) => ({ id: `f${i}`, type: "markdown", source: "" })) }
+  assert.equal(duplicateCell(full, "f0", ids).id, "")
+  assert.equal(duplicateCell(nb0, "missing-id", ids).id, "")
 })
 
 test("run plans cover only DNA-Lang cells in order", () => {
@@ -53,6 +65,62 @@ test("run plans cover only DNA-Lang cells in order", () => {
   assert.deepEqual(runPlan(nb, "below", "m2"), ["b"])
   assert.deepEqual(runPlan(nb, "cell", "m1"), [])
   assert.deepEqual(runPlan(nb, "cell", "b"), ["b"])
+})
+
+test("only organism DSL declarations are eligible for notebook execution", () => {
+  assert.equal(isRunnableDnaLang(BELL_TEMPLATE), true)
+  assert.equal(isRunnableDnaLang(" \n// Bell experiment\n/* governed example */\norganism Bell {\n}"), true)
+  assert.equal(isRunnableDnaLang("organism Bell {"), true, "syntax errors still reach the compiler")
+  assert.equal(describeCellExecutionKind({ id: "c1", type: "dnalang", source: BELL_TEMPLATE }), "executable")
+  assert.equal(describeCellExecutionKind({ id: "c2", type: "markdown", source: "# Notes" }), "markdown")
+  for (const template of [
+    "SEQUENCE: ATGCGATCGATC",
+    "CCCE.report_metrics(cycle=1764)",
+    "from dna_lang.pharma import MolecularDock",
+    "-- genomic query\nSELECT * FROM variants",
+    "// organism Fake {}\nCCCE.report_metrics(cycle=1)",
+    "/* organism Fake {} */\nSELECT * FROM variants",
+    "const example = 'organism Fake {}'",
+    "organism",
+  ]) {
+    assert.equal(isRunnableDnaLang(template), false, template)
+    assert.equal(describeCellExecutionKind({ id: "t", type: "dnalang", source: template }), "template", template)
+  }
+})
+
+test("buildNotebookAssistContext embeds notebook outline, selected cells, and highlighted text within API bounds", () => {
+  const nb = {
+    format: "osiris-notebook",
+    version: 1,
+    title: "GHZ Study",
+    cells: [
+      { id: "m1", type: "markdown", source: "# Hypothesis\nExtend Bell pair to 3 qubits." },
+      { id: "c1", type: "dnalang", source: BELL_TEMPLATE },
+      { id: "t1", type: "dnalang", source: "SEQUENCE: ATGC" },
+    ],
+  }
+  const ctx = buildNotebookAssistContext(nb, "c1", {
+    selectedCellIds: ["m1", "t1"],
+    highlightedText: "bond a, b;",
+    instruction: "Add qubit c entangled with b.",
+    lastOutcomeSummary: 'run r1 succeeded ({"00":1005,"11":995})',
+  })
+  assert.equal(ctx.effectiveSelection, "bond a, b;")
+  assert.match(ctx.contextSummary, /Notebook "GHZ Study"/)
+  assert.match(ctx.contextSummary, /\[1 SELECTED markdown\] # Hypothesis/)
+  assert.match(ctx.contextSummary, /\[2 TARGET dnalang\]/)
+  assert.match(ctx.contextSummary, /Context from cell t1/)
+  assert.match(ctx.composedInstruction, /^Add qubit c entangled with b\.\n\n\[Notebook context\]/)
+  assert.ok(ctx.composedInstruction.length <= 2000)
+  assert.ok(ctx.compositeSource.includes(BELL_TEMPLATE) && ctx.compositeSource.includes("Hypothesis"))
+
+  const isolated = buildNotebookAssistContext(nb, "c1", {
+    includeNotebookContext: false,
+    instruction: "Keep isolated",
+  })
+  assert.equal(isolated.contextSummary, "")
+  assert.equal(isolated.composedInstruction, "Keep isolated")
+  assert.equal(isolated.compositeSource, BELL_TEMPLATE)
 })
 
 test("notebook names map to safe project paths", () => {
@@ -95,7 +163,7 @@ test("the notebook page shows no invented metrics and runs only through OSIRIS",
   assert.match(src, /do not establish state fidelity/)
 })
 
-test("the page separates compilation, execution and correctness, and never claims correctness", () => {
+test("the page separates compilation, execution and correctness, distinguishes cell kinds, and never claims correctness", () => {
   const src = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
   assert.match(src, /<dt className="text-muted-foreground">Compiled<\/dt>/)
   assert.match(src, /<dt className="text-muted-foreground">Executed<\/dt>/)
@@ -103,6 +171,24 @@ test("the page separates compilation, execution and correctness, and never claim
   for (const claim of [/>\s*Verified\s*</i, /high[- ]fidelity/i, /\bis correct\b/i, /✓ correct/i]) assert.doesNotMatch(src, claim, String(claim))
   assert.match(src, /Result from an older version of this cell/)
   assert.match(src, /api\("files\.rename"/)
+  assert.match(src, /no compile or run request was made for it/)
+  assert.match(src, /Executable · organism DSL/)
+  assert.match(src, /Template \(not executable\)/)
+  assert.match(src, /Markdown \(not executable\)/)
+  assert.match(src, /title="Duplicate cell"/)
+  assert.match(src, /buildNotebookAssistContext/)
+})
+
+test("template cells are gated before compile and run requests", () => {
+  const src = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  const compileStart = src.indexOf("const compileCell = async")
+  const runStart = src.indexOf("const runCells = async")
+  const runEnd = src.indexOf("// ── AURA assistance", runStart)
+  const compile = src.slice(compileStart, runStart)
+  const run = src.slice(runStart, runEnd)
+  assert.ok(compile.indexOf("if (!isRunnableDnaLang(cell.source))") < compile.indexOf('api("compile"'))
+  assert.ok(run.indexOf("if (!executable.length)") < run.indexOf('api("notebook.run"'))
+  assert.match(run, /Cell \$\{cell\.id\} is a template; no compile or run request was made for it\./)
 })
 
 test("recovered runs keep their seed", () => {
@@ -142,4 +228,39 @@ test("duplicate and import create a new file and never write to the original", (
     assert.doesNotMatch(body(name), /files\.(save|delete|rename)|api\(/, name)
   }
   assert.match(body("importNotebook"), /if \(!parsed\.ok\)[^\n]*return/)
+})
+
+test("code cells show the source text, coloured, never the highlighter's markup", async () => {
+  const { highlightDnaLang } = await import("../lib/osiris/highlight.ts")
+  const { spanTokens } = await import("../lib/osiris/notebook-model.ts")
+  const palette = { word: (w) => (w === "organism" || w === "gene" ? "text-primary font-medium" : undefined), string: "text-chart-5", comment: "text-muted-foreground italic", number: "text-chart-4" }
+  for (const src of [BELL_TEMPLATE, 'organism X { meta { a: "<b>&\'x\'</b>" } } // <span class="evil">', "a < b && c > d \"q\" 1e3 /* x"]) {
+    const toks = spanTokens(highlightDnaLang(src, palette))
+    assert.equal(toks.map((t) => t.text).join(""), src)
+    assert.ok(toks.some((t) => t.className), "something is coloured")
+    assert.ok(toks.every((t) => !/<span|class=/.test(t.className ?? "")))
+  }
+  const page = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  assert.doesNotMatch(page, /\{paint\(value\)\}/, "the overlay must not render the HTML string as text")
+  assert.match(page, /spanTokens\(paint\(value\)\)/)
+})
+
+test("each form control in the notebook toolbar and sidebar has its own accessible name", () => {
+  const page = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  const labels = [...page.matchAll(/aria-label="([^"{}]+)"/g)].map((m) => m[1])
+  const dupes = labels.filter((l, i) => labels.indexOf(l) !== i)
+  assert.deepEqual([...new Set(dupes)], [])
+})
+
+test("the notebook's sticky bars are offset by the site header's measured height", () => {
+  const page = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  assert.match(page, /header\[role="banner"\]/)
+  assert.doesNotMatch(page, /sticky top-0 z-20|sticky top-\[49px\]/)
+})
+
+test("saves are queued, and a run that cannot save says so on the cell", () => {
+  const page = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  assert.match(page, /saveChain\.current\.then\(\(\) => saveNow\(/)
+  assert.match(page, /openRef\.current = \{ file, storedText: sent \}/)
+  assert.match(page, /Nothing ran: the notebook could not be saved first \(see the save state at the top\)/)
 })
