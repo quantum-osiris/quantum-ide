@@ -246,7 +246,9 @@ try {
     while (Date.now() < end) {
       const t = await A.eval(`${cell(i)}.innerText`)
       if (/Running on the OSIRIS simulator|Saving the notebook first|Submitted to OSIRIS/.test(t)) sawRunning = true
-      if (/Measurement counts|Compiled/.test(t) && /Not assessed/.test(t)) break
+      // the provenance block shows placeholder rows ("Compiled —", "Not assessed") while the run is still pending,
+      // so the run is over only when no pending phase is shown (B9 used to click into B8's still-open run)
+      if (/Measurement counts|Compiled/.test(t) && /Not assessed/.test(t) && !/Running on the OSIRIS simulator|Saving the notebook first|Submitted to OSIRIS/.test(t)) break
       await sleep(60)
     }
     const t = await A.eval(`${cell(i)}.innerText`)
