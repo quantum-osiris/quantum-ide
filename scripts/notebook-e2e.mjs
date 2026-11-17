@@ -3,7 +3,7 @@
 //   node scripts/notebook-e2e.mjs --base http://127.0.0.1:3102 --outbox <local stack>/outbox.log [--assist]
 //
 // LIVE LOCAL INTEGRATION, not a mock: every step is an HTTP request to the web app's own route, which
-// forwards to the running OSIRIS service (IDE API 1.4.0), the real dnalang compiler and the Aer simulator,
+// forwards to the running OSIRIS service (IDE API 1.5.0), the real dnalang compiler and the Aer simulator,
 // and to whatever store that service uses. --outbox reads one-time codes from the local stand-in, so this
 // works against the stand-in only. --assist asks the configured AURA model (local Ollama by default);
 // without it, steps 11-14 are reported as SKIP. It drives no browser, so rendering is not tested.
@@ -38,7 +38,7 @@ const stamp = Date.now().toString(36)
 const me = new Client(), other = new Client()
 
 const info = (await me.call(null)).body
-step(0, "OSIRIS reachable; compiler and simulator identified; no hardware", info.ok && info.info.api_version === "1.4.0" && info.info.hardware.available === false,
+step(0, "OSIRIS reachable; compiler and simulator identified; no hardware", info.ok && info.info.api_version === "1.5.0" && info.info.hardware.available === false,
   `API ${info.info?.api_version}, dnalang ${info.info?.compiler?.version}, ${info.info?.simulator?.backend}`)
 
 // 1. sign in
