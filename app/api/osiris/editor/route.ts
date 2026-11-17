@@ -60,6 +60,8 @@ export async function POST(req: Request) {
         return ok(await osirisAsUser("filesCreate", { project_id: str(body.project_id, 64), path: str(body.path, 200), content: str(body.content ?? "", 70_000) }))
       case "files.save":
         return ok(await osirisAsUser("filesSave", { file_id: str(body.file_id, 64), base_revision: int(body.base_revision, 0), content: str(body.content, 70_000) }))
+      case "files.rename":
+        return ok(await osirisAsUser("filesRename", { file_id: str(body.file_id, 64), base_revision: int(body.base_revision, 0), path: str(body.path, 200) }))
       case "files.delete":
         return ok(await osirisAsUser("filesDelete", { file_id: str(body.file_id, 64) }))
       // ── compiler and simulator ──

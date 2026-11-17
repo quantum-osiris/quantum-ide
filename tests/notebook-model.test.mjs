@@ -94,3 +94,18 @@ test("the notebook page shows no invented metrics and runs only through OSIRIS",
   assert.match(src, /api\("notebook\.run"/)
   assert.match(src, /do not establish state fidelity/)
 })
+
+test("the page separates compilation, execution and correctness, and never claims correctness", () => {
+  const src = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  assert.match(src, /<dt className="text-muted-foreground">Compiled<\/dt>/)
+  assert.match(src, /<dt className="text-muted-foreground">Executed<\/dt>/)
+  assert.match(src, /Correct\?<\/dt><dd>Not assessed\./)
+  for (const claim of [/>\s*Verified\s*</i, /high[- ]fidelity/i, /\bis correct\b/i, /✓ correct/i]) assert.doesNotMatch(src, claim, String(claim))
+  assert.match(src, /Result from an older version of this cell/)
+  assert.match(src, /api\("files\.rename"/)
+})
+
+test("recovered runs keep their seed", () => {
+  const by = runsByCell([{ run_id: "r", ts: "t", kind: "k", receipt_hash: "h", counts: { "0": 1 }, shots: 1, seed: 7, source_binding: { cell_id: "a", revision: 1 } }])
+  assert.equal(by.get("a")[0].seed, 7)
+})

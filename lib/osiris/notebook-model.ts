@@ -118,7 +118,7 @@ export const undo = (h: History): History => (h.past.length ? { past: h.past.sli
 export const redo = (h: History): History => (h.future.length ? { past: [...h.past, h.present], present: h.future[0], future: h.future.slice(1) } : h)
 
 // ── receipted runs, grouped by cell ──
-export interface CellRun { runId: string; ts: string; revision: number; cellId: string; cellSourceSha256: string; receiptHash: string; counts: Record<string, number> | null; shots: number | null; kind: string }
+export interface CellRun { runId: string; ts: string; revision: number; cellId: string; cellSourceSha256: string; receiptHash: string; counts: Record<string, number> | null; shots: number | null; seed: number | null; kind: string }
 
 export function runsByCell(runs: unknown): Map<string, CellRun[]> {
   const out = new Map<string, CellRun[]>()
@@ -130,7 +130,7 @@ export function runsByCell(runs: unknown): Map<string, CellRun[]> {
       runId: String(r.run_id), ts: String(r.ts), revision: Number(b.revision), cellId: b.cell_id,
       cellSourceSha256: String(b.cell_source_sha256 ?? ""), receiptHash: String(r.receipt_hash ?? ""),
       counts: r.counts && typeof r.counts === "object" ? (r.counts as Record<string, number>) : null,
-      shots: typeof r.shots === "number" ? r.shots : null, kind: String(r.kind ?? ""),
+      shots: typeof r.shots === "number" ? r.shots : null, seed: typeof r.seed === "number" ? r.seed : null, kind: String(r.kind ?? ""),
     }
     out.set(run.cellId, [...(out.get(run.cellId) ?? []), run])
   }

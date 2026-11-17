@@ -117,6 +117,9 @@ export default function OsirisNotebook() {
     { cellId: null, action: "propose_change", instruction: "", allowCloud: false, pending: false, text: null, route: null, status: null, proposal: null })
   const [logLines, setLog] = useState<LogLine[]>([])
   const importRef = useRef<HTMLInputElement>(null)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [draftOffer, setDraftOffer] = useState<{ text: string; baseRevision: number } | null>(null)
+  const [showSidebar, setShowSidebar] = useState(false)
   const openRef = useRef<Open | null>(null); openRef.current = open
   const histRef = useRef<History | null>(null); histRef.current = hist
 
@@ -180,7 +183,8 @@ export default function OsirisNotebook() {
     if (!parsed.ok) { log("client", `${String(row.path)} is not a readable notebook: ${parsed.error}`, "error"); return }
     setOpen({ file: storedFile(row), storedText: content }); setHist(history(parsed.notebook))
     setSaveState({ kind: "saved" }); setCellRuns({}); setCompiles({}); setDetail(null); setAssist((a) => ({ ...a, cellId: null, proposal: null, text: null, status: null }))
-    setSelected(parsed.notebook.cells[0]?.id ?? null); setEditingText(new Set())
+    setSelected(parsed.notebook.cells[0]?.id ?? null); setEditingText(new Set()); setRenaming(null); setShowSidebar(false)
+    setDraftOffer(readDraft(String(row.id), content))
     log("osiris", `Opened ${String(row.path)} at revision ${String(row.revision)}.`)
     void loadReceipts(String(row.id))
   }, [dirty, loadReceipts, log])
@@ -251,6 +255,7 @@ export default function OsirisNotebook() {
     if (res.status !== "SAVED") { setSaveState({ kind: "error", message: "OSIRIS did not confirm the save." }); return null }
     const file = storedFile(rec(res.file))
     setOpen({ file, storedText: sent })
+    clearDraft(file.id)
     setSaveState(serialize(histRef.current!.present) === sent ? { kind: "saved" } : { kind: "unsaved" })
     log("osiris", `Saved revision ${file.revision} (SHA-256 ${file.contentSha256.slice(0, 12)}…).`)
     return file
@@ -276,6 +281,32 @@ export default function OsirisNotebook() {
     return () => { live = false }
   }, [nb])
 
+  const rename = async () => {
+    const o = openRef.current
+    if (!o || renaming === null) return
+    const path = notebookPath(renaming)
+    if (!path) { log("client", "Give the notebook a name made of letters, digits, '.', '_' or '-'.", "error"); return }
+    if (path === o.file.path) { setRenaming(null); return }
+    const saved = await save()                          // a rename is a new revision; save pending edits first
+    if (!saved) { log("client", "Not renamed: the notebook could not be saved first.", "error"); return }
+    const res = await api("files.rename", { file_id: saved.id, base_revision: saved.revision, path })
+    if (!res.ok) { log("osiris", `Not renamed: ${res.error}`, "error"); return }
+    if (res.status === "CONFLICT") { log("osiris", `Not renamed: the notebook changed elsewhere (now revision ${String(rec(res.current).revision)}).`, "error"); return }
+    const file = storedFile(rec(res.file))
+    setOpen((cur) => (cur ? { file, storedText: cur.storedText } : cur))
+    // the title inside the notebook follows the name; saved with the next save
+    change((n) => ({ ...n, title: renaming.trim() }))
+    setRenaming(null); log("osiris", `Renamed to ${file.path} (revision ${file.revision}). Run history is kept.`)
+    if (projectId) void loadFiles(projectId)
+  }
+
+  // unsaved work is also kept in this browser until it is saved
+  useEffect(() => {
+    if (!open || !dirty || text === null) return
+    const t = setTimeout(() => writeDraft(open.file.id, text, open.file.revision), 500)
+    return () => clearTimeout(t)
+  }, [open, dirty, text])
+
   // ── compile and run ──
   const compileCell = async (cell: Cell) => {
     setBusy(`compile:${cell.id}`); const res = await api("compile", { source: cell.source }); setBusy(null)
@@ -293,11 +324,16 @@ export default function OsirisNotebook() {
     setBusy("run")
     for (const id of ids) {
       const cell = h.present.cells.find((c) => c.id === id); if (!cell) continue
-      setCellRuns((p) => ({ ...p, [id]: { state: "RUNNING", result: null, message: "Waiting for OSIRIS. The request is synchronous: not queued, not cancellable.", source: cell.source } }))
+      setCellRuns((p) => ({ ...p, [id]: { state: "RUNNING", result: null, message: "Running on the OSIRIS simulator. If another run is in progress this waits for it; an admitted run cannot be cancelled.", source: cell.source } }))
       log("client", `Run cell ${id}: revision ${file.revision}, ${shots} shots, seed ${seed}.`)
       const res = await api("notebook.run", { file_id: file.id, revision: file.revision, cell_id: id, shots, seed })
       let next: CellRunState, stop = false
-      if (!res.ok) { next = { state: res.status === 503 || res.status === 0 ? "UNAVAILABLE" : "FAILED", result: null, message: res.error, source: cell.source }; stop = true; log("osiris", `Cell ${id} did not run: ${res.error}`, "error") }
+      if (!res.ok) {
+        const busyNow = res.kind === "SIMULATOR_BUSY"
+        next = { state: res.status === 503 || res.status === 0 ? "UNAVAILABLE" : "FAILED", result: null, message: busyNow ? `${res.error} Nothing ran.` : res.error, source: cell.source }; stop = true
+        log("osiris", `Cell ${id} did not run: ${res.error}`, "error")
+        if (!busyNow && (res.status === 0 || res.kind === "OSIRIS_UNAVAILABLE")) setConn({ state: "unavailable", message: res.error })
+      }
       else {
         const r = rec(res.result), st = r.status
         if (st === "COMPLETED") { next = { state: "SUCCEEDED", result: r, message: null, source: cell.source }; log("osiris", `Cell ${id}: run ${String(r.run_id)} completed (SIMULATED). Receipt ${String(rec(r.receipt).hash).slice(0, 12)}….`) }
@@ -377,7 +413,8 @@ export default function OsirisNotebook() {
 
       <div className="mx-auto grid max-w-7xl gap-4 px-4 py-4 lg:grid-cols-[260px_1fr]">
         {/* ── sidebar: identity, projects, notebooks ── */}
-        <aside className="space-y-4">
+        {nb && <Button size="sm" variant="outline" className="lg:hidden" aria-expanded={showSidebar} onClick={() => setShowSidebar((v) => !v)}>{showSidebar ? "Hide projects and notebooks" : "Projects and notebooks"}</Button>}
+        <aside className={`space-y-4 ${nb && !showSidebar ? "hidden lg:block" : ""}`}>
           {conn.state === "connected" && !user && (
             <Section title="Sign in">
               <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void (auth.step === "email" ? requestCode() : verifyCode()) }}>
@@ -437,7 +474,15 @@ export default function OsirisNotebook() {
           </div>}
           {nb && open && <>
             <div className="sticky top-[49px] z-10 flex flex-wrap items-center gap-2 rounded border border-border bg-background/95 p-2">
-              <span className="mr-2 truncate font-mono text-sm">{open.file.path}</span>
+              {renaming === null
+                ? <button className="mr-1 max-w-[60vw] truncate rounded px-1 text-left font-medium hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" title="Rename notebook" onClick={() => setRenaming(open.file.path.replace(/^notebooks\//, "").replace(/\.dnanb$/, ""))}>
+                    {nb.title} <span className="font-mono text-xs text-muted-foreground">{open.file.path}</span>
+                  </button>
+                : <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); void rename() }}>
+                    <Input autoFocus aria-label="New notebook name" value={renaming} onChange={(e) => setRenaming(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setRenaming(null) }} className="h-7 w-48" />
+                    <Button type="submit" size="sm" className="h-7">Rename</Button>
+                    <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => setRenaming(null)}>Cancel</Button>
+                  </form>}
               <Badge variant="outline" className={saveState.kind === "saved" && !dirty ? "border-secondary text-secondary" : saveState.kind === "conflict" || saveState.kind === "error" ? "border-destructive text-destructive" : "border-accent text-accent"}>
                 {dirty && saveState.kind === "saved" ? SAVE_TEXT.unsaved : SAVE_TEXT[saveState.kind]} · r{open.file.revision}
               </Badge>
@@ -463,6 +508,15 @@ export default function OsirisNotebook() {
               </div>
             </div>
 
+            {draftOffer && (
+              <div role="status" className="rounded border border-accent/50 bg-accent/10 p-3 text-sm">
+                This browser holds unsaved changes to this notebook (made on revision {draftOffer.baseRevision}{draftOffer.baseRevision !== open.file.revision ? `; the stored notebook is now revision ${open.file.revision}` : ""}). They are not in the store.
+                <div className="mt-2 flex gap-2">
+                  <Button size="sm" variant="outline" onClick={() => { const p = parseNotebook(draftOffer.text); if (p.ok) { change(() => p.notebook); log("client", "Restored unsaved changes from this browser. Not saved yet.") } setDraftOffer(null) }}>Restore them</Button>
+                  <Button size="sm" variant="ghost" onClick={() => { clearDraft(open.file.id); setDraftOffer(null) }}>Discard</Button>
+                </div>
+              </div>
+            )}
             {saveState.kind === "conflict" && (
               <div role="alert" className="rounded border border-destructive/50 bg-destructive/10 p-3 text-sm">
                 The stored notebook is at revision {saveState.currentRevision}: it was saved from somewhere else. Your changes are still on screen and were not saved.
@@ -488,8 +542,8 @@ export default function OsirisNotebook() {
               const isEditingText = editingText.has(cell.id)
               return (
                 <div key={cell.id}>
-                  <section aria-label={`Cell ${idx + 1}`} onClick={() => setSelected(cell.id)}
-                    className={`rounded border bg-card ${selected === cell.id ? "border-primary/60" : "border-border"} ${query && matches.has(cell.id) ? "ring-1 ring-accent" : ""}`}>
+                  <section aria-label={`Cell ${idx + 1}, ${cell.type === "dnalang" ? "DNA-Lang" : "text"}${selected === cell.id ? ", selected" : ""}`} onClick={() => setSelected(cell.id)} onFocusCapture={() => setSelected(cell.id)}
+                    className={`rounded border bg-card transition-colors ${selected === cell.id ? "border-primary shadow-[inset_3px_0_0_0_hsl(var(--primary))]" : "border-border"} ${query && matches.has(cell.id) ? "ring-1 ring-accent" : ""}`}>
                     <div className="flex flex-wrap items-center gap-1 border-b border-border px-2 py-1 text-xs">
                       <span className="font-mono text-muted-foreground">[{idx + 1}]</span>
                       <select aria-label="Cell type" value={cell.type} onChange={(e) => change((n) => setCellType(n, cell.id, e.target.value as Cell["type"]))} className="rounded border border-border bg-background px-1 py-0.5">
@@ -521,7 +575,9 @@ export default function OsirisNotebook() {
                         {live?.message && <p className={live.state === "SUCCEEDED" ? "" : "text-destructive"}>{live.message}</p>}
                         {runView?.stale && <p className="text-accent">The cell changed after this run. The result belongs to the source that was run.</p>}
                         {recovered && <p className="text-muted-foreground">Recovered from the receipt chain: run {lastReceipt.runId} at {lastReceipt.ts}, revision {lastReceipt.revision}{recoveredStale ? " — the cell text has changed since" : ""}.</p>}
-                        {counts && <CountsBars rows={counts.rows} total={counts.total} />}
+                        {(runView?.stale || recoveredStale) && <Badge variant="outline" className="mb-1 border-accent text-accent">Result from an older version of this cell</Badge>}
+                        {counts && <div className={runView?.stale || recoveredStale ? "opacity-60" : ""}><CountsBars rows={counts.rows} total={counts.total} /></div>}
+                        <Provenance live={live?.result ?? null} recovered={recovered ? lastReceipt : null} />
                         <div className="mt-1 flex flex-wrap gap-2">
                           {(["run", "receipt", "diagnostics", "history"] as const).map((t) => (
                             <button key={t} className={`underline-offset-2 hover:underline ${detail?.cellId === cell.id && detail.tab === t ? "font-semibold text-foreground" : "text-muted-foreground"}`} onClick={() => setDetail((d) => (d?.cellId === cell.id && d.tab === t ? null : { cellId: cell.id, tab: t }))}>
@@ -570,6 +626,7 @@ export default function OsirisNotebook() {
             })}
           </>}
 
+          <p aria-live="polite" className="sr-only">{logLines.at(-1)?.text ?? ""}</p>
           <details className="rounded border border-border p-2 text-xs">
             <summary className="cursor-pointer text-muted-foreground">Activity ({logLines.length})</summary>
             <ol className="mt-2 max-h-60 space-y-0.5 overflow-auto font-mono">
@@ -665,5 +722,36 @@ function RunHistory({ runs, picked, onPick, currentSha }: { runs: CellRun[]; pic
         </Section>
       )}
     </div>
+  )
+}
+
+// ── browser drafts of unsaved work (this browser only; never sent anywhere) ──
+const draftKey = (fileId: string) => `osiris-notebook-draft:${fileId}`
+function writeDraft(fileId: string, text: string, baseRevision: number) {
+  try { window.localStorage.setItem(draftKey(fileId), JSON.stringify({ text, baseRevision, at: new Date().toISOString() })) } catch { /* storage unavailable */ }
+}
+function clearDraft(fileId: string) { try { window.localStorage.removeItem(draftKey(fileId)) } catch { /* ignore */ } }
+function readDraft(fileId: string, stored: string): { text: string; baseRevision: number } | null {
+  try {
+    const d = JSON.parse(window.localStorage.getItem(draftKey(fileId)) ?? "null")
+    if (!d || typeof d.text !== "string" || typeof d.baseRevision !== "number" || d.text === stored) return null
+    return parseNotebook(d.text).ok ? { text: d.text, baseRevision: d.baseRevision } : null
+  } catch { return null }
+}
+
+/** What a result does and does not establish. Compilation, execution and scientific correctness are separate. */
+function Provenance({ live, recovered }: { live: unknown | null; recovered: CellRun | null }) {
+  const r = rec(live), sim = rec(r.simulation), b = rec(r.source_binding)
+  const compiled = live ? rec(r.compile).ok === true : recovered ? true : null
+  const executed = live ? r.status === "COMPLETED" : recovered ? true : null
+  const backend = typeof sim.backend === "string" ? sim.backend : recovered ? "OSIRIS simulator (from receipt)" : null
+  return (
+    <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px]">
+      <dt className="text-muted-foreground">Compiled</dt><dd>{compiled === null ? "—" : compiled ? "yes (dnalang accepted it)" : "no"}</dd>
+      <dt className="text-muted-foreground">Executed</dt><dd>{executed === null ? "—" : executed ? `yes, SIMULATED${backend ? ` on ${backend}` : ""}; no hardware` : "no"}</dd>
+      <dt className="text-muted-foreground">Correct?</dt><dd>Not assessed. Counts show what this circuit does, not whether it does what you intended.</dd>
+      <dt className="text-muted-foreground">Run</dt>
+      <dd className="font-mono">{live ? `${String(r.run_id)} · r${String(b.revision)} · ${String(sim.shots ?? rec(r.requested).shots)} shots · seed ${String(sim.seed ?? rec(r.requested).seed)}` : recovered ? `${recovered.runId} · r${recovered.revision} · ${recovered.shots ?? "?"} shots · seed ${recovered.seed ?? "?"} · ${recovered.ts}` : "—"}</dd>
+    </dl>
   )
 }
