@@ -20,10 +20,34 @@ export const NOTEBOOK_EXT = ".dnanb"
 export const MAX_CELLS = 200
 export const CELL_TYPES = ["dnalang", "markdown"] as const
 export type CellType = (typeof CELL_TYPES)[number]
+export type CellExecutionKind = "executable" | "template" | "markdown"
 const CELL_ID = /^[A-Za-z0-9_-]{1,40}$/
 
 export interface Cell { id: string; type: CellType; source: string }
 export interface Notebook { format: typeof NOTEBOOK_FORMAT; version: typeof NOTEBOOK_VERSION; title: string; cells: Cell[] }
+
+/** Only organism declarations are executable by the configured notebook adapter. */
+export function isRunnableDnaLang(source: string): boolean {
+  let rest = source.trimStart()
+  while (rest.startsWith("//") || rest.startsWith("/*")) {
+    if (rest.startsWith("//")) {
+      const newline = rest.indexOf("\n")
+      if (newline < 0) return false
+      rest = rest.slice(newline + 1).trimStart()
+    } else {
+      const close = rest.indexOf("*/", 2)
+      if (close < 0) return false
+      rest = rest.slice(close + 2).trimStart()
+    }
+  }
+  return /^organism\s+[A-Za-z_][A-Za-z0-9_]*\s*\{/.test(rest)
+}
+
+/** Classify whether a cell is an executable organism DSL cell, a non-executable code template, or Markdown text. */
+export function describeCellExecutionKind(cell: Cell): CellExecutionKind {
+  if (cell.type === "markdown") return "markdown"
+  return isRunnableDnaLang(cell.source) ? "executable" : "template"
+}
 
 export function newNotebook(title: string, firstCode: string, makeId: () => string = randomId): Notebook {
   return {
@@ -55,7 +79,7 @@ export function parseNotebook(text: string): ParseResult {
     if (!raw || typeof raw.id !== "string" || !CELL_ID.test(raw.id)) return { ok: false, error: "every cell needs an id of 1-40 letters, digits, '_' or '-'" }
     if (seen.has(raw.id)) return { ok: false, error: `duplicate cell id "${raw.id}"` }
     seen.add(raw.id)
-    if (!CELL_TYPES.includes(raw.type as CellType)) return { ok: false, error: `cell ${raw.id}: type must be dnalang or markdown` }
+    if (!CELL_TYPES.includes(raw.type as CellType)) return { ok: false, error: `cell ${raw.id}: unsupported cell type ${JSON.stringify(raw.type)} (must be dnalang or markdown)` }
     if (typeof raw.source !== "string") return { ok: false, error: `cell ${raw.id}: source must be text` }
     cells.push({ id: raw.id, type: raw.type as CellType, source: raw.source })
   }
@@ -86,6 +110,19 @@ export function insertCell(nb: Notebook, index: number, type: CellType, makeId: 
   cells.splice(Math.max(0, Math.min(index, cells.length)), 0, { id, type, source: "" })
   return { notebook: { ...nb, cells }, id }
 }
+
+export function duplicateCell(nb: Notebook, id: string, makeId: () => string = randomId): { notebook: Notebook; id: string } {
+  if (nb.cells.length >= MAX_CELLS) return { notebook: nb, id: "" }
+  const idx = nb.cells.findIndex((c) => c.id === id)
+  if (idx < 0) return { notebook: nb, id: "" }
+  let copyId = makeId()
+  while (nb.cells.some((c) => c.id === copyId)) copyId = makeId()
+  const srcCell = nb.cells[idx]
+  const cells = [...nb.cells]
+  cells.splice(idx + 1, 0, { id: copyId, type: srcCell.type, source: srcCell.source })
+  return { notebook: { ...nb, cells }, id: copyId }
+}
+
 export const deleteCell = (nb: Notebook, id: string): Notebook => ({ ...nb, cells: nb.cells.filter((c) => c.id !== id) })
 export const editCell = (nb: Notebook, id: string, source: string): Notebook => ({ ...nb, cells: nb.cells.map((c) => (c.id === id ? { ...c, source } : c)) })
 export const setCellType = (nb: Notebook, id: string, type: CellType): Notebook => ({ ...nb, cells: nb.cells.map((c) => (c.id === id ? { ...c, type } : c)) })
@@ -150,4 +187,89 @@ export function compareCounts(a: Record<string, number>, b: Record<string, numbe
 export function searchCells(nb: Notebook, query: string): string[] {
   const q = query.trim().toLowerCase()
   return q ? nb.cells.filter((c) => c.source.toLowerCase().includes(q)).map((c) => c.id) : []
+}
+
+// ── notebook-aware assistant context ──
+export interface AssistContextOptions {
+  selectedCellIds?: string[]
+  highlightedText?: string
+  instruction?: string
+  lastOutcomeSummary?: string
+  includeNotebookContext?: boolean
+  maxChars?: number
+}
+
+/** Build bounded notebook + selected-cell context for OSIRIS AURA without exceeding the 2,000-char API limit. */
+export function buildNotebookAssistContext(
+  nb: Notebook,
+  targetCellId: string,
+  opts: AssistContextOptions = {},
+): { contextSummary: string; effectiveSelection: string; composedInstruction: string; compositeSource: string } {
+  const idx = nb.cells.findIndex((c) => c.id === targetCellId)
+  const target = idx >= 0 ? nb.cells[idx] : null
+  const pickedSet = new Set(opts.selectedCellIds ?? [])
+  const rawHighlight = (opts.highlightedText ?? "").trim()
+  const effectiveSelection = (rawHighlight || target?.source || "").slice(0, 1800)
+
+  if (opts.includeNotebookContext === false || !target) {
+    const plainInst = (opts.instruction ?? "").trim().slice(0, 1900)
+    return {
+      contextSummary: "",
+      effectiveSelection,
+      composedInstruction: plainInst,
+      compositeSource: target?.source ?? "",
+    }
+  }
+
+  const maxChars = Math.min(opts.maxChars ?? 900, 1200)
+  const header = `Notebook "${nb.title}" · target cell [${idx + 1}/${nb.cells.length}] (${target.id}, ${describeCellExecutionKind(target)})`
+  const outline = nb.cells.map((c, i) => {
+    const role = c.id === targetCellId ? "TARGET" : pickedSet.has(c.id) ? "SELECTED" : "CELL"
+    const firstLine = c.source.split("\n").map((l) => l.trim()).find(Boolean) ?? "(empty)"
+    return `[${i + 1} ${role} ${c.type}] ${firstLine.slice(0, 80)}`
+  }).join("\n")
+
+  const selectedBodies = nb.cells
+    .filter((c) => c.id !== targetCellId && pickedSet.has(c.id))
+    .map((c) => `// Context from cell ${c.id} (${c.type}):\n${c.source.trim().slice(0, 400)}`)
+    .join("\n\n")
+
+  const extra = opts.lastOutcomeSummary ? `\nLatest cell outcome: ${opts.lastOutcomeSummary.slice(0, 180)}` : ""
+  const selNote = rawHighlight ? `\nHighlighted snippet (${rawHighlight.length} chars): ${rawHighlight.slice(0, 160)}` : ""
+  const contextSummary = `${header}\n${outline}${selectedBodies ? "\n" + selectedBodies : ""}${extra}${selNote}`.slice(0, maxChars)
+
+  const userInst = (opts.instruction ?? "").trim()
+  const composedInstruction = userInst
+    ? `${userInst}\n\n[Notebook context]\n${contextSummary}`.slice(0, 1950)
+    : `[Notebook context]\n${contextSummary}`.slice(0, 1950)
+
+  // For explain_selection, prepend concise surrounding cell comments so `source` carries notebook context too
+  const contextComments = nb.cells
+    .filter((c) => c.id !== targetCellId && (pickedSet.has(c.id) || c.type === "markdown"))
+    .slice(0, 4)
+    .map((c) => `/* Notebook context (${c.id}, ${c.type}): ${c.source.replace(/\*\//g, "* /").trim().slice(0, 240)} */`)
+    .join("\n")
+  const compositeSource = (contextComments ? `${contextComments}\n${target.source}` : target.source).slice(0, 15_500)
+
+  return { contextSummary, effectiveSelection, composedInstruction, compositeSource }
+}
+
+// ── highlighting ──
+const ENTITY: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" }
+const unescapeHtml = (t: string) => t.replace(/&(?:amp|lt|gt|quot|#39);/g, (m) => ENTITY[m])
+
+/** Turn the shared highlighter's output (escaped text and `<span class="...">escaped text</span>`, nothing
+ * else) into plain tokens, so the page renders them as React elements and never injects HTML. Joining the
+ * token texts gives back exactly the source that was highlighted. */
+export function spanTokens(html: string): { text: string; className?: string }[] {
+  const out: { text: string; className?: string }[] = []
+  let last = 0
+  for (const m of html.matchAll(/<span class="([^"<>]*)">([^<]*)<\/span>/g)) {
+    const at = m.index ?? 0
+    if (at > last) out.push({ text: unescapeHtml(html.slice(last, at)) })
+    out.push({ text: unescapeHtml(m[2]), className: unescapeHtml(m[1]) })
+    last = at + m[0].length
+  }
+  if (last < html.length) out.push({ text: unescapeHtml(html.slice(last)) })
+  return out
 }
