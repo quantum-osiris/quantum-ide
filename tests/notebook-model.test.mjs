@@ -171,3 +171,10 @@ test("the notebook's sticky bars are offset by the site header's measured height
   assert.match(page, /header\[role="banner"\]/)
   assert.doesNotMatch(page, /sticky top-0 z-20|sticky top-\[49px\]/)
 })
+
+test("saves are queued, and a run that cannot save says so on the cell", () => {
+  const page = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  assert.match(page, /saveChain\.current\.then\(\(\) => saveNow\(/)
+  assert.match(page, /openRef\.current = \{ file, storedText: sent \}/)
+  assert.match(page, /Nothing ran: the notebook could not be saved first \(see the save state at the top\)/)
+})

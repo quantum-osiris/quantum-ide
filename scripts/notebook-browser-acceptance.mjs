@@ -89,7 +89,12 @@ async function newPage(browserContextId) {
     // same-origin call to the page's own server route, with the page's cookies (used to read back the store)
     api(action, payload = {}) { return page.eval(`fetch("/api/osiris/editor", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(${JSON.stringify({ action, ...payload })}) }).then((r) => r.json())`) },
   }
-  listeners.push((m) => { if (m.sessionId === sessionId && m.method === "Page.javascriptDialogOpening") page.dialogs.push(m.params.message) })
+  // every dialog (confirm, beforeunload) is recorded and accepted, so a navigation never hangs on one
+  listeners.push((m) => {
+    if (m.sessionId !== sessionId || m.method !== "Page.javascriptDialogOpening") return
+    page.dialogs.push({ type: m.params.type, message: m.params.message })
+    s("Page.handleJavaScriptDialog", { accept: true }).catch(() => null)
+  })
   return page
 }
 
@@ -254,13 +259,23 @@ try {
     if (h !== "2") throw new Error(`history after rename: ${h}`)
     return `path now notebooks/bell-renamed.dnanb; history (2) kept; rename field is labelled "${label}"`
   })
-  await step("B12", "reload: session kept, results recovered from the receipt chain", async () => {
+  await step("B12", "reload with unsaved work: warned, then offered back; session kept; results recovered from receipts", async () => {
+    const ti = await A.eval(`${cells}.findIndex((c) => c.getAttribute("aria-label").includes("text"))`)
+    await editText(A, ti, "typed just before reload")
+    await A.waitFor(`/Unsaved/.test(${saveBadge})`, 3000, "unsaved")
+    await sleep(700)                                        // the browser-side draft is written 0.5 s after the edit
+    const d0 = A.dialogs.length
     await A.s("Page.reload"); await A.waitFor(`${bodyText}.includes(${JSON.stringify(emailA)})`, 30000, "still signed in")
-    await A.waitFor(`${fileRows}.length > 0`, 15000, "file list")
+    const prompt = A.dialogs.slice(d0).find((d) => d.type === "beforeunload")
     await openNb(A, "bell-renamed")
+    await A.waitFor(`!!${byText("Restore them")}`, 10000, "draft offer")
+    await A.click(byText("Restore them"))
+    await A.waitFor(`${cells}.some((c) => (c.querySelector("textarea")?.value ?? c.innerText).includes("typed just before reload"))`, 5000, "restored text")
+    await A.click(byTitle("Save (Ctrl+S)")); await A.waitFor(`/^Saved · r/.test(${saveBadge})`, 10000, "saved")
     await A.waitFor(`/Recovered from the receipt chain/.test(${bodyText})`, 20000, "recovered line")
     const line = (await A.eval(bodyText)).split("\n").find((l) => l.includes("Recovered from the receipt chain"))
-    return line.replace(/run \S+/, "run <id>")
+    if (!prompt) throw new Error("no beforeunload warning")
+    return `beforeunload warning shown; after reload the draft was offered and restored, then saved; ${line.replace(/run \S+/, "run <id>").replace(/ at \S+/, "")}`
   })
   await step("B13", "export downloads the stored notebook", async () => {
     if (!(await A.eval(`!!${byTitle("Export")}`))) await openNb(A, "bell-renamed")
@@ -496,14 +511,13 @@ try {
   await step("B28", "delete asks for confirmation and removes the notebook", async () => {
     await openNb(A, "-copy-")
     const before = (await listNow()).length
-    const handler = async (m) => { if (m.sessionId === A.sessionId && m.method === "Page.javascriptDialogOpening") await A.s("Page.handleJavaScriptDialog", { accept: true }) }
-    listeners.push(handler)
+    const d0 = A.dialogs.length
     await A.click(byTitle("Delete notebook"))
     await A.waitFor(`${bodyText}.includes("Create or open a notebook")`, 10000, "closed after delete")
-    listeners.splice(listeners.indexOf(handler), 1)
     const after = (await listNow()).length
-    if (after !== before - 1 || !A.dialogs.length) throw new Error(`files ${before}→${after}, dialogs ${A.dialogs.length}`)
-    return `confirm dialog: "${A.dialogs.at(-1).slice(0, 70)}…"; files ${before}→${after}`
+    const confirm = A.dialogs.slice(d0).find((d) => d.type === "confirm")
+    if (after !== before - 1 || !confirm) throw new Error(`files ${before}→${after}, dialogs ${JSON.stringify(A.dialogs.slice(d0))}`)
+    return `confirm dialog: "${confirm.message.slice(0, 70)}…"; files ${before}→${after}`
   })
   await step("B29", "sign out", async () => {
     await A.click(byText("Sign out"))

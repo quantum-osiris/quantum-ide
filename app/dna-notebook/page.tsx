@@ -246,7 +246,7 @@ export default function OsirisNotebook() {
   }
 
   // ── saving (the store decides revisions and conflicts) ──
-  const save = useCallback(async (overwriteRevision?: number): Promise<StoredFile | null> => {
+  const saveNow = useCallback(async (overwriteRevision?: number): Promise<StoredFile | null> => {
     const o = openRef.current, h = histRef.current
     if (!o || !h) return null
     const sent = serialize(h.present)
@@ -261,12 +261,21 @@ export default function OsirisNotebook() {
     }
     if (res.status !== "SAVED") { setSaveState({ kind: "error", message: "OSIRIS did not confirm the save." }); return null }
     const file = storedFile(rec(res.file))
+    openRef.current = { file, storedText: sent }          // the next queued save must see this revision now, not after a render
     setOpen({ file, storedText: sent })
     clearDraft(file.id)
     setSaveState(serialize(histRef.current!.present) === sent ? { kind: "saved" } : { kind: "unsaved" })
     log("osiris", `Saved revision ${file.revision} (SHA-256 ${file.contentSha256.slice(0, 12)}…).`)
     return file
   }, [log])
+  // Saves run one at a time. An autosave and the save a Run starts with used to race on the same base
+  // revision; the loser was refused as a conflict with the user's own save, and the run did not start.
+  const saveChain = useRef<Promise<unknown>>(Promise.resolve())
+  const save = useCallback((overwriteRevision?: number): Promise<StoredFile | null> => {
+    const next = saveChain.current.then(() => saveNow(overwriteRevision))
+    saveChain.current = next.catch(() => null)
+    return next
+  }, [saveNow])
 
   // autosave three seconds after the last edit
   useEffect(() => {
@@ -326,7 +335,12 @@ export default function OsirisNotebook() {
   const runCells = async (ids: string[]) => {
     if (!ids.length) { log("client", "No DNA-Lang cells to run there."); return }
     const file = await save()                         // a run reads the stored revision, so save first
-    if (!file) { log("client", "Nothing was run: the notebook could not be saved first.", "error"); return }
+    if (!file) {
+      log("client", "Nothing was run: the notebook could not be saved first.", "error")
+      const cur = histRef.current?.present
+      setCellRuns((p) => { const n = { ...p }; for (const id of ids) { const c = cur?.cells.find((x) => x.id === id); if (c) n[id] = { state: "REJECTED", result: null, message: "Nothing ran: the notebook could not be saved first (see the save state at the top).", source: c.source } } return n })
+      return
+    }
     const h = histRef.current!
     setBusy("run")
     for (const id of ids) {
