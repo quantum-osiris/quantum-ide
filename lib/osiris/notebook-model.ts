@@ -151,3 +151,23 @@ export function searchCells(nb: Notebook, query: string): string[] {
   const q = query.trim().toLowerCase()
   return q ? nb.cells.filter((c) => c.source.toLowerCase().includes(q)).map((c) => c.id) : []
 }
+
+// ── highlighting ──
+const ENTITY: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" }
+const unescapeHtml = (t: string) => t.replace(/&(?:amp|lt|gt|quot|#39);/g, (m) => ENTITY[m])
+
+/** Turn the shared highlighter's output (escaped text and `<span class="...">escaped text</span>`, nothing
+ * else) into plain tokens, so the page renders them as React elements and never injects HTML. Joining the
+ * token texts gives back exactly the source that was highlighted. */
+export function spanTokens(html: string): { text: string; className?: string }[] {
+  const out: { text: string; className?: string }[] = []
+  let last = 0
+  for (const m of html.matchAll(/<span class="([^"<>]*)">([^<]*)<\/span>/g)) {
+    const at = m.index ?? 0
+    if (at > last) out.push({ text: unescapeHtml(html.slice(last, at)) })
+    out.push({ text: unescapeHtml(m[2]), className: unescapeHtml(m[1]) })
+    last = at + m[0].length
+  }
+  if (last < html.length) out.push({ text: unescapeHtml(html.slice(last)) })
+  return out
+}

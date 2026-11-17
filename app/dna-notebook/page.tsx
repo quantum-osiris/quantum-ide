@@ -18,7 +18,7 @@ import { highlightDnaLang } from "@/lib/osiris/highlight"
 import { BELL_TEMPLATE, MAX_FILE_BYTES, acceptProposal, countsView, diagnosticsOf, utf8Bytes, type Proposal, type RunState, type StoredFile } from "@/lib/osiris/editor-model"
 import {
   NOTEBOOK_EXT, commit, compareCounts, deleteCell, editCell, history, insertCell, isNotebookPath, moveCell, newNotebook,
-  notebookPath, parseNotebook, redo, runPlan, runsByCell, searchCells, serialize, setCellType, undo,
+  notebookPath, parseNotebook, redo, runPlan, runsByCell, searchCells, serialize, setCellType, spanTokens, undo,
   type Cell, type CellRun, type History,
 } from "@/lib/osiris/notebook-model"
 import { DiagnosticsPanel, ModelLine, ProposalDiff, ReceiptPanel, RunPanel, Section, runBadgeClass, runStateText, type RunView } from "../ide-platform/editor/panels"
@@ -118,6 +118,13 @@ export default function OsirisNotebook() {
   const [logLines, setLog] = useState<LogLine[]>([])
   const importRef = useRef<HTMLInputElement>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
+  const [shellH, setShellH] = useState(0)
+  useEffect(() => {
+    const el = document.querySelector<HTMLElement>('header[role="banner"]')
+    if (!el) return
+    const measure = () => setShellH(getComputedStyle(el).position === "sticky" || getComputedStyle(el).position === "fixed" ? el.offsetHeight : 0)
+    measure(); const ro = new ResizeObserver(measure); ro.observe(el); return () => ro.disconnect()
+  }, [])
   const [draftOffer, setDraftOffer] = useState<{ text: string; baseRevision: number } | null>(null)
   const [showSidebar, setShowSidebar] = useState(false)
   const openRef = useRef<Open | null>(null); openRef.current = open
@@ -385,7 +392,7 @@ export default function OsirisNotebook() {
   // ── rendering ──
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur">
+      <header style={{ top: shellH }} className="sticky z-20 border-b border-border bg-background/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-2">
           <Link href="/" className="flex items-center gap-2 font-semibold"><BookOpen className="h-5 w-5 text-primary" /> OSIRIS Notebook</Link>
           <nav className="flex gap-3 text-sm text-muted-foreground">
@@ -473,13 +480,13 @@ export default function OsirisNotebook() {
             {conn.state !== "connected" ? "Waiting for the OSIRIS service." : !user ? "Sign in to create and open notebooks." : "Create or open a notebook from the sidebar."}
           </div>}
           {nb && open && <>
-            <div className="sticky top-[49px] z-10 flex flex-wrap items-center gap-2 rounded border border-border bg-background/95 p-2">
+            <div style={{ top: shellH + 49 }} className="sticky z-10 flex flex-wrap items-center gap-2 rounded border border-border bg-background/95 p-2">
               {renaming === null
                 ? <button className="mr-1 max-w-[60vw] truncate rounded px-1 text-left font-medium hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" title="Rename notebook" onClick={() => setRenaming(open.file.path.replace(/^notebooks\//, "").replace(/\.dnanb$/, ""))}>
                     {nb.title} <span className="font-mono text-xs text-muted-foreground">{open.file.path}</span>
                   </button>
                 : <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); void rename() }}>
-                    <Input autoFocus aria-label="New notebook name" value={renaming} onChange={(e) => setRenaming(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setRenaming(null) }} className="h-7 w-48" />
+                    <Input autoFocus aria-label="Rename notebook to" value={renaming} onChange={(e) => setRenaming(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setRenaming(null) }} className="h-7 w-48" />
                     <Button type="submit" size="sm" className="h-7">Rename</Button>
                     <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => setRenaming(null)}>Cancel</Button>
                   </form>}
@@ -653,7 +660,7 @@ function CodeArea({ value, code, onChange }: { value: string; code: boolean; onC
   if (!code) return <textarea aria-label="Text cell source" value={value} onChange={(e) => onChange(e.target.value)} rows={rows} className="block w-full resize-y bg-transparent px-3 py-2 font-mono text-sm outline-none" spellCheck />
   return (
     <div className="relative font-mono text-sm">
-      <pre aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words px-3 py-2">{paint(value)}{"\n"}</pre>
+      <pre aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words px-3 py-2">{spanTokens(paint(value)).map((t, i) => (t.className ? <span key={i} className={t.className}>{t.text}</span> : t.text))}{"\n"}</pre>
       <textarea aria-label="DNA-Lang cell source" value={value} onChange={(e) => onChange(e.target.value)} rows={rows} spellCheck={false}
         className="relative block w-full resize-y whitespace-pre-wrap break-words bg-transparent px-3 py-2 text-transparent caret-foreground outline-none selection:bg-primary/30" />
     </div>

@@ -143,3 +143,31 @@ test("duplicate and import create a new file and never write to the original", (
   }
   assert.match(body("importNotebook"), /if \(!parsed\.ok\)[^\n]*return/)
 })
+
+test("code cells show the source text, coloured, never the highlighter's markup", async () => {
+  const { highlightDnaLang } = await import("../lib/osiris/highlight.ts")
+  const { spanTokens } = await import("../lib/osiris/notebook-model.ts")
+  const palette = { word: (w) => (w === "organism" || w === "gene" ? "text-primary font-medium" : undefined), string: "text-chart-5", comment: "text-muted-foreground italic", number: "text-chart-4" }
+  for (const src of [BELL_TEMPLATE, 'organism X { meta { a: "<b>&\'x\'</b>" } } // <span class="evil">', "a < b && c > d \"q\" 1e3 /* x"]) {
+    const toks = spanTokens(highlightDnaLang(src, palette))
+    assert.equal(toks.map((t) => t.text).join(""), src)
+    assert.ok(toks.some((t) => t.className), "something is coloured")
+    assert.ok(toks.every((t) => !/<span|class=/.test(t.className ?? "")))
+  }
+  const page = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  assert.doesNotMatch(page, /\{paint\(value\)\}/, "the overlay must not render the HTML string as text")
+  assert.match(page, /spanTokens\(paint\(value\)\)/)
+})
+
+test("each form control in the notebook toolbar and sidebar has its own accessible name", () => {
+  const page = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  const labels = [...page.matchAll(/aria-label="([^"{}]+)"/g)].map((m) => m[1])
+  const dupes = labels.filter((l, i) => labels.indexOf(l) !== i)
+  assert.deepEqual([...new Set(dupes)], [])
+})
+
+test("the notebook's sticky bars are offset by the site header's measured height", () => {
+  const page = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  assert.match(page, /header\[role="banner"\]/)
+  assert.doesNotMatch(page, /sticky top-0 z-20|sticky top-\[49px\]/)
+})
