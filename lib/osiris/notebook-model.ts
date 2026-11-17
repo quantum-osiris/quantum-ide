@@ -222,36 +222,265 @@ export function buildNotebookAssistContext(
   }
 
   const maxChars = Math.min(opts.maxChars ?? 900, 1200)
+  // Strip Markdown `#` heading markers in notebook context so local models do not echo `#` comments into DNA-Lang code blocks,
+  // and do not echo the target cell's own unchanged first line inside `Requested change:` (which caused gemma3:4b to return unchanged code).
+  const stripMdHeadings = (s: string) => s.replace(/^\s*#+\s*/gm, "")
   const header = `Notebook "${nb.title}" · target cell [${idx + 1}/${nb.cells.length}] (${target.id}, ${describeCellExecutionKind(target)})`
   const outline = nb.cells.map((c, i) => {
-    const role = c.id === targetCellId ? "TARGET" : pickedSet.has(c.id) ? "SELECTED" : "CELL"
-    const firstLine = c.source.split("\n").map((l) => l.trim()).find(Boolean) ?? "(empty)"
+    if (c.id === targetCellId) return `[${i + 1} TARGET ${c.type}] (active target cell — full source in Program above)`
+    const role = pickedSet.has(c.id) ? "SELECTED" : "CELL"
+    const cleanSource = c.type === "markdown" ? stripMdHeadings(c.source) : c.source
+    const firstLine = cleanSource.split("\n").map((l) => l.trim()).find(Boolean) ?? "(empty)"
     return `[${i + 1} ${role} ${c.type}] ${firstLine.slice(0, 80)}`
   }).join("\n")
 
   const selectedBodies = nb.cells
     .filter((c) => c.id !== targetCellId && pickedSet.has(c.id))
-    .map((c) => `// Context from cell ${c.id} (${c.type}):\n${c.source.trim().slice(0, 400)}`)
+    .map((c) => {
+      const body = (c.type === "markdown" ? stripMdHeadings(c.source) : c.source).trim().slice(0, 400)
+      return `// Context from cell ${c.id} (${c.type}):\n${body}`
+    })
     .join("\n\n")
 
   const extra = opts.lastOutcomeSummary ? `\nLatest cell outcome: ${opts.lastOutcomeSummary.slice(0, 180)}` : ""
   const selNote = rawHighlight ? `\nHighlighted snippet (${rawHighlight.length} chars): ${rawHighlight.slice(0, 160)}` : ""
   const contextSummary = `${header}\n${outline}${selectedBodies ? "\n" + selectedBodies : ""}${extra}${selNote}`.slice(0, maxChars)
 
+  const ctxLabel = "[Notebook context — surrounding read-only reference; DNA-Lang comments use //, never #]"
   const userInst = (opts.instruction ?? "").trim()
   const composedInstruction = userInst
-    ? `${userInst}\n\n[Notebook context]\n${contextSummary}`.slice(0, 1950)
-    : `[Notebook context]\n${contextSummary}`.slice(0, 1950)
+    ? `${ctxLabel}\n${contextSummary}\n\nRequested edit to the Program above: ${userInst}`.slice(0, 1950)
+    : `${ctxLabel}\n${contextSummary}`.slice(0, 1950)
 
   // For explain_selection, prepend concise surrounding cell comments so `source` carries notebook context too
   const contextComments = nb.cells
     .filter((c) => c.id !== targetCellId && (pickedSet.has(c.id) || c.type === "markdown"))
     .slice(0, 4)
-    .map((c) => `/* Notebook context (${c.id}, ${c.type}): ${c.source.replace(/\*\//g, "* /").trim().slice(0, 240)} */`)
+    .map((c) => `/* Notebook context (${c.id}, ${c.type}): ${stripMdHeadings(c.source).replace(/\*\//g, "* /").trim().slice(0, 240)} */`)
     .join("\n")
   const compositeSource = (contextComments ? `${contextComments}\n${target.source}` : target.source).slice(0, 15_500)
 
   return { contextSummary, effectiveSelection, composedInstruction, compositeSource }
+}
+
+// ── structured validation of AURA responses (never fabricate a proposal from plain text) ──
+export interface NotebookProposalDiagnostic {
+  stage: string
+  severity: "error" | "warning" | "note"
+  message: string
+  line: number | null
+  column: number | null
+}
+
+export interface ValidatedNotebookProposal {
+  targetCellId: string
+  intendedChange: string
+  baseText: string
+  proposedText: string
+  compiles: boolean
+  diagnostics: NotebookProposalDiagnostic[]
+  model: string | null
+  leftDevice: boolean | null
+}
+
+export type NotebookProposalFailureKind =
+  | "no_model"
+  | "timeout"
+  | "network"
+  | "request_error"
+  | "empty_response"
+  | "plain_text_only"
+  | "malformed_proposal"
+  | "unchanged_source"
+
+export interface NotebookProposalFailure {
+  kind: NotebookProposalFailureKind
+  message: string
+  canRetryCellOnly: boolean
+}
+
+export interface ParsedNotebookAssist {
+  status: string | null
+  text: string | null
+  route: unknown
+  proposal: ValidatedNotebookProposal | null
+  failure: NotebookProposalFailure | null
+}
+
+function parseProposalDiagnostics(raw: unknown): NotebookProposalDiagnostic[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return []
+    const d = item as Record<string, unknown>
+    const message = typeof d.message === "string" ? d.message.trim() : ""
+    if (!message) return []
+    const sev = d.severity === "warning" || d.severity === "note" ? d.severity : "error"
+    return [{
+      stage: typeof d.stage === "string" ? d.stage : "compile",
+      severity: sev,
+      message,
+      line: typeof d.line === "number" && Number.isInteger(d.line) ? d.line : null,
+      column: typeof d.column === "number" && Number.isInteger(d.column) ? d.column : null,
+    }]
+  })
+}
+
+function summarizeIntendedChange(rawText: string, fallbackInstruction: string): string {
+  const withoutCode = rawText.replace(/```[\s\S]*?```/g, "").trim()
+  const firstSentence = withoutCode.split("\n").map((l) => l.trim()).find(Boolean) ?? ""
+  if (firstSentence) return firstSentence.slice(0, 240)
+  const fallback = fallbackInstruction.trim()
+  return fallback ? `Requested change: ${fallback.slice(0, 200)}` : "Proposed organism update"
+}
+
+/** Validate an AURA API outcome without ever fabricating a code proposal from conversational text. */
+export function parseNotebookAssistResponse(params: {
+  action: string
+  targetCellId: string
+  baseText: string
+  instruction?: string
+  usedNotebookContext?: boolean
+  apiResult:
+    | { ok: true; [k: string]: unknown }
+    | { ok: false; status: number; kind: string; error: string }
+}): ParsedNotebookAssist {
+  const { action, targetCellId, baseText, instruction = "", usedNotebookContext = false, apiResult } = params
+  const expectsProposal = !action.startsWith("explain")
+
+  if (!apiResult.ok) {
+    if (apiResult.kind === "TIMEOUT") {
+      return {
+        status: apiResult.error,
+        text: null,
+        route: null,
+        proposal: null,
+        failure: {
+          kind: "timeout",
+          message: `${apiResult.error} No proposal was applied; retry on this cell only or shorten the instruction.`,
+          canRetryCellOnly: expectsProposal && usedNotebookContext,
+        },
+      }
+    }
+    const kind: NotebookProposalFailureKind = apiResult.kind === "NETWORK" ? "network" : "request_error"
+    return {
+      status: apiResult.error,
+      text: null,
+      route: null,
+      proposal: null,
+      failure: expectsProposal ? { kind, message: apiResult.error, canRetryCellOnly: false } : null,
+    }
+  }
+
+  const rawResult = apiResult.result
+  const r = rawResult && typeof rawResult === "object" && !Array.isArray(rawResult) ? (rawResult as Record<string, unknown>) : {}
+  const routeObj = r.route && typeof r.route === "object" && !Array.isArray(r.route) ? (r.route as Record<string, unknown>) : {}
+
+  if (r.status !== "ANSWERED") {
+    const noModelMsg = "No model is available. The notebook works without it."
+    return {
+      status: noModelMsg,
+      text: null,
+      route: r.route ?? null,
+      proposal: null,
+      failure: expectsProposal
+        ? { kind: "no_model", message: "No model is available to generate a code proposal. The notebook works without it.", canRetryCellOnly: false }
+        : null,
+    }
+  }
+
+  const rawText = typeof r.text === "string" ? r.text : ""
+  const cleanText = rawText.trim() ? rawText : null
+
+  if (!expectsProposal) {
+    if (!cleanText) {
+      return {
+        status: "AURA returned an empty explanation.",
+        text: null,
+        route: r.route ?? null,
+        proposal: null,
+        failure: { kind: "empty_response", message: "AURA returned an empty explanation.", canRetryCellOnly: usedNotebookContext },
+      }
+    }
+    return { status: null, text: cleanText, route: r.route ?? null, proposal: null, failure: null }
+  }
+
+  const rawProposed = typeof r.proposed_source === "string" ? r.proposed_source : null
+  if (!cleanText && (rawProposed === null || !rawProposed.trim())) {
+    return {
+      status: null,
+      text: null,
+      route: r.route ?? null,
+      proposal: null,
+      failure: {
+        kind: "empty_response",
+        message: "AURA returned an empty response with no code proposal. The cell was not changed.",
+        canRetryCellOnly: usedNotebookContext,
+      },
+    }
+  }
+
+  if (rawProposed === null) {
+    // Plain-text conversational answer: NEVER fabricate a code proposal from `rawText`.
+    return {
+      status: null,
+      text: cleanText,
+      route: r.route ?? null,
+      proposal: null,
+      failure: {
+        kind: "plain_text_only",
+        message: "AURA answered in plain text without a valid organism code proposal. The cell was not changed.",
+        canRetryCellOnly: usedNotebookContext,
+      },
+    }
+  }
+
+  if (!CELL_ID.test(targetCellId) || !isRunnableDnaLang(rawProposed) || typeof r.proposal_compiles !== "boolean") {
+    return {
+      status: null,
+      text: cleanText,
+      route: r.route ?? null,
+      proposal: null,
+      failure: {
+        kind: "malformed_proposal",
+        message: "AURA returned a malformed proposal (missing a valid organism declaration, target cell binding, or compiler check). The cell was not changed.",
+        canRetryCellOnly: usedNotebookContext,
+      },
+    }
+  }
+
+  if (action === "propose_change" && rawProposed.trim() === baseText.trim()) {
+    return {
+      status: null,
+      text: cleanText,
+      route: r.route ?? null,
+      proposal: null,
+      failure: {
+        kind: "unchanged_source",
+        message: "AURA returned the existing cell source without any modification. Refine the instruction and retry.",
+        canRetryCellOnly: usedNotebookContext,
+      },
+    }
+  }
+
+  const diagnostics = parseProposalDiagnostics(r.proposal_diagnostics)
+  const intendedChange = summarizeIntendedChange(rawText, instruction)
+
+  return {
+    status: null,
+    text: cleanText,
+    route: r.route ?? null,
+    proposal: {
+      targetCellId,
+      intendedChange,
+      baseText,
+      proposedText: rawProposed,
+      compiles: r.proposal_compiles,
+      diagnostics,
+      model: typeof routeObj.resolved_model === "string" ? routeObj.resolved_model : null,
+      leftDevice: typeof routeObj.left_device === "boolean" ? routeObj.left_device : null,
+    },
+    failure: null,
+  }
 }
 
 // ── highlighting ──

@@ -15,12 +15,12 @@ import {
   Save, Search, Sparkles, Trash2, Type, Undo2, Upload,
 } from "lucide-react"
 import { highlightDnaLang } from "@/lib/osiris/highlight"
-import { BELL_TEMPLATE, MAX_FILE_BYTES, acceptProposal, countsView, diagnosticsOf, utf8Bytes, type Proposal, type RunState, type StoredFile } from "@/lib/osiris/editor-model"
+import { BELL_TEMPLATE, MAX_FILE_BYTES, acceptProposal, countsView, diagnosticsOf, utf8Bytes, type RunState, type StoredFile } from "@/lib/osiris/editor-model"
 import {
   NOTEBOOK_EXT, buildNotebookAssistContext, commit, compareCounts, deleteCell, describeCellExecutionKind, duplicateCell, editCell, history,
-  insertCell, isNotebookPath, isRunnableDnaLang, moveCell, newNotebook, notebookPath, parseNotebook, redo, runPlan, runsByCell,
+  insertCell, isNotebookPath, isRunnableDnaLang, moveCell, newNotebook, notebookPath, parseNotebook, parseNotebookAssistResponse, redo, runPlan, runsByCell,
   searchCells, serialize, setCellType, spanTokens, undo,
-  type Cell, type CellRun, type History,
+  type Cell, type CellRun, type History, type NotebookProposalFailure, type ValidatedNotebookProposal,
 } from "@/lib/osiris/notebook-model"
 import { DiagnosticsPanel, ModelLine, ProposalDiff, ReceiptPanel, RunPanel, Section, runBadgeClass, runStateText, type RunView } from "../ide-platform/editor/panels"
 
@@ -59,6 +59,7 @@ function trace(ev: string, data: TraceEvent = {}) {
 let actSeq = 0
 const SAVE_TIMEOUT_MS = 30_000
 const RUN_TIMEOUT_MS = 150_000   // the web server gives OSIRIS 120 s
+const ASSIST_TIMEOUT_MS = 120_000
 
 async function sha256Hex(text: string): Promise<string | null> {
   try {
@@ -142,8 +143,8 @@ export default function OsirisNotebook() {
   const [busy, setBusy] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [newName, setNewName] = useState({ project: "", notebook: "" })
-  const [assist, setAssist] = useState<{ cellId: string | null; action: string; instruction: string; allowCloud: boolean; includeNotebookContext: boolean; pending: boolean; text: string | null; route: unknown; status: string | null; proposal: Proposal | null }>(
-    { cellId: null, action: "propose_change", instruction: "", allowCloud: false, includeNotebookContext: true, pending: false, text: null, route: null, status: null, proposal: null })
+  const [assist, setAssist] = useState<{ cellId: string | null; action: string; instruction: string; allowCloud: boolean; includeNotebookContext: boolean; pending: boolean; text: string | null; route: unknown; status: string | null; proposal: ValidatedNotebookProposal | null; failure: NotebookProposalFailure | null }>(
+    { cellId: null, action: "propose_change", instruction: "", allowCloud: false, includeNotebookContext: true, pending: false, text: null, route: null, status: null, proposal: null, failure: null })
   const [logLines, setLog] = useState<LogLine[]>([])
   const importRef = useRef<HTMLInputElement>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -470,7 +471,8 @@ export default function OsirisNotebook() {
   }
 
   // ── AURA assistance: integrated with notebook context & selected cells; a proposal changes nothing until accepted ──
-  const askAssist = async (cell: Cell) => {
+  const askAssist = async (cell: Cell, overrideNotebookContext?: boolean) => {
+    const useNbContext = overrideNotebookContext ?? assist.includeNotebookContext
     const currentNb = histRef.current?.present
     const liveRun = cellRuns[cell.id]
     const lastReceipt = (receipts.byCell.get(cell.id) ?? []).at(-1)
@@ -486,13 +488,13 @@ export default function OsirisNotebook() {
           highlightedText: cellSelections[cell.id],
           instruction: assist.instruction,
           lastOutcomeSummary: outcomeSummary,
-          includeNotebookContext: assist.includeNotebookContext,
+          includeNotebookContext: useNbContext,
         })
       : { contextSummary: "", effectiveSelection: cellSelections[cell.id] || cell.source, composedInstruction: assist.instruction, compositeSource: cell.source }
 
     const sourceForModel = assist.action.startsWith("explain") ? ctx.compositeSource : cell.source
-    setAssist((a) => ({ ...a, cellId: cell.id, pending: true, status: null, text: null, route: null, proposal: null }))
-    log("client", `AURA asked (${assist.action}) about cell ${cell.id}${assist.includeNotebookContext ? ` with notebook context (${contextCells.size} extra cell(s))` : ""}${assist.allowCloud ? ", cloud models allowed" : ", local models only"}.`)
+    setAssist((a) => ({ ...a, cellId: cell.id, includeNotebookContext: useNbContext, pending: true, status: null, text: null, route: null, proposal: null, failure: null }))
+    log("client", `AURA asked (${assist.action}) about cell ${cell.id}${useNbContext ? ` with notebook context (${contextCells.size} extra cell(s))` : " (active cell only)"}${assist.allowCloud ? ", cloud models allowed" : ", local models only"}.`)
     const res = await api("assist", {
       assist_action: assist.action,
       source: sourceForModel,
@@ -500,15 +502,24 @@ export default function OsirisNotebook() {
       diagnostic: assist.action === "explain_diagnostic" ? diag || "no diagnostic" : undefined,
       instruction: !assist.action.startsWith("explain") ? ctx.composedInstruction : undefined,
       allow_cloud: assist.allowCloud,
+    }, ASSIST_TIMEOUT_MS)
+    const parsed = parseNotebookAssistResponse({
+      action: assist.action,
+      targetCellId: cell.id,
+      baseText: cell.source,
+      instruction: assist.instruction,
+      usedNotebookContext: useNbContext,
+      apiResult: res,
     })
-    if (!res.ok) { setAssist((a) => ({ ...a, pending: false, status: res.error })); return }
-    const r = rec(res.result), route = rec(r.route)
-    if (r.status !== "ANSWERED") { setAssist((a) => ({ ...a, pending: false, status: "No model is available. The notebook works without it.", route: r.route })); return }
-    const proposal: Proposal | null = typeof r.proposed_source === "string" && !assist.action.startsWith("explain")
-      ? { baseText: cell.source, proposedText: r.proposed_source, compiles: typeof r.proposal_compiles === "boolean" ? r.proposal_compiles : null, model: typeof route.resolved_model === "string" ? route.resolved_model : null, leftDevice: typeof route.left_device === "boolean" ? route.left_device : null }
-      : null
-    setAssist((a) => ({ ...a, pending: false, text: typeof r.text === "string" ? r.text : null, route: r.route, proposal }))
-    log("osiris", `AURA answered via ${String(route.resolved_model)}${proposal ? "; a change awaits your decision" : ""}.`)
+    setAssist((a) => ({ ...a, pending: false, status: parsed.status, text: parsed.text, route: parsed.route, proposal: parsed.proposal, failure: parsed.failure }))
+    const routeModel = typeof rec(parsed.route).resolved_model === "string" ? String(rec(parsed.route).resolved_model) : null
+    if (parsed.proposal) {
+      log("osiris", `AURA answered via ${routeModel ?? "model"}; a validated change for cell ${parsed.proposal.targetCellId} awaits your decision.`)
+    } else if (parsed.failure) {
+      log("osiris", `AURA (${parsed.failure.kind})${routeModel ? ` via ${routeModel}` : ""}: ${parsed.failure.message}`, parsed.failure.kind === "no_model" ? "info" : "error")
+    } else if (routeModel) {
+      log("osiris", `AURA answered via ${routeModel}.`)
+    }
   }
   const acceptAssist = (cell: Cell) => {
     if (!assist.proposal) return
@@ -727,7 +738,7 @@ export default function OsirisNotebook() {
                             <Button size="sm" variant="ghost" className="h-6 px-2" onClick={() => void runCells(runPlan(nb, "below", cell.id), "below")}>Below</Button>
                             <Button size="sm" variant="ghost" className="h-6 px-2" disabled={busy === `compile:${cell.id}`} onClick={() => void compileCell(cell)}>Compile</Button>
                           </>}
-                          <Button size="sm" variant="ghost" className="h-6 px-2" onClick={() => setAssist((a) => ({ ...a, cellId: a.cellId === cell.id ? null : cell.id, proposal: null, text: null, status: null }))}><Sparkles className="mr-1 h-3 w-3" />AURA</Button>
+                          <Button size="sm" variant="ghost" className="h-6 px-2" onClick={() => setAssist((a) => ({ ...a, cellId: a.cellId === cell.id ? null : cell.id, proposal: null, text: null, status: null, failure: null }))}><Sparkles className="mr-1 h-3 w-3" />AURA</Button>
                         </>}
                         {cell.type === "markdown" && <Button size="sm" variant="ghost" className="h-6 px-2" onClick={() => setEditingText((s) => { const n = new Set(s); if (n.has(cell.id)) n.delete(cell.id); else n.add(cell.id); return n })}><Type className="mr-1 h-3 w-3" />{isEditingText ? "Preview" : "Edit"}</Button>}
                         <Button size="sm" variant={inContext ? "secondary" : "ghost"} className="h-6 px-1.5 text-[11px]" aria-pressed={inContext} title="Include cell in AURA context" onClick={() => toggleContextCell(cell.id)}>Ctx</Button>
@@ -797,9 +808,36 @@ export default function OsirisNotebook() {
                         </p>
                         {!assist.action.startsWith("explain") && <Input aria-label="Instruction for AURA" placeholder="what to change" value={assist.instruction} onChange={(e) => setAssist((a) => ({ ...a, instruction: e.target.value }))} className="h-8" />}
                         <Button size="sm" disabled={assist.pending} onClick={() => void askAssist(cell)}>{assist.pending ? "Waiting for the model…" : "Ask AURA"}</Button>
-                        {assist.status && <p role="status" className="text-sm">{assist.status}</p>}
+                        {assist.status && !assist.failure && <p role="status" className="text-sm">{assist.status}</p>}
+                        {assist.failure && (
+                          <div role="status" data-aura-failure={assist.failure.kind} className="rounded border border-destructive/50 bg-destructive/10 p-2.5 text-xs">
+                            <p className="font-medium text-destructive">{assist.failure.message}</p>
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              {assist.failure.canRetryCellOnly && (
+                                <Button size="sm" variant="outline" className="h-7 text-xs" disabled={assist.pending} onClick={() => void askAssist(cell, false)}>
+                                  Retry on active cell only
+                                </Button>
+                              )}
+                              <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setAssist((a) => ({ ...a, failure: null, status: null, text: null }))}>
+                                Clear message
+                              </Button>
+                            </div>
+                          </div>
+                        )}
                         {assist.text && <Section title="Model output (not verified)"><pre className="whitespace-pre-wrap break-words font-sans text-sm">{assist.text}</pre><ModelLine route={assist.route} /></Section>}
-                        {assist.proposal && <ProposalDiff proposal={assist.proposal} canAccept={assist.proposal.baseText === cell.source} onAccept={() => acceptAssist(cell)} onDismiss={() => setAssist((a) => ({ ...a, proposal: null }))} />}
+                        {assist.proposal && (
+                          <div className="space-y-1.5">
+                            <p className="text-xs text-muted-foreground">
+                              Target cell <span className="font-mono">[{idx + 1}] {assist.proposal.targetCellId}</span> · Intended change: <span className="text-foreground">{assist.proposal.intendedChange}</span>
+                            </p>
+                            {assist.proposal.diagnostics.length > 0 && (
+                              <ul className="list-disc pl-4 font-mono text-[11px] text-destructive">
+                                {assist.proposal.diagnostics.slice(0, 4).map((d, di) => <li key={di}>{d.line ? `line ${d.line}: ` : ""}{d.message}</li>)}
+                              </ul>
+                            )}
+                            <ProposalDiff proposal={assist.proposal} canAccept={assist.proposal.baseText === cell.source} onAccept={() => acceptAssist(cell)} onDismiss={() => setAssist((a) => ({ ...a, proposal: null }))} />
+                          </div>
+                        )}
                       </div>
                     )}
                   </section>

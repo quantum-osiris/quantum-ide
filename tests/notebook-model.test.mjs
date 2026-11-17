@@ -6,8 +6,8 @@ import { readFileSync } from "node:fs"
 import { BELL_TEMPLATE, validPath } from "../lib/osiris/editor-model.ts"
 import {
   MAX_CELLS, buildNotebookAssistContext, commit, compareCounts, deleteCell, describeCellExecutionKind, duplicateCell,
-  editCell, history, insertCell, isRunnableDnaLang, moveCell, newNotebook, notebookPath, parseNotebook, redo, runPlan,
-  runsByCell, searchCells, serialize, undo,
+  editCell, history, insertCell, isRunnableDnaLang, moveCell, newNotebook, notebookPath, parseNotebook, parseNotebookAssistResponse,
+  redo, runPlan, runsByCell, searchCells, serialize, undo,
 } from "../lib/osiris/notebook-model.ts"
 
 let n = 0
@@ -107,10 +107,13 @@ test("buildNotebookAssistContext embeds notebook outline, selected cells, and hi
   })
   assert.equal(ctx.effectiveSelection, "bond a, b;")
   assert.match(ctx.contextSummary, /Notebook "GHZ Study"/)
-  assert.match(ctx.contextSummary, /\[1 SELECTED markdown\] # Hypothesis/)
-  assert.match(ctx.contextSummary, /\[2 TARGET dnalang\]/)
+  assert.match(ctx.contextSummary, /\[1 SELECTED markdown\] Hypothesis/)
+  assert.doesNotMatch(ctx.contextSummary, /# Hypothesis/, "Markdown # headings are stripped so local models do not echo # comments")
+  assert.match(ctx.contextSummary, /\[2 TARGET dnalang\] \(active target cell/)
+  assert.doesNotMatch(ctx.contextSummary, /The smallest organism/, "Target cell first line is not echoed inside context outline")
   assert.match(ctx.contextSummary, /Context from cell t1/)
-  assert.match(ctx.composedInstruction, /^Add qubit c entangled with b\.\n\n\[Notebook context\]/)
+  assert.match(ctx.composedInstruction, /^\[Notebook context — surrounding read-only reference; DNA-Lang comments use \/\/, never #\]/)
+  assert.match(ctx.composedInstruction, /Requested edit to the Program above: Add qubit c entangled with b\.$/)
   assert.ok(ctx.composedInstruction.length <= 2000)
   assert.ok(ctx.compositeSource.includes(BELL_TEMPLATE) && ctx.compositeSource.includes("Hypothesis"))
 
@@ -263,4 +266,232 @@ test("saves are queued, and a run that cannot save says so on the cell", () => {
   assert.match(page, /saveChain\.current\.then\(\(\) => saveNow\(/)
   assert.match(page, /openRef\.current = \{ file, storedText: sent \}/)
   assert.match(page, /Nothing ran: the notebook could not be saved first \(see the save state at the top\)/)
+})
+
+test("banner actions wrap on narrow screens (conflict and draft banners)", () => {
+  const page = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  assert.doesNotMatch(page, /<div className="mt-2 flex gap-2">/)
+  assert.equal([...page.matchAll(/<div className="mt-2 flex flex-wrap gap-2">/g)].length, 2)
+})
+
+test("run path: one activation, one visible outcome; no second concurrent run; truthful pending and unknown states", () => {
+  const page = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  const body = page.slice(page.indexOf("const runCells = async"), page.indexOf("// ── AURA assistance"))
+  assert.match(body, /if \(runningRef\.current\) \{[\s\S]*?setRunNotice\("A run is already in progress\. This one was not started\."\)[\s\S]*?return/)
+  assert.ok(body.indexOf("runningRef.current = true") < body.indexOf("await save()"), "the guard is taken before the save")
+  assert.ok(body.indexOf('phase: "saving"') < body.indexOf("await save()"))
+  assert.match(body, /phase: "submitted"/)
+  assert.match(body, /res\.kind === "NETWORK" \|\| res\.kind === "TIMEOUT"[\s\S]*?phase: "unknown"[\s\S]*?may or may not have happened/)
+  assert.match(body, /finally \{\s*runningRef\.current = false; setBusy\(null\)/)
+  assert.doesNotMatch(page, /["'`>]\s*Queued|queue position|position in (the )?queue/i)
+  assert.match(page, /api\("files\.save", [^\n]*SAVE_TIMEOUT_MS\)/)
+  assert.match(page, /api\("notebook\.run", [^\n]*RUN_TIMEOUT_MS\)/)
+  assert.doesNotMatch(page, /disabled=\{busy === "run"\} onClick=\{\(\) => void runCells/)
+  assert.match(page, /setRefusedFor\((ids|runIds)\)/)
+  assert.match(page, /Not started: another run is in progress\. Run this cell again when it finishes\./)
+  for (const via of ['"key"', '"click"', '"above"', '"below"', '"run-all"']) assert.ok(body.length && page.includes(`, ${via})`), via)
+})
+
+test("disconnection says which hop failed", () => {
+  const page = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  assert.match(page, /cannot reach the notebook's web server\. OSIRIS itself may be fine\./)
+  assert.match(page, /The notebook's web server answered, but the OSIRIS service behind it did not\./)
+  assert.doesNotMatch(page, /The notebook needs the local OSIRIS service, and it did not answer\./)
+})
+
+test("the run trace never records cell text or credentials", () => {
+  const page = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  for (const m of page.matchAll(/trace\("[^"]+", \{([^}]*)\}\)/g)) assert.doesNotMatch(m[1], /source|content|token|code|email|cookie/i, m[1])
+})
+
+test("parseNotebookAssistResponse validates structured proposals and never fabricates code from plain text", () => {
+  const updatedSource = "// Bell pair circuit\n" + BELL_TEMPLATE
+  // 1. Valid compiling proposal
+  const valid = parseNotebookAssistResponse({
+    action: "propose_change",
+    targetCellId: "c_bell_1",
+    baseText: BELL_TEMPLATE,
+    instruction: "Add a top comment naming the circuit.",
+    usedNotebookContext: true,
+    apiResult: {
+      ok: true,
+      result: {
+        status: "ANSWERED",
+        action: "propose_change",
+        text: "Added a comment naming the Bell pair circuit.\n```dnalang\n" + updatedSource + "```",
+        proposed_source: updatedSource,
+        proposal_compiles: true,
+        proposal_diagnostics: [],
+        route: { runtime: "ollama", resolved_model: "gemma3:4b", left_device: false },
+      },
+    },
+  })
+  assert.equal(valid.failure, null)
+  assert.ok(valid.proposal)
+  assert.equal(valid.proposal.targetCellId, "c_bell_1")
+  assert.equal(valid.proposal.intendedChange, "Added a comment naming the Bell pair circuit.")
+  assert.equal(valid.proposal.proposedText, updatedSource)
+  assert.equal(valid.proposal.compiles, true)
+  assert.deepEqual(valid.proposal.diagnostics, [])
+  assert.equal(valid.proposal.model, "gemma3:4b")
+  assert.equal(valid.proposal.leftDevice, false)
+
+  // 2. Valid non-compiling proposal retains compiler diagnostics
+  const rejected = parseNotebookAssistResponse({
+    action: "propose_change",
+    targetCellId: "c_bell_1",
+    baseText: BELL_TEMPLATE,
+    instruction: "Add unknown gate.",
+    usedNotebookContext: false,
+    apiResult: {
+      ok: true,
+      result: {
+        status: "ANSWERED",
+        action: "propose_change",
+        text: "Added teleport gate.",
+        proposed_source: "organism Broken {\n  genome { X() @ [0]; }\n}\n",
+        proposal_compiles: false,
+        proposal_diagnostics: [{ stage: "check", severity: "error", message: "unknown gene X", line: 2, column: 12 }],
+        route: { runtime: "ollama", resolved_model: "gemma3:4b", left_device: false },
+      },
+    },
+  })
+  assert.equal(rejected.failure, null)
+  assert.ok(rejected.proposal)
+  assert.equal(rejected.proposal.compiles, false)
+  assert.equal(rejected.proposal.diagnostics.length, 1)
+  assert.equal(rejected.proposal.diagnostics[0].message, "unknown gene X")
+
+  // 3. Malformed proposal (non-organism code or missing compiler check) is refused
+  const malformed = parseNotebookAssistResponse({
+    action: "propose_change",
+    targetCellId: "c_bell_1",
+    baseText: BELL_TEMPLATE,
+    instruction: "Add a top comment.",
+    usedNotebookContext: true,
+    apiResult: {
+      ok: true,
+      result: {
+        status: "ANSWERED",
+        action: "propose_change",
+        text: "Updated code.",
+        proposed_source: "# invalid python comment\nprint('hello')\n",
+        proposal_compiles: false,
+        proposal_diagnostics: [],
+        route: { runtime: "ollama", resolved_model: "gemma3:4b", left_device: false },
+      },
+    },
+  })
+  assert.equal(malformed.proposal, null)
+  assert.equal(malformed.failure?.kind, "malformed_proposal")
+  assert.equal(malformed.failure?.canRetryCellOnly, true)
+
+  // 4. Plain-text conversational answer is NEVER converted into a fabricated proposal
+  const plainText = parseNotebookAssistResponse({
+    action: "propose_change",
+    targetCellId: "c_bell_1",
+    baseText: BELL_TEMPLATE,
+    instruction: "Add a top comment.",
+    usedNotebookContext: true,
+    apiResult: {
+      ok: true,
+      result: {
+        status: "ANSWERED",
+        action: "propose_change",
+        text: "You can add `// Bell circuit` above `organism BellPair` to label the circuit.",
+        proposed_source: null,
+        proposal_compiles: null,
+        proposal_diagnostics: null,
+        route: { runtime: "ollama", resolved_model: "gemma3:4b", left_device: false },
+      },
+    },
+  })
+  assert.equal(plainText.proposal, null)
+  assert.equal(plainText.failure?.kind, "plain_text_only")
+  assert.equal(plainText.failure?.canRetryCellOnly, true)
+  assert.match(plainText.text ?? "", /You can add/)
+
+  // 5. Empty response is refused explicitly
+  const empty = parseNotebookAssistResponse({
+    action: "propose_change",
+    targetCellId: "c_bell_1",
+    baseText: BELL_TEMPLATE,
+    instruction: "Add a top comment.",
+    usedNotebookContext: true,
+    apiResult: {
+      ok: true,
+      result: {
+        status: "ANSWERED",
+        action: "propose_change",
+        text: "   ",
+        proposed_source: null,
+        proposal_compiles: null,
+        route: { runtime: "ollama", resolved_model: "gemma3:4b", left_device: false },
+      },
+    },
+  })
+  assert.equal(empty.proposal, null)
+  assert.equal(empty.failure?.kind, "empty_response")
+  assert.equal(empty.text, null)
+
+  // 6. Unchanged source is refused explicitly
+  const unchanged = parseNotebookAssistResponse({
+    action: "propose_change",
+    targetCellId: "c_bell_1",
+    baseText: BELL_TEMPLATE,
+    instruction: "Add a top comment.",
+    usedNotebookContext: false,
+    apiResult: {
+      ok: true,
+      result: {
+        status: "ANSWERED",
+        action: "propose_change",
+        text: "Kept as is.",
+        proposed_source: BELL_TEMPLATE,
+        proposal_compiles: true,
+        proposal_diagnostics: [],
+        route: { runtime: "ollama", resolved_model: "gemma3:4b", left_device: false },
+      },
+    },
+  })
+  assert.equal(unchanged.proposal, null)
+  assert.equal(unchanged.failure?.kind, "unchanged_source")
+  assert.equal(unchanged.failure?.canRetryCellOnly, false)
+
+  // 7. Model timeout produces explicit failure + recovery guidance
+  const timedOut = parseNotebookAssistResponse({
+    action: "propose_change",
+    targetCellId: "c_bell_1",
+    baseText: BELL_TEMPLATE,
+    instruction: "Add a top comment.",
+    usedNotebookContext: true,
+    apiResult: {
+      ok: false,
+      status: 0,
+      kind: "TIMEOUT",
+      error: "No answer from the notebook's web server within 120 s.",
+    },
+  })
+  assert.equal(timedOut.proposal, null)
+  assert.equal(timedOut.failure?.kind, "timeout")
+  assert.equal(timedOut.failure?.canRetryCellOnly, true)
+
+  // 8. NO_MODEL preserves exact status message for offline/no-model mode
+  const noModel = parseNotebookAssistResponse({
+    action: "propose_change",
+    targetCellId: "c_bell_1",
+    baseText: BELL_TEMPLATE,
+    instruction: "Add a top comment.",
+    usedNotebookContext: true,
+    apiResult: { ok: true, result: { status: "NO_MODEL", route: null } },
+  })
+  assert.equal(noModel.proposal, null)
+  assert.equal(noModel.failure?.kind, "no_model")
+  assert.match(noModel.status ?? "", /No model is available/)
+
+  // 9. Page wires ASSIST_TIMEOUT_MS, parseNotebookAssistResponse, and recovery button
+  const page = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  assert.match(page, /ASSIST_TIMEOUT_MS/)
+  assert.match(page, /parseNotebookAssistResponse\(/)
+  assert.match(page, /Retry on active cell only/)
 })
