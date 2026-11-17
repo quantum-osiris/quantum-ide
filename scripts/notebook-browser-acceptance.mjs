@@ -61,6 +61,8 @@ async function newPage(browserContextId) {
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true })
   const s = (m, p) => send(m, p, sessionId)
   await s("Page.enable"); await s("Runtime.enable"); await s("Accessibility.enable")
+  // which element received each mouse press; written into failure diagnostics
+  await s("Page.addScriptToEvaluateOnNewDocument", { source: `window.__harnessPresses = []; addEventListener("mousedown", (e) => { const t = e.target; window.__harnessPresses.push({ t: Math.round(performance.now()), tag: t.tagName, title: t.closest?.("button")?.getAttribute("title") ?? null, text: (t.closest?.("button")?.textContent ?? "").trim().slice(0, 20), disabled: !!t.closest?.("button")?.disabled }) }, true)` })
   const page = {
     sessionId, targetId, s, dialogs: [],
     async eval(expr) {
@@ -158,7 +160,8 @@ async function step(id, name, fn, kind = "real") {
       const diag = await A.eval(`({ log: [...document.querySelectorAll("details ol li")].slice(-10).map((l) => l.textContent),
         badge: ${saveBadge}, disabledRun: [...document.querySelectorAll('[title="Run (Shift+Enter)"]')].map((b) => b.disabled),
         aura: [...document.querySelectorAll("section[aria-label^='Cell '] button")].filter((b) => b.textContent.trim() === "AURA").length,
-        panels: document.querySelectorAll('[aria-label="AURA action"]').length })`).catch((x) => ({ error: String(x) }))
+        panels: document.querySelectorAll('[aria-label="AURA action"]').length,
+        presses: (window.__harnessPresses ?? []).slice(-5), trace: (window.__osirisNotebookTrace ?? []).slice(-25) })`).catch((x) => ({ error: String(x) }))
       writeFileSync(join(OUT, `fail-${id}.json`), JSON.stringify(diag, null, 1))
     }
   }

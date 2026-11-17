@@ -39,6 +39,8 @@ const { targetId } = await send("Target.createTarget", { url: "about:blank" })
 const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true })
 const s = (m, p) => send(m, p, sessionId)
 await s("Page.enable"); await s("Runtime.enable")
+// harness-side instrumentation: which element received each mouse press (so a missed click is classified, not guessed)
+await s("Page.addScriptToEvaluateOnNewDocument", { source: `window.__harnessPresses = []; addEventListener("mousedown", (e) => { const t = e.target; window.__harnessPresses.push({ t: Math.round(performance.now()), tag: t.tagName, title: t.closest?.("button")?.getAttribute("title") ?? null, text: (t.closest?.("button")?.textContent ?? "").trim().slice(0, 20), disabled: !!t.closest?.("button")?.disabled }) }, true)` })
 listeners.push((m) => { if (m.sessionId === sessionId && m.method === "Page.javascriptDialogOpening") s("Page.handleJavaScriptDialog", { accept: true }).catch(() => null) })
 const ev = async (expr) => { const r = await s("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(`page: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`); return r.result.value }
 const waitFor = async (expr, ms, what) => { const end = Date.now() + ms; while (Date.now() < end) { try { const v = await ev(expr); if (v) return v } catch { /* navigating */ } await sleep(50) } throw new Error(`timed out (${ms} ms) waiting for ${what}`) }
@@ -49,7 +51,9 @@ async function click(finder, what) {
       done({ x, y, w: r.width, covered: hit && !e.contains(hit) && !hit.contains(e), disabled: !!e.disabled }) })) })`)
   if (!box || !box.w) throw new Error(`no visible element: ${what}`)
   if (box.covered) throw new Error(`${what} is covered`)
+  const before = await ev(`(window.__harnessPresses ?? []).length`)
   for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await s("Input.dispatchMouseEvent", { type, x: box.x, y: box.y, button: "left", clickCount: 1 })
+  box.press = await ev(`(window.__harnessPresses ?? [])[${before}] ?? null`)
   return box
 }
 const typeInto = async (finder, text) => { await click(finder, "field"); await ev(`(() => { const e = ${finder}; e.focus(); e.select?.() })()`); await s("Input.insertText", { text }) }
@@ -138,6 +142,7 @@ async function scenario(id, name, reps, injected, body) {
 // wait for a terminal outcome for THIS activation (the act id comes from the trace, not from the DOM)
 async function terminal(marker, actSince, ms = 90000) {
   const act = await waitFor(`(window.__osirisNotebookTrace ?? []).slice(${actSince}).filter((e) => e.ev === "run.activate").map((e) => e.act).at(-1) ?? null`, 5000, "activation in trace")
+    .catch(async () => { throw new Error(`no run activation reached the page; last presses: ${JSON.stringify(await ev("(window.__harnessPresses ?? []).slice(-3)"))}`) })
   const o = await waitFor(`(() => { const o = ${outcome(marker)}; return o && o.act === ${JSON.stringify(act)} && o.terminal ? o : null })()`, ms, `terminal outcome for ${act}`)
   return { act, ...o }
 }
@@ -149,7 +154,7 @@ await scenario("S1", "new cell, broken source, Run immediately after typing", RE
   if (!/Rejected before execution/.test(o.msg)) throw new Error(`unexpected outcome ${JSON.stringify(o)}`)
   const cid = await storeCellId(m); const n = await receiptsFor(cid)
   if (n !== 0) throw new Error(`receipts ${n}`)
-  return { observed: `${o.act}: ${o.badge}; receipts 0; Run was ${b.disabled ? "DISABLED" : "enabled"} at click` }
+  return { observed: `${o.act}: ${o.badge}; receipts 0; press landed on ${b.press?.tag}${b.press?.title ? `[${b.press.title}]` : ""}${b.press?.disabled ? " (disabled)" : ""}` }
 })
 // S2: edit a good cell and Run immediately
 await scenario("S2", "good cell, Run immediately after typing", REPS, null, async (m) => {
