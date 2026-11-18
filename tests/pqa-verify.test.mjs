@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
-import { canonicalJson, sha256Hex, verifyPqaPayload } from "../lib/osiris/pqa-verify.ts"
+import { canonicalJson, indexReceiptRows, sha256Hex, verifyPqaPayload } from "../lib/osiris/pqa-verify.ts"
 
 const VALID_MANIFEST = {
   framework_version: "dna-lang-v51.843",
@@ -18,7 +18,10 @@ const VALID_RESULTS = {
 }
 const VALID_RESULTS_SHA = sha256Hex(canonicalJson(VALID_RESULTS))
 const KNOWN_RECEIPT = "a".repeat(64)
-const LEDGER = new Set([KNOWN_RECEIPT])
+// A receipt row that records this experiment and its results digest (what a real PQA receipt must carry).
+const LEDGER = indexReceiptRows([
+  { hash: KNOWN_RECEIPT, experiment_id: VALID_EXP_ID, results_sha256: VALID_RESULTS_SHA },
+])
 
 test("missing required evidence is rejected and omitting manifest never verifies", () => {
   // Regression for F-30: omitting `manifest` used to evaluate `manifestValid || !manifest` -> true
@@ -193,4 +196,65 @@ test("valid supported verification case passes integrity check without claiming 
   assert.ok(routeSrc.includes("verifyPqaPayload"))
   assert.ok(!routeSrc.includes("manifestValid || !manifest"))
   assert.ok(!routeSrc.includes("resultsHash.length === 64"))
+})
+
+// A real receipt hash from an unrelated chain row (e.g. a governance-slice receipt shown in Mission Control).
+const UNRELATED_RECEIPT = "b".repeat(64)
+
+function forgedBundle() {
+  // Attacker invents a manifest and results and computes both digests themselves.
+  const manifest = { circuit_family: "fabricated_advantage", parameters: { depth: 99 }, shots: 1000000 }
+  const results = { counts: { "00": 500000, "11": 500000 }, fidelity: 0.9999 }
+  return {
+    experiment_id: sha256Hex(canonicalJson(manifest)),
+    manifest,
+    claimed_results: results,
+    expected_results_sha256: sha256Hex(canonicalJson(results)),
+  }
+}
+
+test("a known receipt hash that does not record the experiment cannot verify a fabricated bundle", () => {
+  const ledger = indexReceiptRows([{ hash: UNRELATED_RECEIPT, kind: "governance_slice", decision: "ALLOW" }])
+  const res = verifyPqaPayload({ ...forgedBundle(), receipt_hash: UNRELATED_RECEIPT }, ledger)
+  assert.equal(res.body.verified, false)
+  assert.equal(res.body.status, "RECEIPT_NOT_BOUND")
+  assert.equal(res.body.checks.manifest_hash, "MATCH")
+  assert.equal(res.body.checks.results_integrity, "MATCH")
+  assert.equal(res.body.checks.chain_lookup, "NOT_BOUND")
+})
+
+test("a receipt bound to a different experiment or different results does not verify", () => {
+  const forged = forgedBundle()
+  const otherExperiment = indexReceiptRows([
+    { hash: KNOWN_RECEIPT, experiment_id: VALID_EXP_ID, results_sha256: forged.expected_results_sha256 },
+  ])
+  assert.equal(verifyPqaPayload({ ...forged, receipt_hash: KNOWN_RECEIPT }, otherExperiment).body.status, "RECEIPT_NOT_BOUND")
+
+  const otherResults = indexReceiptRows([
+    { hash: KNOWN_RECEIPT, experiment_id: forged.experiment_id, results_sha256: VALID_RESULTS_SHA },
+  ])
+  const res = verifyPqaPayload({ ...forged, receipt_hash: KNOWN_RECEIPT }, otherResults)
+  assert.equal(res.body.verified, false)
+  assert.equal(res.body.status, "RECEIPT_NOT_BOUND")
+
+  // Non-hex or missing binding fields never match.
+  const junk = indexReceiptRows([{ hash: KNOWN_RECEIPT, experiment_id: 7, results_sha256: null }])
+  assert.equal(verifyPqaPayload({ ...forged, receipt_hash: KNOWN_RECEIPT }, junk).body.verified, false)
+})
+
+test("a chain with a row lacking a string hash is unusable rather than partially consulted", () => {
+  assert.equal(indexReceiptRows([{ hash: KNOWN_RECEIPT }, { hash: 42 }]), null)
+  assert.equal(indexReceiptRows([null]), null)
+  const res = verifyPqaPayload(
+    { ...forgedBundle(), receipt_hash: KNOWN_RECEIPT },
+    indexReceiptRows([{ hash: KNOWN_RECEIPT }, "not a row"]),
+  )
+  assert.equal(res.body.verified, false)
+  assert.equal(res.body.status, "UNSUPPORTED_LEDGER_UNAVAILABLE")
+})
+
+test("route consults receipt rows, not hash membership alone", () => {
+  const routeSrc = fs.readFileSync(path.resolve(import.meta.dirname, "../app/api/pqa/verify/route.ts"), "utf8")
+  assert.ok(routeSrc.includes("indexReceiptRows"))
+  assert.ok(!routeSrc.includes("receiptHashes("))
 })

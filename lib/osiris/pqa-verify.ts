@@ -1,8 +1,11 @@
 /**
  * Deterministic, fail-closed integrity verifier for `/api/pqa/verify`.
  *
- * Verifies only cryptographic digest consistency (recursive canonical JSON SHA-256 of `manifest`
- * and `claimed_results`) and membership of `receipt_hash` in the connected OSIRIS receipt chains.
+ * Verifies cryptographic digest consistency (recursive canonical JSON SHA-256 of `manifest` and
+ * `claimed_results`) and that `receipt_hash` names a row in the connected OSIRIS receipt chains
+ * which itself records this `experiment_id` and `results_sha256`. Membership alone is not enough:
+ * the caller supplies the manifest, results and both digests, so only a receipt that binds them
+ * carries evidence (a known hash of an unrelated receipt would otherwise verify any fabrication).
  * Never returns `verified: true` when evidence is missing, malformed, tampered, or when the
  * receipt ledger cannot be consulted. Cryptographic integrity does NOT establish scientific validity.
  *
@@ -10,7 +13,7 @@
  */
 import crypto from "node:crypto"
 
-export type CheckState = "MATCH" | "MISMATCH" | "MALFORMED" | "NOT_PROVIDED" | "NOT_FOUND" | "UNAVAILABLE"
+export type CheckState = "MATCH" | "MISMATCH" | "MALFORMED" | "NOT_PROVIDED" | "NOT_FOUND" | "NOT_BOUND" | "UNAVAILABLE"
 
 export type VerifyStatus =
   | "INTEGRITY_VERIFIED"
@@ -20,6 +23,7 @@ export type VerifyStatus =
   | "DIGEST_MISMATCH"
   | "PAYLOAD_TAMPERED"
   | "RECEIPT_NOT_IN_LEDGER"
+  | "RECEIPT_NOT_BOUND"
   | "UNSUPPORTED_LEDGER_UNAVAILABLE"
 
 export interface PqaVerifyOutcome {
@@ -116,15 +120,38 @@ function validateManifestShape(manifest: unknown): { ok: true; canonical: string
   return { ok: true, canonical }
 }
 
+/** Receipt rows keyed by lowercase hash. */
+export type ReceiptIndex = Map<string, Record<string, unknown>>
+
+/**
+ * Index receipt rows by `hash`. Returns null (ledger unusable) if any row lacks a string hash,
+ * so a malformed chain can never be consulted.
+ */
+export function indexReceiptRows(rows: unknown[]): ReceiptIndex | null {
+  const index: ReceiptIndex = new Map()
+  for (const row of rows) {
+    if (!isPlainObject(row) || typeof row.hash !== "string") return null
+    index.set(row.hash.toLowerCase(), row)
+  }
+  return index
+}
+
+/** True only when the receipt row records exactly this experiment and results digest. */
+function receiptBinds(row: Record<string, unknown>, experimentId: string, resultsSha: string): boolean {
+  const exp = typeof row.experiment_id === "string" ? row.experiment_id.toLowerCase() : ""
+  const res = typeof row.results_sha256 === "string" ? row.results_sha256.toLowerCase() : ""
+  return safeHexEqual(exp, experimentId) && safeHexEqual(res, resultsSha)
+}
+
 /**
  * Evaluate a PQA verification payload.
  * `ledgerHashes`:
- *   - `Set<string>` of known lowercase SHA-256 hashes from the connected OSIRIS receipt chains, or
+ *   - `ReceiptIndex` of rows from the connected OSIRIS receipt chains (see `indexReceiptRows`), or
  *   - `null` when the OSIRIS receipt ledger is unreachable or disabled (e.g., public deployment).
  */
 export function verifyPqaPayload(
   rawBody: unknown,
-  ledgerHashes: Set<string> | null,
+  ledgerHashes: ReceiptIndex | null,
   nowIso: string = new Date().toISOString(),
 ): PqaVerifyOutcome {
   if (!isPlainObject(rawBody)) {
@@ -369,6 +396,30 @@ export function verifyPqaPayload(
           manifest_hash: "MATCH",
           results_integrity: "MATCH",
           chain_lookup: "NOT_FOUND",
+        },
+        verification_timestamp: nowIso,
+      },
+    }
+  }
+
+  const receiptRow = ledgerHashes.get(rawReceiptHash)
+  if (!receiptRow || !receiptBinds(receiptRow, rawExpId, computedResultsHash)) {
+    return {
+      httpStatus: 200,
+      body: {
+        verified: false,
+        status: "RECEIPT_NOT_BOUND",
+        scientific_validity: "NOT_ESTABLISHED",
+        disclaimer: DISCLAIMER,
+        experiment_id: rawExpId,
+        computed_manifest_sha256: computedManifestHash,
+        computed_results_sha256: computedResultsHash,
+        error:
+          "receipt_hash is in a valid OSIRIS receipt chain, but that receipt does not record this experiment_id and results_sha256.",
+        checks: {
+          manifest_hash: "MATCH",
+          results_integrity: "MATCH",
+          chain_lookup: "NOT_BOUND",
         },
         verification_timestamp: nowIso,
       },

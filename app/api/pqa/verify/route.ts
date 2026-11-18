@@ -1,6 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { receiptHashes } from "@/lib/osiris/mission-store"
-import { verifyPqaPayload } from "@/lib/osiris/pqa-verify"
+import { indexReceiptRows, type ReceiptIndex, verifyPqaPayload } from "@/lib/osiris/pqa-verify"
 import { requestWorkbench, workbenchConfigured } from "@/lib/osiris/workbench"
 
 export const runtime = "nodejs"
@@ -8,25 +7,26 @@ export const dynamic = "force-dynamic"
 
 const NO_STORE = { "Cache-Control": "no-store" }
 
-async function loadConnectedReceiptHashes(): Promise<Set<string> | null> {
+type Chain = { chain_valid?: unknown; rows?: unknown }
+
+/** Rows of the connected receipt chains, or null when the ledger is unavailable or a chain is invalid. */
+async function loadConnectedReceipts(): Promise<ReceiptIndex | null> {
   if (!workbenchConfigured()) return null
   try {
-    const receipts = await requestWorkbench("receipts")
-    const r = receipts as { slice?: { chain_valid?: unknown }; github?: { chain_valid?: unknown } } | null
-    if (!r || r.slice?.chain_valid !== true) return null
-    const hashes = receiptHashes(receipts)
-    if (!hashes) return null
+    const receipts = (await requestWorkbench("receipts")) as { slice?: Chain; github?: Chain } | null
+    if (!receipts || receipts.slice?.chain_valid !== true) return null
+    const rows: unknown[] = []
+    for (const chain of [receipts.slice, receipts.github]) {
+      if (!Array.isArray(chain?.rows)) return null
+      rows.push(...chain.rows)
+    }
     try {
-      const tasks = (await requestWorkbench("agentTasks")) as { chain_valid?: unknown; rows?: Array<{ hash?: unknown }> } | null
-      if (tasks?.chain_valid === true && Array.isArray(tasks.rows)) {
-        for (const row of tasks.rows) {
-          if (typeof row?.hash === "string") hashes.add(row.hash.toLowerCase())
-        }
-      }
+      const tasks = (await requestWorkbench("agentTasks")) as Chain | null
+      if (tasks?.chain_valid === true && Array.isArray(tasks.rows)) rows.push(...tasks.rows)
     } catch {
       // Optional agent task chain
     }
-    return hashes
+    return indexReceiptRows(rows)
   } catch {
     return null
   }
@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
     )
   }
 
-  const ledgerHashes = await loadConnectedReceiptHashes()
-  const outcome = verifyPqaPayload(rawBody, ledgerHashes)
+  const ledger = await loadConnectedReceipts()
+  const outcome = verifyPqaPayload(rawBody, ledger)
   return NextResponse.json(outcome.body, { status: outcome.httpStatus, headers: NO_STORE })
 }
