@@ -48,12 +48,8 @@ const commands: Record<string, (args: string[]) => string[]> = {
     "  clear              - Clear terminal",
   ],
   phi: () => [
-    "═══ CONSCIOUSNESS METRICS ═══",
-    "Φ (Integrated Information): 0.847",
-    "ΛΦ (Lambda-Phi):           2.176435e-8",
-    "θ (Resonance Angle):       51.843°",
-    "Coherence:                 94.2%",
-    "State:                     AWARE",
+    "Φ, ΛΦ and the 51.843° angle are REFUTED in the evidence register (Claims Firewall).",
+    "No such metric is measured or reported here.",
   ],
   habitat: (args) => {
     if (args.length === 0) return ["Current habitat: ibm_brisbane", "Use 'habitat <name>' to switch"]

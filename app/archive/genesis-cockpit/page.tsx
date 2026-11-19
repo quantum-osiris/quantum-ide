@@ -1029,7 +1029,7 @@ export default function GenesisCockpitPage() {
             { label: "Sovereign Security", href: "/archive/sovereign-security", desc: "Platform Integrity Command" },
             { label: "Repository Evolution", href: "/archive/repo-evolution", desc: "AETERNA_PORTA Migration" },
             { label: "Telemetry Capsule", href: "/archive/telemetry-capsule", desc: "QP-IDE Capsule Registry" },
-            { label: "Clinical Trials", href: "/clinical-trials", desc: "AMG193 Trial Management" },
+            { label: "Clinical Trials", href: "/archive/clinical-trials", desc: "AMG193 Trial Management" },
             { label: "Cancer Research", href: "/archive/cancer-research", desc: "Oncology Command Center" },
           ].map((link) => (
             <Link key={link.href} href={link.href}>

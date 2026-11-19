@@ -246,12 +246,6 @@ export default function CapabilitiesPage() {
                 <ArrowRight className="h-4 w-4" />
               </Button>
             </Link>
-            <Link href="/ide-platform/docs">
-              <Button size="lg" variant="outline" className="gap-2 flex items-center justify-center">
-                <BookOpen className="h-4 w-4" />
-                View Documentation
-              </Button>
-            </Link>
           </div>
         </div>
       </div>

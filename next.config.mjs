@@ -18,11 +18,9 @@ const nextConfig = {
         destination: "https://www.quantumagentlab.com/:path*",
         permanent: true,
       },
-      // Legacy demo pages (simulated numbers) moved under /archive. Temporary redirects keep old links working.
-      ...archivedRoutes.flatMap((r) => [
-        { source: `/${r}`, destination: `/archive/${r}`, permanent: false },
-        { source: `/${r}/:path*`, destination: `/archive/${r}/:path*`, permanent: false },
-      ]),
+      // Legacy demo pages (simulated numbers or refuted claims) moved under /archive. Temporary redirects.
+      // Exact paths only: live subpages (e.g. /shift-platform/iris) must not follow an archived parent.
+      ...archivedRoutes.map((r) => ({ source: `/${r}`, destination: `/archive/${r}`, permanent: false })),
     ]
   },
 }

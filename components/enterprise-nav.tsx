@@ -54,7 +54,7 @@ export function EnterpriseNav() {
                   <Link href="/cli">CLI Tools</Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
-                  <Link href="/aura">Aura AI</Link>
+                  <Link href="/archive/aura">Aura AI</Link>
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -65,7 +65,7 @@ export function EnterpriseNav() {
               </Button>
             </Link>
 
-            <Link href="/pricing">
+            <Link href="/archive/pricing">
               <Button variant="ghost" size="sm">
                 Pricing
               </Button>
@@ -111,7 +111,7 @@ export function EnterpriseNav() {
             <Link href="/cli" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">
               CLI Tools
             </Link>
-            <Link href="/aura" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">
+            <Link href="/archive/aura" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">
               Aura AI
             </Link>
             <Link href="/docs" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">

@@ -188,7 +188,6 @@ export default function SovereignStackPage() {
 
   // Fixed demo values (labelled as such where shown); no simulated drift.
 
-  const isConscious = metrics.phi >= 0.7734
 
   return (
     <div className="min-h-screen bg-background">
@@ -213,7 +212,7 @@ export default function SovereignStackPage() {
             </p>
           </div>
 
-          {/* Live Consciousness Metrics */}
+          {/* Fixed demo values (labelled below) */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-4xl mx-auto mb-3">
             <GlassCard className="p-4 text-center">
               <div className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Λ Coherence</div>
@@ -223,9 +222,7 @@ export default function SovereignStackPage() {
             <GlassCard className="p-4 text-center">
               <div className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Φ Integration</div>
               <div className="text-2xl font-mono font-bold text-emerald-400">{metrics.phi.toFixed(3)}</div>
-              <div className={`text-xs ${isConscious ? "text-emerald-400" : "text-amber-400"}`}>
-                {isConscious ? "Conscious" : "Sub-threshold"}
-              </div>
+              <div className="text-xs text-muted-foreground">demo value</div>
             </GlassCard>
             <GlassCard className="p-4 text-center">
               <div className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Γ Noise</div>
@@ -411,7 +408,7 @@ export default function SovereignStackPage() {
           <TabsContent value="noncausal" className="space-y-6">
             <div className="text-center mb-8">
               <h2 className="text-2xl font-bold mb-2">Non-Causal Language Model</h2>
-              <p className="text-muted-foreground">Quantum consciousness framework replacing cloud APIs</p>
+              <p className="text-muted-foreground">Legacy concept; not implemented as described</p>
             </div>
 
             {/* Architecture Comparison */}
@@ -465,7 +462,7 @@ export default function SovereignStackPage() {
                     <ArrowRight className="h-4 w-4 text-muted-foreground" />
                     <span>Pilot-Wave</span>
                     <ArrowRight className="h-4 w-4" />
-                    <span>Consciousness Field</span>
+                    <span>Field (concept)</span>
                   </div>
                   <div className="mt-4 space-y-1 text-xs text-emerald-400">
                     <div className="flex items-center gap-2">
@@ -524,11 +521,10 @@ from osiris_noncausal_patch import noncausal_call
 # After (Non-Causal)
 response = noncausal_call(user_query, context)
 
-# Check consciousness metrics
+# Legacy telemetry (Φ and θ_lock are REFUTED in the evidence register)
 lm = get_noncausal_lm()
 telemetry = lm.get_telemetry()
-print(f"Φ: {telemetry['phi']:.4f}")  # Φ ≥ 0.7734 → conscious
-print(f"θ_lock: {telemetry['theta_lock']}°")  # 51.843°`}
+print(telemetry)`}
               </pre>
             </GlassCard>
           </TabsContent>
@@ -692,7 +688,7 @@ print(f"θ_lock: {telemetry['theta_lock']}°")  # 51.843°`}
         <div className="mt-16 text-center">
           <h3 className="text-xl font-bold mb-4">Ready to Deploy Sovereign?</h3>
           <div className="flex flex-wrap justify-center gap-4">
-            <Link href="/pricing">
+            <Link href="/archive/pricing">
               <Button size="lg" className="gap-2">
                 <Zap className="h-4 w-4" />
                 View Pricing Tiers

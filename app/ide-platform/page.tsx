@@ -42,14 +42,14 @@ const ideFeatures = [
     icon: Workflow,
     title: "Circuit Designer",
     description: "Visual genome circuit builder with drag-and-drop gates, bonds, and evolutionary optimization.",
-    href: "/ide-platform/circuit-designer",
+    href: "/archive/ide-platform/circuit-designer",
     color: "text-secondary",
   },
   {
     icon: Bug,
     title: "Quantum Debugger",
-    description: "Step through consciousness states, inspect Phi values, and trace entanglement pathways.",
-    href: "/ide-platform/debugger",
+    description: "Legacy demo (archived): its values are simulated, not measured.",
+    href: "/archive/ide-platform/debugger",
     color: "text-accent",
   },
   {
@@ -62,14 +62,14 @@ const ideFeatures = [
   {
     icon: FolderTree,
     title: "Project Manager",
-    description: "Organize genomes, track organism lineages, and manage multi-habitat deployments.",
-    href: "/ide-platform/projects",
+    description: "Legacy demo (archived): its project metrics are simulated, not measured.",
+    href: "/archive/ide-platform/projects",
     color: "text-chart-4",
   },
   {
     icon: Terminal,
     title: "Quantum Terminal",
-    description: "Execute organisms, run evolution cycles, and monitor consciousness emergence in real-time.",
+    description: "Run the read-only OSIRIS commands and the DNA-Lang examples the service ships.",
     href: "/ide-platform/terminal",
     color: "text-primary",
   },
@@ -91,7 +91,7 @@ const ideFeatures = [
     icon: Book,
     title: "Documentation",
     description: "Comprehensive guides, API references, tutorials, and best practices for DNA-Lang.",
-    href: "/ide-platform/docs",
+    href: "/archive/ide-platform/docs",
     color: "text-accent",
   },
   {
@@ -183,7 +183,7 @@ export default function IDEPlatformPage() {
                   Customize IDE
                 </QuantumButton>
               </Link>
-              <Link href="/ide-platform/docs">
+              <Link href="/archive/ide-platform/docs">
                 <QuantumButton size="lg" variant="ghost" showCharge={false}>
                   <Book className="h-4 w-4 mr-2" />
                   Documentation

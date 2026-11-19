@@ -26,5 +26,21 @@
  "sovereign-security",
  "telemetry-capsule",
  "uqcb",
- "wardenclyffe"
+ "wardenclyffe",
+ "telemetry",
+ "omega-analysis",
+ "aura",
+ "world-engine",
+ "noncausal-lm",
+ "aaf-dashboard",
+ "scimitar-power-dashboard",
+ "clinical-trials",
+ "lottery-generator",
+ "ccce",
+ "pricing",
+ "shift-platform",
+ "ide-platform/docs",
+ "ide-platform/circuit-designer",
+ "ide-platform/debugger",
+ "ide-platform/projects"
 ]

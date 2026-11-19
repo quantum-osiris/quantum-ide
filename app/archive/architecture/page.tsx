@@ -135,7 +135,7 @@ export default function ArchitecturePage() {
             <Link href="/archive/quantum-os" className="text-slate-400 hover:text-white transition-colors">
               Quantum OS
             </Link>
-            <Link href="/ccce" className="text-slate-400 hover:text-white transition-colors">
+            <Link href="/archive/ccce" className="text-slate-400 hover:text-white transition-colors">
               CCCE
             </Link>
             <Link href="/setup" className="text-slate-400 hover:text-white transition-colors">

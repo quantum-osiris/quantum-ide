@@ -67,3 +67,14 @@ test("bundle reader rejects non-objects before calling the server", () => {
   assert.equal(readBundle("[1]").ok, false)
   assert.equal(readBundle('{"experiment_id":"x"}').ok, true)
 })
+
+test("no live page presents the refuted Φ / consciousness claims", () => {
+  const offenders = pages("app").filter((p) => !p.startsWith("app/archive/") && /0\.7734|conscious/i.test(read(p)))
+  assert.deepEqual(offenders, [])
+})
+
+test("archived parents do not drag live subpages along (exact-path redirects)", () => {
+  assert.doesNotMatch(read("next.config.mjs"), /\$\{r\}\/:path\*/)
+  assert.ok(existsSync(join(root, "app/shift-platform/iris/page.tsx")))
+  assert.ok(existsSync(join(root, "app/ide-platform/editor/page.tsx")))
+})

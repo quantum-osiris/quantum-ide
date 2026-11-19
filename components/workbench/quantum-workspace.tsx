@@ -62,6 +62,7 @@ import {
   type WorkspaceTask,
 } from "@/lib/quantum/workspace-data"
 import { summarizeEvidenceKpi } from "@/lib/brand/qal-canonical"
+import { canVerifyTask, demoteUnbackedVerified, nextManualStatus, projectForOpportunity } from "@/lib/quantum/task-gate"
 import { CircuitDiagram } from "./circuit-diagram"
 
 export type WorkspaceView = "command" | "workbench" | "qec" | "projects" | "teams" | "research"
@@ -77,6 +78,8 @@ interface NotebookCell {
   lastResult: SimulationResult | null
   previousCounts: Record<string, number> | null
 }
+
+const GATE_DEPS = { templates: QUANTUM_TEMPLATES, sha256Hex }
 
 const NOISE_PRESETS: Record<"ideal" | "qccd" | "heron", { label: string; config: NoiseConfig }> = {
   ideal: {
@@ -98,7 +101,8 @@ const STORAGE_KEYS = {
   tasks: "helix.workspace.tasks.v1",
   channels: "helix.workspace.channels.v1",
   messages: "helix.workspace.messages.v1",
-  opportunities: "helix.workspace.opportunities.v1",
+  // v2: opportunities carry projectId; the expired NSF POSE card became PESOSE (NSF 26-506).
+  opportunities: "helix.workspace.opportunities.v2",
   cells: "helix.workspace.cells.v1",
 }
 
@@ -231,7 +235,7 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
       const sp = window.localStorage.getItem(STORAGE_KEYS.projects)
       if (sp) setProjects(JSON.parse(sp))
       const st = window.localStorage.getItem(STORAGE_KEYS.tasks)
-      if (st) setTasks(JSON.parse(st))
+      if (st) setTasks(demoteUnbackedVerified(JSON.parse(st)))
       const sc = window.localStorage.getItem(STORAGE_KEYS.channels)
       if (sc) setChannels(JSON.parse(sc))
       const sm = window.localStorage.getItem(STORAGE_KEYS.messages)
@@ -1724,7 +1728,7 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
                 </a>
               </div>
               <p className="text-xs text-slate-400 mt-1">
-                393,216 raw unmitigated QPU shots comparing naive readout majority against Blossom V space-time MWPM decoding.
+                393,216 raw unmitigated QPU shots; cumulative logical error, final-round majority vote vs Blossom space-time MWPM, per Pauli sector (16,384 shots per cell).
               </p>
             </div>
 
@@ -1732,6 +1736,7 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
               <table className="w-full font-mono text-xs text-left">
                 <thead>
                   <tr className="border-b border-slate-800 text-slate-400">
+                    <th className="py-1.5">Sector</th>
                     <th className="py-1.5">Code (d, R)</th>
                     <th className="py-1.5">Majority</th>
                     <th className="py-1.5">MWPM</th>
@@ -1740,7 +1745,8 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
                 </thead>
                 <tbody>
                   {MEASURED_QEC_FEZ_ROWS.map((r) => (
-                    <tr key={`${r.distance}-${r.rounds}`} className="border-b border-slate-900 text-slate-200">
+                    <tr key={`${r.sector}-${r.distance}-${r.rounds}`} className="border-b border-slate-900 text-slate-200">
+                      <td className="py-2 text-slate-400">{r.sector}</td>
                       <td className="py-2 text-cyan-300">
                         d={r.distance}, R={r.rounds}
                       </td>
@@ -1889,8 +1895,8 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
                   <div className="space-y-2">
                     {colTasks.map((t) => {
                       const proj = projects.find((p) => p.id === t.projectId)
-                      const nextOrder: WorkspaceTask["status"][] = ["BACKLOG", "IN_PROGRESS", "IN_REVIEW", "VERIFIED"]
-                      const idx = nextOrder.indexOf(t.status)
+                      const next = nextManualStatus(t.status)
+                      const gate = t.status === "IN_REVIEW" ? canVerifyTask(t, runnerResult?.receipt, GATE_DEPS) : null
                       return (
                         <div key={t.id} className="rounded-lg border border-[#1e2a3f] bg-[#070a10] p-2.5 space-y-2">
                           <div className="flex items-center justify-between gap-1 font-mono text-[10px]">
@@ -1908,6 +1914,12 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
                             <span className="text-slate-400">{t.assignee}</span>
                           </div>
                           <div className="text-xs text-slate-100 leading-snug">{t.title}</div>
+                          {gate && !gate.ok && <div className="text-[10px] text-slate-400">{gate.reason}</div>}
+                          {t.status === "VERIFIED" && (
+                            <div className="font-mono text-[10px] text-emerald-300">
+                              {t.verifiedReceiptId ? `SIMULATED receipt ${t.verifiedReceiptId}` : "no receipt recorded"}
+                            </div>
+                          )}
                           <div className="flex flex-wrap items-center justify-between gap-1 pt-1">
                             <div className="flex items-center gap-1">
                               {t.linkedTemplateId && (
@@ -1919,29 +1931,34 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
                                   Open Circuit
                                 </button>
                               )}
-                              {idx < nextOrder.length - 1 &&
-                                (nextOrder[idx + 1] === "VERIFIED" && !t.verifiedReceiptId ? (
-                                  <button
-                                    type="button"
-                                    disabled
-                                    title="VERIFIED requires an independent verifier receipt — run the task through the task endpoint first"
-                                    className="cursor-not-allowed rounded border border-slate-600 bg-slate-800/60 px-1.5 py-0.5 text-[10px] text-slate-500"
-                                  >
-                                    Receipt required
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setTasks((prev) =>
-                                        prev.map((x) => (x.id === t.id ? { ...x, status: nextOrder[idx + 1] } : x)),
-                                      )
-                                    }
-                                    className="rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-300 hover:bg-emerald-500/20"
-                                  >
-                                    Advance →
-                                  </button>
-                                ))}
+                              {next && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setTasks((prev) => prev.map((x) => (x.id === t.id ? { ...x, status: next } : x)))
+                                  }
+                                  className="rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-300 hover:bg-emerald-500/20"
+                                >
+                                  Advance →
+                                </button>
+                              )}
+                              {gate && (
+                                <button
+                                  type="button"
+                                  data-verify-task={t.id}
+                                  disabled={!gate.ok}
+                                  title={gate.ok ? "Recomputes the latest receipt and checks it is for this task's circuit" : gate.reason}
+                                  onClick={() => {
+                                    const d = canVerifyTask(t, runnerResult?.receipt, GATE_DEPS)
+                                    if (!d.ok) { setCommandFeedback(d.reason); return }
+                                    setTasks((prev) => prev.map((x) => (x.id === t.id ? { ...x, status: "VERIFIED", verifiedReceiptId: d.receiptId } : x)))
+                                    setCommandFeedback(`Verified "${t.title}" by receipt ${d.receiptId} (SIMULATED).`)
+                                  }}
+                                  className="rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-300 hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+                                >
+                                  Verify by receipt
+                                </button>
+                              )}
                             </div>
                             <button
                               type="button"
@@ -2305,7 +2322,7 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
                       <button
                         type="button"
                         onClick={() =>
-                          void createTaskViaOsiris(`${opp.organization}: ${opp.nextAction}`, "opportunity", undefined, {
+                          void createTaskViaOsiris(`${opp.organization}: ${opp.nextAction}`, "opportunity", projectForOpportunity(opp, projects.map((p) => p.id)) ?? undefined, {
                             opportunityId: opp.id,
                             organization: opp.organization,
                             sourceUrl: opp.sourceUrl,

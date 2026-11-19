@@ -57,6 +57,8 @@ export interface ResearchOpportunity {
   status: "ACTIVE_TRACK" | "EVALUATING" | "SUBMITTED" | "ARCHIVED"
   relevance: string
   nextAction: string
+  /** Project a converted task belongs to. */
+  projectId?: string
 }
 
 export interface EvidenceRecord {
@@ -108,7 +110,7 @@ export const VERIFIED_EVIDENCE_LEDGER: EvidenceRecord[] = [
     shots: 393216,
     summary:
       "Monotonic sub-threshold logical error suppression across distances d ∈ {3, 5, 7} and syndrome rounds R ∈ {1, 3, 5, 7} decoded with Blossom V minimum-weight perfect matching.",
-    metrics: "7.22× MWPM error reduction at d=7, R=7 (9.74% → 1.35%); 3.344 μs/round mid-circuit readout/reset floor quantified",
+    metrics: "7.22× MWPM error reduction at d=7, R=7 in bit_flip_z (9.74% → 1.35%; phase_flip_x 4.86×); 3.344 μs/round mid-circuit readout/reset floor quantified",
   },
   {
     id: "DNALANG-CONF-01",
@@ -158,11 +160,28 @@ export const VERIFIED_EVIDENCE_LEDGER: EvidenceRecord[] = [
   },
 ]
 
-export const MEASURED_QEC_FEZ_ROWS = [
-  { distance: 3, rounds: 1, majorityErrorPct: 3.82, mwpmErrorPct: 1.94, suppressionFactor: 1.97 },
-  { distance: 5, rounds: 3, majorityErrorPct: 5.91, mwpmErrorPct: 1.62, suppressionFactor: 3.65 },
-  { distance: 7, rounds: 5, majorityErrorPct: 7.88, mwpmErrorPct: 1.41, suppressionFactor: 5.59 },
-  { distance: 7, rounds: 7, majorityErrorPct: 9.74, mwpmErrorPct: 1.35, suppressionFactor: 7.22 },
+/**
+ * QEC-001 (ibm_fez job dbtl2vb2kf8s73c9a0d0, DOI 10.5281/zenodo.24293756), cumulative logical error at
+ * selected (d, R) cells, final-round majority vote vs space-time MWPM, 16,384 pooled shots per cell.
+ * Copied from osiris-cli experiments/qec001/physical_qec001_fez_results.json `grid_summary`
+ * (sha256 9621d42efba1317d543ca6a9674d0e7821905dcc626b9c3fd1da939c97525d4b), rounded to 2 dp.
+ */
+export const MEASURED_QEC_FEZ_ROWS: {
+  sector: "bit_flip_z" | "phase_flip_x"
+  distance: number
+  rounds: number
+  majorityErrorPct: number
+  mwpmErrorPct: number
+  suppressionFactor: number
+}[] = [
+  { sector: "bit_flip_z", distance: 3, rounds: 1, majorityErrorPct: 0.76, mwpmErrorPct: 0.76, suppressionFactor: 1.0 },
+  { sector: "bit_flip_z", distance: 5, rounds: 3, majorityErrorPct: 1.19, mwpmErrorPct: 0.64, suppressionFactor: 1.86 },
+  { sector: "bit_flip_z", distance: 7, rounds: 5, majorityErrorPct: 4.61, mwpmErrorPct: 0.93, suppressionFactor: 4.97 },
+  { sector: "bit_flip_z", distance: 7, rounds: 7, majorityErrorPct: 9.74, mwpmErrorPct: 1.35, suppressionFactor: 7.22 },
+  { sector: "phase_flip_x", distance: 3, rounds: 1, majorityErrorPct: 1.48, mwpmErrorPct: 1.48, suppressionFactor: 1.0 },
+  { sector: "phase_flip_x", distance: 5, rounds: 3, majorityErrorPct: 2.69, mwpmErrorPct: 1.4, suppressionFactor: 1.92 },
+  { sector: "phase_flip_x", distance: 7, rounds: 5, majorityErrorPct: 4.33, mwpmErrorPct: 1.14, suppressionFactor: 3.79 },
+  { sector: "phase_flip_x", distance: 7, rounds: 7, majorityErrorPct: 8.87, mwpmErrorPct: 1.82, suppressionFactor: 4.86 },
 ]
 
 export const INITIAL_PROJECTS: WorkspaceProject[] = [
@@ -203,7 +222,7 @@ export const INITIAL_TASKS: WorkspaceTask[] = [
     id: "task-1",
     projectId: "proj-qldpc",
     title: "Verify Steane [[7,1,3]] single-qubit X/Z syndrome table & encoder circuit",
-    status: "VERIFIED",
+    status: "IN_REVIEW",
     priority: "P0",
     assignee: "Quantum Engineer",
     linkedTemplateId: "steane-7q",
@@ -283,6 +302,7 @@ export const INITIAL_MESSAGES: ChannelMessage[] = [
 export const INITIAL_OPPORTUNITIES: ResearchOpportunity[] = [
   {
     id: "opp-olcf",
+    projectId: "proj-qldpc",
     organization: "Oak Ridge Leadership Computing Facility (DOE OLCF QCUP)",
     title: "Open-Science Trapped-Ion QCCD Allocation — Routing-Free Entanglement & qLDPC Benchmarks",
     programType: "Facility Access",
@@ -293,6 +313,7 @@ export const INITIAL_OPPORTUNITIES: ResearchOpportunity[] = [
   },
   {
     id: "opp-quantinuum",
+    projectId: "proj-qldpc",
     organization: "Quantinuum Startup Partner Program",
     title: "Commercial TKET & Nexus Provenance Integration + QCCD Co-Design",
     programType: "Startup Partner",
@@ -303,6 +324,7 @@ export const INITIAL_OPPORTUNITIES: ResearchOpportunity[] = [
   },
   {
     id: "opp-nsf-pesose",
+    projectId: "proj-compiler",
     organization: "NSF PESOSE — Pathways to Enable Secure Open-Source Ecosystems (NSF 26-506)",
     title: "Secure Open-Source Verifiable Quantum Experiment, Agent & Conformance Ecosystem",
     programType: "Grant / BAA",

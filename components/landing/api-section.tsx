@@ -186,7 +186,7 @@ export function APISection() {
             </Card>
 
             <div className="mt-6 flex gap-4">
-              <Link href="/ide-platform/docs">
+              <Link href="/archive/ide-platform/docs">
                 <Button className="gap-2">
                   Read Documentation
                   <ArrowRight className="h-4 w-4" />

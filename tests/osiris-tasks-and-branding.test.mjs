@@ -59,9 +59,13 @@ test("next.config.mjs quarantines quantumosiris.com hosts with permanent redirec
   assert.ok(hostRule, "host-conditioned rule exists")
   assert.equal(hostRule.permanent, true)
   assert.match(hostRule.destination, /^https:\/\/www\.quantumagentlab\.com/)
-  const legacy = rules.find((r) => String(r.source).includes("genesis-cockpit"))
+  // On this host, legacy pages go to /archive (banner, noindex) with a temporary redirect; only the
+  // host-conditioned quantumosiris.com rule is permanent, so nothing on quantumagentlab.com is cached as moved.
+  const legacy = rules.find((r) => r.source === "/genesis-cockpit")
   assert.ok(legacy, "legacy path rule exists")
-  assert.equal(legacy.destination, "https://www.quantumagentlab.com")
+  assert.equal(legacy.destination, "/archive/genesis-cockpit")
+  assert.equal(legacy.permanent, false)
+  assert.deepEqual(rules.filter((r) => r.permanent && !r.has), [])
 })
 
 test("tasks route wires the runtime and stays no-store/dynamic", () => {
