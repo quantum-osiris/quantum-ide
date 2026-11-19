@@ -170,3 +170,11 @@ test("malformed request bodies are rejected", () => {
   assert.equal(handleTaskRequest(null).httpStatus, 400)
   assert.equal(handleTaskRequest({ action: "execute" }).httpStatus, 400)
 })
+
+test("brand: Quantum Agent Lab is the visible name; saved old defaults upgrade, customisations stay", async () => {
+  const { DEFAULT_BRAND_CONFIG, sanitizeBrandConfig } = await import("../lib/brand/config.ts")
+  assert.equal(DEFAULT_BRAND_CONFIG.wordmark, "Quantum Agent Lab")
+  const old = sanitizeBrandConfig({ wordmark: "HELIX", shortName: "Helix", productName: "Helix Quantum Workbench" })
+  assert.deepEqual([old.wordmark, old.shortName, old.productName], ["Quantum Agent Lab", "QAL", "Quantum Agent Lab"])
+  assert.equal(sanitizeBrandConfig({ wordmark: "APEX" }).wordmark, "APEX")
+})

@@ -17,7 +17,7 @@ export const QUANTUM_AGENT_LAB_BRAND = {
   canonicalDomain: "https://www.quantumagentlab.com",
   apexDomain: "quantumagentlab.com",
   productName: "Quantum Agent Lab",
-  workbenchTitle: "HELIX Quantum Workbench",
+  workbenchTitle: "HELIX Workbench",
   organization: "Agile Defense Systems LLC",
   tagline:
     "Governed quantum engineering: executable DNA-Lang & OpenQASM 3.0 compilation, simulator-labelled runs with SHA-256 receipts, and fail-closed verification.",
