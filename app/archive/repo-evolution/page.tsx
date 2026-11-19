@@ -555,9 +555,9 @@ export default function RepoEvolutionPage() {
         {/* Navigation Links */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {[
-            { label: "Genesis 3.0 Cockpit", href: "/genesis-cockpit", desc: "Multi-Agent Sovereign Command" },
-            { label: "WardenClyffe-Q", href: "/wardenclyffe", desc: "Information-Gated Energy Engine" },
-            { label: "Sovereign Security", href: "/sovereign-security", desc: "Platform Integrity Monitor" },
+            { label: "Genesis 3.0 Cockpit", href: "/archive/genesis-cockpit", desc: "Multi-Agent Sovereign Command" },
+            { label: "WardenClyffe-Q", href: "/archive/wardenclyffe", desc: "Information-Gated Energy Engine" },
+            { label: "Sovereign Security", href: "/archive/sovereign-security", desc: "Platform Integrity Monitor" },
           ].map((link) => (
             <Link key={link.href} href={link.href}>
               <Card className="border-border hover:border-primary/50 transition-colors cursor-pointer">

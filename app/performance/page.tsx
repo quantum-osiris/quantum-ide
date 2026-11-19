@@ -330,7 +330,7 @@ export default function PerformanceDashboard() {
             <Link href="/telemetry" className="hover:text-foreground transition-colors">
               CCCE Telemetry
             </Link>
-            <Link href="/ai-assistant" className="hover:text-foreground transition-colors">
+            <Link href="/archive/ai-assistant" className="hover:text-foreground transition-colors">
               NC-LM Chat
             </Link>
           </div>

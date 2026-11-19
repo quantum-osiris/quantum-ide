@@ -112,7 +112,7 @@ const capabilityCategories: Record<string, CapabilityCategory> = {
         title: "PQA Receipt Verification",
         description:
           "POST /api/pqa/verify checks canonical-JSON SHA-256 digests and receipt membership in the connected ledger; missing, malformed or tampered evidence returns verified:false.",
-        href: "/pqa-service",
+        href: "/verify",
         icon: Eye,
         highlights: ["fail-closed", "digest + ledger check", "no scientific-validity claim"],
         status: "Implemented & tested",

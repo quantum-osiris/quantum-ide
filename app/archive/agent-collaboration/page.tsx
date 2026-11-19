@@ -408,7 +408,7 @@ export default function AgentCollaborationPage() {
                   <ArrowRight className="h-4 w-4" />
                 </Button>
               </Link>
-              <Link href="/dev-swarm-arena">
+              <Link href="/archive/dev-swarm-arena">
                 <Button size="lg" variant="outline" className="w-full sm:w-auto gap-2 h-12 px-8 bg-transparent">
                   <GitBranch className="h-5 w-5" />
                   Dev Swarm Arena

@@ -77,7 +77,7 @@ const ideFeatures = [
     icon: Wrench,
     title: "IDE Builder",
     description: "Drag-and-drop workspace customizer to arrange panels, themes, and layouts for your IDE.",
-    href: "/ide-platform/builder",
+    href: "/archive/ide-platform/builder",
     color: "text-secondary",
   },
   {
@@ -177,7 +177,7 @@ export default function IDEPlatformPage() {
                   <ArrowRight className="h-4 w-4 ml-2" />
                 </QuantumButton>
               </Link>
-              <Link href="/ide-platform/builder">
+              <Link href="/archive/ide-platform/builder">
                 <QuantumButton size="lg" variant="outline" showCharge={false}>
                   <Wrench className="h-4 w-4 mr-2" />
                   Customize IDE

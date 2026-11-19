@@ -91,7 +91,7 @@ export default function ResearchGatewayPage() {
                 <Users className="h-4 w-4 mr-2" />
                 Join Research Network
               </Button>
-              <Link href="/architecture">
+              <Link href="/archive/architecture">
                 <Button size="lg" variant="outline">
                   <Network className="h-4 w-4 mr-2" />
                   View Architecture
@@ -601,7 +601,7 @@ export default function ResearchGatewayPage() {
               <Users className="h-4 w-4 mr-2" />
               Request Gateway Access
             </Button>
-            <Link href="/physics-research">
+            <Link href="/archive/physics-research">
               <Button size="lg" variant="outline">
                 <Zap className="h-4 w-4 mr-2" />
                 View Physics Research

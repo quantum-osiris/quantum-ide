@@ -192,7 +192,7 @@ export function APISection() {
                   <ArrowRight className="h-4 w-4" />
                 </Button>
               </Link>
-              <Link href="/ai-assistant">
+              <Link href="/archive/ai-assistant">
                 <Button variant="outline" className="gap-2 bg-transparent">
                   Try Interactive Demo
                 </Button>

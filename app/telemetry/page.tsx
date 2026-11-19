@@ -453,7 +453,7 @@ export default function TelemetryDashboard() {
             <Clock className="h-4 w-4" />
             Last updated: {new Date(state.metrics.timestamp).toLocaleTimeString()}
           </div>
-          <Link href="/ai-assistant" className="hover:text-foreground transition-colors">
+          <Link href="/archive/ai-assistant" className="hover:text-foreground transition-colors">
             Open NC-LM Chat Interface
           </Link>
         </div>

@@ -315,7 +315,7 @@ function BioTwinContent() {
                     <ArrowRight className="h-4 w-4" />
                   </Button>
                 </Link>
-                <Link href="/pqa-service" className="block">
+                <Link href="/archive/pqa-service" className="block">
                   <Button variant="outline" size="sm" className="w-full justify-between bg-transparent">
                     <span className="flex items-center gap-2">
                       <ShieldAlert className="h-4 w-4" />

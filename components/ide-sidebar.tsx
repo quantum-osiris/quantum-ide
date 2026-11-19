@@ -36,11 +36,11 @@ const sidebarItems = [
   { icon: Bug, label: "Debugger", href: "/ide-platform/debugger", shortcut: "D" },
   { icon: Terminal, label: "Terminal", href: "/ide-platform/terminal", shortcut: "T" },
   { icon: FolderTree, label: "Projects", href: "/ide-platform/projects", shortcut: "P" },
-  { icon: Wrench, label: "Builder", href: "/ide-platform/builder", shortcut: "B" },
+  { icon: Wrench, label: "Builder", href: "/archive/ide-platform/builder", shortcut: "B" },
   { icon: LayoutDashboard, label: "Templates", href: "/ide-platform/templates", shortcut: "L" },
   { icon: Puzzle, label: "Marketplace", href: "/ide-platform/marketplace", shortcut: "M" },
   { icon: Plug, label: "Integrations", href: "/ide-platform/integrations", shortcut: "I" },
-  { icon: MessageSquare, label: "AI Assistant", href: "/ai-assistant", shortcut: "A" },
+  { icon: MessageSquare, label: "AI Assistant", href: "/archive/ai-assistant", shortcut: "A" },
   { icon: Book, label: "Docs", href: "/ide-platform/docs", shortcut: "?" },
   { icon: Settings, label: "Settings", href: "/ide-platform/settings", shortcut: "," },
 ]

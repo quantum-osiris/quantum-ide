@@ -730,12 +730,12 @@ export default function FrameworkPage() {
                   <h3 className="text-lg font-semibold mb-4">API Endpoints</h3>
                   <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     {[
-                      { endpoint: "/uqcb/intent", description: "Natural language intent" },
-                      { endpoint: "/uqcb/bridge", description: "Quantum-classical bridge" },
-                      { endpoint: "/uqcb/coherence", description: "Real-time Φ/Λ/Γ telemetry" },
-                      { endpoint: "/uqcb/twin", description: "Bio-Digital Twin operations" },
-                      { endpoint: "/uqcb/seismic", description: "Seismic precursor analysis" },
-                      { endpoint: "/uqcb/financial", description: "QuantumCoin transactions" },
+                      { endpoint: "/archive/uqcb/intent", description: "Natural language intent" },
+                      { endpoint: "/archive/uqcb/bridge", description: "Quantum-classical bridge" },
+                      { endpoint: "/archive/uqcb/coherence", description: "Real-time Φ/Λ/Γ telemetry" },
+                      { endpoint: "/archive/uqcb/twin", description: "Bio-Digital Twin operations" },
+                      { endpoint: "/archive/uqcb/seismic", description: "Seismic precursor analysis" },
+                      { endpoint: "/archive/uqcb/financial", description: "QuantumCoin transactions" },
                     ].map((api) => (
                       <div key={api.endpoint} className="flex items-start gap-3 p-3 rounded-lg bg-muted/50">
                         <code className="text-xs font-mono text-primary bg-primary/10 px-2 py-1 rounded">

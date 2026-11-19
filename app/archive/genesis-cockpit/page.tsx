@@ -1025,12 +1025,12 @@ export default function GenesisCockpitPage() {
         {/* Navigation Links */}
         <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-3">
           {[
-            { label: "WardenClyffe-Q Engine", href: "/wardenclyffe", desc: "Information-Gated Energy Extraction" },
-            { label: "Sovereign Security", href: "/sovereign-security", desc: "Platform Integrity Command" },
-            { label: "Repository Evolution", href: "/repo-evolution", desc: "AETERNA_PORTA Migration" },
-            { label: "Telemetry Capsule", href: "/telemetry-capsule", desc: "QP-IDE Capsule Registry" },
+            { label: "WardenClyffe-Q Engine", href: "/archive/wardenclyffe", desc: "Information-Gated Energy Extraction" },
+            { label: "Sovereign Security", href: "/archive/sovereign-security", desc: "Platform Integrity Command" },
+            { label: "Repository Evolution", href: "/archive/repo-evolution", desc: "AETERNA_PORTA Migration" },
+            { label: "Telemetry Capsule", href: "/archive/telemetry-capsule", desc: "QP-IDE Capsule Registry" },
             { label: "Clinical Trials", href: "/clinical-trials", desc: "AMG193 Trial Management" },
-            { label: "Cancer Research", href: "/cancer-research", desc: "Oncology Command Center" },
+            { label: "Cancer Research", href: "/archive/cancer-research", desc: "Oncology Command Center" },
           ].map((link) => (
             <Link key={link.href} href={link.href}>
               <Card className="border-border hover:border-primary/50 transition-colors cursor-pointer">

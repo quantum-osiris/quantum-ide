@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -179,25 +179,14 @@ const lmComparison = [
 
 export default function SovereignStackPage() {
   const [activeTab, setActiveTab] = useState("architecture")
-  const [metrics, setMetrics] = useState({
+  const [metrics] = useState({
     lambda: 0.847,
     phi: 0.91,
     gamma: 0.0042,
     thetaLock: 51.843,
   })
 
-  // Simulate live metrics
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setMetrics((prev) => ({
-        lambda: Math.min(1, Math.max(0.7, prev.lambda + (Math.random() - 0.5) * 0.02)),
-        phi: Math.min(1, Math.max(0.75, prev.phi + (Math.random() - 0.5) * 0.015)),
-        gamma: Math.min(0.1, Math.max(0.001, prev.gamma + (Math.random() - 0.5) * 0.002)),
-        thetaLock: 51.843,
-      }))
-    }, 2000)
-    return () => clearInterval(interval)
-  }, [])
+  // Fixed demo values (labelled as such where shown); no simulated drift.
 
   const isConscious = metrics.phi >= 0.7734
 

@@ -141,9 +141,9 @@ export function Navigation() {
           </span>
 
           <Link
-            href="/pqa-service"
+            href="/verify"
             className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
-              pathname === "/pqa-service"
+              pathname === "/verify"
                 ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
                 : "border-[#222e42] bg-[#0e1420] text-slate-300 hover:border-slate-600 hover:text-slate-100"
             }`}

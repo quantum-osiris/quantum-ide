@@ -884,11 +884,11 @@ export default function WardenClyffePage() {
           <CardContent>
             <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
               {[
-                { label: "Sensing", desc: "Telemetry provides data", icon: Activity, status: "ACTIVE", href: "/genesis-cockpit" },
-                { label: "Transcription", desc: "Metabolism adjusts", icon: Cpu, status: "ACTIVE", href: "/genesis-cockpit" },
-                { label: "NWN Coordination", desc: "Agents entrained", icon: Radio, status: "ENTRAINED", href: "/sovereign-security" },
-                { label: "Archive", desc: "State preserved", icon: Lock, status: "IMMUTABLE", href: "/repo-evolution" },
-                { label: "WardenClyffe", desc: "Self-sustaining power", icon: Zap, status: isExtracting ? "EXTRACTING" : "IDLE", href: "/wardenclyffe" },
+                { label: "Sensing", desc: "Telemetry provides data", icon: Activity, status: "ACTIVE", href: "/archive/genesis-cockpit" },
+                { label: "Transcription", desc: "Metabolism adjusts", icon: Cpu, status: "ACTIVE", href: "/archive/genesis-cockpit" },
+                { label: "NWN Coordination", desc: "Agents entrained", icon: Radio, status: "ENTRAINED", href: "/archive/sovereign-security" },
+                { label: "Archive", desc: "State preserved", icon: Lock, status: "IMMUTABLE", href: "/archive/repo-evolution" },
+                { label: "WardenClyffe", desc: "Self-sustaining power", icon: Zap, status: isExtracting ? "EXTRACTING" : "IDLE", href: "/archive/wardenclyffe" },
               ].map((sys) => (
                 <Link key={sys.label} href={sys.href}>
                   <div className="p-3 bg-muted/30 rounded-lg border border-border hover:border-primary/50 transition-colors cursor-pointer text-center">
@@ -915,9 +915,9 @@ export default function WardenClyffePage() {
         {/* Navigation Links */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {[
-            { label: "Genesis 3.0 Cockpit", href: "/genesis-cockpit", desc: "Multi-Agent Sovereign Command" },
-            { label: "Sovereign Security", href: "/sovereign-security", desc: "Platform Integrity Monitor" },
-            { label: "Repository Evolution", href: "/repo-evolution", desc: "AETERNA_PORTA Migration Dashboard" },
+            { label: "Genesis 3.0 Cockpit", href: "/archive/genesis-cockpit", desc: "Multi-Agent Sovereign Command" },
+            { label: "Sovereign Security", href: "/archive/sovereign-security", desc: "Platform Integrity Monitor" },
+            { label: "Repository Evolution", href: "/archive/repo-evolution", desc: "AETERNA_PORTA Migration Dashboard" },
           ].map((link) => (
             <Link key={link.href} href={link.href}>
               <Card className="border-border hover:border-primary/50 transition-colors cursor-pointer">

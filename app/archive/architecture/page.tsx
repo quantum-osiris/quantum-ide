@@ -132,7 +132,7 @@ export default function ArchitecturePage() {
             <Link href="/" className="text-slate-400 hover:text-white transition-colors">
               Home
             </Link>
-            <Link href="/quantum-os" className="text-slate-400 hover:text-white transition-colors">
+            <Link href="/archive/quantum-os" className="text-slate-400 hover:text-white transition-colors">
               Quantum OS
             </Link>
             <Link href="/ccce" className="text-slate-400 hover:text-white transition-colors">
@@ -922,7 +922,7 @@ LEGACY CODE                    QBYTE EXTRACTION                 ORGANISM
                   </Link>
                 </Button>
                 <Button asChild variant="outline" size="lg">
-                  <Link href="/quantum-os">
+                  <Link href="/archive/quantum-os">
                     <Terminal className="w-4 h-4 mr-2" />
                     Launch Quantum OS
                   </Link>

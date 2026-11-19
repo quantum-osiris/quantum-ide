@@ -390,7 +390,7 @@ EXPERIMENTS_INDEXED = ${metrics.experiments}
             Join research institutions worldwide using cryptographically verified quantum experimentation.
           </p>
           <div className="flex flex-wrap justify-center gap-3">
-            <Link href="/research-gateway">
+            <Link href="/archive/research-gateway">
               <Button size="lg">
                 Join Research Community
                 <ArrowRight className="h-4 w-4 ml-2" />

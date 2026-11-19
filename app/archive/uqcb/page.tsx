@@ -54,12 +54,12 @@ const useMetrics = () => {
 }
 
 const apiEndpoints = [
-  { path: "/uqcb/intent", method: "POST", desc: "Natural language intent processing", status: "live" },
-  { path: "/uqcb/bridge", method: "POST", desc: "Direct quantum-classical bridge", status: "live" },
-  { path: "/uqcb/coherence", method: "GET", desc: "Real-time telemetry stream", status: "live" },
-  { path: "/uqcb/twin", method: "POST", desc: "Bio-Digital Twin operations", status: "beta" },
-  { path: "/uqcb/seismic", method: "POST", desc: "Seismic precursor analysis", status: "beta" },
-  { path: "/uqcb/financial", method: "POST", desc: "QuantumCoin transactions", status: "alpha" },
+  { path: "/archive/uqcb/intent", method: "POST", desc: "Natural language intent processing", status: "live" },
+  { path: "/archive/uqcb/bridge", method: "POST", desc: "Direct quantum-classical bridge", status: "live" },
+  { path: "/archive/uqcb/coherence", method: "GET", desc: "Real-time telemetry stream", status: "live" },
+  { path: "/archive/uqcb/twin", method: "POST", desc: "Bio-Digital Twin operations", status: "beta" },
+  { path: "/archive/uqcb/seismic", method: "POST", desc: "Seismic precursor analysis", status: "beta" },
+  { path: "/archive/uqcb/financial", method: "POST", desc: "QuantumCoin transactions", status: "alpha" },
 ]
 
 const useCases = [
@@ -114,13 +114,13 @@ export default function UQCBPage() {
             <p className="text-muted-foreground mt-1">WardenClyffe-Q Enterprise Suite - Middleware for Reality</p>
           </div>
           <div className="flex gap-2">
-            <Link href="/architecture">
+            <Link href="/archive/architecture">
               <Button variant="outline" size="sm">
                 <Layers className="h-4 w-4 mr-1" />
                 Architecture
               </Button>
             </Link>
-            <Link href="/quantum-os">
+            <Link href="/archive/quantum-os">
               <QuantumButton size="sm" variant="compliance">
                 <Cpu className="h-4 w-4 mr-1" />
                 Launch Console
