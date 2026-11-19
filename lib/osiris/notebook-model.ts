@@ -225,13 +225,20 @@ export function buildNotebookAssistContext(
   const header = `Notebook "${nb.title}" · target cell [${idx + 1}/${nb.cells.length}] (${target.id}, ${describeCellExecutionKind(target)})`
   const outline = nb.cells.map((c, i) => {
     const role = c.id === targetCellId ? "TARGET" : pickedSet.has(c.id) ? "SELECTED" : "CELL"
-    const firstLine = c.source.split("\n").map((l) => l.trim()).find(Boolean) ?? "(empty)"
+    const rawFirst = c.source.split("\n").map((l) => l.trim()).find(Boolean) ?? "(empty)"
+    // Strip leading Markdown '#' heading markers so small local models do not copy '#' as a DNA-Lang comment
+    const firstLine = c.type === "markdown" ? (rawFirst.replace(/^#+\s*/, "").trim() || "(heading)") : rawFirst
     return `[${i + 1} ${role} ${c.type}] ${firstLine.slice(0, 80)}`
   }).join("\n")
 
   const selectedBodies = nb.cells
     .filter((c) => c.id !== targetCellId && pickedSet.has(c.id))
-    .map((c) => `// Context from cell ${c.id} (${c.type}):\n${c.source.trim().slice(0, 400)}`)
+    .map((c) => {
+      const body = c.type === "markdown"
+        ? c.source.trim().slice(0, 400).split("\n").map((l) => `// ${l.replace(/^#+\s*/, "")}`).join("\n")
+        : c.source.trim().slice(0, 400)
+      return `// Context from cell ${c.id} (${c.type}):\n${body}`
+    })
     .join("\n\n")
 
   const extra = opts.lastOutcomeSummary ? `\nLatest cell outcome: ${opts.lastOutcomeSummary.slice(0, 180)}` : ""
@@ -239,9 +246,10 @@ export function buildNotebookAssistContext(
   const contextSummary = `${header}\n${outline}${selectedBodies ? "\n" + selectedBodies : ""}${extra}${selNote}`.slice(0, maxChars)
 
   const userInst = (opts.instruction ?? "").trim()
+  const ctxTag = "[Notebook context — reference only; DNA-Lang comments use //, never #]"
   const composedInstruction = userInst
-    ? `${userInst}\n\n[Notebook context]\n${contextSummary}`.slice(0, 1950)
-    : `[Notebook context]\n${contextSummary}`.slice(0, 1950)
+    ? `${userInst}\n\n${ctxTag}\n${contextSummary}`.slice(0, 1950)
+    : `${ctxTag}\n${contextSummary}`.slice(0, 1950)
 
   // For explain_selection, prepend concise surrounding cell comments so `source` carries notebook context too
   const contextComments = nb.cells
