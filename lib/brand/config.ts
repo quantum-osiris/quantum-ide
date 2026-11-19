@@ -35,7 +35,7 @@ export const DEFAULT_BRAND_CONFIG: BrandConfig = {
   productName: "Helix Quantum Workbench",
   shortName: "Helix",
   organization: "Agile Defense Systems LLC",
-  domain: "quantumosiris.com",
+  domain: "quantumagentlab.com",
   compilerLabel: "DNA-Lang v0.4 · OpenQASM 3.0",
   tagline:
     "Executable DNA-Lang & OpenQASM 3.0 compilation, exact statevector and noise simulation, QEC syndrome decoding, and governed engineering workflows.",

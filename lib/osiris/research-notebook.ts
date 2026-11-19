@@ -8,7 +8,7 @@
  *      Low-Kliuchnikov-Schaeffer, and ancilla-free Ross-Selinger baselines)
  *   4. Experimental verification & statistical power gate (A/A drift floor & shot-budget checks)
  *   5. AI research council role assignments (research, coding, verification, adversarial_review)
- *   6. Governed publication gate for quantumosiris.com (blocks unverified, synthesis-only,
+ *   6. Governed publication gate for quantumagentlab.com (blocks unverified, synthesis-only,
  *      unit-mismatched, or quarantined claims unless primary-verified and human-authorized)
  *
  * No imports and only erasable TypeScript so `node --test` executes this file directly.
@@ -390,7 +390,7 @@ export function evaluateCouncilConsensus(reviews: CouncilMemberReview[]): {
   return { complete: true, missingRoles: [], disposition: "READY_FOR_HUMAN_REVIEW" }
 }
 
-// ── 6. Governed Publication Gate (quantumosiris.com) ─────────────────────────
+// ── 6. Governed Publication Gate (quantumagentlab.com) ─────────────────────────
 
 export interface PublicationCandidate {
   targetDomain: string
@@ -411,7 +411,7 @@ export interface PublicationDecision {
 
 /**
  * Fail-closed publication gate preventing unverified, synthesis-only, unit-erroneous, or
- * refuted/quarantined claims from automatically publishing to quantumosiris.com.
+ * refuted/quarantined claims from automatically publishing to quantumagentlab.com.
  */
 export function evaluatePublicationGate(candidate: PublicationCandidate): PublicationDecision {
   const blockers: string[] = []
