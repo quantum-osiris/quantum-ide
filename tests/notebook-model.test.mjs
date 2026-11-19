@@ -495,3 +495,18 @@ test("parseNotebookAssistResponse validates structured proposals and never fabri
   assert.match(page, /parseNotebookAssistResponse\(/)
   assert.match(page, /Retry on active cell only/)
 })
+
+test("the run trace keeps only allow-listed fields, and an error is recorded by type, not message", () => {
+  const page = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
+  const allow = page.match(/const TRACE_FIELDS = new Set\(\[([^\]]*)\]\)/)
+  assert.ok(allow, "trace() must filter through TRACE_FIELDS")
+  const fields = [...allow[1].matchAll(/"([^"]+)"/g)].map((m) => m[1])
+  for (const bad of ["message", "source", "content", "text", "token", "code", "email"]) assert.ok(!fields.includes(bad), bad)
+  assert.match(page, /Object\.entries\(data\)\.filter\(\(\[key\]\) => TRACE_FIELDS\.has\(key\)\)/)
+  // every field a trace() call passes is on the list, so filtering drops nothing the page relies on
+  for (const m of page.matchAll(/trace\("[^"]+", \{([^}]*)\}\)/g))
+    for (const part of m[1].split(",")) {
+      const key = part.trim().match(/^([A-Za-z_]\w*)/)
+      if (key) assert.ok(fields.includes(key[1]), `trace field ${key[1]} is not allow-listed`)
+    }
+})

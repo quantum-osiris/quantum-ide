@@ -311,4 +311,5 @@ writeFileSync(join(OUT, "run-stress.json"), JSON.stringify(summary, null, 1) + "
 console.log(`\n${summary.passed} passed, ${summary.failed} failed (${REPS} repetitions per scenario) — ${version.product}`)
 try { ws.close() } catch { /* ignore */ }
 chrome.kill("SIGTERM"); await sleep(800); rmSync(profile, { recursive: true, force: true })
-process.exitCode = summary.failed ? 1 : 0
+// exit explicitly: a lingering browser socket must not keep a finished run alive
+process.exit(summary.failed ? 1 : 0)

@@ -48,11 +48,15 @@ async function api(action: string | null, payload: Rec = {}, timeoutMs = 0): Pro
 /** Diagnostics for the run path, kept in this tab only (window.__osirisNotebookTrace, last 1000 events).
  * Identifiers, revisions, states and timings only: never cell text, tokens, cookies or sign-in codes. */
 type TraceEvent = Record<string, string | number | boolean | null>
+// Only these fields are recorded; anything else passed to trace() is dropped, so free text
+// (an error message can echo cell text or a credential) never reaches the trace.
+const TRACE_FIELDS = new Set(["act", "base", "cell", "cells", "errorType", "file", "http", "kind", "ok", "phase", "reason", "receipt", "revision", "run", "state", "status", "sv", "via"])
 function trace(ev: string, data: TraceEvent = {}) {
   try {
     const w = window as unknown as { __osirisNotebookTrace?: TraceEvent[] }
     const t = (w.__osirisNotebookTrace ??= [])
-    t.push({ t: Math.round(performance.now()), ev, ...data })
+    const safe = Object.fromEntries(Object.entries(data).filter(([key]) => TRACE_FIELDS.has(key))) as TraceEvent
+    t.push({ t: Math.round(performance.now()), ev, ...safe })
     if (t.length > 1000) t.splice(0, t.length - 1000)
   } catch { /* diagnostics must never break the page */ }
 }
@@ -461,7 +465,7 @@ export default function OsirisNotebook() {
         }
       }
     } catch (e) {
-      trace("run.error", { act, message: String(e).slice(0, 120) })
+      trace("run.error", { act, errorType: e instanceof Error ? e.name : typeof e })
       for (const id of ids) setCellRuns((p) => (p[id]?.act === act && p[id]?.phase ? { ...p, [id]: { ...p[id], state: "UNAVAILABLE", phase: "unknown", message: "The page hit an error while running. The run may or may not have happened; check this cell's history." } } : p))
       log("client", `Run error: ${String(e)}`, "error")
     } finally {
