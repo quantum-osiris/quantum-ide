@@ -61,6 +61,7 @@ import {
   type WorkspaceProject,
   type WorkspaceTask,
 } from "@/lib/quantum/workspace-data"
+import { summarizeEvidenceKpi } from "@/lib/brand/qal-canonical"
 import { CircuitDiagram } from "./circuit-diagram"
 
 export type WorkspaceView = "command" | "workbench" | "qec" | "projects" | "teams" | "research"
@@ -405,17 +406,7 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
     if (lower.startsWith("new task:")) {
       const title = raw.slice(9).trim()
       if (title) {
-        const created: WorkspaceTask = {
-          id: `task-${Date.now()}`,
-          projectId: projects[0]?.id ?? "proj-qldpc",
-          title,
-          status: "IN_PROGRESS",
-          priority: "P1",
-          assignee: brand.roles.engineer.name,
-          createdAt: new Date().toISOString(),
-        }
-        setTasks((prev) => [created, ...prev])
-        setCommandFeedback(`Created task "${title}" in ${projects[0]?.code ?? "workspace"}.`)
+        void createTaskViaOsiris(title, "prompt")
         setCommandInput("")
         switchView("projects")
         return
@@ -642,19 +633,67 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
     setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1800)
   }
 
-  const addFindingAsTask = (title: string) => {
-    const created: WorkspaceTask = {
+  // Route task creation through the backend task endpoint (deterministic project
+  // routing + execution + independent receipt verification). If the endpoint is
+  // unreachable the task is queued locally in BACKLOG only — never marked done.
+  const createTaskViaOsiris = async (
+    title: string,
+    sourceKind: string,
+    projectIdHint?: string,
+    extraBody?: Record<string, unknown>,
+  ) => {
+    const fallback = (): WorkspaceTask => ({
       id: `task-${Date.now()}`,
-      projectId: projects[0]?.id ?? "proj-qldpc",
+      projectId: projectIdHint ?? projects[0]?.id ?? "proj-qldpc",
       title,
-      status: "IN_PROGRESS",
+      status: "BACKLOG",
       priority: "P1",
       assignee: brand.roles.engineer.name,
       linkedTemplateId: selectedTemplateId,
       createdAt: new Date().toISOString(),
+    })
+    try {
+      const res = await fetch("/api/osiris/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "create_and_execute", sourceKind, title, projectId: projectIdHint, source: runnerSource, ...(extraBody ?? {}) }),
+      })
+      const data = await res.json()
+      if (data?.ok && data.task) {
+        const rt = data.task
+        const mapped: WorkspaceTask = {
+          id: String(rt.id),
+          projectId: String(rt.projectId),
+          title: String(rt.title),
+          status: rt.status === "VERIFIED" ? "VERIFIED" : rt.status === "AWAITING_APPROVAL" ? "IN_REVIEW" : "BACKLOG",
+          priority: rt.priority === "P0" || rt.priority === "P1" || rt.priority === "P2" ? rt.priority : "P1",
+          assignee: brand.roles.engineer.name,
+          linkedTemplateId: selectedTemplateId,
+          verifiedReceiptId: rt.status === "VERIFIED" ? rt.execution?.receiptId : undefined,
+          createdAt: String(rt.createdAt ?? new Date().toISOString()),
+        }
+        setTasks((prev) => [mapped, ...prev])
+        const note =
+          rt.status === "VERIFIED"
+            ? `verified with receipt ${rt.execution?.receiptId} (SIMULATED)`
+            : rt.status === "AWAITING_APPROVAL"
+              ? "awaiting human approval (SYS-021)"
+              : rt.status === "BLOCKED" || rt.status === "FAILED"
+                ? `blocked/failed: ${rt.blockReason ?? "see server response"}`
+                : "created in BACKLOG"
+        setCommandFeedback(`Task "${mapped.title}" → ${note}.`)
+        return
+      }
+      throw new Error(typeof data?.error === "string" ? data.error : "endpoint returned ok:false")
+    } catch {
+      const created = fallback()
+      setTasks((prev) => [created, ...prev])
+      setCommandFeedback(`Task endpoint unavailable — "${title}" queued locally in BACKLOG (no execution, no verification).`)
     }
-    setTasks((prev) => [created, ...prev])
-    setCommandFeedback(`Added task "${title}" to ${projects[0]?.code ?? "project board"}.`)
+  }
+
+  const addFindingAsTask = (title: string) => {
+    void createTaskViaOsiris(title, "finding")
   }
 
   const saveBrandSettings = () => {
@@ -680,6 +719,7 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
 
   const activeTaskCount = tasks.filter((t) => t.status !== "VERIFIED").length
   const verifiedTaskCount = tasks.filter((t) => t.status === "VERIFIED").length
+  const evidenceKpi = summarizeEvidenceKpi(VERIFIED_EVIDENCE_LEDGER)
 
   return (
     <div className="mx-auto max-w-[1600px] px-3 py-4 sm:px-5 sm:py-5 space-y-4">
@@ -726,7 +766,12 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
               className="rounded-lg border border-[#1d293d] bg-[#0f1522] px-3 py-1.5 text-left hover:border-emerald-500/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             >
               <div className="text-[10px] uppercase tracking-wider text-slate-400">QPU Evidence</div>
-              <div className="font-mono text-xs font-semibold text-emerald-300">978,944 Shots · 4 DOIs</div>
+              <div
+                className="font-mono text-xs font-semibold text-emerald-300"
+                title={`Computed from the evidence ledger: ${evidenceKpi.hardwareQpuShots.toLocaleString("en-US")} hardware QPU shots across ${evidenceKpi.hardwareDoiCount} hardware DOIs; ${evidenceKpi.simulatedShots.toLocaleString("en-US")} simulated shots; ${evidenceKpi.quarantinedCount} quarantined records`}
+              >
+                {evidenceKpi.hardwareQpuShots.toLocaleString("en-US")} QPU Shots · {evidenceKpi.hardwareDoiCount} HW DOIs
+              </div>
             </button>
           </div>
         </div>
@@ -1776,16 +1821,7 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
             onSubmit={(e) => {
               e.preventDefault()
               if (!newTaskTitle.trim()) return
-              const created: WorkspaceTask = {
-                id: `task-${Date.now()}`,
-                projectId: newTaskProject,
-                title: newTaskTitle.trim(),
-                status: "BACKLOG",
-                priority: newTaskPriority,
-                assignee: brand.roles.engineer.name,
-                createdAt: new Date().toISOString(),
-              }
-              setTasks((prev) => [created, ...prev])
+              void createTaskViaOsiris(newTaskTitle.trim(), "prompt", newTaskProject)
               setNewTaskTitle("")
             }}
             className="flex flex-col gap-2 rounded-xl border border-[#1a2436] bg-[#0b0f18] p-3 sm:flex-row"
@@ -1883,19 +1919,29 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
                                   Open Circuit
                                 </button>
                               )}
-                              {idx < nextOrder.length - 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setTasks((prev) =>
-                                      prev.map((x) => (x.id === t.id ? { ...x, status: nextOrder[idx + 1] } : x)),
-                                    )
-                                  }
-                                  className="rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-300 hover:bg-emerald-500/20"
-                                >
-                                  Advance →
-                                </button>
-                              )}
+                              {idx < nextOrder.length - 1 &&
+                                (nextOrder[idx + 1] === "VERIFIED" && !t.verifiedReceiptId ? (
+                                  <button
+                                    type="button"
+                                    disabled
+                                    title="VERIFIED requires an independent verifier receipt — run the task through the task endpoint first"
+                                    className="cursor-not-allowed rounded border border-slate-600 bg-slate-800/60 px-1.5 py-0.5 text-[10px] text-slate-500"
+                                  >
+                                    Receipt required
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setTasks((prev) =>
+                                        prev.map((x) => (x.id === t.id ? { ...x, status: nextOrder[idx + 1] } : x)),
+                                      )
+                                    }
+                                    className="rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-300 hover:bg-emerald-500/20"
+                                  >
+                                    Advance →
+                                  </button>
+                                ))}
                             </div>
                             <button
                               type="button"
@@ -2258,7 +2304,13 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
                       </a>
                       <button
                         type="button"
-                        onClick={() => addFindingAsTask(`${opp.organization}: ${opp.nextAction}`)}
+                        onClick={() =>
+                          void createTaskViaOsiris(`${opp.organization}: ${opp.nextAction}`, "opportunity", undefined, {
+                            opportunityId: opp.id,
+                            organization: opp.organization,
+                            sourceUrl: opp.sourceUrl,
+                          })
+                        }
                         className="rounded border border-[#223049] px-2 py-0.5 text-[11px] text-slate-300 hover:border-cyan-400"
                       >
                         + Convert to Task

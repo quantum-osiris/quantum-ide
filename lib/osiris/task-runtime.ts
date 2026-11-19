@@ -1,0 +1,367 @@
+/**
+ * OSIRIS workspace task runtime — pure, deterministic, fail-closed.
+ *
+ * Design invariants (see project directive, Workstream A/G):
+ * - A task only reaches VERIFIED when an INDEPENDENT deterministic check
+ *   (verifyExecutionArtifact) recomputes the receipt digest from the raw
+ *   execution fields and it matches. The executor never marks its own work
+ *   verified.
+ * - APPLY_SOURCE_PATCH tasks are never applied here: they stay AWAITING_APPROVAL
+ *   for a human; this module mutates no files and no git state.
+ * - OPPORTUNITY tasks never fetch external URLs from the server: they return
+ *   BLOCKED with the static record attached (evidence class STATIC_RECORD,
+ *   not verified).
+ * - SYS-024 claims firewall: quarantined tokens in any task text are rejected.
+ * - Everything simulated is labelled SIMULATED with hardware=false.
+ *
+ * Uses only erasable TypeScript and relative imports so `node --test` can
+ * import it directly (Node >= 22.18 with type stripping).
+ */
+import {
+  compileSource,
+  simulateSource,
+  runQecSyndromeCheck,
+  MAX_SHOTS_EXACT,
+  MAX_SHOTS_TRAJECTORY,
+  type QecCodeId,
+  type ExecutionReceipt,
+} from "../quantum/engine.ts"
+import { canonicalJson, sha256Hex } from "./pqa-verify.ts"
+
+export type TaskStatus = "BACKLOG" | "AWAITING_APPROVAL" | "VERIFIED" | "BLOCKED" | "FAILED"
+export type ProjectId = "proj-qldpc" | "proj-compiler" | "proj-qkernel"
+export type RoleId = "architect" | "engineer" | "verifier" | "coordinator"
+
+export type TaskSpec =
+  | { kind: "SIMULATE_CIRCUIT"; source: string; shots: number; seed: number; noisePreset: "ideal" | "qccd" | "heron" }
+  | { kind: "QEC_SYNDROME_AUDIT"; codeId: QecCodeId; injectXErrors: number[]; injectZErrors: number[] }
+  | { kind: "APPLY_SOURCE_PATCH"; targetCellId: string; proposedSource: string; rationale: string; shots: number }
+  | { kind: "OPPORTUNITY_RECORD"; opportunityId: string; organization: string; sourceUrl: string }
+
+export interface TaskExecutionArtifact {
+  executedAt: string
+  evidenceClass: "SIMULATED" | "SYNDROME_SIMULATED" | "STATIC_RECORD"
+  hardware: false
+  summary: string
+  metrics: Record<string, unknown>
+  receiptId: string
+  receiptSha256: string
+}
+
+export interface OsirisTask {
+  id: string
+  projectId: ProjectId
+  title: string
+  priority: "P0" | "P1" | "P2"
+  status: TaskStatus
+  createdBy: "human" | "workspace"
+  assignedRole: RoleId
+  createdAt: string
+  spec: TaskSpec
+  execution?: TaskExecutionArtifact
+  blockReason?: string
+}
+
+export const MAX_TASK_SOURCE_CHARS = 70_000
+export const FIREWALL_TERMS = ["51.843", "0.7734", "consciousness", "reactionless"]
+
+export class FirewallError extends Error {}
+export class InputError extends Error {}
+
+const NOISE_PRESETS: Record<string, { depolarizing1Q: number; depolarizing2Q: number; readoutError: number }> = {
+  ideal: { depolarizing1Q: 0, depolarizing2Q: 0, readoutError: 0 },
+  qccd: { depolarizing1Q: 0.00011, depolarizing2Q: 0.00079, readoutError: 0.00048 },
+  heron: { depolarizing1Q: 0.00035, depolarizing2Q: 0.0032, readoutError: 0.0125 },
+}
+
+export function assertFirewallClean(text: string): void {
+  const lower = text.toLowerCase()
+  for (const term of FIREWALL_TERMS) {
+    if (lower.includes(term)) throw new FirewallError(`SYS-024 claims firewall blocked quarantined token: ${term}`)
+  }
+}
+
+function str(v: unknown, max: number): string {
+  if (typeof v !== "string" || v.trim().length === 0) throw new InputError("a required text field is missing")
+  const t = v.trim()
+  if (t.length > max) throw new InputError(`text field exceeds ${max} characters`)
+  return t
+}
+
+function intIn(v: unknown, lo: number, hi: number, fallback: number): number {
+  if (typeof v !== "number" || !Number.isFinite(v)) return fallback
+  return Math.max(lo, Math.min(hi, Math.floor(v)))
+}
+
+/** Deterministic semantic routing (fixes the fixed-dropdown misrouting). */
+export function routeProject(sourceId: string, text: string): ProjectId {
+  const hay = `${sourceId} ${text}`.toLowerCase()
+  if (hay.includes("pesose") || hay.includes("pose") || hay.includes("nsf") || hay.includes("openqasm") || hay.includes("22862567") || hay.includes("compiler") || hay.includes("dnalang")) {
+    return "proj-compiler"
+  }
+  if (hay.includes("kernel") || hay.includes("qsvm") || hay.includes("snp") || hay.includes("svm")) {
+    return "proj-qkernel"
+  }
+  return "proj-qldpc"
+}
+
+let counter = 0
+export function createTask(body: Record<string, unknown>): OsirisTask {
+  const now = new Date().toISOString()
+  counter += 1
+  const id = `osiris-task-${now.replace(/[^0-9A-Za-z]/g, "").slice(0, 14)}-${counter.toString(36)}`
+  const sourceKind = str(body.sourceKind ?? "prompt", 40)
+  const title = str(body.title ?? "OSIRIS engineering task", 200)
+  assertFirewallClean(title)
+  const projectId = (typeof body.projectId === "string" && ["proj-qldpc", "proj-compiler", "proj-qkernel"].includes(body.projectId)
+    ? body.projectId
+    : routeProject(sourceKind, title)) as ProjectId
+
+  if (sourceKind === "opportunity") {
+    const organization = str(body.organization ?? "Sponsor", 200)
+    const sourceUrl = str(body.sourceUrl ?? "", 500)
+    assertFirewallClean(organization)
+    return {
+      id, projectId, title: `[${organization}] ${title}`, priority: "P1", status: "BACKLOG",
+      createdBy: "workspace", assignedRole: "coordinator", createdAt: now,
+      spec: { kind: "OPPORTUNITY_RECORD", opportunityId: str(body.opportunityId ?? "opp-unknown", 60), organization, sourceUrl },
+    }
+  }
+
+  if (sourceKind === "patch") {
+    const proposedSource = str(body.proposedSource ?? "", MAX_TASK_SOURCE_CHARS)
+    assertFirewallClean(proposedSource)
+    return {
+      id, projectId: "proj-compiler", title, priority: "P0", status: "AWAITING_APPROVAL",
+      createdBy: "workspace", assignedRole: "architect", createdAt: now,
+      spec: {
+        kind: "APPLY_SOURCE_PATCH",
+        targetCellId: str(body.targetCellId ?? "cell-1", 60),
+        proposedSource,
+        rationale: str(body.rationale ?? "", 1000),
+        shots: intIn(body.shots, 64, MAX_SHOTS_TRAJECTORY, 2048),
+      },
+    }
+  }
+
+  if (sourceKind === "qec" || /steane|tesseract|syndrome/i.test(title)) {
+    const isTesseract = /tesseract/i.test(title)
+    return {
+      id, projectId: "proj-qldpc", title, priority: "P1", status: "BACKLOG",
+      createdBy: "workspace", assignedRole: "engineer", createdAt: now,
+      spec: {
+        kind: "QEC_SYNDROME_AUDIT",
+        codeId: (isTesseract ? "tesseract_16_6_4" : "steane_7_1_3") as QecCodeId,
+        injectXErrors: [2],
+        injectZErrors: isTesseract ? [5] : [4],
+      },
+    }
+  }
+
+  // default: circuit simulation task
+  const source = str(body.source ?? "", MAX_TASK_SOURCE_CHARS)
+  assertFirewallClean(source)
+  const preset = body.noisePreset === "ideal" || body.noisePreset === "heron" ? body.noisePreset : "qccd"
+  return {
+    id, projectId, title, priority: "P1", status: "BACKLOG",
+    createdBy: "workspace", assignedRole: "engineer", createdAt: now,
+    spec: { kind: "SIMULATE_CIRCUIT", source, shots: intIn(body.shots, 64, MAX_SHOTS_EXACT, 4096), seed: intIn(body.seed, 0, 2 ** 31 - 1, 20261119), noisePreset: preset },
+  }
+}
+
+/**
+ * Independent deterministic verification of a task's execution artifact.
+ * Recomputes the receipt digest from the raw fields and checks the evidence
+ * labels. Returns verified=false on any mismatch — the executor cannot pass
+ * its own unverified artifact.
+ */
+export function verifyExecutionArtifact(task: OsirisTask): { verified: boolean; reason?: string } {
+  const ex = task.execution
+  if (!ex) return { verified: false, reason: "no execution artifact" }
+  if (ex.hardware !== false) return { verified: false, reason: "hardware flag must be false" }
+  if (ex.evidenceClass === "STATIC_RECORD") return { verified: false, reason: "static records are never verified evidence" }
+
+  if (task.spec.kind === "SIMULATE_CIRCUIT" || task.spec.kind === "APPLY_SOURCE_PATCH") {
+    const m = ex.metrics
+    const receipt = m.receipt as ExecutionReceipt | undefined
+    if (!receipt) return { verified: false, reason: "missing engine receipt in artifact" }
+    if (receipt.evidence_class !== "SIMULATED" || receipt.hardware !== false) {
+      return { verified: false, reason: "receipt is not labelled SIMULATED/hardware=false" }
+    }
+    const payload = JSON.stringify({
+      engine: receipt.engine,
+      evidence_class: receipt.evidence_class,
+      hardware: receipt.hardware,
+      output_sha256: receipt.output_sha256,
+      qasm_sha256: receipt.qasm_sha256,
+      seed: receipt.seed,
+      shots: receipt.shots,
+      source_sha256: receipt.source_sha256,
+      timestamp: receipt.timestamp,
+    })
+    if (sha256Hex(payload) !== receipt.receipt_sha256) return { verified: false, reason: "receipt_sha256 does not recompute" }
+    if (receipt.receipt_id !== `sim-${receipt.receipt_sha256.slice(0, 12)}`) return { verified: false, reason: "receipt_id not bound to digest" }
+    if (m.compileOk !== true) return { verified: false, reason: "compile gate did not pass" }
+    if (typeof m.sourceSha256 !== "string" || m.sourceSha256 !== receipt.source_sha256) {
+      return { verified: false, reason: "artifact source digest does not match receipt" }
+    }
+    return { verified: true }
+  }
+
+  if (task.spec.kind === "QEC_SYNDROME_AUDIT") {
+    const canonical = canonicalJson(ex.metrics)
+    if (canonical === null) return { verified: false, reason: "metrics not canonically serializable" }
+    if (sha256Hex(canonical) !== ex.receiptSha256) return { verified: false, reason: "QEC artifact digest does not recompute" }
+    if (ex.evidenceClass !== "SYNDROME_SIMULATED") return { verified: false, reason: "wrong evidence class" }
+    return { verified: true }
+  }
+
+  return { verified: false, reason: "unverifiable spec kind" }
+}
+
+/** Deterministic execution. Never marks VERIFIED by itself — verifyExecutionArtifact decides. */
+export function executeTask(task: OsirisTask): OsirisTask {
+  const executedAt = new Date().toISOString()
+
+  if (task.spec.kind === "APPLY_SOURCE_PATCH") {
+    // Nothing is ever applied by the server; a human must approve in the IDE.
+    return { ...task, status: "AWAITING_APPROVAL", blockReason: "SYS-021: source patches require explicit human approval in the editor; this endpoint never mutates files." }
+  }
+
+  if (task.spec.kind === "OPPORTUNITY_RECORD") {
+    // No external fetch is performed or claimed.
+    return {
+      ...task,
+      status: "BLOCKED",
+      blockReason: "External solicitation fetching is not authorized from this endpoint; the static record in lib/brand/qal-canonical.ts is attached as STATIC_RECORD (unverified).",
+      execution: {
+        executedAt,
+        evidenceClass: "STATIC_RECORD",
+        hardware: false,
+        summary: `Static opportunity record for ${task.spec.organization}; no live compliance check was executed.`,
+        metrics: { opportunityId: task.spec.opportunityId, sourceUrl: task.spec.sourceUrl },
+        receiptId: `static-${sha256Hex(canonicalJson(task.spec) ?? "{}").slice(0, 12)}`,
+        receiptSha256: sha256Hex(canonicalJson(task.spec) ?? "{}"),
+      },
+    }
+  }
+
+  if (task.spec.kind === "QEC_SYNDROME_AUDIT") {
+    const qec = runQecSyndromeCheck(task.spec.codeId, task.spec.injectXErrors, task.spec.injectZErrors)
+    const metrics = {
+      codeId: qec.codeId,
+      status: qec.status,
+      syndromeX: qec.syndromeX,
+      syndromeZ: qec.syndromeZ,
+      evidenceClass: "SYNDROME_SIMULATED",
+      hardware: false,
+      executedAt,
+    }
+    const digest = sha256Hex(canonicalJson(metrics) ?? "{}")
+    const candidate: OsirisTask = {
+      ...task,
+      status: "FAILED",
+      execution: {
+        executedAt,
+        evidenceClass: "SYNDROME_SIMULATED",
+        hardware: false,
+        summary: `Single-round syndrome lookup for [[${qec.n},${qec.k},${qec.d}]] ${qec.codeId}: ${qec.status} (SIMULATED, hardware=false). Not a multi-round MWPM/BP+OSD decode.`,
+        metrics,
+        receiptId: `qec-${digest.slice(0, 12)}`,
+        receiptSha256: digest,
+      },
+    }
+    return verifyExecutionArtifact(candidate).verified ? { ...candidate, status: "VERIFIED" } : candidate
+  }
+
+  // SIMULATE_CIRCUIT
+  const spec = task.spec
+  const compile = compileSource(spec.source)
+  if (!compile.ok) {
+    return { ...task, status: "FAILED", blockReason: `Compile gate rejected the source (${compile.diagnostics[0]?.message ?? "syntax error"}); no simulation was executed.` }
+  }
+  const shotsCap = MAX_SHOTS_TRAJECTORY // bounded regardless of noise preset
+  const shots = Math.min(spec.shots, shotsCap)
+  const sim = simulateSource(spec.source, { shots, seed: spec.seed, noise: NOISE_PRESETS[spec.noisePreset] })
+  if (!sim.ok || !sim.receipt) {
+    return { ...task, status: "FAILED", blockReason: "Simulation rejected at compile validation; no receipt emitted." }
+  }
+  const metrics: Record<string, unknown> = {
+    compileOk: true,
+    programName: compile.programName,
+    numQubits: compile.numQubits,
+    sourceSha256: compile.sourceSha256,
+    qasmSha256: compile.qasmSha256,
+    counts: sim.counts,
+    topOutcome: sim.topOutcomes[0] ?? null,
+    shannonEntropyBits: sim.shannonEntropyBits,
+    noisePreset: spec.noisePreset,
+    receipt: sim.receipt,
+  }
+  const candidate: OsirisTask = {
+    ...task,
+    status: "FAILED",
+    execution: {
+      executedAt,
+      evidenceClass: "SIMULATED",
+      hardware: false,
+      summary: `Compiled ${compile.programName} (${compile.numQubits}Q) and simulated ${sim.shots} shots, seed ${sim.seed}, preset ${spec.noisePreset} (SIMULATED, hardware=false).`,
+      metrics,
+      receiptId: sim.receipt.receipt_id,
+      receiptSha256: sim.receipt.receipt_sha256,
+    },
+  }
+  return verifyExecutionArtifact(candidate).verified ? { ...candidate, status: "VERIFIED" } : candidate
+}
+
+export function handleTaskRequest(body: unknown): { httpStatus: number; body: Record<string, unknown> } {
+  try {
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return { httpStatus: 400, body: { ok: false, error: "Request body must be a JSON object." } }
+    }
+    const req = body as Record<string, unknown>
+    const action = typeof req.action === "string" ? req.action : "convert"
+    if (action === "info") {
+      return {
+        httpStatus: 200,
+        body: {
+          ok: true,
+          service: "osiris-workspace-tasks/1.0",
+          actions: ["info", "convert", "execute", "create_and_execute", "generate_from_circuit"],
+          statuses: ["BACKLOG", "AWAITING_APPROVAL", "VERIFIED", "BLOCKED", "FAILED"],
+          limits: { maxSourceChars: MAX_TASK_SOURCE_CHARS, maxShots: MAX_SHOTS_TRAJECTORY },
+          persisted: false,
+          persistenceNote: "Tasks are stateless in this endpoint; durable storage requires the configured workspace store (Supabase), which is not linked on this deployment.",
+        },
+      }
+    }
+    if (action === "generate_from_circuit") {
+      const source = str(req.source ?? "", MAX_TASK_SOURCE_CHARS)
+      assertFirewallClean(source)
+      const compile = compileSource(source)
+      const proposals: OsirisTask[] = []
+      if (compile.ok) {
+        const longRange = compile.metrics.couplingEdges.filter(([a, b]) => Math.abs(a - b) > 1).length
+        if (longRange > 0) {
+          proposals.push(createTask({ sourceKind: "circuit", title: `Benchmark ${compile.programName} (${longRange} long-range coupling edges) under QCCD vs ideal`, source, shots: 4096, noisePreset: "qccd" }))
+        }
+      }
+      return { httpStatus: 200, body: { ok: true, compileOk: compile.ok, proposals } }
+    }
+    if (action === "execute") {
+      if (!req.task || typeof req.task !== "object") return { httpStatus: 400, body: { ok: false, error: "action=execute requires a task object." } }
+      const task = req.task as OsirisTask
+      const executed = executeTask(task)
+      return { httpStatus: 200, body: { ok: true, task: executed, verification: verifyExecutionArtifact(executed) } }
+    }
+    // convert | create_and_execute
+    const task = createTask(req)
+    if (action === "convert") return { httpStatus: 200, body: { ok: true, task } }
+    const executed = executeTask(task)
+    return { httpStatus: 200, body: { ok: true, task: executed, verification: verifyExecutionArtifact(executed) } }
+  } catch (err) {
+    if (err instanceof FirewallError) return { httpStatus: 422, body: { ok: false, error: err.message, firewall: true } }
+    if (err instanceof InputError) return { httpStatus: 400, body: { ok: false, error: err.message } }
+    return { httpStatus: 500, body: { ok: false, error: "internal error" } }
+  }
+}

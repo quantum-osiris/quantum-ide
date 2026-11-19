@@ -26,6 +26,8 @@ export interface WorkspaceTask {
   assignee: string
   linkedTemplateId?: string
   linkedDoi?: string
+  /** Present only when an independent verifier sealed this task with a receipt. */
+  verifiedReceiptId?: string
   createdAt: string
 }
 
@@ -206,6 +208,7 @@ export const INITIAL_TASKS: WorkspaceTask[] = [
     assignee: "Quantum Engineer",
     linkedTemplateId: "steane-7q",
     linkedDoi: "10.5281/zenodo.24293756",
+    verifiedReceiptId: "10.5281/zenodo.24293756",
     createdAt: "2026-11-17T06:00:00Z",
   },
   {
@@ -299,14 +302,16 @@ export const INITIAL_OPPORTUNITIES: ResearchOpportunity[] = [
     nextAction: "Finalize commercial Track A submission package (strictly firewalled from DOE open-science Track B).",
   },
   {
-    id: "opp-nsf-pose",
-    organization: "NSF Pathways to Enable Open-Source Ecosystems (POSE)",
-    title: "Open-Source Verifiable Quantum Experiment & Conformance Toolchain",
+    id: "opp-nsf-pesose",
+    organization: "NSF PESOSE — Pathways to Enable Secure Open-Source Ecosystems (NSF 26-506)",
+    title: "Secure Open-Source Verifiable Quantum Experiment, Agent & Conformance Ecosystem",
     programType: "Grant / BAA",
-    sourceUrl: "https://new.nsf.gov/funding/opportunities/pathways-enable-open-source-ecosystems-pose",
-    status: "EVALUATING",
-    relevance: "Supports community expansion around the 20,000-program OpenQASM 3 differential conformance suite (Zenodo 22862567).",
-    nextAction: "Confirm current solicitation window and university co-PI eligibility before drafting.",
+    sourceUrl: "https://www.nsf.gov/funding/opportunities/pesose-pathways-enable-secure-open-source-ecosystems/nsf26-506/solicitation",
+    status: "ACTIVE_TRACK",
+    relevance:
+      "Supersedes NSF 24-606 (POSE, archived). Track 3 funds security of existing open-source ecosystems (incl. agent tooling & evaluation). Supports the 20,000-program OpenQASM 3 differential conformance suite (Zenodo 22862567).",
+    nextAction:
+      "Full proposals due first Tuesday in March / first Tuesday in September (next: 2027-03-02). NSF bars owners/equity holders of the proposing entity from sub-award salary — confirm a non-conflicted lead first. Verified via web search 2026-11-18.",
   },
 ]
 

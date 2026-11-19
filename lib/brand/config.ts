@@ -32,7 +32,7 @@ export interface BrandConfig {
 
 export const DEFAULT_BRAND_CONFIG: BrandConfig = {
   wordmark: "HELIX",
-  productName: "Helix Quantum Workbench",
+  productName: "Quantum Agent Lab",
   shortName: "Helix",
   organization: "Agile Defense Systems LLC",
   domain: "quantumagentlab.com",
