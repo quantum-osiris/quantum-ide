@@ -34,7 +34,7 @@ export function CTASection() {
               <ArrowRight className="h-5 w-5" />
             </Button>
           </Link>
-          <Link href="/ide-platform/docs">
+          <Link href="/archive/ide-platform/docs">
             <Button 
               size="lg" 
               variant="outline" 

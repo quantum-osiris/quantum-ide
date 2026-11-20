@@ -31,11 +31,11 @@ export interface BrandConfig {
 }
 
 export const DEFAULT_BRAND_CONFIG: BrandConfig = {
-  wordmark: "HELIX",
-  productName: "Helix Quantum Workbench",
-  shortName: "Helix",
+  wordmark: "Quantum Agent Lab",
+  productName: "Quantum Agent Lab",
+  shortName: "QAL",
   organization: "Agile Defense Systems LLC",
-  domain: "quantumosiris.com",
+  domain: "quantumagentlab.com",
   compilerLabel: "DNA-Lang v0.4 · OpenQASM 3.0",
   tagline:
     "Executable DNA-Lang & OpenQASM 3.0 compilation, exact statevector and noise simulation, QEC syndrome decoding, and governed engineering workflows.",
@@ -69,11 +69,20 @@ export const DEFAULT_BRAND_CONFIG: BrandConfig = {
 
 export const BRAND_STORAGE_KEY = "helix.brand.config.v1"
 
+/** Defaults before the product became Quantum Agent Lab (2026-11-19). */
+const LEGACY_DEFAULTS: Record<string, string> = {
+  wordmark: "HELIX",
+  shortName: "Helix",
+  productName: "Helix Quantum Workbench",
+}
+
 export function sanitizeBrandConfig(raw: unknown): BrandConfig {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return DEFAULT_BRAND_CONFIG
   }
-  const rec = raw as Record<string, unknown>
+  const rec = { ...(raw as Record<string, unknown>) }
+  // Brands saved before the rename still hold the old defaults; upgrade those, keep real customisations.
+  for (const [key, old] of Object.entries(LEGACY_DEFAULTS)) if (rec[key] === old) delete rec[key]
   const str = (val: unknown, fallback: string, max = 80): string =>
     typeof val === "string" && val.trim().length > 0 ? val.trim().slice(0, max) : fallback
 

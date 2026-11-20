@@ -1,0 +1,62 @@
+"use client"
+
+import { useState } from "react"
+import { Loader2, ShieldAlert, ShieldCheck } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Textarea } from "@/components/ui/textarea"
+import { EXAMPLE_BUNDLE, VERIFY_ROUTE, parseVerifyReply, readBundle, type VerifyView } from "@/lib/osiris/verify-view"
+
+/** Paste a PQA verification bundle; `POST /api/pqa/verify` decides. This page decides nothing. */
+export default function VerifyPage() {
+  const [text, setText] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [view, setView] = useState<VerifyView | null>(null)
+  const [error, setError] = useState("")
+
+  async function verify() {
+    setView(null); setError("")
+    const b = readBundle(text)
+    if (!b.ok) { setError(b.error); return }
+    setBusy(true)
+    try {
+      const res = await fetch(VERIFY_ROUTE, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b.body), cache: "no-store" })
+      const v = parseVerifyReply(await res.json())
+      if (v) setView(v); else setError("The verifier answered in an unexpected shape; treated as not verified.")
+    } catch {
+      setError("The verifier could not be reached; nothing was verified.")
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <main className="mx-auto max-w-3xl px-4 py-8" data-verify={view ? (view.verified ? "verified" : "not-verified") : "idle"}>
+      <h1 className="text-2xl font-bold">Verify a receipt</h1>
+      <p className="mt-2 text-sm text-muted-foreground">
+        Checks that a manifest and its results match their SHA-256 digests, and that an OSIRIS receipt in the connected
+        ledger records both. It is an integrity check only: it does not show that hardware ran anything or that a
+        result is scientifically valid.
+      </p>
+      <Textarea className="mt-4 min-h-[220px] font-mono text-xs" value={text} onChange={(e) => setText(e.target.value)}
+        placeholder={EXAMPLE_BUNDLE} aria-label="Verification bundle (JSON)" spellCheck={false} />
+      <Button className="mt-3" onClick={() => void verify()} disabled={busy || !text.trim()}>
+        {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Verify
+      </Button>
+      {error && <p role="alert" className="mt-4 rounded border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">{error}</p>}
+      {view && (
+        <section aria-label="Verification result" className="mt-4 rounded-lg border border-border bg-card/50 p-4 text-sm">
+          <p className={`flex items-center gap-2 font-semibold ${view.verified ? "text-emerald-300" : "text-amber-300"}`}>
+            {view.verified ? <ShieldCheck className="h-4 w-4" /> : <ShieldAlert className="h-4 w-4" />}
+            {view.verified ? "INTEGRITY VERIFIED" : "NOT VERIFIED"} <span className="font-mono text-xs text-muted-foreground">{view.status}</span>
+          </p>
+          <p className="mt-1">{view.statusText}</p>
+          {view.error && <p className="mt-1 text-amber-200">{view.error}</p>}
+          <ul className="mt-3 space-y-1 font-mono text-xs">
+            {view.checks.map((c) => (
+              <li key={c.name}><span className={c.state === "MATCH" ? "text-emerald-300" : "text-amber-300"}>{c.state}</span> {c.label}</li>
+            ))}
+          </ul>
+          {view.disclaimer && <p className="mt-3 text-xs text-muted-foreground">{view.disclaimer}</p>}
+        </section>
+      )}
+    </main>
+  )
+}

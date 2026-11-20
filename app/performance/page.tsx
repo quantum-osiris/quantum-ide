@@ -327,10 +327,10 @@ export default function PerformanceDashboard() {
             Last updated: {new Date(metrics.timestamp).toLocaleTimeString()}
           </div>
           <div className="flex items-center gap-4">
-            <Link href="/telemetry" className="hover:text-foreground transition-colors">
+            <Link href="/archive/telemetry" className="hover:text-foreground transition-colors">
               CCCE Telemetry
             </Link>
-            <Link href="/ai-assistant" className="hover:text-foreground transition-colors">
+            <Link href="/archive/ai-assistant" className="hover:text-foreground transition-colors">
               NC-LM Chat
             </Link>
           </div>

@@ -341,7 +341,7 @@ bridge.sync_manifold();`)
                   max={360}
                   step={0.1}
                 />
-                <p className="text-[10px] text-muted-foreground">Aesthetic frequency (optimal: {THETA_RESONANCE}°)</p>
+                <p className="text-[10px] text-muted-foreground">Aesthetic setting (default {THETA_RESONANCE}°; not a physical constant)</p>
               </div>
 
               {/* Entropy Brake */}
@@ -449,7 +449,7 @@ bridge.sync_manifold();`)
                     </div>
                     {/* Omega Hemisphere Label */}
                     <div className="absolute bottom-4 right-4 text-[10px] font-mono font-bold text-white">
-                      Ω CONSCIOUSNESS
+                      Ω HEMISPHERE
                     </div>
                     {/* Center Point */}
                     <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-accent animate-pulse shadow-lg" />
@@ -532,7 +532,7 @@ bridge.sync_manifold();`)
                             {seed.hemisphere === "alpha"
                               ? "α Coherence"
                               : seed.hemisphere === "omega"
-                                ? "Ω Consciousness"
+                                ? "Ω"
                                 : "⊕ Balanced"}
                           </Badge>
                           <span className="text-[10px] text-muted-foreground font-mono">
