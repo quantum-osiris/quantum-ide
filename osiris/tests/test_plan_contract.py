@@ -2,9 +2,9 @@
 
 The TypeScript planner (lib/osiris/plan.ts, served at POST /api/osiris/plan) writes the plans
 in osiris/contracts/fixtures/plan_from_typescript_v1.json. These tests give those plans to the
-Python reference in osiris/planner.py: its schema validation, its hashing, its projection, its
-domain lock and its dry-run Executor. The Node suite (tests/plan-contract.test.mjs) checks the
-other direction against plan_vectors_v1.json.
+Python reference in osiris/planner.py: its schema validation, its hashing, its four measurable
+change-size gates, its domain lock and its dry-run Executor. The Node suite
+(tests/plan-contract.test.mjs) checks the other direction against plan_vectors_v1.json.
 
 Run from the repository root:
 
@@ -65,11 +65,11 @@ class PlanContractTests(unittest.TestCase):
                 self.assertEqual(plan["meta"]["planner_hash"], digest)
                 self.assertEqual(plan["meta"]["intent_id"], f"intent-{digest[:8]}")
 
-    def test_typescript_projection_is_the_reference_projection(self):
+    def test_typescript_gates_match_reference_gates(self):
         for case in TS_CASES:
             plan = case["plan"]
             with self.subTest(intent=case["input"]["intent"]):
-                self.assertEqual(plan["annotations"]["crsm_projection"], self.planner.crsm_projector(plan))
+                self.assertEqual(plan["gates"], self.planner.evaluate_plan_gates(plan["steps"]))
 
     def test_executor_accepts_a_plan_for_its_domain_and_rejects_another(self):
         default = self.planner.Executor(dry_run=True, active_domain="dnalang.io")
@@ -87,7 +87,7 @@ class PlanContractTests(unittest.TestCase):
             plan = case["plan"]
             if plan["authority"]["domain"] != "dnalang.io":
                 continue
-            planner = load_planner()  # its own empty vault
+            planner = load_planner()  # its own empty state directory
             with self.subTest(intent=case["input"]["intent"]), contextlib.redirect_stdout(io.StringIO()) as out:
                 with mock.patch.dict(os.environ):
                     os.environ.pop("OSIRIS_ACTIVE_DOMAIN", None)
@@ -99,7 +99,7 @@ class PlanContractTests(unittest.TestCase):
                 )
                 self.assertEqual([e["step_id"] for e in events[1:]], [s["id"] for s in plan["steps"]])
                 self.assertNotIn("[EXECUTE]", out.getvalue())
-                saved = list(planner.PLANS_DIR.glob("*.json"))
+                saved = list(planner.get_plans_dir().glob("*.json"))
                 self.assertEqual(len(saved), 1)
                 self.assertEqual(json.loads(saved[0].read_text(encoding="utf-8"))["meta"], plan["meta"])
 
@@ -109,7 +109,10 @@ class PlanContractTests(unittest.TestCase):
         for label, validate in validation_modes(self.planner):
             with self.subTest(mode=label):
                 errors = validate(LEGACY["plan"])
-                self.assertEqual(locations(errors), ["authority", "meta", "meta", "steps.0", "steps.1"])
+                self.assertEqual(
+                    locations(errors),
+                    ["", "authority", "meta", "meta", "meta.planner_hash", "steps.0", "steps.1"],
+                )
                 text = "\n".join(errors)
                 for name in ("'plan_id'", "'intent_id'", "'confirmed'", "'id'"):
                     self.assertIn(f"{name} is a required property", text)
@@ -119,7 +122,7 @@ class PlanContractTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             planner.Executor(dry_run=True, active_domain="v0.dev").execute_plan(LEGACY["plan"])
         self.assertEqual([e["event"] for e in ledger_events(planner)], ["plan_validation_failed"])
-        self.assertEqual(list(planner.PLANS_DIR.glob("*.json")), [])
+        self.assertFalse(planner.get_plans_dir().exists())
 
     def test_every_broken_plan_is_rejected(self):
         self.assertGreaterEqual(len(INVALID_CASES), 30)

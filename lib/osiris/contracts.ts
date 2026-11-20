@@ -118,15 +118,30 @@ function validateNode(
   violations: FieldViolation[],
 ): void {
   const expectedType = schema.type
-  if (typeof expectedType === "string" && !matchesType(val, expectedType)) {
-    violations.push({ field: path || "$", issue: `Expected type '${expectedType}'` })
-    return
+  if (typeof expectedType === "string") {
+    if (!matchesType(val, expectedType)) {
+      violations.push({ field: path || "$", issue: `Expected type '${expectedType}'` })
+      return
+    }
+  } else if (Array.isArray(expectedType)) {
+    const allowed = expectedType.filter((t): t is string => typeof t === "string")
+    if (!allowed.some((t) => matchesType(val, t))) {
+      violations.push({ field: path || "$", issue: `Expected one of types ${JSON.stringify(allowed)}` })
+      return
+    }
   }
   if ("const" in schema && val !== schema.const) {
     violations.push({ field: path || "$", issue: `Must equal constant ${JSON.stringify(schema.const)}` })
   }
   if (Array.isArray(schema.enum) && !schema.enum.includes(val)) {
     violations.push({ field: path || "$", issue: `Value ${JSON.stringify(val)} not in allowed enum` })
+  }
+  if (schema.not && typeof schema.not === "object" && !Array.isArray(schema.not)) {
+    const subViolations: FieldViolation[] = []
+    validateNode(val, schema.not as Record<string, unknown>, path, subViolations)
+    if (subViolations.length === 0) {
+      violations.push({ field: path || "$", issue: "Payload matched prohibited 'not' schema" })
+    }
   }
 
   if (typeof val === "string") {

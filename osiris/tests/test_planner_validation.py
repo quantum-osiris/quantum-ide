@@ -1,4 +1,4 @@
-"""Tests for the Python reference in osiris/planner.py: schema validation and the two gates.
+"""Tests for the Python reference in osiris/planner.py: schema validation and measurable gates.
 
 Run from the repository root:
 
@@ -49,6 +49,8 @@ class PlannerValidationTests(unittest.TestCase):
                 self.assertEqual(validate(plan), [])
         self.assertIs(plan["authority"]["confirmed"], False)
         self.assertIs(plan["constraints"]["write_allowed"], False)
+        self.assertIs(plan["gates"]["passed"], True)
+        self.assertEqual(len(plan["gates"]["checks"]), 4)
         self.assertEqual(plan["meta"]["planner_hash"], VECTORS["hash_vectors"][0]["sha256"])
 
     def test_vectors_file_is_current(self):
@@ -108,11 +110,20 @@ class PlannerValidationTests(unittest.TestCase):
                     with self.subTest(schema=path.name, check="executor"):
                         self.assertEqual(len(self.planner.Executor(dry_run=True).validate_plan(plan)), 1)
 
-    def test_stdlib_validator_reports_keywords_it_does_not_implement(self):
+    def test_stdlib_validator_enforces_supported_and_reports_unsupported_keywords(self):
         check = self.planner._validate_subset
-        self.assertEqual(check("abc", {"type": "string", "pattern": "^a"}), ["unsupported schema keyword 'pattern' ()"])
-        self.assertEqual(check({}, {"additionalProperties": False}), ["unsupported schema keyword 'additionalProperties' ()"])
-        self.assertEqual(check(1, {"type": ["string", "number"]}), ["unsupported schema keyword 'type' with a list of types ()"])
+        # Newly supported Draft-07 keywords from unified plan_v1.json
+        self.assertEqual(check("abc", {"type": "string", "pattern": "^a"}), [])
+        self.assertEqual(len(check("xyz", {"type": "string", "pattern": "^a"})), 1)
+        self.assertEqual(check({"a": 1}, {"type": "object", "properties": {"a": {"type": "integer"}}, "additionalProperties": False}), [])
+        self.assertEqual(len(check({"a": 1, "b": 2}, {"type": "object", "properties": {"a": {"type": "integer"}}, "additionalProperties": False})), 1)
+        self.assertEqual(check(1, {"type": ["string", "integer"]}), [])
+        self.assertEqual(check("MUTATE", {"type": ["string", "integer"]}), [])
+        self.assertEqual(len(check(True, {"type": ["string", "integer"]})), 1)
+        self.assertEqual(len(check({"command": "ls"}, {"not": {"required": ["command"]}})), 1)
+        # Truly unsupported keywords fail closed
+        self.assertEqual(check("abc", {"oneOf": [{"type": "string"}]}), ["unsupported schema keyword 'oneOf' ()"])
+        self.assertEqual(check("abc", {"anyOf": [{"type": "string"}]}), ["unsupported schema keyword 'anyOf' ()"])
 
     def test_stdlib_validator_distinguishes_the_json_types(self):
         def ok(value, type_name):
@@ -129,30 +140,36 @@ class PlannerValidationTests(unittest.TestCase):
         self.assertEqual(len(self.planner._validate_subset(1, {"enum": [True, "1"]})), 1)
         self.assertEqual(self.planner._validate_subset("1.0", {"const": "1.0"}), [])
 
-    # --- the gates -------------------------------------------------------------------------------
+    # --- the four measurable gates ---------------------------------------------------------------
 
     def test_gates_reject_at_the_limits(self):
         planner = load_planner()  # its own empty ledger
         executor = planner.Executor(dry_run=True)
-        plan = {"meta": {"plan_id": "gate-test"}}
 
-        def gate(gamma, lambda_delta):
-            return executor.enforce_gates(plan, {"invariants": {"gamma_estimate": gamma, "lambda_delta": lambda_delta}})
+        # At cap (10 files, 500 lines) passes
+        at_cap = [{"id": f"S{i}", "type": "edit_file", "path": f"src/f{i}.ts", "lines_changed": 50} for i in range(1, 11)]
+        self.assertTrue(executor.enforce_gates({"meta": {"plan_id": "cap-ok"}, "steps": at_cap}))
 
-        self.assertTrue(gate(0.29, 0.0))
-        self.assertFalse(gate(0.3, 0.0))
-        self.assertTrue(gate(0.0, -0.05))
-        self.assertFalse(gate(0.0, -0.051))
-        self.assertFalse(executor.enforce_gates(plan, {}))  # no projection: gamma defaults to 1.0
-        self.assertEqual([e["reason"] for e in ledger_events(planner)], ["gamma_exceeds", "lambda_drop", "gamma_exceeds"])
+        # Above cap (11 files) fails
+        over_files = [{"id": f"S{i}", "type": "edit_file", "path": f"src/f{i}.ts", "lines_changed": 1} for i in range(1, 12)]
+        self.assertFalse(executor.enforce_gates({"meta": {"plan_id": "cap-files"}, "steps": over_files}))
 
-    def test_largest_possible_projection_is_far_inside_the_gates(self):
-        # With every axis at 1.0 the projector gives gamma 0.08 (limit 0.3) and lambda_delta
-        # -0.015 (limit -0.05): as the formulas stand, no plan can be stopped by these gates.
-        top = next(v for v in VECTORS["projection_vectors"] if v["name"] == "all_axes_at_maximum")
-        self.assertEqual(top["projection"]["axes"], {"chi_3_structural": 1.0, "chi_7_entropic": 1.0, "chi_11_sovereignty": 1.0})
-        self.assertEqual(top["projection"]["invariants"], {"lambda_delta": -0.015, "phi_delta": 0.002, "gamma_estimate": 0.08})
-        self.assertTrue(top["gates_pass"])
+        # Above cap (501 lines) fails
+        over_lines = [{"id": "S1", "type": "edit_file", "path": "src/big.ts", "lines_changed": 501}]
+        self.assertFalse(executor.enforce_gates({"meta": {"plan_id": "cap-lines"}, "steps": over_lines}))
+
+        # Protected governance path fails
+        prot = [{"id": "S1", "type": "edit_file", "path": "osiris_cli/policy/exec_policy.json", "lines_changed": 1}]
+        self.assertFalse(executor.enforce_gates({"meta": {"plan_id": "cap-prot"}, "steps": prot}))
+
+        # Tier above MUTATE fails
+        net = [{"id": "S1", "type": "run_command", "argv": ["curl", "https://example.com"], "cwd": "."}]
+        self.assertFalse(executor.enforce_gates({"meta": {"plan_id": "cap-tier"}, "steps": net}))
+
+        self.assertEqual(
+            [e["reason"] for e in ledger_events(planner)],
+            ["max_files_touched", "max_lines_changed", "protected_paths_matched", "highest_tier_allowed"],
+        )
 
 
 if __name__ == "__main__":

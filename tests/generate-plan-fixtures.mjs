@@ -6,7 +6,7 @@
 //
 // Both test suites read them: `node --test "tests/**/*.test.mjs"` checks that buildPlan still
 // produces exactly these plans, and `python3 -B -m unittest discover -s osiris/tests` checks them
-// with the Python planner's validator, hashing, projection and Executor.
+// with the Python planner's validator, hashing, measurable gates and Executor.
 //
 // Run from the repository root:  node tests/generate-plan-fixtures.mjs
 import { writeFileSync } from "node:fs"
@@ -42,7 +42,7 @@ write("plan_from_typescript_v1.json", {
   cases,
 })
 
-// Each case breaks one rule of plan_schema_v1.json in an otherwise valid plan.
+// Each case breaks one rule of plan_v1.json / plan_schema_v1.json in an otherwise valid plan.
 // `path` is where the violation is, in the notation of validateAgainstSchema().
 const MUTATIONS = [
   ["missing_meta", "$", (p) => delete p.meta],
@@ -57,6 +57,7 @@ const MUTATIONS = [
   ["meta_missing_created_at", "$.meta", (p) => delete p.meta.created_at],
   ["meta_missing_planner_hash", "$.meta", (p) => delete p.meta.planner_hash],
   ["meta_plan_id_is_a_number", "$.meta.plan_id", (p) => (p.meta.plan_id = 1763208000000)],
+  ["meta_planner_hash_not_sha256", "$.meta.planner_hash", (p) => (p.meta.planner_hash = "2d46171b")],
   ["confidence_above_one", "$.meta.confidence", (p) => (p.meta.confidence = 1.5)],
   ["confidence_below_zero", "$.meta.confidence", (p) => (p.meta.confidence = -0.1)],
   ["confidence_is_a_string", "$.meta.confidence", (p) => (p.meta.confidence = "0.9")],
@@ -67,7 +68,7 @@ const MUTATIONS = [
   ["authority_confirmed_is_null", "$.authority.confirmed", (p) => (p.authority.confirmed = null)],
   ["authority_unknown_execution_level", "$.authority.execution_level", (p) => (p.authority.execution_level = "admin")],
   ["constraints_write_allowed_is_a_string", "$.constraints.write_allowed", (p) => (p.constraints.write_allowed = "no")],
-  ["constraints_axes_hold_a_number", "$.constraints.crsm_axes_touched[0]", (p) => (p.constraints.crsm_axes_touched = [3])],
+  ["constraints_unexpected_property", "$.constraints", (p) => (p.constraints.crsm_axes_touched = ["chi_3"])],
   ["steps_is_empty", "$.steps", (p) => (p.steps = [])],
   ["steps_is_not_an_array", "$.steps", (p) => (p.steps = { S1: p.steps[0] })],
   ["step_missing_id", "$.steps[0]", (p) => delete p.steps[0].id],
@@ -75,7 +76,13 @@ const MUTATIONS = [
   ["step_unknown_type", "$.steps[1].type", (p) => (p.steps[1].type = "shell")],
   ["step_id_is_a_number", "$.steps[0].id", (p) => (p.steps[0].id = 1)],
   ["step_diff_is_not_a_string", "$.steps[0].diff", (p) => (p.steps[0].diff = ["-old", "+new"])],
+  ["step_raw_command_forbidden", "$.steps[0]", (p) => (p.steps[0].command = "rm -rf /")],
+  ["step_argv_is_empty", "$.steps[0].argv", (p) => (p.steps[0].argv = [])],
+  ["step_argv_contains_empty_string", "$.steps[0].argv[0]", (p) => (p.steps[0].argv = [""])],
   ["validation_preconditions_is_a_string", "$.validation.preconditions", (p) => (p.validation.preconditions = "workspace_exists")],
+  ["gates_missing_passed", "$.gates", (p) => delete p.gates.passed],
+  ["gates_too_few_checks", "$.gates.checks", (p) => (p.gates.checks = p.gates.checks.slice(0, 3))],
+  ["gates_invalid_measured_type", "$.gates.checks[0].measured", (p) => (p.gates.checks[0].measured = true)],
 ]
 
 write("plan_invalid_cases_v1.json", {

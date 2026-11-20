@@ -47,6 +47,20 @@ test("plan_v1.json validates buildPlan output and refuses malformed plans", () =
   const plan = buildPlan({ intent: "run the test suite", now: new Date("2026-11-16T12:00:00.000Z") })
   assert.deepEqual(validateContract("plan_v1.json", plan), { ok: true })
 
+  const argvPlan = {
+    ...plan,
+    steps: [{ id: "S1", type: "run_command", argv: ["pytest", "-q"], cwd: "." }],
+  }
+  assert.deepEqual(validateContract("plan_v1.json", argvPlan), { ok: true })
+
+  const rawCommandPlan = {
+    ...plan,
+    steps: [{ id: "S1", type: "run_command", command: "pytest -q" }],
+  }
+  const rawRes = validateContract("plan_v1.json", rawCommandPlan)
+  assert.equal(rawRes.ok, false)
+  assert.equal(rawRes.refusal.error_code, "SCHEMA_VALIDATION_FAILED")
+
   const badPlan = { ...plan, plan_version: "2.0" }
   const res = validateContract("plan_v1.json", badPlan)
   assert.equal(res.ok, false)

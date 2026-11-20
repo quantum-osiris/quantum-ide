@@ -15,10 +15,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -42,21 +39,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -76,10 +93,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -103,21 +117,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -142,10 +176,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "validation": {
           "preconditions": [
@@ -157,21 +188,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -196,10 +247,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -213,21 +261,41 @@
             "description": "Verify TypeScript compilation"
           }
         ],
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -251,10 +319,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -278,21 +343,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -317,10 +402,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -344,21 +426,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -376,10 +478,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -403,21 +502,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -441,10 +560,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -468,21 +584,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -506,10 +642,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -533,21 +666,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -571,10 +724,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -598,21 +748,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -636,10 +806,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -663,21 +830,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -702,10 +889,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -729,21 +913,124 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
+        }
+      }
+    },
+    {
+      "name": "meta_planner_hash_not_sha256",
+      "path": "$.meta.planner_hash",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "2d46171b",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only"
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
           }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
+            },
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
+            }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -768,10 +1055,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -795,21 +1079,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -834,10 +1138,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -861,21 +1162,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -900,10 +1221,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -927,21 +1245,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -965,10 +1303,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -992,21 +1327,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -1030,10 +1385,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -1057,21 +1409,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -1095,10 +1467,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -1122,21 +1491,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -1161,10 +1550,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -1188,21 +1574,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -1227,10 +1633,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -1254,21 +1657,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -1293,10 +1716,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -1320,21 +1740,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -1359,10 +1799,7 @@
         "constraints": {
           "write_allowed": "no",
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -1386,27 +1823,47 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
     {
-      "name": "constraints_axes_hold_a_number",
-      "path": "$.constraints.crsm_axes_touched[0]",
+      "name": "constraints_unexpected_property",
+      "path": "$.constraints",
       "plan": {
         "plan_version": "1.0",
         "meta": {
@@ -1427,7 +1884,7 @@
           "network_allowed": false,
           "quantum_domain": "read-only",
           "crsm_axes_touched": [
-            3
+            "chi_3"
           ]
         },
         "steps": [
@@ -1452,21 +1909,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -1491,10 +1968,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [],
         "validation": {
@@ -1507,21 +1981,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -1546,10 +2040,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": {
           "S1": {
@@ -1568,21 +2059,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -1607,10 +2118,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -1633,21 +2141,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -1672,10 +2200,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -1698,21 +2223,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -1737,10 +2282,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -1764,21 +2306,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -1803,10 +2365,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -1830,21 +2389,41 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
-          }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -1869,10 +2448,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -1900,21 +2476,295 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
+        }
+      }
+    },
+    {
+      "name": "step_raw_command_forbidden",
+      "path": "$.steps[0]",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only"
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file",
+            "command": "rm -rf /"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
           }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
+            },
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
+            }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
+        }
+      }
+    },
+    {
+      "name": "step_argv_is_empty",
+      "path": "$.steps[0].argv",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only"
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file",
+            "argv": []
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
+            },
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
+            }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
+        }
+      }
+    },
+    {
+      "name": "step_argv_contains_empty_string",
+      "path": "$.steps[0].argv[0]",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only"
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file",
+            "argv": [
+              ""
+            ]
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
+            },
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
+            }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -1939,10 +2789,7 @@
         "constraints": {
           "write_allowed": false,
           "network_allowed": false,
-          "quantum_domain": "read-only",
-          "crsm_axes_touched": [
-            "chi_3_structural"
-          ]
+          "quantum_domain": "read-only"
         },
         "steps": [
           {
@@ -1963,21 +2810,282 @@
             "no_regressions"
           ]
         },
-        "annotations": {
-          "intent_class": "create_component",
-          "crsm_projection": {
-            "projection_version": "1.0",
-            "axes": {
-              "chi_3_structural": 0.004,
-              "chi_7_entropic": 0,
-              "chi_11_sovereignty": 0
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
             },
-            "invariants": {
-              "lambda_delta": -0.00002,
-              "phi_delta": 0.000008,
-              "gamma_estimate": 0.00004
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
             }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
+        }
+      }
+    },
+    {
+      "name": "gates_missing_passed",
+      "path": "$.gates",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only"
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
           }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "gates": {
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
+            },
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
+            }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
+        }
+      }
+    },
+    {
+      "name": "gates_too_few_checks",
+      "path": "$.gates.checks",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only"
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": 0,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
+            },
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
+        }
+      }
+    },
+    {
+      "name": "gates_invalid_measured_type",
+      "path": "$.gates.checks[0].measured",
+      "plan": {
+        "plan_version": "1.0",
+        "meta": {
+          "plan_id": "plan-1794744000000",
+          "intent_id": "intent-a8e4fa1d",
+          "created_at": "2026-11-15T12:00:00.000Z",
+          "planner_hash": "a8e4fa1d6f0b6ea4fd92f2c69e81a4c8644ed1588c007375f152ce776ab8b615",
+          "confidence": 0.5,
+          "intent": "Create a landing page"
+        },
+        "authority": {
+          "domain": "dnalang.io",
+          "execution_level": "modify",
+          "confirmed": false
+        },
+        "constraints": {
+          "write_allowed": false,
+          "network_allowed": false,
+          "quantum_domain": "read-only"
+        },
+        "steps": [
+          {
+            "id": "S1",
+            "type": "create_file",
+            "description": "Create new component file"
+          },
+          {
+            "id": "S2",
+            "type": "verify",
+            "description": "Verify TypeScript compilation"
+          }
+        ],
+        "validation": {
+          "preconditions": [
+            "workspace_exists",
+            "permissions_granted"
+          ],
+          "postconditions": [
+            "typescript_compiles",
+            "no_regressions"
+          ]
+        },
+        "gates": {
+          "passed": true,
+          "checks": [
+            {
+              "name": "max_files_touched",
+              "measured": true,
+              "threshold": 10,
+              "passed": true,
+              "reason": "0 file(s) within cap 10"
+            },
+            {
+              "name": "max_lines_changed",
+              "measured": 0,
+              "threshold": 500,
+              "passed": true,
+              "reason": "0 line(s) within cap 500"
+            },
+            {
+              "name": "protected_paths_matched",
+              "measured": 0,
+              "threshold": 0,
+              "passed": true,
+              "reason": "No protected governance paths targeted"
+            },
+            {
+              "name": "highest_tier_allowed",
+              "measured": "MUTATE",
+              "threshold": "MUTATE",
+              "passed": true,
+              "reason": "Highest tier MUTATE permitted under MUTATE"
+            }
+          ]
+        },
+        "annotations": {
+          "intent_class": "create_component"
         }
       }
     },
@@ -2003,10 +3111,7 @@
           "constraints": {
             "write_allowed": false,
             "network_allowed": false,
-            "quantum_domain": "read-only",
-            "crsm_axes_touched": [
-              "chi_3_structural"
-            ]
+            "quantum_domain": "read-only"
           },
           "steps": [
             {
@@ -2030,21 +3135,41 @@
               "no_regressions"
             ]
           },
-          "annotations": {
-            "intent_class": "create_component",
-            "crsm_projection": {
-              "projection_version": "1.0",
-              "axes": {
-                "chi_3_structural": 0.004,
-                "chi_7_entropic": 0,
-                "chi_11_sovereignty": 0
+          "gates": {
+            "passed": true,
+            "checks": [
+              {
+                "name": "max_files_touched",
+                "measured": 0,
+                "threshold": 10,
+                "passed": true,
+                "reason": "0 file(s) within cap 10"
               },
-              "invariants": {
-                "lambda_delta": -0.00002,
-                "phi_delta": 0.000008,
-                "gamma_estimate": 0.00004
+              {
+                "name": "max_lines_changed",
+                "measured": 0,
+                "threshold": 500,
+                "passed": true,
+                "reason": "0 line(s) within cap 500"
+              },
+              {
+                "name": "protected_paths_matched",
+                "measured": 0,
+                "threshold": 0,
+                "passed": true,
+                "reason": "No protected governance paths targeted"
+              },
+              {
+                "name": "highest_tier_allowed",
+                "measured": "MUTATE",
+                "threshold": "MUTATE",
+                "passed": true,
+                "reason": "Highest tier MUTATE permitted under MUTATE"
               }
-            }
+            ]
+          },
+          "annotations": {
+            "intent_class": "create_component"
           }
         }
       ]

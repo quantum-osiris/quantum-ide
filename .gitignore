@@ -32,3 +32,5 @@ __pycache__/
 
 # Mission Control data on this machine
 .osiris-data/
+apikey.json
+*.apikey.json
