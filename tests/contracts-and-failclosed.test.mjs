@@ -28,9 +28,13 @@ function walkRouteFiles(dir) {
 
 test("canonical contracts load cleanly and match osiris-cli contracts byte-for-byte", () => {
   const cliContractsDir = path.resolve(ROOT, "../osiris-cli/contracts")
+  const contractsSrc = readFileSync(path.join(ROOT, "lib", "osiris", "contracts.ts"), "utf8")
+  // Static JSON imports ensure Turbopack/Vercel serverless bundles resolve each contract distinctly.
+  assert.doesNotMatch(contractsSrc, /new URL\([^)]*contracts\/\$\{/)
   for (const name of CONTRACTS) {
     const schema = loadContractSchema(name)
     assert.equal(schema.type, "object", name)
+    assert.ok(String(schema.$id ?? "").endsWith(`/${name}`), `expected $id ending with /${name}, got ${schema.$id}`)
     const localBytes = readFileSync(path.join(ROOT, "contracts", name), "utf8")
     if (existsSync(path.join(cliContractsDir, name))) {
       const cliBytes = readFileSync(path.join(cliContractsDir, name), "utf8")

@@ -5,7 +5,10 @@
  * as well as Next.js 16 server routes.
  */
 import { timingSafeEqual } from "node:crypto"
-import { readFileSync } from "node:fs"
+import agentTaskV1 from "../../contracts/agent_task_v1.json" with { type: "json" }
+import executionV1 from "../../contracts/execution_v1.json" with { type: "json" }
+import planV1 from "../../contracts/plan_v1.json" with { type: "json" }
+import receiptV1 from "../../contracts/receipt_v1.json" with { type: "json" }
 
 export type ContractName = "plan_v1.json" | "execution_v1.json" | "receipt_v1.json" | "agent_task_v1.json"
 
@@ -23,15 +26,15 @@ export interface FailClosedRefusal {
 }
 
 const ISO_DT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
-const SCHEMA_CACHE = new Map<string, Record<string, unknown>>()
+const CONTRACT_SCHEMAS: Record<ContractName, Record<string, unknown>> = {
+  "plan_v1.json": planV1 as Record<string, unknown>,
+  "execution_v1.json": executionV1 as Record<string, unknown>,
+  "receipt_v1.json": receiptV1 as Record<string, unknown>,
+  "agent_task_v1.json": agentTaskV1 as Record<string, unknown>,
+}
 
 export function loadContractSchema(name: ContractName): Record<string, unknown> {
-  const cached = SCHEMA_CACHE.get(name)
-  if (cached) return cached
-  const raw = readFileSync(new URL(`../../contracts/${name}`, import.meta.url), "utf8")
-  const parsed = JSON.parse(raw) as Record<string, unknown>
-  SCHEMA_CACHE.set(name, parsed)
-  return parsed
+  return CONTRACT_SCHEMAS[name]
 }
 
 export function extractAuthToken(headers: Headers | Record<string, string | undefined>): string | null {
