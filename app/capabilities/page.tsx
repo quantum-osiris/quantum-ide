@@ -112,7 +112,7 @@ const capabilityCategories: Record<string, CapabilityCategory> = {
         title: "PQA Receipt Verification",
         description:
           "POST /api/pqa/verify checks canonical-JSON SHA-256 digests and receipt membership in the connected ledger; missing, malformed or tampered evidence returns verified:false.",
-        href: "/pqa-service",
+        href: "/verify",
         icon: Eye,
         highlights: ["fail-closed", "digest + ledger check", "no scientific-validity claim"],
         status: "Implemented & tested",
@@ -244,12 +244,6 @@ export default function CapabilitiesPage() {
                 <Dna className="h-4 w-4" />
                 Launch IDE Platform
                 <ArrowRight className="h-4 w-4" />
-              </Button>
-            </Link>
-            <Link href="/ide-platform/docs">
-              <Button size="lg" variant="outline" className="gap-2 flex items-center justify-center">
-                <BookOpen className="h-4 w-4" />
-                View Documentation
               </Button>
             </Link>
           </div>

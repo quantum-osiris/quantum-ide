@@ -59,9 +59,13 @@ test("next.config.mjs quarantines quantumosiris.com hosts with permanent redirec
   assert.ok(hostRule, "host-conditioned rule exists")
   assert.equal(hostRule.permanent, true)
   assert.match(hostRule.destination, /^https:\/\/www\.quantumagentlab\.com/)
-  const legacy = rules.find((r) => String(r.source).includes("genesis-cockpit"))
+  // On this host, legacy pages go to /archive (banner, noindex) with a temporary redirect; only the
+  // host-conditioned quantumosiris.com rule is permanent, so nothing on quantumagentlab.com is cached as moved.
+  const legacy = rules.find((r) => r.source === "/genesis-cockpit")
   assert.ok(legacy, "legacy path rule exists")
-  assert.equal(legacy.destination, "https://www.quantumagentlab.com")
+  assert.equal(legacy.destination, "/archive/genesis-cockpit")
+  assert.equal(legacy.permanent, false)
+  assert.deepEqual(rules.filter((r) => r.permanent && !r.has), [])
 })
 
 test("tasks route wires the runtime and stays no-store/dynamic", () => {
@@ -165,4 +169,12 @@ test("malformed request bodies are rejected", () => {
   assert.equal(handleTaskRequest([1, 2]).httpStatus, 400)
   assert.equal(handleTaskRequest(null).httpStatus, 400)
   assert.equal(handleTaskRequest({ action: "execute" }).httpStatus, 400)
+})
+
+test("brand: Quantum Agent Lab is the visible name; saved old defaults upgrade, customisations stay", async () => {
+  const { DEFAULT_BRAND_CONFIG, sanitizeBrandConfig } = await import("../lib/brand/config.ts")
+  assert.equal(DEFAULT_BRAND_CONFIG.wordmark, "Quantum Agent Lab")
+  const old = sanitizeBrandConfig({ wordmark: "HELIX", shortName: "Helix", productName: "Helix Quantum Workbench" })
+  assert.deepEqual([old.wordmark, old.shortName, old.productName], ["Quantum Agent Lab", "QAL", "Quantum Agent Lab"])
+  assert.equal(sanitizeBrandConfig({ wordmark: "APEX" }).wordmark, "APEX")
 })
