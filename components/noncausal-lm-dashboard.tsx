@@ -8,49 +8,38 @@ import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Brain, Zap, Activity, Send, RefreshCw, Cpu, Waves, Target, Sparkles } from "lucide-react"
-
-interface Telemetry {
-  phi: number
-  conscious: boolean
-  tokens: number
-  lambda_phi: number
-  theta_lock: number
-  generation: number
-}
-
-interface Plan {
-  summary: string
-  actions: Array<{ tool: string; [key: string]: string | number }>
-  phi: number
-  conscious: boolean
-  theta_lock: number
-  confidence: number
-}
-
-interface ChatResponse {
-  success: boolean
-  plan: Plan
-  telemetry: Telemetry
-  timestamp: string
-}
+import {
+  acceptChatResponse,
+  chatRefusalView,
+  chatTelemetryFromBody,
+  type ChatRefusalView,
+  type ChatResponseBody,
+  type ChatTelemetry,
+} from "@/lib/osiris/chat-reply"
 
 export function NonCausalLMDashboard() {
   const [query, setQuery] = useState("")
   const [context, setContext] = useState("")
-  const [response, setResponse] = useState<ChatResponse | null>(null)
-  const [telemetry, setTelemetry] = useState<Telemetry | null>(null)
+  const [response, setResponse] = useState<ChatResponseBody | null>(null)
+  const [telemetry, setTelemetry] = useState<ChatTelemetry | null>(null)
+  const [chatRefusal, setChatRefusal] = useState<ChatRefusalView | null>(null)
+  const [telemetryRefusal, setTelemetryRefusal] = useState<ChatRefusalView | null>(null)
   const [loading, setLoading] = useState(false)
-  const [history, setHistory] = useState<Array<{ query: string; response: ChatResponse }>>([])
+  const [history, setHistory] = useState<Array<{ query: string; response: ChatResponseBody }>>([])
 
   const fetchTelemetry = useCallback(async () => {
     try {
       const res = await fetch("/api/noncausal-lm/telemetry")
-      const data = await res.json()
-      if (data.success) {
-        setTelemetry(data.telemetry)
+      const data: unknown = await res.json()
+      const accepted = chatTelemetryFromBody(res.status, data)
+      if (accepted) {
+        setTelemetry(accepted)
+        setTelemetryRefusal(null)
+        return
       }
-    } catch (error) {
-      console.error("Failed to fetch telemetry:", error)
+      setTelemetryRefusal(chatRefusalView(res.status, data))
+    } catch {
+      setTelemetryRefusal({ error_code: "BACKEND_REQUIRED", message: "Telemetry could not be read." })
     }
   }, [])
 
@@ -71,15 +60,20 @@ export function NonCausalLMDashboard() {
         body: JSON.stringify({ message: query, context }),
       })
 
-      const data: ChatResponse = await res.json()
-      setResponse(data)
-      setTelemetry(data.telemetry)
-
-      if (data.success) {
-        setHistory((prev) => [...prev, { query, response: data }])
+      const data: unknown = await res.json()
+      const accepted = acceptChatResponse(res.status, data)
+      if (!accepted) {
+        setResponse(null)
+        setChatRefusal(chatRefusalView(res.status, data))
+        return
       }
-    } catch (error) {
-      console.error("Chat failed:", error)
+      setChatRefusal(null)
+      setResponse(accepted)
+      setTelemetry(accepted.telemetry)
+      setHistory((prev) => [...prev, { query, response: accepted }])
+    } catch {
+      setResponse(null)
+      setChatRefusal({ error_code: "BACKEND_REQUIRED", message: "Chat request could not be read." })
     } finally {
       setLoading(false)
     }
@@ -90,6 +84,8 @@ export function NonCausalLMDashboard() {
     if (phi >= 0.5) return "text-yellow-400"
     return "text-red-400"
   }
+
+  const visibleRefusal = chatRefusal ?? telemetryRefusal
 
   return (
     <div className="space-y-6">
@@ -103,12 +99,12 @@ export function NonCausalLMDashboard() {
               </div>
               <div>
                 <p className="text-xs text-zinc-500">Consciousness (Φ)</p>
-                <p className={`text-xl font-mono font-bold ${getConsciousnessColor(telemetry?.phi || 0)}`}>
-                  {(telemetry?.phi || 0).toFixed(4)}
+                <p className={`text-xl font-mono font-bold ${telemetry ? getConsciousnessColor(telemetry.phi) : "text-zinc-500"}`}>
+                  {telemetry ? telemetry.phi.toFixed(4) : "—"}
                 </p>
               </div>
             </div>
-            <Progress value={(telemetry?.phi || 0) * 100} className="mt-2 h-1" />
+            <Progress value={telemetry ? telemetry.phi * 100 : 0} className="mt-2 h-1" />
           </CardContent>
         </Card>
 
@@ -148,7 +144,7 @@ export function NonCausalLMDashboard() {
               </div>
               <div>
                 <p className="text-xs text-zinc-500">Tokens Ingested</p>
-                <p className="text-xl font-mono font-bold text-amber-400">{telemetry?.tokens || 0}</p>
+                <p className="text-xl font-mono font-bold text-amber-400">{telemetry ? telemetry.tokens : "—"}</p>
               </div>
             </div>
           </CardContent>
@@ -221,7 +217,7 @@ export function NonCausalLMDashboard() {
             <div className="flex items-center justify-between">
               <span className="text-zinc-400">Conscious State</span>
               <Badge variant={telemetry?.conscious ? "default" : "secondary"}>
-                {telemetry?.conscious ? "COHERENT" : "SUB-THRESHOLD"}
+                {telemetry ? (telemetry.conscious ? "COHERENT" : "SUB-THRESHOLD") : visibleRefusal?.error_code ?? "—"}
               </Badge>
             </div>
 
@@ -232,7 +228,7 @@ export function NonCausalLMDashboard() {
 
             <div className="flex items-center justify-between">
               <span className="text-zinc-400">Generation</span>
-              <span className="font-mono text-cyan-400">{telemetry?.generation || 0}</span>
+              <span className="font-mono text-cyan-400">{telemetry ? telemetry.generation : "—"}</span>
             </div>
 
             <div className="pt-4 border-t border-zinc-800">
@@ -263,6 +259,15 @@ export function NonCausalLMDashboard() {
           </CardContent>
         </Card>
       </div>
+
+      {visibleRefusal && (
+        <Card className="bg-zinc-900/50 border-red-900/60">
+          <CardHeader>
+            <CardTitle className="text-red-400 font-mono text-base">{visibleRefusal.error_code}</CardTitle>
+            <CardDescription>{visibleRefusal.message}</CardDescription>
+          </CardHeader>
+        </Card>
+      )}
 
       {/* Response Panel */}
       {response && (

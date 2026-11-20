@@ -19,6 +19,7 @@ export const STATUS_TEXT: Record<string, string> = {
   PAYLOAD_TAMPERED: "The content does not match what the receipt recorded.",
   RECEIPT_NOT_IN_LEDGER: "No receipt with that hash is in the connected ledger.",
   RECEIPT_NOT_BOUND: "The receipt exists but does not record this experiment and result.",
+  UNAUTHORIZED_ORIGIN: "Cross-origin or non-loopback access to the local receipt ledger was denied.",
   UNSUPPORTED_LEDGER_UNAVAILABLE: "The OSIRIS receipt ledger is not connected here (for example on the public site), so nothing can be verified.",
 }
 

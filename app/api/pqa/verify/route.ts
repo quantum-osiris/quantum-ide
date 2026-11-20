@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { checkLocalOrigin } from "@/lib/osiris/local-origin"
 import { indexReceiptRows, type ReceiptIndex, verifyPqaPayload } from "@/lib/osiris/pqa-verify"
 import { requestWorkbench, workbenchConfigured } from "@/lib/osiris/workbench"
 
@@ -6,6 +7,7 @@ export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
 const NO_STORE = { "Cache-Control": "no-store" }
+const MAX_VERIFY_BODY_BYTES = 512 * 1024
 
 type Chain = { chain_valid?: unknown; rows?: unknown }
 
@@ -33,9 +35,52 @@ async function loadConnectedReceipts(): Promise<ReceiptIndex | null> {
 }
 
 export async function POST(request: NextRequest) {
+  // Guard the local OSIRIS receipt ledger against cross-origin and DNS-rebinding probes
+  // whenever a local workbench is configured. On public deployments (e.g. Vercel),
+  // workbenchConfigured() is always false so public /verify digest checks still run and fail closed.
+  if (workbenchConfigured()) {
+    const originVerdict = checkLocalOrigin(request.headers.get("host"), request.headers.get("origin"))
+    if (!originVerdict.ok) {
+      return NextResponse.json(
+        {
+          verified: false,
+          status: "UNAUTHORIZED_ORIGIN",
+          scientific_validity: "NOT_ESTABLISHED",
+          error: originVerdict.reason,
+        },
+        { status: 403, headers: NO_STORE },
+      )
+    }
+  }
+
+  const declaredLength = Number(request.headers.get("content-length") ?? 0)
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_VERIFY_BODY_BYTES) {
+    return NextResponse.json(
+      {
+        verified: false,
+        status: "MISSING_EVIDENCE",
+        scientific_validity: "NOT_ESTABLISHED",
+        error: "Request body exceeds the maximum permitted size.",
+      },
+      { status: 413, headers: NO_STORE },
+    )
+  }
+
   let rawBody: unknown
   try {
-    rawBody = await request.json()
+    const text = await request.text()
+    if (Buffer.byteLength(text, "utf8") > MAX_VERIFY_BODY_BYTES) {
+      return NextResponse.json(
+        {
+          verified: false,
+          status: "MISSING_EVIDENCE",
+          scientific_validity: "NOT_ESTABLISHED",
+          error: "Request body exceeds the maximum permitted size.",
+        },
+        { status: 413, headers: NO_STORE },
+      )
+    }
+    rawBody = JSON.parse(text)
   } catch {
     return NextResponse.json(
       {
