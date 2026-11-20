@@ -76,37 +76,45 @@ test("tasks route wires the runtime and stays no-store/dynamic", () => {
   assert.match(src, /export async function POST/)
 })
 
-test("task lifecycle: bell circuit executes, verifies independently, and is labelled SIMULATED", () => {
+test("task lifecycle: bell circuit executes as PREVIEW_COMPLETE and never VERIFIED (REQ-Q-1 / G-8 / G-9)", () => {
   const created = createTask({ sourceKind: "circuit", title: "Run Bell pair", source: BELL, shots: 4096, noisePreset: "ideal" })
   assert.equal(created.status, "BACKLOG")
   const res = handleTaskRequest({ action: "create_and_execute", sourceKind: "circuit", title: "Run Bell pair", source: BELL, shots: 4096, noisePreset: "ideal" })
   assert.equal(res.httpStatus, 200)
   assert.equal(res.body.ok, true)
   const task = res.body.task
-  assert.equal(task.status, "VERIFIED")
-  assert.equal(task.execution.evidenceClass, "SIMULATED")
+  assert.equal(task.status, "PREVIEW_COMPLETE")
+  assert.notEqual(task.status, "VERIFIED")
+  assert.equal(task.execution.evidenceClass, "PREVIEW")
+  assert.equal(task.execution.previewSubClass, "SIMULATED")
+  assert.equal(task.execution.authoritative, false)
   assert.equal(task.execution.hardware, false)
   assert.ok(task.execution.receiptId.startsWith("sim-"))
-  assert.equal(res.body.verification.verified, true)
+  assert.equal(res.body.verification.verified, false)
+  assert.equal(res.body.verification.integrityOk, true)
+  assert.equal(res.body.verification.acceptanceOk, true)
+  assert.equal(res.body.verification.previewOnly, true)
   const counts = task.execution.metrics.counts
   const total = Object.values(counts).reduce((a, b) => a + b, 0)
   assert.equal(total, 4096)
   assert.ok(counts["00"] > 0 && counts["11"] > 0 && counts["01"] === undefined && counts["10"] === undefined)
 })
 
-test("verification is independent: tampering with the artifact fails the check", () => {
+test("preview integrity check detects tampering and never elevates preview results to VERIFIED", () => {
   const res = handleTaskRequest({ action: "create_and_execute", sourceKind: "circuit", title: "Bell", source: BELL, shots: 1024 })
   const task = res.body.task
-  assert.equal(task.status, "VERIFIED")
+  assert.equal(task.status, "PREVIEW_COMPLETE")
   const tampered = { ...task, execution: { ...task.execution, metrics: { ...task.execution.metrics, counts: { "00": 1024 } } } }
-  // receipt digest no longer matches the tampered metrics? digest covers receipt fields only,
-  // so instead corrupt the receipt binding itself:
   const badReceipt = {
     ...task,
     execution: { ...task.execution, metrics: { ...task.execution.metrics, receipt: { ...task.execution.metrics.receipt, shots: 999 } } },
   }
-  assert.equal(verifyExecutionArtifact(badReceipt).verified, false)
-  assert.equal(verifyExecutionArtifact({ ...task, execution: undefined }).verified, false)
+  const badCheck = verifyExecutionArtifact(badReceipt)
+  assert.equal(badCheck.verified, false)
+  assert.equal(badCheck.integrityOk, false)
+  const missingCheck = verifyExecutionArtifact({ ...task, execution: undefined })
+  assert.equal(missingCheck.verified, false)
+  assert.equal(missingCheck.integrityOk, false)
   assert.ok(tampered.execution.metrics.counts["00"] === 1024)
 })
 

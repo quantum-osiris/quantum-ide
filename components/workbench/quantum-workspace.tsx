@@ -697,21 +697,22 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
       const data = await res.json()
       if (data?.ok && data.task) {
         const rt = data.task
+        // REQ-Q-1 / G-8 / G-9: Public preview simulations never set VERIFIED on the board.
         const mapped: WorkspaceTask = {
           id: String(rt.id),
           projectId: String(rt.projectId),
           title: String(rt.title),
-          status: rt.status === "VERIFIED" ? "VERIFIED" : rt.status === "AWAITING_APPROVAL" ? "IN_REVIEW" : "BACKLOG",
+          status: rt.status === "PREVIEW_COMPLETE" || rt.status === "AWAITING_APPROVAL" ? "IN_REVIEW" : "BACKLOG",
           priority: rt.priority === "P0" || rt.priority === "P1" || rt.priority === "P2" ? rt.priority : "P1",
           assignee: brand.roles.engineer.name,
           linkedTemplateId: selectedTemplateId,
-          verifiedReceiptId: rt.status === "VERIFIED" ? rt.execution?.receiptId : undefined,
+          verifiedReceiptId: undefined,
           createdAt: String(rt.createdAt ?? new Date().toISOString()),
         }
         setTasks((prev) => [mapped, ...prev])
         const note =
-          rt.status === "VERIFIED"
-            ? `verified with receipt ${rt.execution?.receiptId} (SIMULATED)`
+          rt.status === "PREVIEW_COMPLETE"
+            ? `preview complete (${rt.execution?.receiptId}, PREVIEW / unverified — VERIFIED requires local loopback task-graph verifier)`
             : rt.status === "AWAITING_APPROVAL"
               ? "awaiting human approval (SYS-021)"
               : rt.status === "BLOCKED" || rt.status === "FAILED"

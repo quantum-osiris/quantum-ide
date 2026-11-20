@@ -1,21 +1,21 @@
 /**
- * OSIRIS workspace task runtime — pure, deterministic, fail-closed.
+ * OSIRIS public workspace task preview runtime — pure, deterministic, fail-closed.
  *
- * Design invariants (see project directive, Workstream A/G):
- * - A task only reaches VERIFIED when an INDEPENDENT deterministic check
- *   (verifyExecutionArtifact) recomputes the receipt digest from the raw
- *   execution fields and it matches. The executor never marks its own work
- *   verified.
- * - APPLY_SOURCE_PATCH tasks are never applied here: they stay AWAITING_APPROVAL
- *   for a human; this module mutates no files and no git state.
- * - OPPORTUNITY tasks never fetch external URLs from the server: they return
- *   BLOCKED with the static record attached (evidence class STATIC_RECORD,
- *   not verified).
- * - SYS-024 claims firewall: quarantined tokens in any task text are rejected.
- * - Everything simulated is labelled SIMULATED with hardware=false.
+ * Phase C design invariants (Q-2, Q-3, G-8, G-9, REQ-Q-1, REQ-API-6):
+ * - The IDE's TypeScript simulator is PREVIEW-only. Every simulation or QEC result
+ *   emitted here carries `evidenceClass: "PREVIEW"` with `authoritative: false` and
+ *   `hardware: false`, and caps status at `"PREVIEW_COMPLETE"` — NEVER `"VERIFIED"`.
+ * - `"VERIFIED"` is reserved strictly for loopback/backend OSIRIS task-graph runs
+ *   validated in a separate OS verifier process (`osiris_cli.task_verifier`).
+ * - `verifyExecutionArtifact()` checks local digest integrity and acceptance criteria
+ *   independently (`integrityOk`, `acceptanceOk`), but ALWAYS returns `verified: false`
+ *   with `previewOnly: true` for IDE preview artifacts.
+ * - APPLY_SOURCE_PATCH tasks stay `AWAITING_APPROVAL` for a human; this module mutates
+ *   no files and no git state.
+ * - OPPORTUNITY_RECORD tasks return `BLOCKED` with `evidenceClass: "STATIC_RECORD"`.
+ * - SYS-024 claims firewall rejects quarantined tokens in any task text.
  *
- * Uses only erasable TypeScript and relative imports so `node --test` can
- * import it directly (Node >= 22.18 with type stripping).
+ * Uses only erasable TypeScript and relative imports so `node --test` can import it directly.
  */
 import {
   compileSource,
@@ -28,7 +28,7 @@ import {
 } from "../quantum/engine.ts"
 import { canonicalJson, sha256Hex } from "./pqa-verify.ts"
 
-export type TaskStatus = "BACKLOG" | "AWAITING_APPROVAL" | "VERIFIED" | "BLOCKED" | "FAILED"
+export type TaskStatus = "BACKLOG" | "AWAITING_APPROVAL" | "PREVIEW_COMPLETE" | "BLOCKED" | "FAILED"
 export type ProjectId = "proj-qldpc" | "proj-compiler" | "proj-qkernel"
 export type RoleId = "architect" | "engineer" | "verifier" | "coordinator"
 
@@ -40,7 +40,9 @@ export type TaskSpec =
 
 export interface TaskExecutionArtifact {
   executedAt: string
-  evidenceClass: "SIMULATED" | "SYNDROME_SIMULATED" | "STATIC_RECORD"
+  evidenceClass: "PREVIEW" | "STATIC_RECORD"
+  previewSubClass?: "SIMULATED" | "SYNDROME_SIMULATED"
+  authoritative: false
   hardware: false
   summary: string
   metrics: Record<string, unknown>
@@ -60,6 +62,14 @@ export interface OsirisTask {
   spec: TaskSpec
   execution?: TaskExecutionArtifact
   blockReason?: string
+}
+
+export interface PreviewVerificationResult {
+  verified: false
+  integrityOk: boolean
+  acceptanceOk: boolean
+  previewOnly: true
+  reason: string
 }
 
 export const MAX_TASK_SOURCE_CHARS = 70_000
@@ -158,7 +168,7 @@ export function createTask(body: Record<string, unknown>): OsirisTask {
     }
   }
 
-  // default: circuit simulation task
+  // default: circuit simulation preview task
   const source = str(body.source ?? "", MAX_TASK_SOURCE_CHARS)
   assertFirewallClean(source)
   const preset = body.noisePreset === "ideal" || body.noisePreset === "heron" ? body.noisePreset : "qccd"
@@ -170,23 +180,30 @@ export function createTask(body: Record<string, unknown>): OsirisTask {
 }
 
 /**
- * Independent deterministic verification of a task's execution artifact.
- * Recomputes the receipt digest from the raw fields and checks the evidence
- * labels. Returns verified=false on any mismatch — the executor cannot pass
- * its own unverified artifact.
+ * Deterministic preview artifact integrity & acceptance check (REQ-Q-1, G-8, G-9).
+ *
+ * Checks local receipt integrity (`integrityOk`) and acceptance (`acceptanceOk`) separately,
+ * but ALWAYS returns `verified: false` with `previewOnly: true`: same-process IDE simulator
+ * results never attain VERIFIED. VERIFIED requires loopback OSIRIS task-graph execution and
+ * separate-process verification (`osiris_cli.task_verifier`).
  */
-export function verifyExecutionArtifact(task: OsirisTask): { verified: boolean; reason?: string } {
+export function verifyExecutionArtifact(task: OsirisTask): PreviewVerificationResult {
   const ex = task.execution
-  if (!ex) return { verified: false, reason: "no execution artifact" }
-  if (ex.hardware !== false) return { verified: false, reason: "hardware flag must be false" }
-  if (ex.evidenceClass === "STATIC_RECORD") return { verified: false, reason: "static records are never verified evidence" }
+  if (!ex) return { verified: false, integrityOk: false, acceptanceOk: false, previewOnly: true, reason: "no execution artifact" }
+  if (ex.hardware !== false) return { verified: false, integrityOk: false, acceptanceOk: false, previewOnly: true, reason: "hardware flag must be false" }
+  if (ex.evidenceClass === "STATIC_RECORD") {
+    return { verified: false, integrityOk: false, acceptanceOk: false, previewOnly: true, reason: "static records are never verified evidence" }
+  }
+  if (ex.evidenceClass !== "PREVIEW") {
+    return { verified: false, integrityOk: false, acceptanceOk: false, previewOnly: true, reason: "IDE preview engine must emit evidenceClass PREVIEW" }
+  }
 
   if (task.spec.kind === "SIMULATE_CIRCUIT" || task.spec.kind === "APPLY_SOURCE_PATCH") {
     const m = ex.metrics
     const receipt = m.receipt as ExecutionReceipt | undefined
-    if (!receipt) return { verified: false, reason: "missing engine receipt in artifact" }
+    if (!receipt) return { verified: false, integrityOk: false, acceptanceOk: false, previewOnly: true, reason: "missing engine receipt in artifact" }
     if (receipt.evidence_class !== "SIMULATED" || receipt.hardware !== false) {
-      return { verified: false, reason: "receipt is not labelled SIMULATED/hardware=false" }
+      return { verified: false, integrityOk: false, acceptanceOk: false, previewOnly: true, reason: "engine receipt is not labelled SIMULATED/hardware=false" }
     }
     const payload = JSON.stringify({
       engine: receipt.engine,
@@ -199,37 +216,64 @@ export function verifyExecutionArtifact(task: OsirisTask): { verified: boolean; 
       source_sha256: receipt.source_sha256,
       timestamp: receipt.timestamp,
     })
-    if (sha256Hex(payload) !== receipt.receipt_sha256) return { verified: false, reason: "receipt_sha256 does not recompute" }
-    if (receipt.receipt_id !== `sim-${receipt.receipt_sha256.slice(0, 12)}`) return { verified: false, reason: "receipt_id not bound to digest" }
-    if (m.compileOk !== true) return { verified: false, reason: "compile gate did not pass" }
-    if (typeof m.sourceSha256 !== "string" || m.sourceSha256 !== receipt.source_sha256) {
-      return { verified: false, reason: "artifact source digest does not match receipt" }
+    if (sha256Hex(payload) !== receipt.receipt_sha256) {
+      return { verified: false, integrityOk: false, acceptanceOk: false, previewOnly: true, reason: "receipt_sha256 does not recompute" }
     }
-    return { verified: true }
+    if (receipt.receipt_id !== `sim-${receipt.receipt_sha256.slice(0, 12)}`) {
+      return { verified: false, integrityOk: false, acceptanceOk: false, previewOnly: true, reason: "receipt_id not bound to digest" }
+    }
+    if (typeof m.sourceSha256 !== "string" || m.sourceSha256 !== receipt.source_sha256) {
+      return { verified: false, integrityOk: false, acceptanceOk: false, previewOnly: true, reason: "artifact source digest does not match receipt" }
+    }
+    const acceptanceOk = m.compileOk === true
+    return {
+      verified: false,
+      integrityOk: true,
+      acceptanceOk,
+      previewOnly: true,
+      reason: acceptanceOk
+        ? "Preview artifact digest intact (PREVIEW only; VERIFIED requires separate-process OSIRIS verifier)."
+        : "compile gate did not pass",
+    }
   }
 
   if (task.spec.kind === "QEC_SYNDROME_AUDIT") {
     const canonical = canonicalJson(ex.metrics)
-    if (canonical === null) return { verified: false, reason: "metrics not canonically serializable" }
-    if (sha256Hex(canonical) !== ex.receiptSha256) return { verified: false, reason: "QEC artifact digest does not recompute" }
-    if (ex.evidenceClass !== "SYNDROME_SIMULATED") return { verified: false, reason: "wrong evidence class" }
-    return { verified: true }
+    if (canonical === null) {
+      return { verified: false, integrityOk: false, acceptanceOk: false, previewOnly: true, reason: "metrics not canonically serializable" }
+    }
+    if (sha256Hex(canonical) !== ex.receiptSha256) {
+      return { verified: false, integrityOk: false, acceptanceOk: false, previewOnly: true, reason: "QEC artifact digest does not recompute" }
+    }
+    if (ex.previewSubClass !== "SYNDROME_SIMULATED") {
+      return { verified: false, integrityOk: false, acceptanceOk: false, previewOnly: true, reason: "wrong preview subclass" }
+    }
+    // G-8: Check qec.status explicitly instead of passing regardless of decode outcome.
+    const status = String(ex.metrics.status ?? "")
+    const acceptanceOk = status === "CORRECTED" || status === "CLEAN" || status === "DETECTED_AND_CORRECTED"
+    return {
+      verified: false,
+      integrityOk: true,
+      acceptanceOk,
+      previewOnly: true,
+      reason: acceptanceOk
+        ? `QEC syndrome preview intact (${status}; PREVIEW only, never VERIFIED).`
+        : `QEC syndrome check status was ${status || "UNKNOWN"} (not corrected/clean).`,
+    }
   }
 
-  return { verified: false, reason: "unverifiable spec kind" }
+  return { verified: false, integrityOk: false, acceptanceOk: false, previewOnly: true, reason: "unverifiable spec kind" }
 }
 
-/** Deterministic execution. Never marks VERIFIED by itself — verifyExecutionArtifact decides. */
+/** Deterministic preview execution. Status is capped at PREVIEW_COMPLETE — NEVER VERIFIED. */
 export function executeTask(task: OsirisTask): OsirisTask {
   const executedAt = new Date().toISOString()
 
   if (task.spec.kind === "APPLY_SOURCE_PATCH") {
-    // Nothing is ever applied by the server; a human must approve in the IDE.
     return { ...task, status: "AWAITING_APPROVAL", blockReason: "SYS-021: source patches require explicit human approval in the editor; this endpoint never mutates files." }
   }
 
   if (task.spec.kind === "OPPORTUNITY_RECORD") {
-    // No external fetch is performed or claimed.
     return {
       ...task,
       status: "BLOCKED",
@@ -237,6 +281,7 @@ export function executeTask(task: OsirisTask): OsirisTask {
       execution: {
         executedAt,
         evidenceClass: "STATIC_RECORD",
+        authoritative: false,
         hardware: false,
         summary: `Static opportunity record for ${task.spec.organization}; no live compliance check was executed.`,
         metrics: { opportunityId: task.spec.opportunityId, sourceUrl: task.spec.sourceUrl },
@@ -253,7 +298,9 @@ export function executeTask(task: OsirisTask): OsirisTask {
       status: qec.status,
       syndromeX: qec.syndromeX,
       syndromeZ: qec.syndromeZ,
-      evidenceClass: "SYNDROME_SIMULATED",
+      evidenceClass: "PREVIEW",
+      previewSubClass: "SYNDROME_SIMULATED",
+      authoritative: false,
       hardware: false,
       executedAt,
     }
@@ -263,28 +310,33 @@ export function executeTask(task: OsirisTask): OsirisTask {
       status: "FAILED",
       execution: {
         executedAt,
-        evidenceClass: "SYNDROME_SIMULATED",
+        evidenceClass: "PREVIEW",
+        previewSubClass: "SYNDROME_SIMULATED",
+        authoritative: false,
         hardware: false,
-        summary: `Single-round syndrome lookup for [[${qec.n},${qec.k},${qec.d}]] ${qec.codeId}: ${qec.status} (SIMULATED, hardware=false). Not a multi-round MWPM/BP+OSD decode.`,
+        summary: `Single-round syndrome preview for [[${qec.n},${qec.k},${qec.d}]] ${qec.codeId}: ${qec.status} (PREVIEW, hardware=false, unverified). Not a multi-round MWPM/BP+OSD decode.`,
         metrics,
         receiptId: `qec-${digest.slice(0, 12)}`,
         receiptSha256: digest,
       },
     }
-    return verifyExecutionArtifact(candidate).verified ? { ...candidate, status: "VERIFIED" } : candidate
+    const check = verifyExecutionArtifact(candidate)
+    return check.integrityOk && check.acceptanceOk
+      ? { ...candidate, status: "PREVIEW_COMPLETE" }
+      : { ...candidate, status: "FAILED", blockReason: check.reason }
   }
 
-  // SIMULATE_CIRCUIT
+  // SIMULATE_CIRCUIT (IDE preview simulator — capped at PREVIEW_COMPLETE, never VERIFIED)
   const spec = task.spec
   const compile = compileSource(spec.source)
   if (!compile.ok) {
     return { ...task, status: "FAILED", blockReason: `Compile gate rejected the source (${compile.diagnostics[0]?.message ?? "syntax error"}); no simulation was executed.` }
   }
-  const shotsCap = MAX_SHOTS_TRAJECTORY // bounded regardless of noise preset
+  const shotsCap = MAX_SHOTS_TRAJECTORY
   const shots = Math.min(spec.shots, shotsCap)
   const sim = simulateSource(spec.source, { shots, seed: spec.seed, noise: NOISE_PRESETS[spec.noisePreset] })
   if (!sim.ok || !sim.receipt) {
-    return { ...task, status: "FAILED", blockReason: "Simulation rejected at compile validation; no receipt emitted." }
+    return { ...task, status: "FAILED", blockReason: "Simulation rejected at compile validation; no preview receipt emitted." }
   }
   const metrics: Record<string, unknown> = {
     compileOk: true,
@@ -296,6 +348,7 @@ export function executeTask(task: OsirisTask): OsirisTask {
     topOutcome: sim.topOutcomes[0] ?? null,
     shannonEntropyBits: sim.shannonEntropyBits,
     noisePreset: spec.noisePreset,
+    noisePresetLabel: spec.noisePreset === "ideal" ? "IDEAL" : "ILLUSTRATIVE",
     receipt: sim.receipt,
   }
   const candidate: OsirisTask = {
@@ -303,15 +356,20 @@ export function executeTask(task: OsirisTask): OsirisTask {
     status: "FAILED",
     execution: {
       executedAt,
-      evidenceClass: "SIMULATED",
+      evidenceClass: "PREVIEW",
+      previewSubClass: "SIMULATED",
+      authoritative: false,
       hardware: false,
-      summary: `Compiled ${compile.programName} (${compile.numQubits}Q) and simulated ${sim.shots} shots, seed ${sim.seed}, preset ${spec.noisePreset} (SIMULATED, hardware=false).`,
+      summary: `Compiled ${compile.programName} (${compile.numQubits}Q) and ran preview simulation (${sim.shots} shots, seed ${sim.seed}, preset ${spec.noisePreset}; PREVIEW, hardware=false, unverified).`,
       metrics,
       receiptId: sim.receipt.receipt_id,
       receiptSha256: sim.receipt.receipt_sha256,
     },
   }
-  return verifyExecutionArtifact(candidate).verified ? { ...candidate, status: "VERIFIED" } : candidate
+  const check = verifyExecutionArtifact(candidate)
+  return check.integrityOk && check.acceptanceOk
+    ? { ...candidate, status: "PREVIEW_COMPLETE" }
+    : { ...candidate, status: "FAILED", blockReason: check.reason }
 }
 
 export function handleTaskRequest(body: unknown): { httpStatus: number; body: Record<string, unknown> } {
@@ -326,12 +384,15 @@ export function handleTaskRequest(body: unknown): { httpStatus: number; body: Re
         httpStatus: 200,
         body: {
           ok: true,
-          service: "osiris-workspace-tasks/1.0",
+          service: "osiris-workspace-tasks/1.1",
+          evidenceClass: "PREVIEW",
+          authoritative: false,
           actions: ["info", "convert", "execute", "create_and_execute", "generate_from_circuit"],
-          statuses: ["BACKLOG", "AWAITING_APPROVAL", "VERIFIED", "BLOCKED", "FAILED"],
+          statuses: ["BACKLOG", "AWAITING_APPROVAL", "PREVIEW_COMPLETE", "BLOCKED", "FAILED"],
           limits: { maxSourceChars: MAX_TASK_SOURCE_CHARS, maxShots: MAX_SHOTS_TRAJECTORY },
           persisted: false,
-          persistenceNote: "Tasks are stateless in this endpoint; durable storage requires the configured workspace store (Supabase), which is not linked on this deployment.",
+          verificationNote: "Public IDE simulations emit PREVIEW / PREVIEW_COMPLETE and never reach VERIFIED (REQ-Q-1). VERIFIED is reserved for loopback OSIRIS task-graph runs validated in a separate verifier process.",
+          persistenceNote: "Tasks are stateless in this endpoint; durable storage requires the configured workspace store (Supabase) or local loopback OSIRIS task-graph service.",
         },
       }
     }

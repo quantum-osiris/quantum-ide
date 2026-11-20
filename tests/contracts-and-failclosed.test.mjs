@@ -117,6 +117,11 @@ test("execution_v1.json and receipt_v1.json enforce simulated hardware=false inv
     hash: "c".repeat(64),
   }
   assert.deepEqual(validateContract("receipt_v1.json", baseReceipt), { ok: true })
+  for (const cls of ["PREVIEW", "SYNDROME_SIMULATED", "STATIC_RECORD"]) {
+    assert.deepEqual(validateContract("receipt_v1.json", { ...baseReceipt, evidence_class: cls, hardware: false }), { ok: true })
+    const badHw = validateContract("receipt_v1.json", { ...baseReceipt, evidence_class: cls, hardware: true })
+    assert.equal(badHw.ok, false, `${cls} with hardware=true must fail`)
+  }
 
   const fakeHardwareSim = validateContract("receipt_v1.json", { ...baseReceipt, hardware: true })
   assert.equal(fakeHardwareSim.ok, false)
