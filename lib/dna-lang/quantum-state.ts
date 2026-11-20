@@ -122,7 +122,11 @@ export class QuantumStateManager<T> {
  */
 export function useQuantumState<T>(initialStates: T[], selector?: (state: T) => boolean): [T, QuantumStateManager<T>] {
   const [manager] = React.useState(() => new QuantumStateManager(initialStates))
-  const [state, setState] = React.useState<T>(() => manager.measure(selector))
+  // Deterministic initial state prevents SSR/client hydration mismatches (React #418);
+  // stochastic collapse occurs when the user triggers manager.measure().
+  const [state, setState] = React.useState<T>(() =>
+    selector ? (initialStates.find(selector) ?? initialStates[0]) : initialStates[0],
+  )
 
   React.useEffect(() => {
     const unsubscribe = manager.observe(setState)

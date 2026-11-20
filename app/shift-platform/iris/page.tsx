@@ -39,7 +39,7 @@ interface Message {
   role: "user" | "iris" | "agent"
   content: string
   agent?: string
-  timestamp: Date
+  timestamp?: string
 }
 
 export default function IRISEnginePage() {
@@ -51,7 +51,6 @@ export default function IRISEnginePage() {
       role: "iris",
       content:
         "State an objective. OSIRIS runs it through AURA (proposes), AIDEN (reviews) and IRIS (briefs you), checks every output and records the decision. Nothing is executed.",
-      timestamp: new Date(),
     },
   ])
 
@@ -74,7 +73,10 @@ export default function IRISEnginePage() {
     if (!input.trim() || isProcessing) return
     const objective = input.trim()
     const say = (message: Omit<Message, "id" | "timestamp">) =>
-      setMessages((prev) => [...prev, { ...message, id: `${Date.now()}-${prev.length}`, timestamp: new Date() }])
+      setMessages((prev) => [
+        ...prev,
+        { ...message, id: `${Date.now()}-${prev.length}`, timestamp: new Date().toLocaleTimeString() },
+      ])
 
     say({ role: "user", content: objective })
     setInput("")
@@ -173,9 +175,9 @@ export default function IRISEnginePage() {
                           <div className="text-xs text-secondary font-medium mb-1">{message.agent}</div>
                         )}
                         <p className="text-sm whitespace-pre-wrap break-words">{message.content}</p>
-                        <div className="text-[10px] text-muted-foreground mt-1">
-                          {message.timestamp.toLocaleTimeString()}
-                        </div>
+                        {message.timestamp && (
+                          <div className="text-[10px] text-muted-foreground mt-1">{message.timestamp}</div>
+                        )}
                       </div>
                     </div>
                   ))}

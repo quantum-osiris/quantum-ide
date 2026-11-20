@@ -400,9 +400,10 @@ export default function EditorPage() {
       </div>
 
       {connection.state === "unavailable" && (
-        <div role="alert" className="border-b border-destructive/40 bg-destructive/10 px-4 py-2 text-sm">
-          OSIRIS is not connected: {connection.message} You can still edit the scratch buffer; saving, validation and simulation are unavailable.
-          <Button variant="ghost" size="sm" className="ml-2 h-6" onClick={() => void refreshInfo()}>Retry</Button>
+        <div role="alert" className="border-b border-destructive/40 bg-destructive/10 px-4 py-2 text-sm flex flex-wrap items-center gap-2">
+          <span>OSIRIS is not connected: {connection.message} You can still edit the scratch buffer; saving, validation and simulation are unavailable here.</span>
+          <Button variant="ghost" size="sm" className="h-6" onClick={() => void refreshInfo()}>Retry</Button>
+          <Link href="/?view=workbench"><Button variant="secondary" size="sm" className="h-6">Open Serverless Quantum Workbench</Button></Link>
         </div>
       )}
 
