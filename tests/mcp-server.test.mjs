@@ -42,13 +42,15 @@ test("tools/list exposes every tool with a schema and no run function", async ()
   }
 })
 
-test("a Bell template simulates and is independently verified, labelled SIMULATED", async () => {
+test("a Bell template runs as PREVIEW_COMPLETE (PREVIEW, hardware=false) and never claims VERIFIED", async () => {
   const out = parse(await call("dnalang_simulate", { template_id: "bell-2q", shots: 1024, seed: 7 }))
   assert.equal(out.ok, true)
-  assert.equal(out.verification.verified, true)
-  assert.equal(out.task.status, "VERIFIED")
+  assert.equal(out.verification.verified, false)
+  assert.equal(out.verification.integrityOk, true)
+  assert.equal(out.verification.previewOnly, true)
+  assert.equal(out.task.status, "PREVIEW_COMPLETE")
   assert.equal(out.task.execution.hardware, false)
-  assert.equal(out.task.execution.evidenceClass, "SIMULATED")
+  assert.equal(out.task.execution.evidenceClass, "PREVIEW")
 })
 
 test("compile and QEC audit tools return results; bad input is a tool error", async () => {

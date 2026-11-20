@@ -41,6 +41,13 @@ export type WorkbenchOperation =
   | "filesRename"
   | "codeRuns"
   | "codeRun"
+  | "taskGraphs"
+  | "taskGraphCreate"
+  | "taskGraphGet"
+  | "taskNodeApprove"
+  | "taskNodeExecute"
+  | "taskNodeCancel"
+  | "taskEvents"
 
 const ENV_PATHS: Record<WorkbenchOperation, string> = {
   status: "OSIRIS_STATUS_PATH",
@@ -78,6 +85,13 @@ const ENV_PATHS: Record<WorkbenchOperation, string> = {
   filesRename: "OSIRIS_FILES_RENAME_PATH",
   codeRuns: "OSIRIS_CODE_RUNS_PATH",
   codeRun: "OSIRIS_CODE_RUN_PATH",
+  taskGraphs: "OSIRIS_TASK_GRAPHS_PATH",
+  taskGraphCreate: "OSIRIS_TASK_GRAPH_CREATE_PATH",
+  taskGraphGet: "OSIRIS_TASK_GRAPH_GET_PATH",
+  taskNodeApprove: "OSIRIS_TASK_NODE_APPROVE_PATH",
+  taskNodeExecute: "OSIRIS_TASK_NODE_EXECUTE_PATH",
+  taskNodeCancel: "OSIRIS_TASK_NODE_CANCEL_PATH",
+  taskEvents: "OSIRIS_TASK_EVENTS_PATH",
 }
 
 /** Routes of OSIRIS IDE API v1 (contract: osiris-cli docs/api/osiris-ide-api-v1.json). The contract
@@ -123,6 +137,14 @@ const DEFAULT_PATHS: Partial<Record<WorkbenchOperation, string>> = {
   // IDE API 1.6.0: governed /code runs (read-only).
   codeRuns: "/api/v1/code/runs",
   codeRun: "/api/v1/code/run",
+  // IDE API 1.7.0 (Phase C): server-owned DAG task graph & exec-canon-1 task receipts.
+  taskGraphs: "/api/v1/tasks/graphs",
+  taskGraphCreate: "/api/v1/tasks/graph",
+  taskGraphGet: "/api/v1/tasks/graph/get",
+  taskNodeApprove: "/api/v1/tasks/node/approve",
+  taskNodeExecute: "/api/v1/tasks/node/run",
+  taskNodeCancel: "/api/v1/tasks/node/cancel",
+  taskEvents: "/api/v1/tasks/events",
 }
 const SESSION_HEADERS = ["X-OSIRIS-Token", "X-Session-Token", "Authorization"]
 export const SUPPORTED_API_MAJOR = "1"

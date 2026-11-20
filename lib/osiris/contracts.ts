@@ -255,10 +255,14 @@ export function validateContract(
     if (contractName === "plan_v1.json" && options?.requireExecutionModeOnPlan && !("execution_mode" in rec)) {
       violations.push({ field: "execution_mode", issue: "Missing required property 'execution_mode'" })
     }
-    if (contractName === "receipt_v1.json" && rec.evidence_class === "SIMULATED" && rec.hardware !== false) {
+    if (
+      contractName === "receipt_v1.json" &&
+      ["SIMULATED", "PREVIEW", "SYNDROME_SIMULATED", "STATIC_RECORD"].includes(String(rec.evidence_class)) &&
+      rec.hardware !== false
+    ) {
       violations.push({
         field: "hardware",
-        issue: "Simulated execution receipts must set hardware strictly to false",
+        issue: "Non-hardware execution receipts must set hardware strictly to false",
       })
     }
     if (contractName === "agent_task_v1.json") {

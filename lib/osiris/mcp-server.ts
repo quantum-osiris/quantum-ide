@@ -103,7 +103,7 @@ export const TOOLS: ToolDef[] = [
     annotations: READ_ONLY,
     run: (_a, env) => {
       const info = handleTaskRequest({ action: "info" }).body
-      return { ...info, mcp: SERVER_INFO, workspace_store: workspaceReady(env) ?? `connected (Supabase ${SUPABASE_REF})`, evidence_policy: "All execution here is classical simulation: SIMULATED, hardware=false. No hardware runs." }
+      return { ...info, mcp: SERVER_INFO, workspace_store: workspaceReady(env) ?? `connected (Supabase ${SUPABASE_REF})`, evidence_policy: "All execution here is IDE preview simulation: PREVIEW, hardware=false, capped at PREVIEW_COMPLETE (never VERIFIED). Authoritative verified execution requires the loopback OSIRIS backend." }
     },
   },
   {
@@ -134,8 +134,8 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "dnalang_simulate",
-    title: "Simulate a circuit (verified receipt)",
-    description: "Compile and simulate a DNA-Lang circuit as an OSIRIS task. A receipt is sealed only if an independent verifier recomputes it; output is SIMULATED with hardware=false. Noise presets: ideal, qccd, heron.",
+    title: "Simulate a circuit (PREVIEW)",
+    description: "Compile and run a preview simulation of a DNA-Lang circuit. Output is labelled PREVIEW (hardware=false) and capped at PREVIEW_COMPLETE (never VERIFIED; authoritative simulation runs on loopback OSIRIS). Noise presets: ideal, qccd, heron.",
     inputSchema: {
       type: "object",
       properties: {
