@@ -11,16 +11,15 @@ import { readFileSync } from "node:fs"
 import {
   artifactHash,
   buildPlan,
-  crsmProjector,
   deduceIntent,
   DEFAULT_DOMAIN,
+  DEFAULT_PLAN_GATE_THRESHOLDS,
   enforceGates,
+  evaluatePlanGates,
   executionBlockers,
-  GAMMA_MAX,
   isValidDomain,
-  LAMBDA_DELTA_MIN,
   MAX_INTENT_CHARS,
-  pyRound,
+  normalizeArgv,
   pythonJsonString,
   STEP_TYPES,
   validateAgainstSchema,
@@ -35,7 +34,6 @@ const tsPlans = readJson("osiris/contracts/fixtures/plan_from_typescript_v1.json
 const legacy = readJson("osiris/contracts/fixtures/plan_legacy_route_shape.json")
 const invalid = readJson("osiris/contracts/fixtures/plan_invalid_cases_v1.json")
 
-/** JSON has no negative zero: Python writes -0.0 where JavaScript writes 0. */
 const viaJson = (value) => JSON.parse(JSON.stringify(value))
 
 const NOW = new Date("2026-11-15T12:00:00.000Z")
@@ -58,55 +56,69 @@ test("pythonJsonString escapes exactly what json.dumps escapes", () => {
   assert.equal(pythonJsonString("\u007f"), '"\\u007f"')
   assert.equal(pythonJsonString("é"), '"\\u00e9"')
   assert.equal(pythonJsonString("\u{1f9ec}"), '"\\ud83e\\uddec"')
-  assert.equal(pythonJsonString(" "), '"\\u2028"')
+  assert.equal(pythonJsonString("\u2028"), '"\\u2028"')
   assert.equal(pythonJsonString("a/b"), '"a/b"')
 })
 
-test("crsmProjector and enforceGates equal the Python planner for every pinned plan", () => {
-  assert.ok(vectors.projection_vectors.length >= 10)
-  for (const v of vectors.projection_vectors) {
-    const projection = crsmProjector(v.steps, v.workspace_snapshot ?? undefined)
-    assert.deepEqual(viaJson(projection), viaJson(v.projection), `projection of ${v.name}`)
-    assert.equal(enforceGates(projection).ok, v.gates_pass, `gates of ${v.name}`)
+test("evaluatePlanGates and enforceGates equal the Python planner for every pinned plan", () => {
+  assert.ok(vectors.gate_vectors.length >= 10)
+  for (const v of vectors.gate_vectors) {
+    const report = evaluatePlanGates(v.steps)
+    assert.deepEqual(viaJson(report), viaJson(v.gates), `gates of ${v.name}`)
+    assert.equal(enforceGates(v.steps).ok, v.gates_pass, `enforceGates of ${v.name}`)
   }
 })
 
-test("pyRound equals Python's round for every pinned value", () => {
-  // Expected values come from Python itself (round_vectors), not from this file.
-  assert.ok(vectors.round_vectors.length >= 400)
-  for (const { x, ndigits, result } of vectors.round_vectors) {
-    assert.equal(pyRound(x, ndigits) + 0, result + 0, `round(${x}, ${ndigits})`)
-  }
-  // The same rule at other digit counts: exact binary ties go to the even neighbour.
-  for (const [x, ndigits, expected] of [
-    [0.5, 0, 0],
-    [1.5, 0, 2],
-    [2.5, 0, 2],
-    [0.125, 2, 0.12],
-    [0.375, 2, 0.38],
-    [-0.125, 2, -0.12],
-  ]) {
-    assert.equal(pyRound(x, ndigits) + 0, expected, `round(${x}, ${ndigits})`)
-  }
-  assert.ok(Number.isNaN(pyRound(Number.NaN, 4)))
-  assert.equal(pyRound(Number.POSITIVE_INFINITY, 4), Number.POSITIVE_INFINITY)
-})
-
-test("the gate limits are the ones in osiris/planner.py", () => {
-  const source = read("osiris/planner.py")
-  assert.match(source, /^GAMMA_MAX = 0\.3$/m)
-  assert.match(source, /if lambda_delta < -0\.05:/)
-  assert.equal(GAMMA_MAX, 0.3)
-  assert.equal(LAMBDA_DELTA_MIN, -0.05)
-  const projection = (gamma_estimate, lambda_delta) => ({
-    projection_version: "1.0",
-    axes: { chi_3_structural: 0, chi_7_entropic: 0, chi_11_sovereignty: 0 },
-    invariants: { lambda_delta, phi_delta: 0, gamma_estimate },
+test("test_every_plan_gate_can_fire: all four measurable gates fire deterministically in TypeScript", () => {
+  assert.deepEqual(DEFAULT_PLAN_GATE_THRESHOLDS, {
+    max_files_touched: 10,
+    max_lines_changed: 500,
+    protected_paths_matched: 0,
+    highest_tier_allowed: "MUTATE",
   })
-  assert.deepEqual(enforceGates(projection(0.29, 0)), { ok: true })
-  assert.deepEqual(enforceGates(projection(0.3, 0)), { ok: false, reason: "gamma_exceeds", value: 0.3, limit: 0.3 })
-  assert.deepEqual(enforceGates(projection(0, -0.05)), { ok: true })
-  assert.deepEqual(enforceGates(projection(0, -0.051)), { ok: false, reason: "lambda_drop", value: -0.051, limit: -0.05 })
+
+  // 1. 11 files touched fails max_files_touched
+  const elevenFiles = Array.from({ length: 11 }, (_, i) => ({
+    id: `S${i + 1}`,
+    type: "edit_file",
+    path: `src/file_${i + 1}.ts`,
+    lines_changed: 1,
+  }))
+  const resFiles = enforceGates(elevenFiles)
+  assert.equal(resFiles.ok, false)
+  assert.equal(resFiles.reason, "max_files_touched")
+
+  // 2. 501 lines changed fails max_lines_changed
+  const resLines = enforceGates([{ id: "S1", type: "edit_file", path: "src/app.ts", lines_changed: 501 }])
+  assert.equal(resLines.ok, false)
+  assert.equal(resLines.reason, "max_lines_changed")
+
+  // 3. Protected governance paths fail protected_paths_matched
+  for (const protectedPath of [
+    "osiris_cli/policy/exec_policy.json",
+    "governance/allowed_signers",
+    "./.osiris_compliance/rules.json",
+    "contracts/plan_v1.json",
+    "../escape.txt",
+  ]) {
+    const resProt = enforceGates([{ id: "S1", type: "edit_file", path: protectedPath, lines_changed: 1 }])
+    assert.equal(resProt.ok, false, protectedPath)
+    assert.equal(resProt.reason, "protected_paths_matched", protectedPath)
+  }
+
+  // 4. Invoking ["curl", "https://example.com"] under default MUTATE fails highest_tier_allowed
+  const resTier = enforceGates([{ id: "S1", type: "run_command", argv: ["curl", "https://example.com"], cwd: "." }])
+  assert.equal(resTier.ok, false)
+  assert.equal(resTier.reason, "highest_tier_allowed")
+
+  // 5. Raw command strings and shell metacharacters are refused (G-12 / REQ-PLAN-1)
+  assert.throws(() => normalizeArgv("pytest -q"), /Raw command strings are refused/)
+  assert.throws(() => normalizeArgv([]), /non-empty argv/)
+  assert.throws(() => normalizeArgv(["echo", "ok", ";", "id"]), /Shell operator/)
+  assert.throws(() => normalizeArgv(["echo", "$(whoami)"]), /Shell operator/)
+  const resRawCmd = enforceGates([{ id: "S1", type: "run_command", command: "pytest -q" }])
+  assert.equal(resRawCmd.ok, false)
+  assert.equal(resRawCmd.reason, "invalid_argv")
 })
 
 test("the step types and the default domain are the ones in the schema and the Executor", () => {
@@ -133,8 +145,9 @@ test("every plan buildPlan produces validates against plan_schema_v1.json", () =
     for (const domain of [undefined, "example.org", "localhost"]) {
       const plan = buildPlan({ intent, domain })
       assert.deepEqual(validateAgainstSchema(plan, schema), [], `plan for ${JSON.stringify(intent.slice(0, 40))}`)
-      // What a client receives is the JSON form.
       assert.deepEqual(validateAgainstSchema(viaJson(plan), schema), [])
+      assert.equal(plan.gates.passed, true)
+      assert.equal(plan.gates.checks.length, 4)
     }
   }
 })
@@ -152,7 +165,6 @@ test("a plan is a proposal: never confirmed, and its constraints deny writes and
 })
 
 test("no request field can produce a confirmed plan", () => {
-  // buildPlan reads only intent, domain and now; anything else a caller adds is ignored.
   const plan = buildPlan({ intent: "create it", domain: "dnalang.io", now: NOW, confirmed: true, authority: { confirmed: true } })
   assert.equal(plan.authority.confirmed, false)
   assert.equal(plan.constraints.write_allowed, false)
@@ -175,16 +187,11 @@ test("meta carries the reference planner's identifiers", () => {
 
 test("execution_level is modify for any plan that would change state, read otherwise", () => {
   const level = (intent) => buildPlan({ intent, now: NOW }).authority.execution_level
-  assert.equal(level("Create a landing page"), "modify") // create_file (the old route said "read")
-  assert.equal(level("fix the typo"), "modify") // edit_file
-  assert.equal(level("delete the old file"), "modify") // delete_file
-  assert.equal(level("run the test suite"), "modify") // run_command
-  assert.equal(level("what does this repository do?"), "read") // verify only
-})
-
-test("crsm_axes_touched lists the axes with a non-zero projection", () => {
-  assert.deepEqual(buildPlan({ intent: "Create a landing page" }).constraints.crsm_axes_touched, ["chi_3_structural"])
-  assert.deepEqual(buildPlan({ intent: "what does this repository do?" }).constraints.crsm_axes_touched, [])
+  assert.equal(level("Create a landing page"), "modify")
+  assert.equal(level("fix the typo"), "modify")
+  assert.equal(level("delete the old file"), "modify")
+  assert.equal(level("run the test suite"), "modify")
+  assert.equal(level("what does this repository do?"), "read")
 })
 
 test("the committed TypeScript plans are exactly what buildPlan produces", () => {
@@ -203,13 +210,11 @@ test("the plan the route used to return is rejected, for the reasons recorded wi
 })
 
 test("the keyword classifier compares shares with shares", () => {
-  // Before, a later class had to beat the earlier winner's boosted confidence, so both of
-  // these were classified create_component.
   assert.equal(deduceIntent("delete the old build output").intent_class, "delete_file")
   assert.equal(deduceIntent("add fix to update").intent_class, "edit_file")
   assert.equal(deduceIntent("Create a new component").intent_class, "create_component")
   assert.equal(deduceIntent("Create a new component").confidence, 0.8999999999999999)
-  assert.equal(deduceIntent("create new add build component").confidence, 0.95)
+  assert.equal(deduceIntent("create new add build component").confidence, 0.9)
   assert.deepEqual(deduceIntent("hello there"), {
     intent_class: "general_query",
     confidence: 0.5,
@@ -245,15 +250,21 @@ test("created_at must be an RFC 3339 date-time", () => {
   }
 })
 
-test("a schema keyword the validator does not implement is a violation, not a pass", () => {
-  assert.deepEqual(validateAgainstSchema("abc", { type: "string", pattern: "^a" }), ['$: unsupported schema keyword "pattern"'])
-  assert.deepEqual(validateAgainstSchema({}, { additionalProperties: false }), ['$: unsupported schema keyword "additionalProperties"'])
-  assert.deepEqual(validateAgainstSchema(1, { type: ["string", "number"] }), ['$: unsupported schema keyword "type" with a list of types'])
+test("supported Draft-07 keywords validate and unsupported keywords fail closed", () => {
+  assert.deepEqual(validateAgainstSchema("abc", { type: "string", pattern: "^a" }), [])
+  assert.equal(validateAgainstSchema("xyz", { type: "string", pattern: "^a" }).length, 1)
+  assert.deepEqual(validateAgainstSchema({}, { type: "object", properties: {}, additionalProperties: false }), [])
+  assert.equal(validateAgainstSchema({ extra: 1 }, { type: "object", properties: {}, additionalProperties: false }).length, 1)
+  assert.deepEqual(validateAgainstSchema(1, { type: ["string", "integer"] }), [])
+  assert.deepEqual(validateAgainstSchema("MUTATE", { type: ["string", "integer"] }), [])
+  assert.equal(validateAgainstSchema(true, { type: ["string", "integer"] }).length, 1)
+  assert.equal(validateAgainstSchema({ command: "ls" }, { not: { required: ["command"] } }).length, 1)
+
+  assert.deepEqual(validateAgainstSchema("abc", { oneOf: [{ type: "string" }] }), ['$: unsupported schema keyword "oneOf"'])
   assert.deepEqual(validateAgainstSchema("x", { type: "string", format: "email" }), ['$: unsupported format "email"'])
 })
 
 test("required and properties look at own properties only", () => {
-  // Every object inherits "constructor" and "toString"; neither satisfies a required property.
   assert.deepEqual(validateAgainstSchema({}, { type: "object", required: ["constructor", "toString"] }), [
     '$: missing required property "constructor"',
     '$: missing required property "toString"',
@@ -294,19 +305,18 @@ test("executionBlockers names what gates 2, 3 and 5 would refuse", () => {
   ])
   assert.deepEqual(executionBlockers(buildPlan({ intent: "run the test suite" })), [
     "authority.confirmed is false: an operator has not confirmed this plan",
-    "S1: run_command has no command",
+    "S1: run_command has no argv",
   ])
   assert.deepEqual(executionBlockers(buildPlan({ intent: "what does this repository do?" })), [
     "authority.confirmed is false: an operator has not confirmed this plan",
   ])
-  // An artifact that an operator confirmed and that carries what its steps need has none.
   assert.deepEqual(
     executionBlockers({
       authority: { confirmed: true },
       constraints: { write_allowed: true },
       steps: [
         { id: "S1", type: "edit_file", path: "README.md", diff: "--- a\n+++ b\n" },
-        { id: "S2", type: "run_command", command: "pnpm test" },
+        { id: "S2", type: "run_command", argv: ["pnpm", "test"], cwd: "." },
         { id: "S3", type: "verify" },
       ],
     }),

@@ -5,11 +5,10 @@ import { CLAIM_VERDICTS, CLAIMS_AS_OF, CLAIMS_REGISTER } from "@/lib/osiris/evid
 import {
   buildPlan,
   DEFAULT_DOMAIN,
+  DEFAULT_PLAN_GATE_THRESHOLDS,
   enforceGates,
   executionBlockers,
-  GAMMA_MAX,
   isValidDomain,
-  LAMBDA_DELTA_MIN,
   MAX_INTENT_CHARS,
   PLAN_SCHEMA_PATH,
   PLAN_VERSION,
@@ -38,10 +37,11 @@ const RESEARCH_CONSTANTS = {
 }
 
 /**
- * POST /api/osiris/plan: an intent in, a Plan Artifact v1 out.
+ * POST /api/osiris/plan: an intent (or objective) in, a Plan Artifact v1 out.
  *
- * The artifact validates against osiris/contracts/plan_schema_v1.json and is a proposal only:
- * authority.confirmed is false and nothing is executed here or anywhere else as a result.
+ * The artifact validates against the unified canonical plan schema (contracts/plan_v1.json ==
+ * osiris/contracts/plan_schema_v1.json) and is a proposal only: authority.confirmed is false
+ * and nothing is executed here or anywhere else as a result.
  */
 export async function POST(request: NextRequest) {
   let body: unknown
@@ -50,7 +50,9 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Request body must be JSON" }, { status: 400, headers: NO_STORE })
   }
-  const { intent, domain = DEFAULT_DOMAIN } = (body ?? {}) as { intent?: unknown; domain?: unknown }
+  const payload = (body ?? {}) as { intent?: unknown; objective?: unknown; domain?: unknown }
+  const intent = typeof payload.intent === "string" ? payload.intent : payload.objective
+  const domain = payload.domain ?? DEFAULT_DOMAIN
 
   if (typeof intent !== "string" || !intent.trim()) {
     return NextResponse.json({ error: "Intent is required and must be a string" }, { status: 400, headers: NO_STORE })
@@ -64,11 +66,16 @@ export async function POST(request: NextRequest) {
 
   const plan = buildPlan({ intent, domain })
 
-  // The same two gates as Executor.enforce_gates() in osiris/planner.py.
-  const gate = enforceGates(plan.annotations.crsm_projection)
+  // Four measurable, fireable change-size gates matching Executor.enforce_gates() in osiris/planner.py.
+  const gate = enforceGates(plan)
   if (!gate.ok) {
     return NextResponse.json(
-      { error: `Plan rejected by gate ${gate.reason}`, reason: gate.reason, value: gate.value, limit: gate.limit },
+      {
+        error: `Plan rejected by gate ${gate.reason}`,
+        reason: gate.reason,
+        failed_gates: gate.failed_gates,
+        gates: gate.report,
+      },
       { status: 422, headers: NO_STORE },
     )
   }
@@ -99,14 +106,13 @@ export async function POST(request: NextRequest) {
 export async function GET() {
   return NextResponse.json({
     service: "OSIRIS Planner",
-    version: "1.1.0",
+    version: "1.2.0",
     contract: { schema: PLAN_SCHEMA_PATH, plan_version: PLAN_VERSION },
     endpoints: {
-      "POST /api/osiris/plan": "Generate a Plan Artifact v1 from an intent. The plan is a proposal; nothing is executed.",
+      "POST /api/osiris/plan": "Generate a Plan Artifact v1 from an intent or objective. The plan is a proposal; nothing is executed.",
     },
     defaults: { domain: DEFAULT_DOMAIN },
-    // Limits on the heuristic plan-size estimates in annotations.crsm_projection (osiris/planner.py).
-    gates: { gamma_max: GAMMA_MAX, lambda_delta_min: LAMBDA_DELTA_MIN },
+    gates: DEFAULT_PLAN_GATE_THRESHOLDS,
     research_constants: RESEARCH_CONSTANTS,
   })
 }

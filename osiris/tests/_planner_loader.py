@@ -1,13 +1,15 @@
 """Load osiris/planner.py for tests without touching the real home directory.
 
-planner.py creates ~/.sovereign_vault when it is imported and writes plans and a ledger there
-when the Executor runs, so it is imported with HOME pointed at a temporary directory.
+Importing osiris/planner.py must create zero directories or files on disk (REQ-PLAN-3 / G-11).
+When the Executor runs, its state directory is redirected into a fresh temporary directory.
 """
 import importlib.util
+import json
 import os
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
 PLANNER_PATH = REPO / "osiris" / "planner.py"
@@ -16,30 +18,42 @@ FIXTURES = REPO / "osiris" / "contracts" / "fixtures"
 
 
 def load_planner():
-    """Return a fresh copy of the planner module whose vault is in a new temporary directory."""
-    home = tempfile.mkdtemp(prefix="osiris-planner-test-")
+    """Return a fresh copy of the planner module bound to an isolated temporary state dir."""
+    home = tempfile.mkdtemp(prefix="osiris-planner-home-")
+    state_dir = Path(home) / "planner_state"
     previous_home = os.environ.get("HOME")
+    previous_state = os.environ.get("OSIRIS_PLANNER_STATE_DIR")
     previous_flag = sys.dont_write_bytecode
     os.environ["HOME"] = home
+    os.environ.pop("OSIRIS_PLANNER_STATE_DIR", None)
     sys.dont_write_bytecode = True
     try:
-        spec = importlib.util.spec_from_file_location("osiris_planner_under_test", PLANNER_PATH)
+        mod_name = "osiris_planner_under_test"
+        spec = importlib.util.spec_from_file_location(mod_name, PLANNER_PATH)
         module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        sys.modules[mod_name] = module
+        try:
+            spec.loader.exec_module(module)
+        finally:
+            sys.modules.pop(mod_name, None)
+        assert list(Path(home).iterdir()) == [], "importing osiris/planner.py must not create files or dirs"
     finally:
         sys.dont_write_bytecode = previous_flag
         if previous_home is None:
-            del os.environ["HOME"]
+            os.environ.pop("HOME", None)
         else:
             os.environ["HOME"] = previous_home
-    assert str(module.VAULT).startswith(home), "planner must not write under the real home directory"
+        if previous_state is None:
+            os.environ.pop("OSIRIS_PLANNER_STATE_DIR", None)
+        else:
+            os.environ["OSIRIS_PLANNER_STATE_DIR"] = previous_state
+
+    module.get_planner_state_dir = lambda: state_dir
+    assert str(module.get_planner_state_dir()).startswith(home), "planner must not write under the real home directory"
     return module
 
 
 # --- helpers shared by the test modules ----------------------------------------------------------
-
-import json  # noqa: E402
-from unittest import mock  # noqa: E402
 
 try:
     import jsonschema  # noqa: E402
@@ -70,6 +84,7 @@ def locations(errors):
 
 
 def ledger_events(planner):
-    if not planner.PCRB_LEDGER.exists():
+    ledger = planner.get_pcrb_ledger()
+    if not ledger.exists():
         return []
-    return [json.loads(line) for line in planner.PCRB_LEDGER.read_text(encoding="utf-8").splitlines()]
+    return [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()]

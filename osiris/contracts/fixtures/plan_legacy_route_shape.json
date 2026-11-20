@@ -2,8 +2,10 @@
   "description": "The plan object POST /api/osiris/plan returned before the contract fix, for the intent 'Create a landing page'. It is kept as a regression sample: every validator must reject it.",
   "source": "app/api/osiris/plan/route.ts at commit 9747c8c (its own deduceIntent, hashString and crsmProjector produced these values)",
   "violations": [
+    "$: unexpected properties \"plan_id\", \"crsm_projection\"",
     "$.meta: missing required property \"plan_id\"",
     "$.meta: missing required property \"intent_id\"",
+    "$.meta.planner_hash: does not match pattern ^[a-f0-9]{64}$",
     "$.authority: missing required property \"confirmed\"",
     "$.steps[0]: missing required property \"id\"",
     "$.steps[1]: missing required property \"id\""
