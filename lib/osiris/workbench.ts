@@ -39,6 +39,8 @@ export type WorkbenchOperation =
   | "assist"
   | "notebookRun"
   | "filesRename"
+  | "codeRuns"
+  | "codeRun"
 
 const ENV_PATHS: Record<WorkbenchOperation, string> = {
   status: "OSIRIS_STATUS_PATH",
@@ -74,6 +76,8 @@ const ENV_PATHS: Record<WorkbenchOperation, string> = {
   assist: "OSIRIS_ASSIST_PATH",
   notebookRun: "OSIRIS_NOTEBOOK_RUN_PATH",
   filesRename: "OSIRIS_FILES_RENAME_PATH",
+  codeRuns: "OSIRIS_CODE_RUNS_PATH",
+  codeRun: "OSIRIS_CODE_RUN_PATH",
 }
 
 /** Routes of OSIRIS IDE API v1 (contract: osiris-cli docs/api/osiris-ide-api-v1.json). The contract
@@ -116,6 +120,9 @@ const DEFAULT_PATHS: Partial<Record<WorkbenchOperation, string>> = {
   notebookRun: "/api/v1/notebook/run",
   // IDE API 1.5.0: revision-guarded rename of a project file.
   filesRename: "/api/v1/files/rename",
+  // IDE API 1.6.0: governed /code runs (read-only).
+  codeRuns: "/api/v1/code/runs",
+  codeRun: "/api/v1/code/run",
 }
 const SESSION_HEADERS = ["X-OSIRIS-Token", "X-Session-Token", "Authorization"]
 export const SUPPORTED_API_MAJOR = "1"

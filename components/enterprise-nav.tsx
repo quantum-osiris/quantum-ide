@@ -29,7 +29,7 @@ export function EnterpriseNav() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
                 <DropdownMenuItem asChild>
-                  <Link href="/quantum-os">Quantum OS</Link>
+                  <Link href="/archive/quantum-os">Quantum OS</Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
                   <Link href="/dna-lang">DNA-Lang</Link>
@@ -54,7 +54,7 @@ export function EnterpriseNav() {
                   <Link href="/cli">CLI Tools</Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
-                  <Link href="/aura">Aura AI</Link>
+                  <Link href="/archive/aura">Aura AI</Link>
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -65,7 +65,7 @@ export function EnterpriseNav() {
               </Button>
             </Link>
 
-            <Link href="/pricing">
+            <Link href="/archive/pricing">
               <Button variant="ghost" size="sm">
                 Pricing
               </Button>
@@ -96,7 +96,7 @@ export function EnterpriseNav() {
         {/* Mobile Menu */}
         {mobileMenuOpen && (
           <div className="md:hidden py-3 space-y-1 border-t border-border">
-            <Link href="/quantum-os" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">
+            <Link href="/archive/quantum-os" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">
               Quantum OS
             </Link>
             <Link href="/dna-lang" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">
@@ -111,7 +111,7 @@ export function EnterpriseNav() {
             <Link href="/cli" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">
               CLI Tools
             </Link>
-            <Link href="/aura" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">
+            <Link href="/archive/aura" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">
               Aura AI
             </Link>
             <Link href="/docs" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">

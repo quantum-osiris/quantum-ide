@@ -91,8 +91,8 @@ export function Navigation() {
               <Dna className="h-4 w-4" aria-hidden="true" />
             </span>
             <span className="flex items-baseline gap-2 truncate">
-              <span className="font-mono text-sm font-bold tracking-wider text-slate-100">{brand.wordmark}</span>
-              <span className="hidden xl:inline text-xs text-slate-400 truncate">{brand.compilerLabel}</span>
+              <span className="font-mono text-sm font-bold tracking-wide whitespace-nowrap text-slate-100">{brand.wordmark}</span>
+              <span className="hidden 2xl:inline text-xs text-slate-400 truncate">{brand.compilerLabel}</span>
             </span>
           </Link>
 
@@ -105,6 +105,8 @@ export function Navigation() {
                   <button
                     key={item.view}
                     type="button"
+                    title={item.label}
+                    aria-label={item.label}
                     onClick={() => selectWorkspaceTab(item.view)}
                     className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                       isCurrent
@@ -113,7 +115,7 @@ export function Navigation() {
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{item.label}</span>
+                    <span className="hidden xl:inline">{item.label}</span>
                   </button>
                 )
               }
@@ -121,10 +123,12 @@ export function Navigation() {
                 <Link
                   key={item.view}
                   href={item.href}
+                  title={item.label}
+                  aria-label={item.label}
                   className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800/70 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                 >
                   <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{item.label}</span>
+                  <span className="hidden xl:inline">{item.label}</span>
                 </Link>
               )
             })}
@@ -141,9 +145,9 @@ export function Navigation() {
           </span>
 
           <Link
-            href="/pqa-service"
+            href="/verify"
             className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
-              pathname === "/pqa-service"
+              pathname === "/verify"
                 ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
                 : "border-[#222e42] bg-[#0e1420] text-slate-300 hover:border-slate-600 hover:text-slate-100"
             }`}
