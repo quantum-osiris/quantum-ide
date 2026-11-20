@@ -423,7 +423,7 @@ export default function SetupPage() {
                     <p className="font-medium">{formData.deviceName || "Not connected"}</p>
                   </div>
                 </div>
-                <Button className="w-full" size="lg" onClick={() => (window.location.href = "/quantum-os")}>
+                <Button className="w-full" size="lg" onClick={() => (window.location.href = "/archive/quantum-os")}>
                   Launch Z3bra OS
                   <ChevronRight className="h-4 w-4 ml-2" />
                 </Button>
