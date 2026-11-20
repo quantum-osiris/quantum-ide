@@ -37,6 +37,9 @@ jobs:
       - name: Install dependencies (frozen lockfile)
         run: pnpm install --frozen-lockfile
 
+      - name: Lint (ESLint 9)
+        run: pnpm lint
+
       - name: Run unit, contract, and security tests
         run: pnpm test
 
