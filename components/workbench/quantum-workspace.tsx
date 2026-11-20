@@ -46,6 +46,7 @@ import {
   type SimulationResult,
   simulateSource,
 } from "@/lib/quantum/engine"
+import { resolveQuantumRun, type ResolvedRun, type RunRefusal } from "@/lib/quantum/run-fallback"
 import {
   analyzeCircuitWithTeam,
   type ChannelMessage,
@@ -174,6 +175,7 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
   const [runnerSeed, setRunnerSeed] = useState<number>(20261117)
   const [runnerNoise, setRunnerNoise] = useState<"ideal" | "qccd" | "heron">("ideal")
   const [runnerResult, setRunnerResult] = useState<SimulationResult | null>(null)
+  const [runRefusal, setRunRefusal] = useState<RunRefusal | null>(null)
   const [runnerBusy, setRunnerBusy] = useState(false)
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const [pendingPatch, setPendingPatch] = useState<{ label: string; updatedSource: string } | null>(null)
@@ -305,10 +307,12 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
     } catch {}
   }, [opportunities])
 
-  // Execute circuit via serverless `/api/quantum/run` (with deterministic local engine fallback)
+  // Prefer /api/quantum/run. Fall back to simulateSource only on network failure,
+  // and only when that local result is still SIMULATED with hardware false.
   const executeQuantumRun = useCallback(
-    async (source: string, shots: number, seed: number, noiseKey: "ideal" | "qccd" | "heron"): Promise<SimulationResult> => {
+    async (source: string, shots: number, seed: number, noiseKey: "ideal" | "qccd" | "heron"): Promise<ResolvedRun> => {
       const noise = NOISE_PRESETS[noiseKey].config
+      const local = () => simulateSource(source, { shots, seed, noise })
       try {
         const res = await fetch("/api/quantum/run", {
           method: "POST",
@@ -316,27 +320,43 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
           cache: "no-store",
           body: JSON.stringify({ mode: "simulate", source, shots, seed, noise }),
         })
-        const data = (await res.json()) as SimulationResult
-        if (data && typeof data === "object" && "compile" in data) {
-          return data
+        let body: unknown = null
+        try {
+          body = await res.json()
+        } catch {
+          body = null
         }
+        return resolveQuantumRun(res.status, body, local)
       } catch {
-        // Fallback to identical client-side engine if network is disconnected
+        return resolveQuantumRun(null, null, local)
       }
-      return simulateSource(source, { shots, seed, noise })
     },
     [],
+  )
+
+  const commitRunner = useCallback(
+    async (source: string, shots: number, seed: number, noiseKey: "ideal" | "qccd" | "heron") => {
+      const outcome = await executeQuantumRun(source, shots, seed, noiseKey)
+      if (outcome.kind === "refusal") {
+        setRunRefusal(outcome.refusal)
+        setRunnerResult(null)
+        return null
+      }
+      setRunRefusal(null)
+      setRunnerResult(outcome.result)
+      return outcome.result
+    },
+    [executeQuantumRun],
   )
 
   const handleRunQuickCircuit = useCallback(async () => {
     setRunnerBusy(true)
     try {
-      const sim = await executeQuantumRun(runnerSource, runnerShots, runnerSeed, runnerNoise)
-      setRunnerResult(sim)
+      await commitRunner(runnerSource, runnerShots, runnerSeed, runnerNoise)
     } finally {
       setRunnerBusy(false)
     }
-  }, [executeQuantumRun, runnerNoise, runnerSeed, runnerShots, runnerSource])
+  }, [commitRunner, runnerNoise, runnerSeed, runnerShots, runnerSource])
 
   const loadTemplate = useCallback(
     async (templateId: string, switchTab?: WorkspaceView) => {
@@ -348,13 +368,12 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
       if (switchTab) switchView(switchTab)
       setRunnerBusy(true)
       try {
-        const sim = await executeQuantumRun(tpl.source, runnerShots, runnerSeed, runnerNoise)
-        setRunnerResult(sim)
+        await commitRunner(tpl.source, runnerShots, runnerSeed, runnerNoise)
       } finally {
         setRunnerBusy(false)
       }
     },
-    [executeQuantumRun, runnerNoise, runnerSeed, runnerShots, switchView],
+    [commitRunner, runnerNoise, runnerSeed, runnerShots, switchView],
   )
 
   // Live compile preview of quick-runner buffer
@@ -434,11 +453,19 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
       const shotMatch = /(\d{2,5})/.exec(lower)
       const nextShots = shotMatch ? Math.min(50000, Math.max(64, Number(shotMatch[1]))) : runnerShots
       setRunnerShots(nextShots)
-      const sim = await executeQuantumRun(QUANTUM_TEMPLATES[0].source, nextShots, runnerSeed, runnerNoise)
+      const outcome = await executeQuantumRun(QUANTUM_TEMPLATES[0].source, nextShots, runnerSeed, runnerNoise)
       setSelectedTemplateId("bell-2q")
       setRunnerSource(QUANTUM_TEMPLATES[0].source)
-      setRunnerResult(sim)
-      setCommandFeedback(`Executed Bell Pair (${nextShots.toLocaleString()} shots) → Receipt ${sim.receipt?.receipt_id}.`)
+      if (outcome.kind === "refusal") {
+        setRunRefusal(outcome.refusal)
+        setRunnerResult(null)
+        setCommandFeedback(`${outcome.refusal.error_code}: ${outcome.refusal.message}`)
+        setCommandInput("")
+        return
+      }
+      setRunRefusal(null)
+      setRunnerResult(outcome.result)
+      setCommandFeedback(`Executed Bell Pair (${nextShots.toLocaleString()} shots) → Receipt ${outcome.result.receipt?.receipt_id}.`)
       setCommandInput("")
       return
     }
@@ -498,14 +525,19 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
     if (!target || target.kind !== "code") return
     setRunningCellId(cellId)
     try {
-      const sim = await executeQuantumRun(target.source, target.shots, target.seed, target.noisePreset)
+      const outcome = await executeQuantumRun(target.source, target.shots, target.seed, target.noisePreset)
+      if (outcome.kind === "refusal") {
+        setNotebookNotice(`${outcome.refusal.error_code}: ${outcome.refusal.message}`)
+        return
+      }
+      setNotebookNotice(null)
       setCells((prev) =>
         prev.map((c) =>
           c.id === cellId
             ? {
                 ...c,
                 previousCounts: c.lastResult?.ok ? c.lastResult.counts : c.previousCounts,
-                lastResult: sim,
+                lastResult: outcome.result,
               }
             : c,
         ),
@@ -950,8 +982,7 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
                           const nextSrc = pendingPatch.updatedSource
                           setRunnerSource(nextSrc)
                           setPendingPatch(null)
-                          const sim = await executeQuantumRun(nextSrc, runnerShots, runnerSeed, runnerNoise)
-                          setRunnerResult(sim)
+                          await commitRunner(nextSrc, runnerShots, runnerSeed, runnerNoise)
                         }}
                         className="rounded bg-emerald-500 px-2.5 py-1 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
                       >
@@ -1038,6 +1069,13 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
                     <span className="font-mono">qasm_sha256: {liveCompile.qasmSha256.slice(0, 16)}…</span>
                   </div>
                   <CircuitDiagram numQubits={liveCompile.numQubits} gates={liveCompile.gates} />
+                </div>
+              )}
+
+              {runRefusal && (
+                <div className="rounded-lg border border-rose-500/40 bg-rose-950/20 p-3 space-y-1">
+                  <div className="font-mono text-xs font-semibold text-rose-300">{runRefusal.error_code}</div>
+                  <div className="text-xs text-rose-200">{runRefusal.message}</div>
                 </div>
               )}
 

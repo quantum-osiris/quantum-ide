@@ -14,6 +14,7 @@ export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
 const NO_STORE = { "Cache-Control": "no-store" }
+const MAX_RUN_BODY_BYTES = 128 * 1024
 
 export async function GET() {
   return NextResponse.json(
@@ -41,9 +42,17 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  const declaredLength = Number(request.headers.get("content-length") ?? 0)
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_RUN_BODY_BYTES) {
+    return NextResponse.json({ ok: false, error: "Request body exceeds maximum permitted size." }, { status: 413, headers: NO_STORE })
+  }
   let body: Record<string, unknown>
   try {
-    const parsed = await request.json()
+    const text = await request.text()
+    if (Buffer.byteLength(text, "utf8") > MAX_RUN_BODY_BYTES) {
+      return NextResponse.json({ ok: false, error: "Request body exceeds maximum permitted size." }, { status: 413, headers: NO_STORE })
+    }
+    const parsed = JSON.parse(text)
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return NextResponse.json({ ok: false, error: "Request body must be a JSON object." }, { status: 400, headers: NO_STORE })
     }
