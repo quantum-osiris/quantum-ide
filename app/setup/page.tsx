@@ -2,7 +2,8 @@
 
 import type React from "react"
 
-import { useState } from "react"
+import { useCallback, useEffect, useState } from "react"
+import { bridgeStatusView } from "@/lib/osiris/bridge-status"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -43,13 +44,13 @@ export default function SetupPage() {
   const [isScanning, setIsScanning] = useState(false)
   const [deviceFound, setDeviceFound] = useState(false)
   const [connectionStatus, setConnectionStatus] = useState<"idle" | "connecting" | "connected" | "error">("idle")
+  const [bridgeError, setBridgeError] = useState<{ error_code: string; message: string } | null>(null)
 
   const [formData, setFormData] = useState({
     email: "",
     password: "",
     confirmPassword: "",
     organizationName: "",
-    ibmQuantumToken: "",
     deviceName: "",
     connectionType: "bluetooth" as "bluetooth" | "adb" | "network",
   })
@@ -72,7 +73,7 @@ export default function SetupPage() {
     {
       id: "quantum",
       title: "IBM Quantum",
-      description: "Connect to quantum hardware",
+      description: "Token is not stored",
       icon: <Cpu className="h-5 w-5" />,
       completed: false,
     },
@@ -94,35 +95,52 @@ export default function SetupPage() {
 
   const progress = (currentStep / (steps.length - 1)) * 100
 
-  const handleScanDevices = async () => {
+  const refreshBridgeStatus = useCallback(async () => {
     setIsScanning(true)
-    setDeviceFound(false)
-
-    // Simulate device scanning
-    await new Promise((resolve) => setTimeout(resolve, 2000))
-    setDeviceFound(true)
-    setFormData((prev) => ({ ...prev, deviceName: "Samsung Galaxy Fold 7" }))
-    setIsScanning(false)
-  }
-
-  const handleConnectDevice = async () => {
     setConnectionStatus("connecting")
+    try {
+      const res = await fetch("/api/quantum-bridge/status", { cache: "no-store" })
+      let payload: unknown = null
+      try {
+        payload = await res.json()
+      } catch {
+        payload = null
+      }
+      const view = bridgeStatusView(res.status, payload)
+      setDeviceFound(Boolean(view.deviceName))
+      setFormData((prev) => ({ ...prev, deviceName: view.deviceName ?? "" }))
+      setConnectionStatus(view.connected ? "connected" : "error")
+      setBridgeError(view.refusal)
+    } catch {
+      setDeviceFound(false)
+      setFormData((prev) => ({ ...prev, deviceName: "" }))
+      setConnectionStatus("error")
+      setBridgeError({ error_code: "BACKEND_REQUIRED", message: "Quantum bridge status could not be read." })
+    } finally {
+      setIsScanning(false)
+    }
+  }, [])
 
-    // Simulate connection
-    await new Promise((resolve) => setTimeout(resolve, 1500))
-    setConnectionStatus("connected")
-
-    // Mark step as completed
-    const newSteps = [...steps]
-    newSteps[3].completed = true
-    setSteps(newSteps)
-  }
+  useEffect(() => {
+    if (currentStep !== 3) return
+    void refreshBridgeStatus()
+  }, [currentStep, refreshBridgeStatus])
 
   const handleNextStep = () => {
     if (currentStep < steps.length - 1) {
-      const newSteps = [...steps]
-      newSteps[currentStep].completed = true
-      setSteps(newSteps)
+      setSteps((prev) =>
+        prev.map((step, index) => {
+          if (index !== currentStep) return step
+          if (index === 2) return step
+          if (index === 3) {
+            return {
+              ...step,
+              completed: connectionStatus === "connected" && deviceFound && formData.deviceName.length > 0,
+            }
+          }
+          return { ...step, completed: true }
+        }),
+      )
       setCurrentStep(currentStep + 1)
     }
   }
@@ -142,9 +160,9 @@ export default function SetupPage() {
       case 1:
         return formData.organizationName.length > 0
       case 2:
-        return formData.ibmQuantumToken.length > 0
+        return true
       case 3:
-        return connectionStatus === "connected"
+        return true
       default:
         return true
     }
@@ -161,7 +179,7 @@ export default function SetupPage() {
               v1.0.0-ΛΦ
             </Badge>
           </div>
-          <h1 className="text-3xl font-bold mb-2">Z3bra Quantum OS Setup</h1>
+          <h1 className="text-3xl font-bold mb-2">Quantum Agent Lab Setup</h1>
           <p className="text-muted-foreground">Configure your quantum computing environment</p>
           <p className="text-xs font-mono text-muted-foreground mt-1">ΛΦ = {LAMBDA_PHI.toExponential(6)}</p>
         </div>
@@ -291,45 +309,18 @@ export default function SetupPage() {
               <div className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="ibmToken">IBM Quantum API Token</Label>
-                  <div className="relative">
-                    <Input
-                      id="ibmToken"
-                      type={showApiKey ? "text" : "password"}
-                      placeholder="Enter your IBM Quantum token"
-                      value={formData.ibmQuantumToken}
-                      onChange={(e) => setFormData({ ...formData, ibmQuantumToken: e.target.value })}
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8"
-                      onClick={() => setShowApiKey(!showApiKey)}
-                    >
-                      {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </Button>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Get your token from{" "}
-                    <a
-                      href="https://quantum-computing.ibm.com/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-primary hover:underline"
-                    >
-                      quantum-computing.ibm.com
-                    </a>
+                  <Input
+                    id="ibmToken"
+                    type="password"
+                    value=""
+                    disabled
+                    readOnly
+                    placeholder="Not stored"
+                    aria-describedby="ibm-token-note"
+                  />
+                  <p id="ibm-token-note" className="text-xs text-muted-foreground">
+                    This form has no local config endpoint. An IBM Quantum token is not stored.
                   </p>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="p-3 bg-muted/50 rounded-lg text-center">
-                    <p className="text-2xl font-bold text-primary">8,500+</p>
-                    <p className="text-xs text-muted-foreground">Quantum Executions</p>
-                  </div>
-                  <div className="p-3 bg-muted/50 rounded-lg text-center">
-                    <p className="text-2xl font-bold text-primary">86.9%</p>
-                    <p className="text-xs text-muted-foreground">Bell State Fidelity</p>
-                  </div>
                 </div>
               </div>
             )}
@@ -337,9 +328,45 @@ export default function SetupPage() {
             {/* Step 3: Android Bridge */}
             {currentStep === 3 && (
               <div className="space-y-4">
+                <div className="p-4 border border-dashed rounded-lg text-center space-y-3">
+                  {formData.deviceName ? (
+                    <>
+                      <Smartphone className="h-12 w-12 mx-auto text-primary" />
+                      <p className="font-medium">{formData.deviceName}</p>
+                    </>
+                  ) : (
+                    <>
+                      <Wifi className="h-12 w-12 mx-auto text-muted-foreground" />
+                      <p className="text-sm text-muted-foreground">No device reported</p>
+                    </>
+                  )}
+                  {connectionStatus === "connected" ? (
+                    <p className="text-xs text-muted-foreground flex items-center justify-center gap-1">
+                      <CheckCircle2 className="h-3 w-3" /> Connected
+                    </p>
+                  ) : bridgeError ? (
+                    <p className="text-sm text-destructive flex items-center justify-center gap-1">
+                      <AlertCircle className="h-3 w-3" />
+                      {bridgeError.error_code}: {bridgeError.message}
+                    </p>
+                  ) : null}
+                  <Button onClick={() => void refreshBridgeStatus()} disabled={isScanning}>
+                    {isScanning ? (
+                      <>
+                        <RefreshCw className="h-4 w-4 mr-2 animate-spin" /> Checking status...
+                      </>
+                    ) : (
+                      "Check bridge status"
+                    )}
+                  </Button>
+                </div>
                 <Tabs
-                  defaultValue="bluetooth"
-                  onValueChange={(v) => setFormData({ ...formData, connectionType: v as any })}
+                  value={formData.connectionType}
+                  onValueChange={(v) => {
+                    if (v === "bluetooth" || v === "adb" || v === "network") {
+                      setFormData((prev) => ({ ...prev, connectionType: v }))
+                    }
+                  }}
                 >
                   <TabsList className="grid w-full grid-cols-3">
                     <TabsTrigger value="bluetooth">Bluetooth</TabsTrigger>
@@ -347,57 +374,20 @@ export default function SetupPage() {
                     <TabsTrigger value="network">Network</TabsTrigger>
                   </TabsList>
                   <TabsContent value="bluetooth" className="space-y-4">
-                    <div className="p-4 border border-dashed rounded-lg text-center">
-                      {!deviceFound ? (
-                        <>
-                          <Wifi className="h-12 w-12 mx-auto mb-3 text-muted-foreground" />
-                          <p className="text-sm text-muted-foreground mb-3">Scan for nearby Android devices</p>
-                          <Button onClick={handleScanDevices} disabled={isScanning}>
-                            {isScanning ? (
-                              <>
-                                <RefreshCw className="h-4 w-4 mr-2 animate-spin" /> Scanning...
-                              </>
-                            ) : (
-                              "Scan for Devices"
-                            )}
-                          </Button>
-                        </>
-                      ) : (
-                        <>
-                          <Smartphone className="h-12 w-12 mx-auto mb-3 text-primary" />
-                          <p className="font-medium">{formData.deviceName}</p>
-                          <p className="text-xs text-muted-foreground mb-3">Ready to connect</p>
-                          <Button
-                            onClick={handleConnectDevice}
-                            disabled={connectionStatus === "connecting" || connectionStatus === "connected"}
-                          >
-                            {connectionStatus === "connecting" ? (
-                              <>
-                                <RefreshCw className="h-4 w-4 mr-2 animate-spin" /> Connecting...
-                              </>
-                            ) : connectionStatus === "connected" ? (
-                              <>
-                                <CheckCircle2 className="h-4 w-4 mr-2" /> Connected
-                              </>
-                            ) : (
-                              "Connect Device"
-                            )}
-                          </Button>
-                        </>
-                      )}
-                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      This form does not scan for devices. The name above comes only from quantum bridge status.
+                    </p>
                   </TabsContent>
                   <TabsContent value="adb" className="space-y-4">
                     <div className="p-4 bg-muted/50 rounded-lg">
-                      <p className="text-sm font-mono mb-2">Run in Termux:</p>
-                      <code className="text-xs bg-background p-2 rounded block">adb connect 192.168.1.x:5555</code>
+                      <p className="text-sm font-mono mb-2">ADB is not driven from this page.</p>
+                      <p className="text-xs text-muted-foreground">A device appears here only when status names one.</p>
                     </div>
                   </TabsContent>
                   <TabsContent value="network" className="space-y-4">
-                    <div className="space-y-2">
-                      <Label>Device IP Address</Label>
-                      <Input placeholder="192.168.1.100" />
-                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      A network address typed here is not saved and does not mark a device connected.
+                    </p>
                   </TabsContent>
                 </Tabs>
               </div>
@@ -407,11 +397,17 @@ export default function SetupPage() {
             {currentStep === 4 && (
               <div className="text-center space-y-6">
                 <div className="w-20 h-20 rounded-full bg-primary/10 flex items-center justify-center mx-auto">
-                  <CheckCircle2 className="h-10 w-10 text-primary" />
+                  {connectionStatus === "connected" && formData.deviceName ? (
+                    <CheckCircle2 className="h-10 w-10 text-primary" />
+                  ) : (
+                    <AlertCircle className="h-10 w-10 text-destructive" />
+                  )}
                 </div>
                 <div>
-                  <h3 className="text-xl font-bold mb-2">Setup Complete!</h3>
-                  <p className="text-muted-foreground">Your Z3bra Quantum OS environment is ready</p>
+                  <h3 className="text-xl font-bold mb-2">Setup form finished</h3>
+                  <p className="text-muted-foreground">
+                    The IBM Quantum token was not stored. The Android bridge shows only what status reported.
+                  </p>
                 </div>
                 <div className="grid grid-cols-2 gap-4 text-left">
                   <div className="p-3 bg-muted/50 rounded-lg">
@@ -421,10 +417,15 @@ export default function SetupPage() {
                   <div className="p-3 bg-muted/50 rounded-lg">
                     <p className="text-xs text-muted-foreground">Android Bridge</p>
                     <p className="font-medium">{formData.deviceName || "Not connected"}</p>
+                    {bridgeError && (
+                      <p className="text-xs text-destructive mt-1">
+                        {bridgeError.error_code}: {bridgeError.message}
+                      </p>
+                    )}
                   </div>
                 </div>
-                <Button className="w-full" size="lg" onClick={() => (window.location.href = "/archive/quantum-os")}>
-                  Launch Z3bra OS
+                <Button className="w-full" size="lg" onClick={() => (window.location.href = "/workspace")}>
+                  Open Quantum Agent Lab Workspace
                   <ChevronRight className="h-4 w-4 ml-2" />
                 </Button>
               </div>

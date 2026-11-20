@@ -1,3 +1,4 @@
+import { validPath } from "@/lib/osiris/editor-model"
 import { verifyLocalRequest } from "@/lib/osiris/workbench"
 import { clearSession, currentUser, EditorError, editorError, osiris, osirisAsUser, readEditorJSON, sessionOf, storeSession } from "@/lib/osiris/editor-server"
 
@@ -10,6 +11,11 @@ const ok = (body: Record<string, unknown>) => Response.json({ ok: true, ...body 
 const str = (v: unknown, max: number): string => {
   if (typeof v !== "string" || v.length > max) throw new EditorError(400, "INVALID_INPUT", "A required text field is missing or too long.")
   return v
+}
+const workspacePath = (v: unknown): string => {
+  const path = str(v, 200)
+  if (!validPath(path)) throw new EditorError(400, "INVALID_PATH", "File path must be a relative workspace path without '..' segments.")
+  return path
 }
 const int = (v: unknown, fallback: number): number => (typeof v === "number" && Number.isInteger(v) ? v : fallback)
 
@@ -57,11 +63,11 @@ export async function POST(req: Request) {
       case "files.open":
         return ok(await osirisAsUser("filesOpen", { file_id: str(body.file_id, 64) }))
       case "files.create":
-        return ok(await osirisAsUser("filesCreate", { project_id: str(body.project_id, 64), path: str(body.path, 200), content: str(body.content ?? "", 70_000) }))
+        return ok(await osirisAsUser("filesCreate", { project_id: str(body.project_id, 64), path: workspacePath(body.path), content: str(body.content ?? "", 70_000) }))
       case "files.save":
         return ok(await osirisAsUser("filesSave", { file_id: str(body.file_id, 64), base_revision: int(body.base_revision, 0), content: str(body.content, 70_000) }))
       case "files.rename":
-        return ok(await osirisAsUser("filesRename", { file_id: str(body.file_id, 64), base_revision: int(body.base_revision, 0), path: str(body.path, 200) }))
+        return ok(await osirisAsUser("filesRename", { file_id: str(body.file_id, 64), base_revision: int(body.base_revision, 0), path: workspacePath(body.path) }))
       case "files.delete":
         return ok(await osirisAsUser("filesDelete", { file_id: str(body.file_id, 64) }))
       // ── compiler and simulator ──

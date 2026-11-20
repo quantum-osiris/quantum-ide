@@ -78,3 +78,15 @@ test("archived parents do not drag live subpages along (exact-path redirects)", 
   assert.ok(existsSync(join(root, "app/shift-platform/iris/page.tsx")))
   assert.ok(existsSync(join(root, "app/ide-platform/editor/page.tsx")))
 })
+
+test("setup page does not invent a Fold 7 or time in a found device", () => {
+  const setup = read("app/setup/page.tsx")
+  assert.doesNotMatch(setup, /Fold 7/)
+  assert.doesNotMatch(setup, /setTimeout/)
+  assert.doesNotMatch(setup, /setInterval/)
+  assert.doesNotMatch(setup, /setTimeout\s*\([\s\S]{0,800}setDeviceFound/)
+  assert.doesNotMatch(setup, /setInterval\s*\([\s\S]{0,800}setDeviceFound/)
+  assert.match(setup, /\/api\/quantum-bridge\/status/)
+  assert.match(setup, /not stored/i)
+  assert.doesNotMatch(setup, /ibmQuantumToken/)
+})
