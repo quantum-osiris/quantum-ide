@@ -103,13 +103,67 @@ export function ScimitarDeviceArchitecture() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-6">
-          {/* CCCE Tetrahedral Topology Visualization */}
-          <div className="relative w-full aspect-square max-w-2xl mx-auto rounded-lg overflow-hidden border border-cyan-500/30">
-            <img
-              src="/images/ccce-tetrahedral-topology.png"
-              alt="CCCE Tetrahedral Topology - Spherically Embedded with AIDEN, AURA, and CLAUDE coupling"
-              className="w-full h-full object-contain bg-[#0a0a12]"
-            />
+          {/* CCCE Tetrahedral Topology Visualization (self-contained SVG, zero external asset dependency) */}
+          <div className="relative w-full max-w-2xl mx-auto rounded-lg overflow-hidden border border-cyan-500/30 bg-[#0a0a12] p-4">
+            <svg
+              viewBox="0 0 640 420"
+              role="img"
+              aria-label="CCCE Tetrahedral Topology - Spherically Embedded with AIDEN, AURA, and OSIRIS coupling"
+              className="w-full h-auto"
+            >
+              <defs>
+                <radialGradient id="ccceGlow" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stopColor="#eab308" stopOpacity="0.28" />
+                  <stop offset="60%" stopColor="#06b6d4" stopOpacity="0.1" />
+                  <stop offset="100%" stopColor="#0a0a12" stopOpacity="0" />
+                </radialGradient>
+              </defs>
+              <rect width="640" height="420" fill="#0a0a12" />
+              <circle cx="320" cy="210" r="175" fill="url(#ccceGlow)" stroke="#06b6d4" strokeOpacity="0.35" strokeDasharray="4 4" />
+              <ellipse cx="320" cy="210" rx="175" ry="56" fill="none" stroke="#06b6d4" strokeOpacity="0.25" />
+              <ellipse cx="320" cy="210" rx="56" ry="175" fill="none" stroke="#06b6d4" strokeOpacity="0.2" />
+              {/* Tetrahedral edges */}
+              <g stroke="#22d3ee" strokeOpacity="0.55" strokeWidth="1.5">
+                <line x1="320" y1="48" x2="150" y2="305" />
+                <line x1="320" y1="48" x2="490" y2="305" />
+                <line x1="320" y1="48" x2="320" y2="360" strokeDasharray="5 4" strokeOpacity="0.4" />
+                <line x1="150" y1="305" x2="490" y2="305" />
+                <line x1="150" y1="305" x2="320" y2="360" />
+                <line x1="490" y1="305" x2="320" y2="360" />
+              </g>
+              {/* Pole-to-center coupling vectors */}
+              <g stroke="#facc15" strokeOpacity="0.6" strokeWidth="1.25">
+                <line x1="320" y1="48" x2="320" y2="210" />
+                <line x1="150" y1="305" x2="320" y2="210" />
+                <line x1="490" y1="305" x2="320" y2="210" />
+                <line x1="320" y1="360" x2="320" y2="210" />
+              </g>
+              {/* AIDEN North Pole */}
+              <circle cx="320" cy="48" r="14" fill="#831843" stroke="#f472b6" strokeWidth="2" />
+              <text x="320" y="24" textAnchor="middle" fill="#f472b6" fontSize="13" fontFamily="monospace" fontWeight="700">
+                AIDEN (Γ-pole)
+              </text>
+              {/* CCCE Center */}
+              <circle cx="320" cy="210" r="16" fill="#713f12" stroke="#facc15" strokeWidth="2" />
+              <text x="320" y="214" textAnchor="middle" fill="#fef08a" fontSize="10" fontFamily="monospace" fontWeight="700">
+                CCCE
+              </text>
+              {/* AURA Vertex */}
+              <circle cx="150" cy="305" r="14" fill="#14532d" stroke="#4ade80" strokeWidth="2" />
+              <text x="150" y="335" textAnchor="middle" fill="#4ade80" fontSize="13" fontFamily="monospace" fontWeight="700">
+                AURA (Λ-pole)
+              </text>
+              {/* Scimitar Bridge Vertex */}
+              <circle cx="490" cy="305" r="14" fill="#451a03" stroke="#fbbf24" strokeWidth="2" />
+              <text x="490" y="335" textAnchor="middle" fill="#fbbf24" fontSize="13" fontFamily="monospace" fontWeight="700">
+                SCIMITAR BRIDGE
+              </text>
+              {/* Relay Vertex */}
+              <circle cx="320" cy="360" r="11" fill="#3b0764" stroke="#c084fc" strokeWidth="2" />
+              <text x="320" y="392" textAnchor="middle" fill="#c084fc" fontSize="12" fontFamily="monospace">
+                REPEATER RELAY · {bifurcationPhase}
+              </text>
+            </svg>
           </div>
 
           {/* Device Bifurcation Status */}

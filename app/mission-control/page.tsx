@@ -311,7 +311,14 @@ export default function MissionControlPage() {
           </nav>
         </header>
 
-        {error && <p className="mb-4 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300" role="alert">{error}</p>}
+        {error && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300" role="alert">
+            <span>{error}</span>
+            <Link href="/mission-control/workspace">
+              <Button size="sm" variant="secondary" className="h-7">Open Hosted Mission Control Workspace</Button>
+            </Link>
+          </div>
+        )}
 
         <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)_360px]">
           {/* Projects */}

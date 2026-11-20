@@ -554,7 +554,7 @@ export default function OsirisNotebook() {
           <nav className="flex flex-wrap gap-3 text-sm text-muted-foreground">
             <Link href="/ide-platform/editor" className="hover:text-foreground">Editor</Link>
             <Link href="/mission-control" className="hover:text-foreground">Mission Control</Link>
-            <Link href="/dna-notebook/research" className="hover:text-foreground">Research Workbench</Link>
+            <Link href="/?view=research" className="hover:text-foreground">Research Workbench</Link>
           </nav>
           <div className="ml-auto flex flex-wrap items-center gap-2 text-xs">
             <Badge variant="outline" className={conn.state === "connected" ? "border-secondary text-secondary" : conn.state === "unavailable" ? "border-destructive text-destructive" : ""}>
@@ -571,7 +571,10 @@ export default function OsirisNotebook() {
         <div role="alert" className="mx-auto mt-4 max-w-3xl rounded border border-destructive/50 bg-destructive/10 p-4 text-sm">
           <p className="font-medium">{conn.cause === "web" ? "This page cannot reach the notebook's web server. OSIRIS itself may be fine." : "The notebook's web server answered, but the OSIRIS service behind it did not."}</p>
           <p className="mt-1 text-muted-foreground">{conn.message} Nothing on this page runs without it; no results are made up in its place.</p>
-          <Button size="sm" variant="outline" className="mt-2" onClick={() => void refresh()}><RefreshCw className="mr-1 h-3 w-3" /> Try again</Button>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => void refresh()}><RefreshCw className="mr-1 h-3 w-3" /> Try again</Button>
+            <Link href="/?view=workbench"><Button size="sm" variant="secondary">Open Serverless Quantum Workbench</Button></Link>
+          </div>
         </div>
       )}
 

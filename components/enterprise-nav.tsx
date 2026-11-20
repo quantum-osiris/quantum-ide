@@ -59,27 +59,31 @@ export function EnterpriseNav() {
               </DropdownMenuContent>
             </DropdownMenu>
 
-            <Link href="/docs">
+            <Link href="/capabilities">
               <Button variant="ghost" size="sm">
-                Docs
+                Capabilities
               </Button>
             </Link>
 
-            <Link href="/archive/pricing">
+            <Link href="/verify">
               <Button variant="ghost" size="sm">
-                Pricing
+                Verify
               </Button>
             </Link>
           </div>
 
           {/* CTA Buttons */}
           <div className="hidden md:flex items-center gap-2">
-            <Button variant="outline" size="sm">
-              Sign In
-            </Button>
-            <Button size="sm" className="btn-enterprise-primary">
-              Get Started
-            </Button>
+            <Link href="/mission-control/workspace/sign-in">
+              <Button variant="outline" size="sm">
+                Sign In
+              </Button>
+            </Link>
+            <Link href="/workspace">
+              <Button size="sm" className="btn-enterprise-primary">
+                Get Started
+              </Button>
+            </Link>
           </div>
 
           {/* Mobile Menu Button */}
@@ -114,14 +118,18 @@ export function EnterpriseNav() {
             <Link href="/archive/aura" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">
               Aura AI
             </Link>
-            <Link href="/docs" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">
-              Documentation
+            <Link href="/capabilities" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">
+              Capabilities
             </Link>
             <div className="pt-3 space-y-2">
-              <Button variant="outline" className="w-full bg-transparent">
-                Sign In
-              </Button>
-              <Button className="btn-enterprise-primary w-full">Get Started</Button>
+              <Link href="/mission-control/workspace/sign-in" className="block">
+                <Button variant="outline" className="w-full bg-transparent">
+                  Sign In
+                </Button>
+              </Link>
+              <Link href="/workspace" className="block">
+                <Button className="btn-enterprise-primary w-full">Get Started</Button>
+              </Link>
             </div>
           </div>
         )}
