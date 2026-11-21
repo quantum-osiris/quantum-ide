@@ -30,6 +30,7 @@ import {
   type SimulationResult,
 } from "@/lib/quantum/engine"
 import type { LiveChunk } from "@/hooks/use-osiris-cli-stream"
+import { BenchmarkMatrix } from "./benchmark-matrix"
 import { CircuitDiagram } from "./circuit-diagram"
 import { OsirisCopilotPanel } from "./osiris-copilot-panel"
 import { OsirisLiveTerminal } from "./osiris-live-terminal"
@@ -156,7 +157,7 @@ export function IdeWorkbench() {
   const [shots, setShots] = useState<number>(1024)
   const [noiseKey, setNoiseKey] = useState<"ideal" | "heron" | "qccd">("ideal")
 
-  const [centerTab, setCenterTab] = useState<"visualizer" | "terminal">("visualizer")
+  const [centerTab, setCenterTab] = useState<"visualizer" | "terminal" | "benchmarks">("visualizer")
   const [rightTab, setRightTab] = useState<"copilot" | "radar">("copilot")
   const [copilotOpen, setCopilotOpen] = useState(true)
   const [mobilePane, setMobilePane] = useState<"files" | "editor" | "copilot">("editor")
@@ -652,6 +653,18 @@ export function IdeWorkbench() {
                 <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
                 Live Terminal (osiris-cli)
               </button>
+              <button
+                type="button"
+                onClick={() => setCenterTab("benchmarks")}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  centerTab === "benchmarks"
+                    ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
+                    : "text-slate-400 hover:text-slate-100"
+                }`}
+              >
+                <BarChart3 className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                QPU Benchmark (QCCD vs IBM)
+              </button>
             </div>
 
             {centerTab === "visualizer" ? (
@@ -699,7 +712,7 @@ export function IdeWorkbench() {
                   </div>
                 )}
               </div>
-            ) : (
+            ) : centerTab === "terminal" ? (
               <div className="p-3">
                 <OsirisLiveTerminal
                   orgId={null}
@@ -708,6 +721,10 @@ export function IdeWorkbench() {
                   fallbackChunks={terminalChunks}
                   fallbackCompletion={terminalCompletion}
                 />
+              </div>
+            ) : (
+              <div className="p-3">
+                <BenchmarkMatrix key={activeCircuit.id} initialSource={source} />
               </div>
             )}
           </div>

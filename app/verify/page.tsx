@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
+import { DEMO_HELIOS_PROOF_ID } from "@/lib/osiris/public-proof"
 import { EXAMPLE_BUNDLE, VERIFY_ROUTE, parseVerifyReply, readBundle, type VerifyView } from "@/lib/osiris/verify-view"
 import { MEASURED_QEC_FEZ_ROWS, VERIFIED_EVIDENCE_LEDGER } from "@/lib/quantum/workspace-data"
 
@@ -96,6 +97,18 @@ export default function VerifyPage() {
           </Button>
         </form>
         {lookupError && <p className="text-xs text-amber-300">{lookupError}</p>}
+        <div className="pt-1 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 text-xs text-muted-foreground">
+          <span>Want to preview the cryptographic proof page &amp; embeddable SVG badge right away?</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={() => router.push(`/verify/${DEMO_HELIOS_PROOF_ID}`)}
+            className="gap-1.5 text-xs"
+          >
+            Inspect Live Helios QEC Reference Proof <ArrowRight className="h-3.5 w-3.5" />
+          </Button>
+        </div>
       </section>
 
       <details className="mt-8 rounded-lg border border-border bg-card/40 p-4">

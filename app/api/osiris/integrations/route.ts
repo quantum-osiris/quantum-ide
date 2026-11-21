@@ -7,6 +7,7 @@ import {
   decryptTenantSecret,
   encryptTenantSecret,
 } from "@/lib/osiris/oauth-providers"
+import { enforceOrgSsoSession } from "@/lib/osiris/sso-enforcement"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -118,6 +119,9 @@ export async function POST(request: NextRequest) {
     return jsonNoStore({ error: "Forbidden: owner or admin role required" }, 403)
   }
 
+  const ssoBlocked = await enforceOrgSsoSession(supabase, orgId)
+  if (ssoBlocked) return jsonNoStore(ssoBlocked, 403)
+
   if (action === "test") {
     const { data: row, error: fetchErr } = await supabase
       .from("tenant_provider_secrets")
@@ -220,6 +224,9 @@ export async function DELETE(request: NextRequest) {
   if (!membership || !["owner", "admin"].includes(membership.role)) {
     return jsonNoStore({ error: "Forbidden: owner or admin role required" }, 403)
   }
+
+  const ssoBlocked = await enforceOrgSsoSession(supabase, orgId)
+  if (ssoBlocked) return jsonNoStore(ssoBlocked, 403)
 
   const { error } = await supabase
     .from("tenant_provider_secrets")

@@ -276,6 +276,29 @@ function IntegrationsContent() {
         return
       }
 
+      if (provider === "ibm_quantum" || provider === "ionq") {
+        const res = await fetch("/api/osiris/providers/test", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({ orgId: orgId.trim(), provider }),
+        })
+        const data = (await res.json().catch(() => null)) as {
+          ok?: boolean
+          backends?: string[]
+          keyFingerprint?: string
+          error?: string
+        } | null
+        if (!res.ok || !data?.ok) {
+          setErrorMsg(data?.error ?? `${name} live connection test failed (${res.status}).`)
+          return
+        }
+        setStatusMsg(
+          `${name} live connection verified (fingerprint ${data.keyFingerprint ?? "ok"}) · backends: ${(data.backends ?? []).join(", ")}`,
+        )
+        return
+      }
+
       const res = await fetch("/api/osiris/integrations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

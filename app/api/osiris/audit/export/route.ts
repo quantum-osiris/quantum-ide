@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { rowsToCsv } from "@/lib/osiris/billing"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
+import { enforceOrgSsoSession } from "@/lib/osiris/sso-enforcement"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -68,6 +69,9 @@ export async function GET(request: NextRequest) {
   if (!membership || !["owner", "admin"].includes(membership.role)) {
     return jsonNoStore({ error: "Forbidden: organization owner or admin role required" }, 403)
   }
+
+  const ssoBlocked = await enforceOrgSsoSession(supabase, orgId)
+  if (ssoBlocked) return jsonNoStore(ssoBlocked, 403)
 
   let runsQ = supabase
     .from("cli_runs")

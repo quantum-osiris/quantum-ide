@@ -6,6 +6,7 @@ import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { verifyApprovalToken } from "@/lib/osiris/approval-token"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
 import { decryptTenantSecret } from "@/lib/osiris/oauth-providers"
+import { enforceOrgSsoSession } from "@/lib/osiris/sso-enforcement"
 import {
   HARD_MAX_QUANTINUUM_SHOTS,
   QUANTINUUM_APPROVAL_COMMAND,
@@ -146,6 +147,9 @@ export async function POST(request: NextRequest) {
   if (!membership) {
     return jsonNoStore({ error: "Forbidden: organization access denied" }, 403)
   }
+
+  const ssoBlocked = await enforceOrgSsoSession(supabase, input.orgId)
+  if (ssoBlocked) return jsonNoStore(ssoBlocked, 403)
 
   let approvedTier3 = false
   if (isHardware) {

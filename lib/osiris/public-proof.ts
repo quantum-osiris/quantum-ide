@@ -21,6 +21,63 @@ export interface PublicProofRecord {
   published_at: string
 }
 
+export const DEMO_HELIOS_PROOF_ID = "11111111-1111-4111-8111-111111111111"
+
+const HELIOS_QEC_REFERENCE_SOURCE = [
+  "OPENQASM 3.0;",
+  'include "stdgates.inc";',
+  "qubit[5] q;",
+  "bit[5] c;",
+  "// 3 data qubits q[0..2] + 2 syndrome ancillas q[3..4] (QCCD all-to-all)",
+  "h q[0];",
+  "cx q[0], q[1];",
+  "cx q[0], q[2];",
+  "x q[1];",
+  "cx q[0], q[3];",
+  "cx q[1], q[3];",
+  "cx q[1], q[4];",
+  "cx q[2], q[4];",
+  "measure q -> c;",
+].join("\n")
+
+/**
+ * Returns a deterministic, clearly-labelled SIMULATED reference proof for the
+ * reserved public showcase UUID so visitors can inspect `/verify/[dispositionId]`
+ * and `/api/verify/[dispositionId]?format=svg` without accessing private tenant tables.
+ */
+export function getReferencePublicProof(dispositionId: string): PublicProofRecord | null {
+  if (dispositionId.toLowerCase() !== DEMO_HELIOS_PROOF_ID) return null
+  const inputSha = createHash("sha256").update(HELIOS_QEC_REFERENCE_SOURCE, "utf8").digest("hex")
+  const outputSha = createHash("sha256")
+    .update(
+      JSON.stringify({
+        circuit: "helios_qec_starter.qasm",
+        qubits: 5,
+        shots: 1024,
+        seed: 20261121,
+        evidence_class: "SIMULATED",
+        hardware: false,
+      }),
+      "utf8",
+    )
+    .digest("hex")
+
+  return {
+    disposition_id: DEMO_HELIOS_PROOF_ID,
+    title: "Quantinuum Helios 5Q QEC Reference Preview (SIMULATED · hardware=false)",
+    compiler_version: "dnalang-0.4 / openqasm-3.0 -> qasm-2.0",
+    evidence_class: "SIMULATED",
+    hardware: false,
+    verified_status: "PREVIEW_COMPLETE",
+    input_sha256: inputSha,
+    output_sha256: outputSha,
+    verifier_signature: null,
+    verifier_id: "quantum-agent-lab-reference-preview",
+    zenodo_doi: null,
+    published_at: "2026-11-21T00:00:00.000Z",
+  }
+}
+
 export function computeProofRecordDigest(proof: PublicProofRecord): string {
   const canonical = JSON.stringify({
     disposition_id: proof.disposition_id,
