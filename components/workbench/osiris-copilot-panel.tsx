@@ -1,0 +1,521 @@
+"use client"
+
+import { useState } from "react"
+import Link from "next/link"
+import {
+  AlertTriangle,
+  Check,
+  Cpu,
+  RotateCcw,
+  Send,
+  ShieldAlert,
+  Sparkles,
+  Square,
+  Wrench,
+  X,
+} from "lucide-react"
+import { useOsirisCopilot } from "@/hooks/use-osiris-copilot"
+import { lineDiff } from "@/lib/osiris/editor-model"
+
+interface PatchOutput {
+  status: "AWAITING_USER_APPROVAL"
+  governanceTier: 2
+  filePath: string
+  summary: string
+  updatedContent: string
+}
+
+interface QpuGateOutput {
+  status: "AWAITING_APPROVAL_TOKEN"
+  governanceTier: 3
+  command: "submit"
+  file: string
+  backend: string
+  shots: number
+  dryRun?: boolean
+}
+
+function isPatchOutput(val: unknown): val is PatchOutput {
+  const v = val as Record<string, unknown> | null
+  return Boolean(
+    v &&
+      v.status === "AWAITING_USER_APPROVAL" &&
+      typeof v.filePath === "string" &&
+      typeof v.updatedContent === "string",
+  )
+}
+
+function isQpuGateOutput(val: unknown): val is QpuGateOutput {
+  const v = val as Record<string, unknown> | null
+  return Boolean(
+    v &&
+      v.status === "AWAITING_APPROVAL_TOKEN" &&
+      v.command === "submit" &&
+      typeof v.file === "string" &&
+      typeof v.backend === "string" &&
+      typeof v.shots === "number",
+  )
+}
+
+export function OsirisCopilotPanel({
+  activeFile,
+  activeSource,
+  externalPrompt,
+  onClearExternalPrompt,
+  onApplyPatch,
+}: {
+  activeFile: string
+  activeSource: string
+  externalPrompt?: string | null
+  onClearExternalPrompt?: () => void
+  onApplyPatch?: (updatedContent: string, summary: string) => void
+}) {
+  const [orgId, setOrgId] = useState("")
+  const [workspaceId, setWorkspaceId] = useState("")
+  const [input, setInput] = useState("")
+  const [appliedKeys, setAppliedKeys] = useState<Record<string, "applied" | "rejected">>({})
+  const [approvalModal, setApprovalModal] = useState<{
+    gate: QpuGateOutput
+    loading: boolean
+    error: string | null
+    result: string | null
+    estimateUsd: number
+  } | null>(null)
+
+  const copilot = useOsirisCopilot({
+    orgId: orgId.trim(),
+    workspaceId: workspaceId.trim(),
+    activeFile,
+    activeSource,
+  })
+
+  const effectiveInput = externalPrompt ? `${externalPrompt}\n${input}`.trim() : input
+  const isStreaming = copilot.status === "submitted" || copilot.status === "streaming"
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    const text = effectiveInput.trim()
+    if (!text || isStreaming) return
+    void copilot.sendMessage({ text })
+    setInput("")
+    onClearExternalPrompt?.()
+  }
+
+  const handleApproveQpu = async () => {
+    if (!approvalModal) return
+    setApprovalModal((prev) => (prev ? { ...prev, loading: true, error: null, result: null } : null))
+    const { gate } = approvalModal
+    const command = {
+      cmd: "submit" as const,
+      file: gate.file,
+      backend: gate.backend,
+      shots: gate.shots,
+      dryRun: false,
+    }
+
+    try {
+      const tokenRes = await fetch("/api/osiris/approvals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ orgId: orgId.trim(), command }),
+      })
+      const tokenBody = (await tokenRes.json().catch(() => null)) as {
+        approvalToken?: string
+        error?: string
+      } | null
+      if (!tokenRes.ok || !tokenBody?.approvalToken) {
+        setApprovalModal((prev) =>
+          prev
+            ? {
+                ...prev,
+                loading: false,
+                error: tokenBody?.error ?? `Approval token request failed (${tokenRes.status})`,
+              }
+            : null,
+        )
+        return
+      }
+
+      const cliRes = await fetch("/api/osiris/cli", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          orgId: orgId.trim(),
+          workspaceId: workspaceId.trim(),
+          command,
+          approvedByHuman: true,
+          approvalToken: tokenBody.approvalToken,
+        }),
+      })
+      const cliBody = (await cliRes.json().catch(() => null)) as {
+        runId?: string
+        error?: string
+        evidenceClass?: string
+      } | null
+
+      if (!cliRes.ok) {
+        setApprovalModal((prev) =>
+          prev
+            ? {
+                ...prev,
+                loading: false,
+                error: cliBody?.error ?? `CLI submission failed (${cliRes.status})`,
+              }
+            : null,
+        )
+        return
+      }
+
+      setApprovalModal((prev) =>
+        prev
+          ? {
+              ...prev,
+              loading: false,
+              result: `Dispatched run ${cliBody?.runId ?? "ok"} (${cliBody?.evidenceClass ?? "HARDWARE_SUBMITTED"}).`,
+            }
+          : null,
+      )
+    } catch (err) {
+      setApprovalModal((prev) =>
+        prev
+          ? {
+              ...prev,
+              loading: false,
+              error: err instanceof Error ? err.message : "Network error during QPU approval",
+            }
+          : null,
+      )
+    }
+  }
+
+  return (
+    <div className="flex h-full flex-col gap-3 text-xs">
+      {/* Tenant binding bar */}
+      <div className="space-y-1.5 rounded-md border border-border bg-muted/20 p-2 font-mono">
+        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
+          <Sparkles className="h-3.5 w-3.5 text-primary" />
+          <span>OSIRIS Quantum Copilot (AI SDK v6)</span>
+        </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          <input
+            type="text"
+            value={orgId}
+            onChange={(e) => setOrgId(e.target.value)}
+            placeholder="Org UUID"
+            aria-label="Copilot organization UUID"
+            className="rounded border border-border bg-background px-2 py-1 text-[11px]"
+          />
+          <input
+            type="text"
+            value={workspaceId}
+            onChange={(e) => setWorkspaceId(e.target.value)}
+            placeholder="Workspace UUID"
+            aria-label="Copilot workspace UUID"
+            className="rounded border border-border bg-background px-2 py-1 text-[11px]"
+          />
+        </div>
+      </div>
+
+      {/* Actionable error banner */}
+      {copilot.errorInfo && (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-md border border-red-900/70 bg-red-950/30 p-3 text-xs"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-semibold text-red-300">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-400" />
+              <span>{copilot.errorInfo.title}</span>
+            </div>
+            <button
+              type="button"
+              onClick={copilot.dismissError}
+              aria-label="Dismiss error"
+              className="rounded p-0.5 text-red-400/70 hover:bg-red-900/40 hover:text-red-200"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <p className="text-red-200/80">{copilot.errorInfo.detail}</p>
+
+          <div className="flex items-center gap-2">
+            {copilot.errorInfo.retryable && (
+              <button
+                type="button"
+                onClick={copilot.retryLastTurn}
+                className="inline-flex items-center gap-1 rounded bg-red-600/80 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-red-500"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Retry turn
+              </button>
+            )}
+            {copilot.errorInfo.code === "AUTH" && (
+              <Link
+                href="/mission-control/workspace"
+                className="rounded bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700"
+              >
+                Sign in
+              </Link>
+            )}
+            {copilot.errorInfo.code === "QUOTA" && (
+              <Link
+                href="/ide-platform/settings"
+                className="rounded bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700"
+              >
+                View quotas
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Message stream */}
+      <div className="flex-1 space-y-2.5 overflow-auto pr-1">
+        {copilot.messages.length === 0 && (
+          <p className="text-muted-foreground">
+            Ask OSIRIS to compile, simulate, decode QEC syndromes, search Zenodo/GitHub prior art, or propose a DNA-Lang / OpenQASM 3.0 patch.
+          </p>
+        )}
+
+        {copilot.messages.map((msg) => (
+          <div
+            key={msg.id}
+            className={`rounded-md border p-2.5 ${
+              msg.role === "user"
+                ? "border-primary/40 bg-primary/10"
+                : "border-border bg-card/80"
+            }`}
+          >
+            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              {msg.role === "user" ? "Operator" : "OSIRIS Copilot"}
+            </div>
+
+            <div className="space-y-2">
+              {msg.parts.map((part, idx) => {
+                if (part.type === "text") {
+                  return (
+                    <div key={idx} className="whitespace-pre-wrap break-words leading-relaxed">
+                      {part.text}
+                    </div>
+                  )
+                }
+
+                // Tool call / output part
+                if (part.type.startsWith("tool-") || part.type === "dynamic-tool") {
+                  const rec = part as unknown as Record<string, unknown>
+                  const toolName =
+                    typeof rec.toolName === "string"
+                      ? rec.toolName
+                      : part.type.replace(/^tool-/, "")
+                  const state = typeof rec.state === "string" ? rec.state : "pending"
+                  const output = rec.output
+
+                  const isToolError =
+                    state === "output-error" ||
+                    (typeof output === "object" &&
+                      output !== null &&
+                      "exitCode" in output &&
+                      (output as { exitCode?: number }).exitCode !== 0)
+
+                  const partKey = `${msg.id}-${idx}`
+
+                  if (isPatchOutput(output)) {
+                    const diff = lineDiff(activeSource, output.updatedContent)
+                    const decision = appliedKeys[partKey]
+                    return (
+                      <div key={idx} className="space-y-2 rounded border border-cyan-800/60 bg-cyan-950/20 p-2">
+                        <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-cyan-300">
+                          <span>Tier 2 Patch · {output.filePath}</span>
+                          {decision && (
+                            <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] uppercase">
+                              {decision}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-muted-foreground">{output.summary}</p>
+                        <pre className="max-h-40 overflow-auto rounded bg-background/80 p-1.5 font-mono text-[11px]">
+                          {diff.map((line, li) => (
+                            <div
+                              key={li}
+                              className={
+                                line.kind === "add"
+                                  ? "bg-emerald-950/60 text-emerald-300"
+                                  : line.kind === "remove"
+                                    ? "bg-red-950/60 text-red-300"
+                                    : "text-muted-foreground"
+                              }
+                            >
+                              {line.kind === "add" ? "+ " : line.kind === "remove" ? "- " : "  "}
+                              {line.text}
+                            </div>
+                          ))}
+                        </pre>
+                        {!decision && (
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onApplyPatch?.(output.updatedContent, output.summary)
+                                setAppliedKeys((p) => ({ ...p, [partKey]: "applied" }))
+                              }}
+                              className="inline-flex items-center gap-1 rounded bg-emerald-700 px-2 py-1 text-[11px] font-medium text-white hover:bg-emerald-600"
+                            >
+                              <Check className="h-3 w-3" />
+                              Apply patch
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setAppliedKeys((p) => ({ ...p, [partKey]: "rejected" }))}
+                              className="rounded border border-border px-2 py-1 text-[11px] hover:bg-muted"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  }
+
+                  if (isQpuGateOutput(output)) {
+                    return (
+                      <div key={idx} className="space-y-2 rounded border border-amber-700/60 bg-amber-950/20 p-2">
+                        <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-amber-300">
+                          <ShieldAlert className="h-3.5 w-3.5" />
+                          <span>Tier 3 QPU Submission Requires Signed Approval</span>
+                        </div>
+                        <p className="font-mono text-[11px] text-amber-200/90">
+                          {output.file} → {output.backend} ({output.shots.toLocaleString()} shots)
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setApprovalModal({
+                              gate: output,
+                              loading: false,
+                              error: null,
+                              result: null,
+                              estimateUsd: Number(((output.shots / 1000) * 0.35).toFixed(2)),
+                            })
+                          }
+                          className="inline-flex items-center gap-1 rounded bg-amber-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-amber-500"
+                        >
+                          <Cpu className="h-3 w-3" />
+                          Review &amp; Sign Approval Token
+                        </button>
+                      </div>
+                    )
+                  }
+
+                  return (
+                    <div
+                      key={idx}
+                      className={`rounded border px-2 py-1 font-mono text-[11px] ${
+                        isToolError
+                          ? "border-red-900/60 bg-red-950/25 text-red-300"
+                          : "border-border bg-muted/30 text-muted-foreground"
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <Wrench className="h-3 w-3" />
+                        <span>{toolName}</span>
+                        <span className="ml-auto text-[10px] uppercase">{state}</span>
+                      </div>
+                    </div>
+                  )
+                }
+
+                return null
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Tier 3 Confirmation Modal */}
+      {approvalModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="space-y-2 rounded-md border border-amber-600/70 bg-zinc-950 p-3 font-mono text-xs"
+        >
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-amber-300">Confirm Tier 3 QPU Execution</span>
+            <button
+              type="button"
+              onClick={() => setApprovalModal(null)}
+              aria-label="Close approval modal"
+              className="rounded p-0.5 text-zinc-400 hover:bg-zinc-800"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="space-y-1 text-[11px] text-zinc-300">
+            <div>File: {approvalModal.gate.file}</div>
+            <div>Backend: {approvalModal.gate.backend}</div>
+            <div>Shots: {approvalModal.gate.shots.toLocaleString()}</div>
+            <div>Estimated Cost: ${approvalModal.estimateUsd.toFixed(2)} USD</div>
+          </div>
+          {approvalModal.error && <p className="text-red-400">{approvalModal.error}</p>}
+          {approvalModal.result && <p className="text-emerald-400">{approvalModal.result}</p>}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={approvalModal.loading || !orgId.trim() || !workspaceId.trim()}
+              onClick={() => {
+                void handleApproveQpu()
+              }}
+              className="rounded bg-amber-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-amber-500 disabled:opacity-40"
+            >
+              {approvalModal.loading ? "Signing & Dispatching..." : "Sign Token & Submit"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setApprovalModal(null)}
+              className="rounded border border-zinc-700 px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Prompt composer */}
+      <form onSubmit={handleSubmit} className="flex gap-1.5 border-t border-border pt-2">
+        <input
+          type="text"
+          value={effectiveInput}
+          onChange={(e) => {
+            onClearExternalPrompt?.()
+            setInput(e.target.value)
+          }}
+          placeholder="Ask OSIRIS Copilot to compile, simulate, or patch..."
+          className="flex-1 rounded border border-border bg-background px-2.5 py-1.5 text-xs focus:outline-none"
+        />
+        {isStreaming ? (
+          <button
+            type="button"
+            onClick={() => {
+              void copilot.stop()
+            }}
+            aria-label="Stop generation"
+            className="rounded border border-border bg-muted px-2.5 py-1.5 text-xs hover:bg-muted/80"
+          >
+            <Square className="h-3.5 w-3.5" />
+          </button>
+        ) : (
+          <button
+            type="submit"
+            disabled={!effectiveInput.trim()}
+            aria-label="Send message"
+            className="rounded bg-primary px-2.5 py-1.5 text-xs text-primary-foreground disabled:opacity-40"
+          >
+            <Send className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </form>
+    </div>
+  )
+}

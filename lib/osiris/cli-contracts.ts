@@ -114,6 +114,7 @@ export const CliRequestSchema = z.object({
   taskId: z.string().uuid().optional(),
   command: OsirisCliCommandSchema,
   approvedByHuman: z.boolean().default(false),
+  approvalToken: z.string().min(16).max(2048).optional(),
 })
 
 export type CliRequest = z.infer<typeof CliRequestSchema>

@@ -1,0 +1,205 @@
+"use client"
+
+import { useState } from "react"
+import { BookOpen, Copy, ExternalLink, GitBranch, Search, Sparkles } from "lucide-react"
+import { formatBibtex, type ResearchItem } from "@/lib/osiris/research-radar"
+
+export function OsirisResearchRadarPanel({
+  activeFile,
+  activeSource,
+  onCiteInEditor,
+  onAskCopilot,
+}: {
+  activeFile: string
+  activeSource: string
+  onCiteInEditor?: (citationComment: string) => void
+  onAskCopilot?: (prompt: string) => void
+}) {
+  const [orgId, setOrgId] = useState("")
+  const [query, setQuery] = useState("")
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [resolvedQuery, setResolvedQuery] = useState<string | null>(null)
+  const [items, setItems] = useState<ResearchItem[]>([])
+  const [copiedId, setCopiedId] = useState<string | null>(null)
+
+  const runSearch = async () => {
+    if (!orgId.trim()) {
+      setError("Enter your Organization UUID (authenticated workspace session required).")
+      return
+    }
+    setLoading(true)
+    setError(null)
+    try {
+      const res = await fetch("/api/osiris/research-radar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          orgId: orgId.trim(),
+          ...(query.trim() ? { query: query.trim() } : {}),
+          activeFile,
+          activeSource: activeSource.slice(0, 10_000),
+          limit: 6,
+        }),
+      })
+      const data = (await res.json().catch(() => null)) as {
+        query?: string
+        combined?: ResearchItem[]
+        error?: string
+      } | null
+      if (!res.ok) {
+        setError(data?.error ?? `Research Radar request failed (${res.status})`)
+        return
+      }
+      setResolvedQuery(data?.query ?? null)
+      setItems(Array.isArray(data?.combined) ? data.combined : [])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Network error contacting Research Radar")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const copyBibtex = async (item: ResearchItem) => {
+    if (typeof navigator === "undefined" || !navigator.clipboard) return
+    try {
+      await navigator.clipboard.writeText(formatBibtex(item))
+      setCopiedId(item.id)
+      window.setTimeout(() => setCopiedId(null), 1500)
+    } catch {
+      /* ignore clipboard error */
+    }
+  }
+
+  return (
+    <div className="flex h-full flex-col gap-3 text-xs">
+      <div className="space-y-2 rounded-md border border-border bg-muted/20 p-2.5">
+        <div className="flex items-center gap-1.5 font-semibold">
+          <BookOpen className="h-3.5 w-3.5 text-primary" />
+          <span>Similar Research &amp; Prior Art (Zenodo + GitHub)</span>
+        </div>
+        <input
+          type="text"
+          value={orgId}
+          onChange={(e) => setOrgId(e.target.value)}
+          placeholder="Organization UUID"
+          aria-label="Research radar organization UUID"
+          className="w-full rounded border border-border bg-background px-2 py-1 font-mono text-[11px]"
+        />
+        <div className="flex gap-1.5">
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Optional keywords (auto-derived from editor if blank)"
+            className="flex-1 rounded border border-border bg-background px-2 py-1 text-[11px]"
+          />
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => {
+              void runSearch()
+            }}
+            className="inline-flex items-center gap-1 rounded bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground disabled:opacity-40"
+          >
+            <Search className="h-3 w-3" />
+            {loading ? "Scanning..." : "Scan"}
+          </button>
+        </div>
+        {resolvedQuery && (
+          <p className="font-mono text-[10px] text-muted-foreground">Query: {resolvedQuery}</p>
+        )}
+        {error && <p className="text-[11px] text-destructive">{error}</p>}
+      </div>
+
+      <div className="flex-1 space-y-2 overflow-auto pr-1">
+        {items.length === 0 && !loading && (
+          <p className="text-muted-foreground">
+            Click Scan to retrieve matching Zenodo DOIs and GitHub repositories using your organization&apos;s connected OAuth credentials.
+          </p>
+        )}
+
+        {items.map((item) => (
+          <div key={item.id} className="space-y-1.5 rounded-md border border-border bg-card/70 p-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                {item.source === "zenodo" ? (
+                  <BookOpen className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+                ) : (
+                  <GitBranch className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                )}
+                <a
+                  href={item.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-medium hover:underline"
+                >
+                  {item.title}
+                </a>
+              </div>
+              <a
+                href={item.url}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={`Open ${item.title}`}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+
+            <p className="text-[11px] text-muted-foreground">{item.summary}</p>
+
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-muted-foreground">
+              <span className="uppercase">{item.source}</span>
+              {item.doi && <span>DOI: {item.doi}</span>}
+              {typeof item.stars === "number" && <span>★ {item.stars.toLocaleString()}</span>}
+              {item.language && <span>{item.language}</span>}
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  void copyBibtex(item)
+                }}
+                className="inline-flex items-center gap-1 rounded border border-border px-2 py-0.5 text-[10px] hover:bg-muted"
+              >
+                <Copy className="h-2.5 w-2.5" />
+                {copiedId === item.id ? "Copied BibTeX" : "BibTeX"}
+              </button>
+              {onCiteInEditor && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onCiteInEditor(
+                      `// Reference (${item.source}): ${item.title}${item.doi ? ` · DOI ${item.doi}` : ""} · ${item.url}`,
+                    )
+                  }
+                  className="rounded border border-border px-2 py-0.5 text-[10px] hover:bg-muted"
+                >
+                  Cite in editor
+                </button>
+              )}
+              {onAskCopilot && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onAskCopilot(
+                      `Compare my active file (${activeFile}) against "${item.title}" (${item.doi ? `DOI ${item.doi}` : item.url}): ${item.summary}`,
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded border border-primary/40 bg-primary/10 px-2 py-0.5 text-[10px] text-primary hover:bg-primary/20"
+                >
+                  <Sparkles className="h-2.5 w-2.5" />
+                  Ask Copilot
+                </button>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}

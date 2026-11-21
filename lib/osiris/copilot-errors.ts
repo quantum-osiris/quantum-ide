@@ -1,0 +1,56 @@
+/**
+ * Structured error classifier for OSIRIS Copilot streams (Sprint 2 / S2-02).
+ * Uses only erasable TypeScript so `node --test` can load it directly.
+ */
+
+export interface CopilotErrorInfo {
+  code: "AUTH" | "QUOTA" | "FORBIDDEN" | "UNCONFIGURED" | "NETWORK"
+  title: string
+  detail: string
+  retryable: boolean
+}
+
+export function classifyCopilotError(err: Error | { message?: string } | null | undefined): CopilotErrorInfo | null {
+  if (!err) return null
+  const msg = typeof err.message === "string" && err.message.trim() ? err.message.trim() : "Unknown error"
+
+  if (msg.includes("401") || /unauthorized|session expired/i.test(msg)) {
+    return {
+      code: "AUTH",
+      title: "Session expired",
+      detail: "Sign in again to continue using OSIRIS Copilot.",
+      retryable: false,
+    }
+  }
+  if (msg.includes("429") || /quota|rate limit/i.test(msg)) {
+    return {
+      code: "QUOTA",
+      title: "Organization quota reached",
+      detail: "Monthly shot or token limit exceeded. Review or upgrade quotas in Settings.",
+      retryable: false,
+    }
+  }
+  if (msg.includes("403") || /access denied|forbidden|\brls\b/i.test(msg)) {
+    return {
+      code: "FORBIDDEN",
+      title: "Workspace access denied",
+      detail: "Your account does not have researcher permissions for this organization.",
+      retryable: false,
+    }
+  }
+  if (msg.includes("503") || /not configured|BACKEND_REQUIRED/i.test(msg)) {
+    return {
+      code: "UNCONFIGURED",
+      title: "Copilot backend unconfigured",
+      detail: msg,
+      retryable: false,
+    }
+  }
+
+  return {
+    code: "NETWORK",
+    title: "Copilot stream interrupted",
+    detail: msg,
+    retryable: true,
+  }
+}
