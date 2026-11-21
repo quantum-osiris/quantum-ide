@@ -16,6 +16,11 @@ import {
   ZENODO_PUBLISH_COMMAND,
   zenodoApprovalArgsHash,
 } from "@/lib/osiris/zenodo-deposit"
+import {
+  COUNCIL_APPROVAL_COMMAND,
+  councilApprovalArgsHash,
+  estimateCouncilBudget,
+} from "@/lib/osiris/council-runner"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -39,7 +44,17 @@ const ZenodoApprovalSchema = z.object({
   }),
 })
 
-const ApprovalRequestSchema = z.union([CliApprovalSchema, ZenodoApprovalSchema])
+const CouncilApprovalSchema = z.object({
+  orgId: z.string().uuid(),
+  councilRun: z.object({
+    objective: z.string().min(8).max(4000),
+    maxIterations: z.number().int().min(1).max(5).default(3),
+    tokenBudget: z.number().int().min(500).max(100_000).default(12_000),
+    shots: z.number().int().min(64).max(16_384).default(1024),
+  }),
+})
+
+const ApprovalRequestSchema = z.union([CliApprovalSchema, ZenodoApprovalSchema, CouncilApprovalSchema])
 
 function jsonNoStore(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: NO_STORE })
@@ -77,9 +92,14 @@ export async function POST(request: NextRequest) {
   const data = parsed.data
   const { orgId } = data
   const zenodoReq = "zenodoPublish" in data ? data.zenodoPublish : null
+  const councilReq = "councilRun" in data ? data.councilRun : null
   const cliCmd = "command" in data ? data.command : null
-  const tier = zenodoReq ? 3 : COMMAND_TIERS[cliCmd!.cmd]
-  const commandName = zenodoReq ? ZENODO_PUBLISH_COMMAND : cliCmd!.cmd
+  const tier = zenodoReq || councilReq ? 3 : COMMAND_TIERS[cliCmd!.cmd]
+  const commandName = zenodoReq
+    ? ZENODO_PUBLISH_COMMAND
+    : councilReq
+      ? COUNCIL_APPROVAL_COMMAND
+      : cliCmd!.cmd
 
   const { data: membership } = await supabase
     .from("organization_members")
@@ -112,7 +132,9 @@ export async function POST(request: NextRequest) {
 
   const argsHash = zenodoReq
     ? zenodoApprovalArgsHash(zenodoReq)
-    : hashCommandArgs(cliCmd!)
+    : councilReq
+      ? councilApprovalArgsHash({ orgId, ...councilReq })
+      : hashCommandArgs(cliCmd!)
 
   const { token, claims } = issueApprovalToken(
     {
@@ -125,7 +147,8 @@ export async function POST(request: NextRequest) {
     secret,
   )
 
-  const shots = cliCmd ? commandShots(cliCmd) : 0
+  const councilEst = councilReq ? estimateCouncilBudget(councilReq) : null
+  const shots = cliCmd ? commandShots(cliCmd) : councilEst?.estimatedShots ?? 0
   const hardware = cliCmd ? isHardwareCommand(cliCmd) : false
 
   return jsonNoStore({
@@ -138,7 +161,10 @@ export async function POST(request: NextRequest) {
     estimate: {
       shots,
       hardware,
-      estimatedUsd: hardware ? Number(((shots / 1000) * 0.35).toFixed(2)) : 0,
+      estimatedUsd: hardware
+        ? Number(((shots / 1000) * 0.35).toFixed(2))
+        : councilEst?.estimatedUsd ?? 0,
+      maxTokens: councilEst?.maxTokens,
       permanentDoi: Boolean(zenodoReq && zenodoReq.environment === "production"),
     },
   })
