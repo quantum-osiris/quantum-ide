@@ -1,0 +1,74 @@
+/**
+ * Public Cryptographic Proof helpers & SVG verification badge renderer (Sprint 4 / S4-04).
+ *
+ * Uses only erasable TypeScript + `node:crypto` so `node --test` and Next.js server
+ * components can import it directly.
+ */
+import { createHash } from "node:crypto"
+
+export interface PublicProofRecord {
+  disposition_id: string
+  title: string
+  compiler_version: string
+  evidence_class: "SIMULATED" | "HARDWARE_ATTESTED"
+  hardware: boolean
+  verified_status: "VERIFIED" | "PREVIEW_COMPLETE" | "FAILED_PARITY"
+  input_sha256: string
+  output_sha256: string
+  verifier_signature: string | null
+  verifier_id: string | null
+  zenodo_doi: string | null
+  published_at: string
+}
+
+export function computeProofRecordDigest(proof: PublicProofRecord): string {
+  const canonical = JSON.stringify({
+    disposition_id: proof.disposition_id,
+    compiler_version: proof.compiler_version,
+    evidence_class: proof.evidence_class,
+    hardware: proof.hardware,
+    verified_status: proof.verified_status,
+    input_sha256: proof.input_sha256,
+    output_sha256: proof.output_sha256,
+    zenodo_doi: proof.zenodo_doi,
+  })
+  return createHash("sha256").update(canonical, "utf8").digest("hex")
+}
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;")
+}
+
+/** Renders an embeddable, XSS-safe shields-style SVG badge for README / Zenodo citations. */
+export function renderVerificationBadgeSvg(proof: Pick<PublicProofRecord, "verified_status" | "hardware">): string {
+  const label = "Quantum Agent Lab"
+  const statusText =
+    proof.verified_status === "VERIFIED"
+      ? proof.hardware
+        ? "VERIFIED · HARDWARE"
+        : "VERIFIED · SIMULATED"
+      : proof.verified_status === "FAILED_PARITY"
+        ? "PARITY FAILED"
+        : "PREVIEW ONLY"
+
+  const color =
+    proof.verified_status === "VERIFIED"
+      ? "#059669"
+      : proof.verified_status === "FAILED_PARITY"
+        ? "#dc2626"
+        : "#d97706"
+
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="290" height="24" role="img" aria-label="${escapeXml(label)}: ${escapeXml(statusText)}">`,
+    `  <rect width="128" height="24" rx="4" fill="#18181b"/>`,
+    `  <rect x="124" width="166" height="24" rx="4" fill="${color}"/>`,
+    `  <text x="64" y="16" fill="#e4e4e7" font-family="ui-monospace,monospace" font-size="11" text-anchor="middle">${escapeXml(label)}</text>`,
+    `  <text x="207" y="16" fill="#ffffff" font-family="ui-monospace,monospace" font-size="11" font-weight="700" text-anchor="middle">${escapeXml(statusText)}</text>`,
+    `</svg>`,
+  ].join("\n")
+}

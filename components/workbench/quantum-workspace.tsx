@@ -65,6 +65,7 @@ import {
 import { summarizeEvidenceKpi } from "@/lib/brand/qal-canonical"
 import { canVerifyTask, demoteUnbackedVerified, nextManualStatus, projectForOpportunity } from "@/lib/quantum/task-gate"
 import { CircuitDiagram } from "./circuit-diagram"
+import { WorkspacePresenceBar } from "./workspace-presence"
 
 export type WorkspaceView = "command" | "workbench" | "qec" | "projects" | "teams" | "research"
 
@@ -774,6 +775,11 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
               <span className="rounded border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 font-mono text-[11px] text-cyan-300">
                 {brand.organization}
               </span>
+              <WorkspacePresenceBar
+                projectId={projects[0]?.id ?? "default"}
+                activeFile={selectedTemplateId}
+                editingPatch={Boolean(pendingPatch)}
+              />
             </div>
             <p className="mt-0.5 text-xs text-slate-400 line-clamp-2">{brand.tagline}</p>
           </div>
