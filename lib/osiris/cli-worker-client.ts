@@ -1,0 +1,246 @@
+/**
+ * Streaming HTTP/NDJSON client that dispatches validated OSIRIS CLI commands
+ * to the isolated `osiris-cli` sandbox worker (OSIRIS_CLI_WORKER_URL).
+ *
+ * Security invariants:
+ * - Zero `child_process` or shell execution inside Next.js API lambdas.
+ * - Fails closed (`BACKEND_REQUIRED`) when no sandbox worker URL is configured.
+ * - Enforces UUID tenant workspace containment and output byte caps.
+ * - Computes SHA-256 artifact digests over structured command + stdout + stderr.
+ */
+import crypto from "node:crypto"
+import {
+  assertSafeTenantWorkspacePath,
+  buildCliArgv,
+  type CliRunResult,
+  type CliStreamChunk,
+  type OsirisCliCommand,
+} from "./cli-contracts.ts"
+
+export const DEFAULT_WORKSPACE_ROOT = "/var/lib/osiris/workspaces"
+export const DEFAULT_TIMEOUT_MS = 60_000
+export const MAX_OUTPUT_BYTES = 512 * 1024
+
+export interface DispatchWorkerOptions {
+  orgId: string
+  workspaceId: string
+  runId: string
+  command: OsirisCliCommand
+  workerUrl?: string | null
+  workerToken?: string | null
+  workspaceRoot?: string
+  timeoutMs?: number
+  maxOutputBytes?: number
+  onChunk?: (event: CliStreamChunk) => void | Promise<void>
+  fetchImpl?: typeof fetch
+}
+
+export function computeArtifactDigest(argv: readonly string[], stdout: string, stderr: string): string {
+  return crypto.createHash("sha256").update(JSON.stringify({ argv, stdout, stderr })).digest("hex")
+}
+
+export async function dispatchWorkerCli(opts: DispatchWorkerOptions): Promise<CliRunResult> {
+  const startedAt = Date.now()
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  const maxOutputBytes = opts.maxOutputBytes ?? MAX_OUTPUT_BYTES
+  const workspaceRoot = opts.workspaceRoot ?? DEFAULT_WORKSPACE_ROOT
+
+  let tenantDir: string
+  try {
+    tenantDir = assertSafeTenantWorkspacePath(workspaceRoot, opts.orgId, opts.workspaceId)
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Invalid tenant workspace"
+    return {
+      ok: false,
+      exitCode: -1,
+      stdout: "",
+      stderr: message,
+      durationMs: Date.now() - startedAt,
+      artifactSha256: computeArtifactDigest([], "", message),
+      truncated: false,
+      timedOut: false,
+      errorCode: "INVALID_WORKSPACE",
+      error: message,
+    }
+  }
+
+  const argv = buildCliArgv(opts.command)
+  const workerUrl = opts.workerUrl?.trim()
+
+  if (!workerUrl) {
+    const msg =
+      "OSIRIS sandbox CLI worker is not configured (set OSIRIS_CLI_WORKER_URL on the server). Fail-closed: nothing was executed."
+    return {
+      ok: false,
+      exitCode: -1,
+      stdout: "",
+      stderr: msg,
+      durationMs: Date.now() - startedAt,
+      artifactSha256: computeArtifactDigest(argv, "", msg),
+      truncated: false,
+      timedOut: false,
+      errorCode: "BACKEND_REQUIRED",
+      error: msg,
+    }
+  }
+
+  const fetchImpl = opts.fetchImpl ?? fetch
+  const endpoint = `${workerUrl.replace(/\/$/, "")}/v1/cli/run`
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Accept: "application/x-ndjson, application/json",
+  }
+  if (opts.workerToken?.trim()) {
+    headers["X-OSIRIS-Worker-Token"] = opts.workerToken.trim()
+    headers.Authorization = `Bearer ${opts.workerToken.trim()}`
+  }
+
+  let stdout = ""
+  let stderr = ""
+  let totalBytes = 0
+  let truncated = false
+  let exitCode = -1
+  let seq = 0
+
+  const appendChunk = async (stream: "stdout" | "stderr", text: string) => {
+    if (!text) return
+    const bytes = Buffer.byteLength(text, "utf8")
+    if (totalBytes + bytes > maxOutputBytes) {
+      truncated = true
+      const remaining = Math.max(0, maxOutputBytes - totalBytes)
+      if (remaining === 0) return
+      const slice = Buffer.from(text, "utf8").subarray(0, remaining).toString("utf8")
+      totalBytes += Buffer.byteLength(slice, "utf8")
+      if (stream === "stdout") stdout += slice
+      else stderr += slice
+      seq += 1
+      await opts.onChunk?.({ stream, text: slice, seq })
+      return
+    }
+    totalBytes += bytes
+    if (stream === "stdout") stdout += text
+    else stderr += text
+    seq += 1
+    await opts.onChunk?.({ stream, text, seq })
+  }
+
+  try {
+    const response = await fetchImpl(endpoint, {
+      method: "POST",
+      headers,
+      cache: "no-store",
+      signal: AbortSignal.timeout(timeoutMs),
+      body: JSON.stringify({
+        runId: opts.runId,
+        orgId: opts.orgId,
+        workspaceId: opts.workspaceId,
+        workspaceDir: tenantDir,
+        argv,
+        timeoutMs,
+      }),
+    })
+
+    if (!response.ok) {
+      const errBody = await response.text().catch(() => "")
+      const msg = errBody.trim() || `OSIRIS CLI worker returned HTTP ${response.status}`
+      return {
+        ok: false,
+        exitCode: -1,
+        stdout: "",
+        stderr: msg,
+        durationMs: Date.now() - startedAt,
+        artifactSha256: computeArtifactDigest(argv, "", msg),
+        truncated: false,
+        timedOut: false,
+        errorCode: "WORKER_ERROR",
+        error: msg,
+      }
+    }
+
+    const contentType = response.headers.get("content-type") ?? ""
+    if (contentType.includes("ndjson") && response.body) {
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ""
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split("\n")
+        buffer = lines.pop() ?? ""
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim()
+          if (!line) continue
+          let evt: Record<string, unknown>
+          try {
+            evt = JSON.parse(line) as Record<string, unknown>
+          } catch {
+            continue
+          }
+          if ((evt.stream === "stdout" || evt.stream === "stderr") && typeof evt.text === "string") {
+            await appendChunk(evt.stream, evt.text)
+          } else if (evt.type === "done" && typeof evt.exitCode === "number") {
+            exitCode = evt.exitCode
+            if (evt.truncated === true) truncated = true
+          }
+        }
+      }
+
+      if (buffer.trim()) {
+        try {
+          const evt = JSON.parse(buffer.trim()) as Record<string, unknown>
+          if ((evt.stream === "stdout" || evt.stream === "stderr") && typeof evt.text === "string") {
+            await appendChunk(evt.stream, evt.text)
+          } else if (evt.type === "done" && typeof evt.exitCode === "number") {
+            exitCode = evt.exitCode
+          }
+        } catch {
+          /* ignore trailing incomplete frame */
+        }
+      }
+    } else {
+      const data = (await response.json()) as {
+        exitCode?: unknown
+        stdout?: unknown
+        stderr?: unknown
+        truncated?: unknown
+      }
+      if (typeof data.stdout === "string" && data.stdout) await appendChunk("stdout", data.stdout)
+      if (typeof data.stderr === "string" && data.stderr) await appendChunk("stderr", data.stderr)
+      exitCode = typeof data.exitCode === "number" ? data.exitCode : -1
+      if (data.truncated === true) truncated = true
+    }
+
+    return {
+      ok: exitCode === 0,
+      exitCode,
+      stdout,
+      stderr,
+      durationMs: Date.now() - startedAt,
+      artifactSha256: computeArtifactDigest(argv, stdout, stderr),
+      truncated,
+      timedOut: false,
+    }
+  } catch (err) {
+    const isTimeout = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")
+    const message = isTimeout
+      ? `Command timed out after ${timeoutMs}ms`
+      : err instanceof Error
+        ? err.message
+        : "Failed to contact OSIRIS CLI worker"
+    return {
+      ok: false,
+      exitCode: -1,
+      stdout,
+      stderr: stderr ? `${stderr}\n${message}` : message,
+      durationMs: Date.now() - startedAt,
+      artifactSha256: computeArtifactDigest(argv, stdout, stderr || message),
+      truncated,
+      timedOut: isTimeout,
+      errorCode: isTimeout ? "TIMEOUT" : "WORKER_ERROR",
+      error: message,
+    }
+  }
+}

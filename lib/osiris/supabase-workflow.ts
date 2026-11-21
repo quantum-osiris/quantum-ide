@@ -8,7 +8,26 @@
  * No imports and only erasable TypeScript, so `node --test` can load it directly.
  */
 export const STORE_ROUTE = "/api/osiris/workbench/store"
-export const SUPABASE_EXPECTED_REF = "eirdsaeutzkzepibnfxf"
+
+/** Extract the Supabase project ref subdomain from a `https://<ref>.supabase.co` URL. */
+export function extractSupabaseRef(url?: string | null): string {
+  if (!url || typeof url !== "string") return ""
+  try {
+    const host = new URL(url.trim()).hostname
+    const match = /^([a-z0-9-]+)\.supabase\.co$/i.exec(host)
+    return match ? match[1] : ""
+  } catch {
+    return ""
+  }
+}
+
+export function expectedSupabaseRef(): string {
+  const env = typeof process !== "undefined" ? process.env : undefined
+  const url = env?.OSIRIS_WORKSPACE_SUPABASE_URL ?? env?.NEXT_PUBLIC_SUPABASE_URL
+  return extractSupabaseRef(url) || "unconfigured"
+}
+
+export const SUPABASE_EXPECTED_REF = expectedSupabaseRef()
 
 const VALID_COLUMNS = ["todo", "doing", "done"] as const
 type Column = (typeof VALID_COLUMNS)[number]

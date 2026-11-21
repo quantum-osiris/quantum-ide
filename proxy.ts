@@ -6,5 +6,11 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/mission-control/workspace/:path*", "/mission-control/developer/:path*"],
+  matcher: [
+    "/mission-control/workspace/:path*",
+    "/mission-control/developer/:path*",
+    "/ide-platform/:path*",
+    "/workspace/:path*",
+    "/api/osiris/:path*",
+  ],
 }
