@@ -21,6 +21,12 @@ import {
   councilApprovalArgsHash,
   estimateCouncilBudget,
 } from "@/lib/osiris/council-runner"
+import {
+  HARD_MAX_QUANTINUUM_SHOTS,
+  QUANTINUUM_APPROVAL_COMMAND,
+  QuantinuumTargetSchema,
+  quantinuumApprovalArgsHash,
+} from "@/lib/osiris/providers/quantinuum"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -54,7 +60,22 @@ const CouncilApprovalSchema = z.object({
   }),
 })
 
-const ApprovalRequestSchema = z.union([CliApprovalSchema, ZenodoApprovalSchema, CouncilApprovalSchema])
+const QuantinuumApprovalSchema = z.object({
+  orgId: z.string().uuid(),
+  quantinuumSubmit: z.object({
+    target: QuantinuumTargetSchema,
+    sourceSha256: z.string().regex(/^[0-9a-f]{64}$/),
+    shots: z.number().int().min(1).max(HARD_MAX_QUANTINUUM_SHOTS),
+    maxHqc: z.number().min(0).max(500).default(50),
+  }),
+})
+
+const ApprovalRequestSchema = z.union([
+  CliApprovalSchema,
+  ZenodoApprovalSchema,
+  CouncilApprovalSchema,
+  QuantinuumApprovalSchema,
+])
 
 function jsonNoStore(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: NO_STORE })
@@ -93,13 +114,16 @@ export async function POST(request: NextRequest) {
   const { orgId } = data
   const zenodoReq = "zenodoPublish" in data ? data.zenodoPublish : null
   const councilReq = "councilRun" in data ? data.councilRun : null
+  const quantinuumReq = "quantinuumSubmit" in data ? data.quantinuumSubmit : null
   const cliCmd = "command" in data ? data.command : null
-  const tier = zenodoReq || councilReq ? 3 : COMMAND_TIERS[cliCmd!.cmd]
+  const tier = zenodoReq || councilReq || quantinuumReq ? 3 : COMMAND_TIERS[cliCmd!.cmd]
   const commandName = zenodoReq
     ? ZENODO_PUBLISH_COMMAND
     : councilReq
       ? COUNCIL_APPROVAL_COMMAND
-      : cliCmd!.cmd
+      : quantinuumReq
+        ? QUANTINUUM_APPROVAL_COMMAND
+        : cliCmd!.cmd
 
   const { data: membership } = await supabase
     .from("organization_members")
@@ -134,7 +158,9 @@ export async function POST(request: NextRequest) {
     ? zenodoApprovalArgsHash(zenodoReq)
     : councilReq
       ? councilApprovalArgsHash({ orgId, ...councilReq })
-      : hashCommandArgs(cliCmd!)
+      : quantinuumReq
+        ? quantinuumApprovalArgsHash({ orgId, ...quantinuumReq })
+        : hashCommandArgs(cliCmd!)
 
   const { token, claims } = issueApprovalToken(
     {
@@ -148,8 +174,8 @@ export async function POST(request: NextRequest) {
   )
 
   const councilEst = councilReq ? estimateCouncilBudget(councilReq) : null
-  const shots = cliCmd ? commandShots(cliCmd) : councilEst?.estimatedShots ?? 0
-  const hardware = cliCmd ? isHardwareCommand(cliCmd) : false
+  const shots = cliCmd ? commandShots(cliCmd) : quantinuumReq?.shots ?? councilEst?.estimatedShots ?? 0
+  const hardware = cliCmd ? isHardwareCommand(cliCmd) : Boolean(quantinuumReq)
 
   return jsonNoStore({
     approvalToken: token,

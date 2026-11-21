@@ -12,6 +12,7 @@
 import { z } from "zod"
 import { compileSource, simulateSource, type NoiseConfig } from "../quantum/engine.ts"
 import { rowsToCsv } from "./billing.ts"
+import { estimateQuantinuumHqc } from "./providers/quantinuum.ts"
 
 const SIMULATOR_NOISE_PROFILES: Record<(typeof BENCHMARK_SIMULATOR_PROFILES)[number], Partial<NoiseConfig>> = {
   statevector: { depolarizing1Q: 0, depolarizing2Q: 0, readoutError: 0 },
@@ -33,6 +34,8 @@ export const BENCHMARK_HARDWARE_TARGETS = [
   "ibm_torino",
   "ionq_aria",
   "braket_sv1",
+  "quantinuum_h2_1",
+  "quantinuum_helios",
 ] as const
 
 export const BENCHMARK_BACKENDS = [
@@ -71,6 +74,7 @@ export interface BackendBenchmarkEntry {
   twoQubitGates: number
   shots: number
   estimatedCostUsd: number
+  estimatedHqc: number | null
   estimatedQueueSec: number | null
   wallClockMs: number
   classicalOverlap: number | null
@@ -80,13 +84,33 @@ export interface BackendBenchmarkEntry {
 
 const HARDWARE_SPECS: Record<
   (typeof BENCHMARK_HARDWARE_TARGETS)[number],
-  { usdPer1kShots: number; typicalQueueSec: number; qubits: number; topology: string }
+  {
+    usdPer1kShots: number
+    typicalQueueSec: number
+    qubits: number
+    topology: string
+    quantinuumTarget?: "H2-1" | "Helios"
+  }
 > = {
   ibm_fez: { usdPer1kShots: 0.32, typicalQueueSec: 45, qubits: 156, topology: "Heron r2 heavy-hex" },
   ibm_marrakesh: { usdPer1kShots: 0.32, typicalQueueSec: 50, qubits: 156, topology: "Heron r2 heavy-hex" },
   ibm_torino: { usdPer1kShots: 0.30, typicalQueueSec: 40, qubits: 133, topology: "Heron r1 heavy-hex" },
   ionq_aria: { usdPer1kShots: 1.05, typicalQueueSec: 180, qubits: 25, topology: "All-to-all trapped ion" },
   braket_sv1: { usdPer1kShots: 0.08, typicalQueueSec: 5, qubits: 34, topology: "Managed cloud statevector" },
+  quantinuum_h2_1: {
+    usdPer1kShots: 140.0,
+    typicalQueueSec: 240,
+    qubits: 56,
+    topology: "All-to-all QCCD trapped-ion (H2-1)",
+    quantinuumTarget: "H2-1",
+  },
+  quantinuum_helios: {
+    usdPer1kShots: 220.0,
+    typicalQueueSec: 300,
+    qubits: 98,
+    topology: "All-to-all QCCD + real-time QEC (Helios)",
+    quantinuumTarget: "Helios",
+  },
 }
 
 function bhattacharyyaOverlap(
@@ -176,6 +200,7 @@ export function runMultiBackendBenchmark(input: BenchmarkRequest): {
         twoQubitGates: compiled.metrics.twoQubitGates,
         shots: input.shots,
         estimatedCostUsd: 0,
+        estimatedHqc: null,
         estimatedQueueSec: 0,
         wallClockMs: elapsed,
         classicalOverlap: overlap,
@@ -188,7 +213,18 @@ export function runMultiBackendBenchmark(input: BenchmarkRequest): {
     } else {
       const hw = HARDWARE_SPECS[backend as (typeof BENCHMARK_HARDWARE_TARGETS)[number]]
       const fits = compiled.numQubits <= hw.qubits
-      const estCost = Number(((input.shots / 1000) * hw.usdPer1kShots).toFixed(2))
+      const estimatedHqc = hw.quantinuumTarget
+        ? estimateQuantinuumHqc(
+            hw.quantinuumTarget,
+            compiled.numQubits,
+            compiled.metrics.twoQubitGates,
+            input.shots,
+          )
+        : null
+      const estCost =
+        estimatedHqc !== null
+          ? Number((estimatedHqc * 10).toFixed(2))
+          : Number(((input.shots / 1000) * hw.usdPer1kShots).toFixed(2))
       const elapsed = Math.max(1, Math.round(performance.now() - started))
 
       results.push({
@@ -203,12 +239,13 @@ export function runMultiBackendBenchmark(input: BenchmarkRequest): {
         twoQubitGates: compiled.metrics.twoQubitGates,
         shots: input.shots,
         estimatedCostUsd: estCost,
+        estimatedHqc,
         estimatedQueueSec: hw.typicalQueueSec,
         wallClockMs: elapsed,
         classicalOverlap: null,
         topOutcomes: [],
         note: fits
-          ? `Static cost/queue estimate for ${hw.topology} (${hw.qubits}q). No hardware job was submitted; dispatch requires a signed Tier 3 approvalToken.`
+          ? `Static cost/queue estimate for ${hw.topology} (${hw.qubits}q)${estimatedHqc !== null ? ` · est. ${estimatedHqc} HQC` : ""}. No hardware job was submitted; dispatch requires a signed Tier 3 approvalToken.`
           : `Circuit requires ${compiled.numQubits} qubits, exceeding ${backend}'s ${hw.qubits}-qubit capacity.`,
       })
     }
@@ -237,6 +274,7 @@ export function benchmarkMatrixToCsv(results: BackendBenchmarkEntry[]): string {
       "twoQubitGates",
       "shots",
       "estimatedCostUsd",
+      "estimatedHqc",
       "estimatedQueueSec",
       "wallClockMs",
       "classicalOverlap",

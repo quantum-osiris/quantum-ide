@@ -39,6 +39,7 @@ export function BenchmarkMatrix({ orgId, workspaceId, initialSource }: Benchmark
     "heron_r2",
     "qccd",
     "ibm_fez",
+    "quantinuum_h2_1",
   ])
   const [persist, setPersist] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -304,7 +305,10 @@ export function BenchmarkMatrix({ orgId, workspaceId, initialSource }: Benchmark
                   <td className="py-2 pr-3">
                     {row.classicalOverlap !== null ? `${(row.classicalOverlap * 100).toFixed(2)}%` : "— (est only)"}
                   </td>
-                  <td className="py-2 pr-3">${row.estimatedCostUsd.toFixed(2)}</td>
+                  <td className="py-2 pr-3">
+                    ${row.estimatedCostUsd.toFixed(2)}
+                    {row.estimatedHqc !== null ? ` (${row.estimatedHqc} HQC)` : ""}
+                  </td>
                   <td className="py-2 pr-3">
                     {row.estimatedQueueSec !== null ? `${row.estimatedQueueSec}s` : "—"} / {row.wallClockMs}ms
                   </td>
