@@ -1,6 +1,7 @@
 -- =============================================================================
 -- OSIRIS Quantum IDE — Sprint 2 Schema: BYOK/OAuth Vault, Atomic Quota Ledger,
 -- Single-Use Approval Replay Guard, Independent Verifier Ledger & Sync Blobs
+-- Hardened per Supabase security & Postgres RLS best practices.
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------
@@ -36,18 +37,21 @@ create index if not exists idx_provider_secrets_refresh_due
 
 alter table public.tenant_provider_secrets enable row level security;
 
+revoke all on public.tenant_provider_secrets from anon;
+grant select, insert, update, delete on public.tenant_provider_secrets to authenticated;
+
 drop policy if exists provider_secrets_admin_all on public.tenant_provider_secrets;
 create policy provider_secrets_admin_all on public.tenant_provider_secrets
-  for all
-  using (public.has_org_role(org_id, array['owner', 'admin']))
-  with check (public.has_org_role(org_id, array['owner', 'admin']));
+  for all to authenticated
+  using ((select public.has_org_role(org_id, array['owner', 'admin'])))
+  with check ((select public.has_org_role(org_id, array['owner', 'admin'])));
 
 -- Allow org members to read active OAuth/research tokens server-side under RLS
 -- (application API routes never serialize encrypted_* columns to browsers).
 drop policy if exists provider_secrets_member_select on public.tenant_provider_secrets;
 create policy provider_secrets_member_select on public.tenant_provider_secrets
-  for select
-  using (public.is_org_member(org_id) and revoked_at is null);
+  for select to authenticated
+  using ((select public.is_org_member(org_id)) and revoked_at is null);
 
 -- -----------------------------------------------------------------------------
 -- 2. S2-03: Single-Use Approval Token Replay Ledger
@@ -67,15 +71,21 @@ create index if not exists idx_approval_tokens_org on public.approval_tokens_use
 
 alter table public.approval_tokens_used enable row level security;
 
+revoke all on public.approval_tokens_used from anon;
+grant select, insert on public.approval_tokens_used to authenticated;
+revoke update, delete on public.approval_tokens_used from authenticated;
+
 drop policy if exists approval_tokens_select on public.approval_tokens_used;
 create policy approval_tokens_select on public.approval_tokens_used
-  for select using (public.is_org_member(org_id));
+  for select to authenticated
+  using ((select public.is_org_member(org_id)));
 
 drop policy if exists approval_tokens_insert on public.approval_tokens_used;
 create policy approval_tokens_insert on public.approval_tokens_used
-  for insert with check (
-    public.is_org_member(org_id)
-    and auth.uid() = user_id
+  for insert to authenticated
+  with check (
+    (select public.is_org_member(org_id))
+    and (select auth.uid()) = user_id
   );
 
 -- -----------------------------------------------------------------------------
@@ -101,11 +111,15 @@ create index if not exists idx_verified_dispositions_org on public.verified_disp
 
 alter table public.verified_dispositions enable row level security;
 
--- Authenticated tenants may read verified outcomes, NEVER self-insert/update/delete.
--- Only the out-of-band verifier worker using service_role writes VERIFIED records.
+-- Authenticated tenants may ONLY read verified outcomes; ONLY out-of-band service_role writes.
+revoke all on public.verified_dispositions from anon;
+grant select on public.verified_dispositions to authenticated;
+revoke insert, update, delete on public.verified_dispositions from authenticated;
+
 drop policy if exists verified_dispositions_select on public.verified_dispositions;
 create policy verified_dispositions_select on public.verified_dispositions
-  for select using (public.is_org_member(org_id));
+  for select to authenticated
+  using ((select public.is_org_member(org_id)));
 
 -- -----------------------------------------------------------------------------
 -- 4. S2-05: Atomic Usage Metering & Quota Enforcement
@@ -128,9 +142,14 @@ create table if not exists public.org_usage_ledger (
 
 alter table public.org_usage_ledger enable row level security;
 
+revoke all on public.org_usage_ledger from anon;
+grant select on public.org_usage_ledger to authenticated;
+revoke insert, update, delete on public.org_usage_ledger from authenticated;
+
 drop policy if exists usage_ledger_select on public.org_usage_ledger;
 create policy usage_ledger_select on public.org_usage_ledger
-  for select using (public.is_org_member(org_id));
+  for select to authenticated
+  using ((select public.is_org_member(org_id)));
 
 create or replace function public.consume_org_quota(
   target_org_id uuid,
@@ -148,7 +167,7 @@ returns table (
 )
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 declare
   v_month date := date_trunc('month', now() at time zone 'utc')::date;
@@ -158,7 +177,7 @@ declare
   v_tokens bigint;
   v_cpu bigint;
 begin
-  if not public.is_org_member(target_org_id) then
+  if (select auth.uid()) is null or not public.is_org_member(target_org_id) then
     raise exception 'Organization access denied';
   end if;
 
@@ -206,6 +225,9 @@ begin
 end;
 $$;
 
+revoke all on function public.consume_org_quota(uuid, integer, integer, integer) from public;
+grant execute on function public.consume_org_quota(uuid, integer, integer, integer) to authenticated, service_role;
+
 -- -----------------------------------------------------------------------------
 -- 5. S2-06: Workspace File Sync & Git Revision Metadata
 -- -----------------------------------------------------------------------------
@@ -228,15 +250,19 @@ create index if not exists idx_workspace_sync_blobs_ws on public.workspace_sync_
 
 alter table public.workspace_sync_blobs enable row level security;
 
+revoke all on public.workspace_sync_blobs from anon;
+grant select, insert, update, delete on public.workspace_sync_blobs to authenticated;
+
 drop policy if exists workspace_sync_select on public.workspace_sync_blobs;
 create policy workspace_sync_select on public.workspace_sync_blobs
-  for select using (public.is_org_member(org_id));
+  for select to authenticated
+  using ((select public.is_org_member(org_id)));
 
 drop policy if exists workspace_sync_write on public.workspace_sync_blobs;
 create policy workspace_sync_write on public.workspace_sync_blobs
-  for all
-  using (public.has_org_role(org_id, array['owner', 'admin', 'operator', 'member']))
+  for all to authenticated
+  using ((select public.has_org_role(org_id, array['owner', 'admin', 'operator', 'member'])))
   with check (
-    public.has_org_role(org_id, array['owner', 'admin', 'operator', 'member'])
-    and auth.uid() = updated_by
+    (select public.has_org_role(org_id, array['owner', 'admin', 'operator', 'member']))
+    and (select auth.uid()) = updated_by
   );
