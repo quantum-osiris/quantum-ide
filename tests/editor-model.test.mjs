@@ -217,7 +217,14 @@ test("a built client bundle, when present, contains no key material and no value
   const patterns = [/sb_secret_[A-Za-z0-9_-]{10,}/, /eyJhbGciOi[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\./, /AIza[0-9A-Za-z_-]{30,}/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/]
   const values = []
   const env = new URL("../.env.local", import.meta.url).pathname
-  if (existsSync(env)) for (const line of readFileSync(env, "utf8").split("\n")) { const v = line.slice(line.indexOf("=") + 1).trim(); if (/(TOKEN|KEY|SECRET)=/.test(line) && v.length >= 16) values.push(v) }
+  if (existsSync(env)) {
+    for (const line of readFileSync(env, "utf8").split("\n")) {
+      const k = line.slice(0, line.indexOf("=")).trim()
+      const v = line.slice(line.indexOf("=") + 1).trim()
+      const isBrowserPublic = k.startsWith("NEXT_PUBLIC_") || /PUBLISHABLE_KEY$/.test(k) || v.startsWith("sb_publishable_")
+      if (!isBrowserPublic && /(TOKEN|KEY|SECRET)=/.test(line) && v.length >= 16) values.push(v)
+    }
+  }
   for (const f of files) {
     const text = readFileSync(f, "utf8")
     for (const p of patterns) assert.ok(!p.test(text), `${f} matches ${p}`)
