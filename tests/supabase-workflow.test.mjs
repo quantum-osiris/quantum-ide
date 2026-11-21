@@ -7,6 +7,7 @@ import { apply, agentTaskReceiptHashes, EMPTY_STATE, MissionError } from "../lib
 import {
   STORE_ROUTE,
   SUPABASE_EXPECTED_REF,
+  extractSupabaseRef,
   fetchStoreOverview,
   fetchStoreProjectDetail,
   parseStoreDispositionRow,
@@ -14,6 +15,8 @@ import {
   parseStoreStatus,
   postStoreMutation,
 } from "../lib/osiris/supabase-workflow.ts"
+
+const TEST_PROJECT_REF = "tenant-project-ref"
 
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8")
 
@@ -35,7 +38,7 @@ test("end-to-end Supabase workflow: project -> task -> OSIRIS proposal -> saved 
         ok: true,
         json: async () => ({
           ok: true,
-          status: { configured: true, project_ref: SUPABASE_EXPECTED_REF, reason: null },
+          status: { configured: true, project_ref: TEST_PROJECT_REF, reason: null },
           projects: db.projects,
         }),
       }
@@ -127,7 +130,10 @@ test("end-to-end Supabase workflow: project -> task -> OSIRIS proposal -> saved 
   // 1. Check store readiness
   const overview = await fetchStoreOverview(mockFetch)
   assert.equal(overview.status.configured, true)
-  assert.equal(overview.status.projectRef, SUPABASE_EXPECTED_REF)
+  assert.equal(overview.status.projectRef, TEST_PROJECT_REF)
+  assert.equal(extractSupabaseRef("https://demo-proj123.supabase.co"), "demo-proj123")
+  assert.equal(extractSupabaseRef("https://example.com"), "")
+  assert.equal(typeof SUPABASE_EXPECTED_REF, "string")
 
   // 2. Create project
   const createdProj = await postStoreMutation({ action: "project.create", name: "HP-004 Audit", description: "9-basis stabilizer" }, mockFetch)
@@ -163,8 +169,8 @@ test("end-to-end Supabase workflow: project -> task -> OSIRIS proposal -> saved 
 
 test("unconfigured or tampered Supabase payloads fail closed", async () => {
   assert.deepEqual(
-    parseStoreStatus({ configured: false, project_ref: SUPABASE_EXPECTED_REF, reason: "NOT_CONFIGURED" }),
-    { configured: false, projectRef: SUPABASE_EXPECTED_REF, reason: "NOT_CONFIGURED", reachable: true },
+    parseStoreStatus({ configured: false, project_ref: TEST_PROJECT_REF, reason: "NOT_CONFIGURED" }),
+    { configured: false, projectRef: TEST_PROJECT_REF, reason: "NOT_CONFIGURED", reachable: true },
   )
   // executed: true is never accepted in a disposition or agent task
   const badDisp = {

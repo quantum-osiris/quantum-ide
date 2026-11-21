@@ -19,7 +19,16 @@ import { verifyPqaPayload } from "./pqa-verify.ts"
 
 export const SERVER_INFO = { name: "osiris-quantum-agent-lab", title: "OSIRIS · Quantum Agent Lab", version: "1.0.0" }
 export const SUPPORTED_PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
-export const SUPABASE_REF = "eirdsaeutzkzepibnfxf"
+
+function supabaseProjectRef(url?: string): string | null {
+  if (!url) return null
+  try {
+    const match = /^([a-z0-9-]+)\.supabase\.co$/i.exec(new URL(url.trim()).hostname)
+    return match ? match[1] : null
+  } catch {
+    return null
+  }
+}
 
 export interface McpEnv {
   token?: string
@@ -103,7 +112,8 @@ export const TOOLS: ToolDef[] = [
     annotations: READ_ONLY,
     run: (_a, env) => {
       const info = handleTaskRequest({ action: "info" }).body
-      return { ...info, mcp: SERVER_INFO, workspace_store: workspaceReady(env) ?? `connected (Supabase ${SUPABASE_REF})`, evidence_policy: "All execution here is IDE preview simulation: PREVIEW, hardware=false, capped at PREVIEW_COMPLETE (never VERIFIED). Authoritative verified execution requires the loopback OSIRIS backend." }
+      const ref = supabaseProjectRef(env.supabaseUrl)
+      return { ...info, mcp: SERVER_INFO, workspace_store: workspaceReady(env) ?? (ref ? `connected (Supabase ${ref})` : "connected"), evidence_policy: "All execution here is IDE preview simulation: PREVIEW, hardware=false, capped at PREVIEW_COMPLETE (never VERIFIED). Authoritative verified execution requires the loopback OSIRIS backend." }
     },
   },
   {

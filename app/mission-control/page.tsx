@@ -20,7 +20,6 @@ import {
   type CouncilDecision, type GovernanceState, type MissionState, type Project, type ResearchKind, type SavedDisposition, type TaskColumn,
 } from "@/lib/osiris/mission-store"
 import {
-  SUPABASE_EXPECTED_REF,
   fetchStoreOverview,
   fetchStoreProjectDetail,
   parseStoreProjectSummary,
@@ -595,7 +594,7 @@ export default function MissionControlPage() {
               <p className="mt-1.5 text-[11px] font-mono text-muted-foreground break-words">
                 {supabaseActive
                   ? `Supabase ref ${storeStatus.projectRef}: connected (osiris_projects, osiris_tasks, osiris_dispositions).`
-                  : `Supabase ref ${storeStatus?.projectRef ?? SUPABASE_EXPECTED_REF}: ${storeStatus?.reason ?? "CHECKING"} — saving locally until OSIRIS_SUPABASE_URL & OSIRIS_SUPABASE_SERVICE_KEY are set on the OSIRIS backend.`}
+                  : `Supabase ref ${storeStatus?.projectRef || "unconfigured"}: ${storeStatus?.reason ?? "CHECKING"} — saving locally until OSIRIS_SUPABASE_URL & OSIRIS_SUPABASE_SERVICE_KEY are set on the OSIRIS backend.`}
               </p>
             </div>
             <OsirisAgentTask
