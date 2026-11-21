@@ -21,6 +21,7 @@ import {
 } from "./panels"
 import { OsirisCopilotPanel } from "@/components/workbench/osiris-copilot-panel"
 import { OsirisResearchRadarPanel } from "@/components/workbench/osiris-research-radar"
+import { OsirisZenodoPublishModal, type ZenodoDepositSuccess } from "@/components/workbench/osiris-zenodo-publish-modal"
 
 type Rec = Record<string, unknown>
 const rec = (v: unknown): Rec => (v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : {})
@@ -87,6 +88,8 @@ export default function EditorPage() {
   const [assist, setAssist] = useState<{ action: string; instruction: string; allowCloud: boolean; pending: boolean; text: string | null; route: unknown; status: string | null; proposal: Proposal | null; forKey: string | null }>(
     { action: "explain_selection", instruction: "", allowCloud: false, pending: false, text: null, route: null, status: null, proposal: null, forKey: null })
   const [copilotPrompt, setCopilotPrompt] = useState<string | null>(null)
+  const [zenodoModalOpen, setZenodoModalOpen] = useState(false)
+  const [lastZenodoDoi, setLastZenodoDoi] = useState<ZenodoDepositSuccess | null>(null)
   const [localSha, setLocalSha] = useState<string | null>(null)
 
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -398,6 +401,14 @@ export default function EditorPage() {
             title={active.kind === "file" && isDirty(active) ? "Save first: a project file is simulated from a stored revision" : "Run on the OSIRIS noiseless simulator"}>
             {busy === "run" ? <RefreshCw className="h-4 w-4 mr-1 animate-spin" /> : <Play className="h-4 w-4 mr-1" />}Simulate
           </QuantumButton>
+          <Button variant="outline" size="sm" onClick={() => setZenodoModalOpen(true)}>
+            Publish DOI
+          </Button>
+          {lastZenodoDoi?.doi && (
+            <Badge variant="outline" className="border-cyan-500/60 font-mono text-[10px] text-cyan-400">
+              DOI: {lastZenodoDoi.doi}
+            </Badge>
+          )}
           <Button variant="outline" size="sm" disabled title={typeof rec(info?.hardware).reason === "string" ? `Unavailable: ${rec(info?.hardware).reason}` : "Unavailable: not connected"}>Hardware: unavailable</Button>
         </div>
       </div>
@@ -636,6 +647,17 @@ export default function EditorPage() {
           </div>
         </ResizablePanel>
       </ResizablePanelGroup>
+      <OsirisZenodoPublishModal
+        open={zenodoModalOpen}
+        onClose={() => setZenodoModalOpen(false)}
+        activeFile={active.title}
+        activeSource={active.text}
+        defaultProjectId={projectId}
+        onPublished={(res) => {
+          setLastZenodoDoi(res)
+          log("client", `Zenodo ${res.environment} ${res.status} #${res.depositionId}${res.doi ? ` (DOI ${res.doi})` : ""}.`)
+        }}
+      />
     </div>
   )
 }
