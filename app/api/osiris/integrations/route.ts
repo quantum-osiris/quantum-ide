@@ -22,6 +22,13 @@ const UpsertKeySchema = z.object({
   provider: ProviderEnum,
   label: z.string().min(1).max(80).optional(),
   apiKey: z.string().min(8).max(4096).optional(),
+  config: z
+    .object({
+      defaultTarget: z.string().max(40).optional(),
+      maxShots: z.number().int().min(1).max(10_000).optional(),
+      maxHqc: z.number().min(0).max(500).optional(),
+    })
+    .optional(),
 })
 
 const RevokeSchema = z.object({
@@ -56,7 +63,7 @@ export async function GET(request: NextRequest) {
   // Strictly project non-secret metadata only — NEVER select or return ciphertext or plaintext.
   const { data, error } = await supabase
     .from("tenant_provider_secrets")
-    .select("id, provider, auth_kind, label, key_fingerprint, scopes, expires_at, updated_at, revoked_at")
+    .select("id, provider, auth_kind, label, key_fingerprint, scopes, config, expires_at, updated_at, revoked_at")
     .eq("org_id", orgId)
     .is("revoked_at", null)
 
@@ -98,7 +105,7 @@ export async function POST(request: NextRequest) {
     return jsonNoStore({ error: "Invalid integration request", details: parsed.error.flatten() }, 400)
   }
 
-  const { action, orgId, provider, label, apiKey } = parsed.data
+  const { action, orgId, provider, label, apiKey, config } = parsed.data
 
   const { data: membership } = await supabase
     .from("organization_members")
@@ -169,6 +176,7 @@ export async function POST(request: NextRequest) {
         encrypted_refresh_token: null,
         key_fingerprint: sealed.fingerprint,
         scopes: "byok",
+        ...(config ? { config } : {}),
         expires_at: null,
         connected_by: user.id,
         updated_at: new Date().toISOString(),
@@ -176,7 +184,7 @@ export async function POST(request: NextRequest) {
       },
       { onConflict: "org_id,provider" },
     )
-    .select("id, provider, auth_kind, label, key_fingerprint, updated_at")
+    .select("id, provider, auth_kind, label, key_fingerprint, config, updated_at")
     .single()
 
   if (upsertErr) return jsonNoStore({ error: upsertErr.message }, 500)

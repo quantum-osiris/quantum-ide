@@ -13,6 +13,7 @@ export type VaultProvider =
   | "ibm_quantum"
   | "ionq"
   | "aws_braket"
+  | "quantinuum_nexus"
   | "openai"
   | "anthropic"
 
@@ -23,6 +24,7 @@ export const VAULT_PROVIDER_IDS: readonly VaultProvider[] = [
   "ibm_quantum",
   "ionq",
   "aws_braket",
+  "quantinuum_nexus",
   "openai",
   "anthropic",
 ] as const
