@@ -158,7 +158,7 @@ export function TopNav() {
           </Link>
 
           <Link
-            href="/mission-control/workspace"
+            href={userLabel ? "/mission-control/workspace" : "/auth"}
             className="inline-flex items-center gap-1.5 rounded-md bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
           >
             {userLabel ? (
@@ -169,7 +169,7 @@ export function TopNav() {
             ) : (
               <>
                 <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Sign In / Workspace</span>
+                <span>Sign In / Get Started</span>
               </>
             )}
           </Link>

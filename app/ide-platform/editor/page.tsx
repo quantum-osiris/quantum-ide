@@ -66,6 +66,7 @@ import {
   type RunView,
 } from "./panels"
 import type { LiveChunk } from "@/hooks/use-osiris-cli-stream"
+import { OnboardingChecklist } from "@/components/workbench/onboarding-checklist"
 import { OsirisCopilotPanel } from "@/components/workbench/osiris-copilot-panel"
 import { OsirisLiveTerminal } from "@/components/workbench/osiris-live-terminal"
 import { OsirisResearchRadarPanel } from "@/components/workbench/osiris-research-radar"
@@ -829,6 +830,9 @@ export default function EditorPage() {
       if (st === "COMPLETED") {
         record = { state: "SUCCEEDED", result, message: null, text, sha: null }
         log("osiris", `Simulation ${String(result.run_id)} completed (SIMULATED · target ${target}). Receipt ${String(rec(result.receipt).hash).slice(0, 12)}….`)
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("osiris:onboarding-step", { detail: { step: "ranSimulation" } }))
+        }
       } else if (st === "REVISION_MISMATCH") {
         record = {
           state: "REJECTED",
@@ -1694,14 +1698,18 @@ export default function EditorPage() {
             Hardware: unavailable
           </Button>
           {!user && (
-            <Link href="/mission-control/workspace">
+            <Link href="/auth?next=/ide-platform/editor">
               <Button variant="secondary" size="sm" className="gap-1 text-xs">
                 <LogIn className="h-3.5 w-3.5" />
-                Sign In / Workspace
+                Sign In / Get Started
               </Button>
             </Link>
           )}
         </div>
+      </div>
+
+      <div className="px-4 pt-2">
+        <OnboardingChecklist />
       </div>
 
       {connection.state === "unavailable" && (

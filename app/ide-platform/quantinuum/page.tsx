@@ -458,7 +458,7 @@ export default function QuantinuumDashboardPage() {
                 </Button>
               </a>
             ) : (
-              <Link href="/mission-control/workspace">
+              <Link href="/auth?next=/ide-platform/quantinuum">
                 <QuantumButton size="sm" variant="compliance">
                   <LogIn className="h-3.5 w-3.5 mr-1.5" />
                   Sign In to Connect Quantinuum Nexus
@@ -478,7 +478,7 @@ export default function QuantinuumDashboardPage() {
                 encrypted Nexus API key, dispatch jobs, and export signed audit CSVs.
               </span>
             </div>
-            <Link href="/mission-control/workspace">
+            <Link href="/auth?next=/ide-platform/quantinuum">
               <Button size="sm" variant="secondary" className="gap-1.5">
                 <LogIn className="h-3.5 w-3.5" />
                 Sign In to Connect Quantinuum Nexus

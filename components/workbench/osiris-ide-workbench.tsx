@@ -32,6 +32,7 @@ import {
 import type { LiveChunk } from "@/hooks/use-osiris-cli-stream"
 import { BenchmarkMatrix } from "./benchmark-matrix"
 import { CircuitDiagram } from "./circuit-diagram"
+import { OnboardingChecklist } from "./onboarding-checklist"
 import { OsirisCopilotPanel } from "./osiris-copilot-panel"
 import { OsirisLiveTerminal } from "./osiris-live-terminal"
 import { OsirisResearchRadarPanel } from "./osiris-research-radar"
@@ -225,6 +226,9 @@ export function IdeWorkbench() {
         durationMs,
         artifactSha256: sim.receipt?.receipt_sha256 ?? compiled.sourceSha256,
       })
+      if (sim.ok && typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("osiris:onboarding-step", { detail: { step: "ranSimulation" } }))
+      }
     },
     [],
   )
@@ -410,14 +414,17 @@ export function IdeWorkbench() {
             </strong>
           </span>
           <Link
-            href="/mission-control/workspace"
+            href="/auth"
             className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 font-medium text-cyan-200 hover:bg-cyan-500/25"
           >
             <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-            Sign In
+            Sign In / Get Started
           </Link>
         </div>
       )}
+
+      {/* Guided 3-step onboarding checklist for newly registered users */}
+      <OnboardingChecklist />
 
       {/* S6-05: Mobile Pane Switcher (<1024px) */}
       <div className="flex lg:hidden rounded-lg border border-[#1a2436] bg-[#0b0f18] p-1 gap-1" role="tablist">

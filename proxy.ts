@@ -7,6 +7,7 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
+    "/auth/:path*",
     "/mission-control/workspace/:path*",
     "/mission-control/developer/:path*",
     "/ide-platform/:path*",
