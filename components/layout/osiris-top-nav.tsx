@@ -119,6 +119,19 @@ export function TopNav() {
         {/* Right Controls */}
         <div className="flex items-center gap-2 shrink-0">
           <Link
+            href="/ide-platform/quantinuum"
+            aria-current={isRouteActive(pathname, "/ide-platform/quantinuum") ? "page" : undefined}
+            className={`hidden lg:inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+              isRouteActive(pathname, "/ide-platform/quantinuum")
+                ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
+                : "border-[#223049] bg-[#0e1420] text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200"
+            }`}
+          >
+            <Cpu className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+            <span>Quantinuum</span>
+          </Link>
+
+          <Link
             href="/consulting"
             aria-current={isRouteActive(pathname, "/consulting") ? "page" : undefined}
             className={`hidden sm:inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
@@ -199,6 +212,14 @@ export function TopNav() {
               </Link>
             )
           })}
+          <Link
+            href="/ide-platform/quantinuum"
+            onClick={() => setMobileOpen(false)}
+            className="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-cyan-300 hover:bg-slate-800/70"
+          >
+            <Cpu className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Quantinuum Nexus</span>
+          </Link>
           <Link
             href="/consulting"
             onClick={() => setMobileOpen(false)}
