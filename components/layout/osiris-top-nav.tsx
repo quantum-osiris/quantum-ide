@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
+  Briefcase,
   Cpu,
   Dna,
   GitBranch,
@@ -118,6 +119,19 @@ export function TopNav() {
         {/* Right Controls */}
         <div className="flex items-center gap-2 shrink-0">
           <Link
+            href="/consulting"
+            aria-current={isRouteActive(pathname, "/consulting") ? "page" : undefined}
+            className={`hidden sm:inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+              isRouteActive(pathname, "/consulting")
+                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
+                : "border-[#223049] bg-[#0e1420] text-slate-300 hover:border-emerald-500/40 hover:text-emerald-200"
+            }`}
+          >
+            <Briefcase className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+            <span>Consulting</span>
+          </Link>
+
+          <Link
             href="/ide-platform/settings"
             aria-current={isRouteActive(pathname, "/ide-platform/settings") ? "page" : undefined}
             className={`hidden sm:inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
@@ -185,6 +199,14 @@ export function TopNav() {
               </Link>
             )
           })}
+          <Link
+            href="/consulting"
+            onClick={() => setMobileOpen(false)}
+            className="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-emerald-300 hover:bg-slate-800/70"
+          >
+            <Briefcase className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Consulting &amp; Contact</span>
+          </Link>
           <Link
             href="/ide-platform/settings"
             onClick={() => setMobileOpen(false)}
