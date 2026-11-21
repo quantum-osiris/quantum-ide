@@ -12,6 +12,10 @@ import {
   commandShots,
   isHardwareCommand,
 } from "@/lib/osiris/cli-contracts"
+import {
+  ZENODO_PUBLISH_COMMAND,
+  zenodoApprovalArgsHash,
+} from "@/lib/osiris/zenodo-deposit"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -19,10 +23,23 @@ export const dynamic = "force-dynamic"
 const MAX_APPROVAL_BODY_BYTES = 16_384
 const NO_STORE = { "Cache-Control": "no-store" }
 
-const ApprovalRequestSchema = z.object({
+const CliApprovalSchema = z.object({
   orgId: z.string().uuid(),
   command: OsirisCliCommandSchema,
 })
+
+const ZenodoApprovalSchema = z.object({
+  orgId: z.string().uuid(),
+  zenodoPublish: z.object({
+    projectId: z.string().uuid(),
+    dispositionId: z.string().uuid().optional(),
+    environment: z.enum(["sandbox", "production"]).default("production"),
+    publishImmediately: z.boolean().default(true),
+    title: z.string().min(4).max(250),
+  }),
+})
+
+const ApprovalRequestSchema = z.union([CliApprovalSchema, ZenodoApprovalSchema])
 
 function jsonNoStore(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: NO_STORE })
@@ -57,8 +74,12 @@ export async function POST(request: NextRequest) {
     return jsonNoStore({ error: "Invalid approval request", details: parsed.error.flatten() }, 400)
   }
 
-  const { orgId, command } = parsed.data
-  const tier = COMMAND_TIERS[command.cmd]
+  const data = parsed.data
+  const { orgId } = data
+  const zenodoReq = "zenodoPublish" in data ? data.zenodoPublish : null
+  const cliCmd = "command" in data ? data.command : null
+  const tier = zenodoReq ? 3 : COMMAND_TIERS[cliCmd!.cmd]
+  const commandName = zenodoReq ? ZENODO_PUBLISH_COMMAND : cliCmd!.cmd
 
   const { data: membership } = await supabase
     .from("organization_members")
@@ -73,7 +94,7 @@ export async function POST(request: NextRequest) {
 
   if (tier === 3 && !["owner", "admin", "operator"].includes(membership.role)) {
     return jsonNoStore(
-      { error: `Tier 3 approval for '${command.cmd}' requires owner, admin, or operator role.` },
+      { error: `Tier 3 approval for '${commandName}' requires owner, admin, or operator role.` },
       403,
     )
   }
@@ -89,32 +110,36 @@ export async function POST(request: NextRequest) {
     )
   }
 
-  const argsHash = hashCommandArgs(command)
+  const argsHash = zenodoReq
+    ? zenodoApprovalArgsHash(zenodoReq)
+    : hashCommandArgs(cliCmd!)
+
   const { token, claims } = issueApprovalToken(
     {
       orgId,
       userId: user.id,
-      command: command.cmd,
+      command: commandName,
       argsHash,
       ttlSeconds: DEFAULT_APPROVAL_TTL_SECONDS,
     },
     secret,
   )
 
-  const shots = commandShots(command)
-  const hardware = isHardwareCommand(command)
+  const shots = cliCmd ? commandShots(cliCmd) : 0
+  const hardware = cliCmd ? isHardwareCommand(cliCmd) : false
 
   return jsonNoStore({
     approvalToken: token,
     jti: claims.jti,
     tier,
-    command: command.cmd,
+    command: commandName,
     argsHash,
     expiresAt: new Date(claims.exp * 1000).toISOString(),
     estimate: {
       shots,
       hardware,
       estimatedUsd: hardware ? Number(((shots / 1000) * 0.35).toFixed(2)) : 0,
+      permanentDoi: Boolean(zenodoReq && zenodoReq.environment === "production"),
     },
   })
 }

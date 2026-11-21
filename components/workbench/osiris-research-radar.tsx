@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { BookOpen, Copy, ExternalLink, GitBranch, Search, Sparkles } from "lucide-react"
 import { formatBibtex, type ResearchItem } from "@/lib/osiris/research-radar"
 
@@ -17,13 +17,14 @@ export function OsirisResearchRadarPanel({
 }) {
   const [orgId, setOrgId] = useState("")
   const [query, setQuery] = useState("")
+  const [autoScan, setAutoScan] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [resolvedQuery, setResolvedQuery] = useState<string | null>(null)
   const [items, setItems] = useState<ResearchItem[]>([])
   const [copiedId, setCopiedId] = useState<string | null>(null)
 
-  const runSearch = async () => {
+  const runSearch = useCallback(async () => {
     if (!orgId.trim()) {
       setError("Enter your Organization UUID (authenticated workspace session required).")
       return
@@ -59,7 +60,16 @@ export function OsirisResearchRadarPanel({
     } finally {
       setLoading(false)
     }
-  }
+  }, [orgId, query, activeFile, activeSource])
+
+  // Debounced auto-refresh on active file/source edits when enabled (S3-01)
+  useEffect(() => {
+    if (!autoScan || orgId.trim().length !== 36) return
+    const timer = window.setTimeout(() => {
+      void runSearch()
+    }, 900)
+    return () => window.clearTimeout(timer)
+  }, [autoScan, orgId, activeFile, activeSource, runSearch])
 
   const copyBibtex = async (item: ResearchItem) => {
     if (typeof navigator === "undefined" || !navigator.clipboard) return
@@ -75,9 +85,19 @@ export function OsirisResearchRadarPanel({
   return (
     <div className="flex h-full flex-col gap-3 text-xs">
       <div className="space-y-2 rounded-md border border-border bg-muted/20 p-2.5">
-        <div className="flex items-center gap-1.5 font-semibold">
-          <BookOpen className="h-3.5 w-3.5 text-primary" />
-          <span>Similar Research &amp; Prior Art (Zenodo + GitHub)</span>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 font-semibold">
+            <BookOpen className="h-3.5 w-3.5 text-primary" />
+            <span>Similar Research &amp; Prior Art (Zenodo + GitHub)</span>
+          </div>
+          <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={autoScan}
+              onChange={(e) => setAutoScan(e.target.checked)}
+            />
+            <span>Auto-scan</span>
+          </label>
         </div>
         <input
           type="text"

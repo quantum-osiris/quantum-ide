@@ -14,6 +14,12 @@ import {
 import { executeOsirisCli } from "@/lib/osiris/cli-runner"
 import { resolveTenantProviderToken } from "@/lib/osiris/oauth-providers"
 import { fetchGitHubRepos, fetchZenodoRecords } from "@/lib/osiris/research-radar"
+import {
+  GitHubBranchSchema,
+  GitHubRepoSchema,
+  buildEvidencePrBody,
+  listRepoBranches,
+} from "@/lib/osiris/github-sync"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -224,7 +230,29 @@ export async function POST(request: NextRequest) {
           }),
         }),
 
-        // ── Tier 2: Human-Approved Workspace Patch (No Server Write) ───
+        search_workspace_memory: tool({
+          description: "Recall prior circuits, verified dispositions, and saved Zenodo notes from this organization's semantic memory",
+          inputSchema: z.object({
+            query: z.string().min(2).max(240),
+            limit: z.number().int().min(1).max(10).default(5),
+          }),
+          execute: async ({ query, limit }) => {
+            const safePattern = `%${query.replace(/[%_,()]/g, " ").trim().slice(0, 80)}%`
+            const { data } = await supabase
+              .from("workspace_embeddings")
+              .select("id, source_kind, source_ref, content_excerpt, metadata")
+              .eq("org_id", orgId)
+              .ilike("content_excerpt", safePattern)
+              .limit(limit)
+            return {
+              source: "workspace_embeddings",
+              query,
+              matches: data ?? [],
+            }
+          },
+        }),
+
+        // ── Tier 2: Human-Approved Workspace Patch & GitHub Sync ───────
         propose_patch: tool({
           description: "Propose a code edit for the user to review and apply in the IDE diff viewer",
           inputSchema: z.object({
@@ -241,7 +269,28 @@ export async function POST(request: NextRequest) {
           }),
         }),
 
-        // ── Tier 3: Human-Approved QPU Submission & Zenodo Deposit Gates
+        sync_github_repo: tool({
+          description: "Inspect a connected GitHub repository and propose a Tier 2 branch sync plan",
+          inputSchema: z.object({
+            repo: GitHubRepoSchema,
+            branch: GitHubBranchSchema.default("main"),
+            commitSummary: z.string().min(4).max(240),
+          }),
+          execute: async ({ repo, branch, commitSummary }) => {
+            const branches = githubToken ? await listRepoBranches(repo, githubToken) : null
+            return {
+              status: "AWAITING_USER_APPROVAL",
+              governanceTier: 2,
+              repo,
+              targetBranch: branch,
+              commitSummary,
+              githubConnected: Boolean(githubToken),
+              existingBranches: branches?.ok ? branches.branches : [],
+            }
+          },
+        }),
+
+        // ── Tier 3: Human-Approved QPU Submission, GitHub PR & Zenodo DOI
         request_qpu_submission: tool({
           description: "Request human approval + signed approvalToken to submit a circuit to an active QPU backend",
           inputSchema: z.object({
@@ -257,6 +306,35 @@ export async function POST(request: NextRequest) {
             backend,
             shots,
             dryRun: false,
+          }),
+        }),
+
+        create_github_pr: tool({
+          description: "Prepare a Tier 3 evidence-backed GitHub Pull Request requiring explicit human approval",
+          inputSchema: z.object({
+            repo: GitHubRepoSchema,
+            baseBranch: GitHubBranchSchema.default("main"),
+            headBranch: GitHubBranchSchema,
+            title: z.string().min(4).max(200),
+            summary: z.string().min(8).max(4000),
+            filesChanged: z.array(SafePath).min(1).max(25),
+            artifactSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+          }),
+          execute: async ({ repo, baseBranch, headBranch, title, summary, filesChanged, artifactSha256 }) => ({
+            status: "AWAITING_APPROVAL_TOKEN",
+            governanceTier: 3,
+            repo,
+            baseBranch,
+            headBranch,
+            title,
+            body: buildEvidencePrBody({
+              summary,
+              filesChanged,
+              artifactSha256,
+              verificationStatus: "PREVIEW_COMPLETE",
+              hardware: false,
+            }),
+            githubConnected: Boolean(githubToken),
           }),
         }),
 

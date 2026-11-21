@@ -59,6 +59,36 @@ function SettingsContent() {
   const [usage, setUsage] = useState<UsageSummary | null>(null)
   const [usageError, setUsageError] = useState<string | null>(null)
   const [loadingUsage, setLoadingUsage] = useState(false)
+  const [billingMsg, setBillingMsg] = useState<string | null>(null)
+  const [billingBusy, setBillingBusy] = useState(false)
+
+  const startUpgradeCheckout = async (planTier: "pro" | "enterprise") => {
+    const trimmed = orgId.trim()
+    if (!trimmed) {
+      setBillingMsg("Enter your Organization UUID before starting plan checkout.")
+      return
+    }
+    setBillingBusy(true)
+    setBillingMsg(null)
+    try {
+      const res = await fetch("/api/billing/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ orgId: trimmed, planTier }),
+      })
+      const data = (await res.json().catch(() => null)) as { url?: string; error?: string } | null
+      if (!res.ok || !data?.url) {
+        setBillingMsg(data?.error ?? `Checkout unavailable (${res.status})`)
+        return
+      }
+      window.location.assign(data.url)
+    } catch (err) {
+      setBillingMsg(err instanceof Error ? err.message : "Network error starting Stripe checkout")
+    } finally {
+      setBillingBusy(false)
+    }
+  }
 
   const loadUsage = async () => {
     const trimmed = orgId.trim()
@@ -478,6 +508,75 @@ function SettingsContent() {
                   Enter your Organization UUID and click Load Live Usage to inspect monthly shot and Copilot token consumption from the atomic quota ledger.
                 </p>
               )}
+
+              <div className="mt-4 border-t border-border pt-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-medium">Plan Upgrades (Stripe Billing)</div>
+                    <div className="text-xs text-muted-foreground">
+                      Pro: 500k shots / 5M tokens · Enterprise: 5M shots / 50M tokens
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={billingBusy}
+                      onClick={() => {
+                        void startUpgradeCheckout("pro")
+                      }}
+                    >
+                      Upgrade Pro ($49/mo)
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={billingBusy}
+                      onClick={() => {
+                        void startUpgradeCheckout("enterprise")
+                      }}
+                    >
+                      Upgrade Enterprise ($299/mo)
+                    </Button>
+                  </div>
+                </div>
+                {billingMsg && <p className="text-xs text-amber-400">{billingMsg}</p>}
+              </div>
+            </GlassCard>
+
+            <GlassCard depth={2}>
+              <h3 className="font-semibold mb-2">Organization Audit Log Export (CSV / JSON)</h3>
+              <p className="text-xs text-muted-foreground mb-3">
+                Export RLS-scoped CLI runs, independent verifier records, Zenodo depositions, and governance events for compliance review (owner/admin role required).
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <a
+                  href={
+                    orgId.trim()
+                      ? `/api/osiris/audit-export?orgId=${encodeURIComponent(orgId.trim())}&format=csv`
+                      : "#settings-org-id"
+                  }
+                  className={!orgId.trim() ? "pointer-events-none opacity-50" : ""}
+                >
+                  <Button variant="outline" size="sm" className="gap-1.5 bg-transparent">
+                    <Download className="h-3.5 w-3.5" />
+                    Export Audit CSV
+                  </Button>
+                </a>
+                <a
+                  href={
+                    orgId.trim()
+                      ? `/api/osiris/audit-export?orgId=${encodeURIComponent(orgId.trim())}&format=json`
+                      : "#settings-org-id"
+                  }
+                  className={!orgId.trim() ? "pointer-events-none opacity-50" : ""}
+                >
+                  <Button variant="outline" size="sm" className="gap-1.5 bg-transparent">
+                    <Download className="h-3.5 w-3.5" />
+                    Export Audit JSON
+                  </Button>
+                </a>
+              </div>
             </GlassCard>
           </TabsContent>
 
