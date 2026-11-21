@@ -1,5 +1,5 @@
-import { QuantumWorkspace } from "@/components/workbench/quantum-workspace"
+import { IdeWorkbench } from "@/components/workbench/osiris-ide-workbench"
 
 export default function HomePage() {
-  return <QuantumWorkspace initialView="command" />
+  return <IdeWorkbench />
 }

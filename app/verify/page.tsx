@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
 import { EXAMPLE_BUNDLE, VERIFY_ROUTE, parseVerifyReply, readBundle, type VerifyView } from "@/lib/osiris/verify-view"
+import { MEASURED_QEC_FEZ_ROWS, VERIFIED_EVIDENCE_LEDGER } from "@/lib/quantum/workspace-data"
 
 /** Paste a PQA verification bundle; `POST /api/pqa/verify` decides. This page decides nothing. */
 export default function VerifyPage() {
@@ -96,6 +97,63 @@ export default function VerifyPage() {
         </form>
         {lookupError && <p className="text-xs text-amber-300">{lookupError}</p>}
       </section>
+
+      <details className="mt-8 rounded-lg border border-border bg-card/40 p-4">
+        <summary className="cursor-pointer text-sm font-semibold">
+          Reference Hardware-Attested Benchmarks &amp; Published Evidence Ledger ({VERIFIED_EVIDENCE_LEDGER.length}{" "}
+          records)
+        </summary>
+        <div className="mt-4 space-y-4 text-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left font-mono border-collapse">
+              <thead>
+                <tr className="border-b border-border text-muted-foreground">
+                  <th className="py-1.5 pr-3">ibm_fez Sector</th>
+                  <th className="py-1.5 pr-3">Code</th>
+                  <th className="py-1.5 pr-3">Majority / MWPM Err</th>
+                  <th className="py-1.5">Suppression</th>
+                </tr>
+              </thead>
+              <tbody>
+                {MEASURED_QEC_FEZ_ROWS.map((row) => (
+                  <tr key={`${row.sector}-${row.distance}-${row.rounds}`} className="border-b border-border/50">
+                    <td className="py-1.5 pr-3">{row.sector}</td>
+                    <td className="py-1.5 pr-3">
+                      d={row.distance}, R={row.rounds}
+                    </td>
+                    <td className="py-1.5 pr-3">
+                      {row.majorityErrorPct}% / {row.mwpmErrorPct}%
+                    </td>
+                    <td className="py-1.5">{row.suppressionFactor}×</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <ul className="space-y-1.5">
+            {VERIFIED_EVIDENCE_LEDGER.map((rec) => (
+              <li key={rec.id} className="rounded border border-border/60 bg-background/60 p-2 font-mono">
+                <span className="font-semibold text-foreground">{rec.title}</span> · {rec.verdict} ·{" "}
+                {rec.backend} ({rec.shots.toLocaleString()} shots)
+                {rec.doi && (
+                  <>
+                    {" "}
+                    ·{" "}
+                    <a
+                      href={`https://doi.org/${encodeURIComponent(rec.doi)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-cyan-400 hover:underline"
+                    >
+                      DOI: {rec.doi}
+                    </a>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </details>
     </main>
   )
 }

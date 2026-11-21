@@ -2,8 +2,7 @@ import type React from "react"
 import type { Metadata, Viewport } from "next"
 import { IBM_Plex_Sans, IBM_Plex_Mono } from "next/font/google"
 import "./globals.css"
-import { Navigation } from "@/components/navigation"
-import { MobileNav } from "@/components/mobile-nav"
+import { TopNav } from "@/components/layout/osiris-top-nav"
 import { SkipLink } from "@/components/ui/skip-link"
 import { ToastProvider } from "@/components/ui/toast-provider"
 import { DEFAULT_BRAND_CONFIG } from "@/lib/brand/config"
@@ -43,11 +42,10 @@ export default function RootLayout({
       >
         <SkipLink />
         <ToastProvider>
-          <Navigation />
-          <main id="main-content" tabIndex={-1} className="focus:outline-none pb-16 md:pb-0">
+          <TopNav />
+          <main id="main-content" tabIndex={-1} className="focus:outline-none">
             {children}
           </main>
-          <MobileNav />
         </ToastProvider>
       </body>
     </html>

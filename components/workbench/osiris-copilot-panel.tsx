@@ -57,21 +57,31 @@ function isQpuGateOutput(val: unknown): val is QpuGateOutput {
   )
 }
 
+export const COPILOT_STARTER_PROMPTS = [
+  "Explain this circuit and optimize its gate depth",
+  "Add 3-qubit bit-flip QEC and simulate with depolarizing noise",
+  "Find related Zenodo papers & GitHub repos for this circuit",
+] as const
+
 export function OsirisCopilotPanel({
   activeFile,
   activeSource,
   externalPrompt,
   onClearExternalPrompt,
   onApplyPatch,
+  initialOrgId = "",
+  initialWorkspaceId = "",
 }: {
   activeFile: string
   activeSource: string
   externalPrompt?: string | null
   onClearExternalPrompt?: () => void
   onApplyPatch?: (updatedContent: string, summary: string) => void
+  initialOrgId?: string
+  initialWorkspaceId?: string
 }) {
-  const [orgId, setOrgId] = useState("")
-  const [workspaceId, setWorkspaceId] = useState("")
+  const [orgId, setOrgId] = useState(initialOrgId)
+  const [workspaceId, setWorkspaceId] = useState(initialWorkspaceId)
   const [input, setInput] = useState("")
   const [appliedKeys, setAppliedKeys] = useState<Record<string, "applied" | "rejected">>({})
   const [approvalModal, setApprovalModal] = useState<{
@@ -275,9 +285,33 @@ export function OsirisCopilotPanel({
       {/* Message stream */}
       <div className="flex-1 space-y-2.5 overflow-auto pr-1">
         {copilot.messages.length === 0 && (
-          <p className="text-muted-foreground">
-            Ask OSIRIS to compile, simulate, decode QEC syndromes, search Zenodo/GitHub prior art, or propose a DNA-Lang / OpenQASM 3.0 patch.
-          </p>
+          <div className="space-y-3 py-1">
+            <p className="text-muted-foreground leading-relaxed">
+              Ask OSIRIS to explain circuits, refactor DNA-Lang / OpenQASM 3.0, run Tier 1 simulations, or search Zenodo
+              &amp; GitHub prior art.
+            </p>
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
+                Quick Starter Prompts
+              </div>
+              {COPILOT_STARTER_PROMPTS.map((prompt) => (
+                <button
+                  key={prompt}
+                  type="button"
+                  disabled={isStreaming}
+                  onClick={() => {
+                    onClearExternalPrompt?.()
+                    setInput("")
+                    void copilot.sendMessage({ text: prompt })
+                  }}
+                  className="w-full rounded-md border border-cyan-500/30 bg-cyan-500/5 px-2.5 py-2 text-left text-[11px] text-slate-200 transition hover:border-cyan-400/60 hover:bg-cyan-500/15 disabled:opacity-40"
+                >
+                  <Sparkles className="mr-1.5 inline h-3 w-3 text-cyan-400" aria-hidden="true" />
+                  {prompt}
+                </button>
+              ))}
+            </div>
+          </div>
         )}
 
         {copilot.messages.map((msg) => (
