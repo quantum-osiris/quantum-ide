@@ -150,11 +150,11 @@ begin
     e.source_ref,
     e.content_excerpt,
     e.metadata,
-    (1 - (e.embedding extensions.<=> query_embedding))::double precision as similarity
+    (1 - (e.embedding operator(extensions.<=>) query_embedding))::double precision as similarity
   from public.workspace_embeddings e
   where e.org_id = target_org_id
-    and (1 - (e.embedding extensions.<=> query_embedding)) >= coalesce(min_similarity, 0.5)
-  order by e.embedding extensions.<=> query_embedding
+    and (1 - (e.embedding operator(extensions.<=>) query_embedding)) >= coalesce(min_similarity, 0.5)
+  order by e.embedding operator(extensions.<=>) query_embedding
   limit v_limit;
 end;
 $$;
