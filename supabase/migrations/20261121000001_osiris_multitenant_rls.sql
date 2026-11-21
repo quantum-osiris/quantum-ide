@@ -1,8 +1,11 @@
 -- =============================================================================
 -- OSIRIS Quantum IDE — Multi-Tenant Schema & Row-Level Security (Sprint 1 / S1-01)
--- Enforces strict org_id isolation across workspaces, projects, tasks,
--- immutable CLI runs, immutable dispositions, tenant API keys, and private
--- Supabase Realtime Broadcast channels (`cli-stream:<org_id>:<run_id>`).
+-- Hardened per Supabase security & Postgres RLS best practices:
+--   - Compatible with existing live `public.osiris_dispositions` schema
+--   - Explicit `to authenticated` on all tenant policies
+--   - Matching `using` + `with check` on all UPDATE policies (prevents org_id swap)
+--   - `(select auth.uid())` scalar subquery caching in RLS predicates
+--   - `revoke all ... from public` on SECURITY DEFINER helper functions
 -- =============================================================================
 
 create extension if not exists "pgcrypto";
@@ -99,12 +102,12 @@ create table if not exists public.cli_runs (
 
 create index if not exists idx_cli_runs_org_created on public.cli_runs (org_id, created_at desc);
 
--- Immutable governance disposition ledger (append-only for authenticated tenants)
+-- Immutable governance disposition ledger (compatible with pre-existing `public.osiris_dispositions`)
 create table if not exists public.osiris_dispositions (
   id uuid primary key default gen_random_uuid(),
-  org_id uuid not null references public.organizations (id) on delete cascade,
-  project_id uuid not null references public.projects (id) on delete cascade,
-  task_id uuid references public.tasks (id) on delete set null,
+  org_id uuid references public.organizations (id) on delete cascade,
+  project_id uuid not null,
+  task_id uuid,
   council_task_id text not null,
   objective_sha256 text not null check (objective_sha256 ~ '^[0-9a-f]{64}$'),
   objective_excerpt text not null default '',
@@ -124,13 +127,22 @@ create table if not exists public.osiris_dispositions (
   receipt_kind text not null default 'agents.task',
   receipt_hash text not null check (receipt_hash ~ '^[0-9a-f]{64}$'),
   executed boolean not null default false check (executed = false),
-  created_by uuid not null references auth.users (id),
+  created_by uuid references auth.users (id),
   created_at timestamptz not null default now()
 );
 
-create index if not exists idx_dispositions_org_project on public.osiris_dispositions (org_id, project_id, created_at desc);
+-- Non-breaking evolution for projects where `public.osiris_dispositions` already exists
+alter table public.osiris_dispositions
+  add column if not exists org_id uuid references public.organizations (id) on delete cascade;
 
--- Per-tenant encrypted provider credentials (IBM Quantum / IonQ / Braket)
+alter table public.osiris_dispositions
+  add column if not exists created_by uuid references auth.users (id);
+
+create index if not exists idx_dispositions_org_project
+  on public.osiris_dispositions (org_id, project_id, created_at desc)
+  where org_id is not null;
+
+-- Per-tenant encrypted provider credentials (legacy table preserved alongside S2-01 vault)
 create table if not exists public.tenant_api_keys (
   id uuid primary key default gen_random_uuid(),
   org_id uuid not null references public.organizations (id) on delete cascade,
@@ -146,7 +158,7 @@ create table if not exists public.tenant_api_keys (
 create index if not exists idx_tenant_api_keys_org on public.tenant_api_keys (org_id) where revoked_at is null;
 
 -- -----------------------------------------------------------------------------
--- 2. SECURITY DEFINER Membership Helpers (avoids RLS recursion)
+-- 2. SECURITY DEFINER Membership Helpers (avoids RLS recursion; anon revoked)
 -- -----------------------------------------------------------------------------
 
 create or replace function public.is_org_member(target_org_id uuid)
@@ -154,38 +166,44 @@ returns boolean
 language sql
 stable
 security definer
-set search_path = public
+set search_path = ''
 as $$
   select exists (
     select 1
     from public.organization_members m
     where m.org_id = target_org_id
-      and m.user_id = auth.uid()
+      and m.user_id = (select auth.uid())
   );
 $$;
+
+revoke all on function public.is_org_member(uuid) from public;
+grant execute on function public.is_org_member(uuid) to authenticated, service_role;
 
 create or replace function public.has_org_role(target_org_id uuid, allowed_roles text[])
 returns boolean
 language sql
 stable
 security definer
-set search_path = public
+set search_path = ''
 as $$
   select exists (
     select 1
     from public.organization_members m
     where m.org_id = target_org_id
-      and m.user_id = auth.uid()
+      and m.user_id = (select auth.uid())
       and m.role = any(allowed_roles)
   );
 $$;
+
+revoke all on function public.has_org_role(uuid, text[]) from public;
+grant execute on function public.has_org_role(uuid, text[]) to authenticated, service_role;
 
 -- Automatically enroll creator as organization owner on creation
 create or replace function public.handle_new_organization()
 returns trigger
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 begin
   insert into public.organization_members (org_id, user_id, role)
@@ -195,13 +213,15 @@ begin
 end;
 $$;
 
+revoke all on function public.handle_new_organization() from public, anon, authenticated;
+
 drop trigger if exists trg_org_auto_owner on public.organizations;
 create trigger trg_org_auto_owner
 after insert on public.organizations
 for each row execute function public.handle_new_organization();
 
 -- -----------------------------------------------------------------------------
--- 3. Enable Row-Level Security on ALL 8 Tenant Tables
+-- 3. Enable Row-Level Security & Least-Privilege Grants on ALL 8 Tenant Tables
 -- -----------------------------------------------------------------------------
 
 alter table public.organizations        enable row level security;
@@ -213,116 +233,149 @@ alter table public.cli_runs             enable row level security;
 alter table public.osiris_dispositions  enable row level security;
 alter table public.tenant_api_keys      enable row level security;
 
+-- Least-privilege table grants for authenticated Data API access (anon gets none)
+revoke all on public.organizations, public.organization_members, public.workspaces,
+  public.projects, public.tasks, public.cli_runs, public.tenant_api_keys from anon;
+grant select, insert, update on public.organizations to authenticated;
+grant select, insert, update, delete on public.organization_members, public.workspaces,
+  public.projects, public.tasks, public.tenant_api_keys to authenticated;
+grant select, insert on public.cli_runs to authenticated;
+revoke update, delete on public.cli_runs from authenticated;
+
 -- Organizations
 drop policy if exists orgs_select on public.organizations;
 create policy orgs_select on public.organizations
-  for select using (public.is_org_member(id));
+  for select to authenticated
+  using ((select public.is_org_member(id)));
 
 drop policy if exists orgs_insert on public.organizations;
 create policy orgs_insert on public.organizations
-  for insert with check (auth.uid() = created_by);
+  for insert to authenticated
+  with check ((select auth.uid()) = created_by);
 
 drop policy if exists orgs_update on public.organizations;
 create policy orgs_update on public.organizations
-  for update using (public.has_org_role(id, array['owner', 'admin']));
+  for update to authenticated
+  using ((select public.has_org_role(id, array['owner', 'admin'])))
+  with check ((select public.has_org_role(id, array['owner', 'admin'])));
 
 -- Organization members
 drop policy if exists members_select on public.organization_members;
 create policy members_select on public.organization_members
-  for select using (public.is_org_member(org_id));
+  for select to authenticated
+  using ((select public.is_org_member(org_id)));
 
 drop policy if exists members_manage on public.organization_members;
 create policy members_manage on public.organization_members
-  for all
-  using (public.has_org_role(org_id, array['owner', 'admin']))
-  with check (public.has_org_role(org_id, array['owner', 'admin']));
+  for all to authenticated
+  using ((select public.has_org_role(org_id, array['owner', 'admin'])))
+  with check ((select public.has_org_role(org_id, array['owner', 'admin'])));
 
 -- Workspaces
 drop policy if exists workspaces_select on public.workspaces;
 create policy workspaces_select on public.workspaces
-  for select using (public.is_org_member(org_id));
+  for select to authenticated
+  using ((select public.is_org_member(org_id)));
 
 drop policy if exists workspaces_write on public.workspaces;
 create policy workspaces_write on public.workspaces
-  for insert with check (
-    public.has_org_role(org_id, array['owner', 'admin', 'operator', 'member'])
-    and auth.uid() = created_by
+  for insert to authenticated
+  with check (
+    (select public.has_org_role(org_id, array['owner', 'admin', 'operator', 'member']))
+    and (select auth.uid()) = created_by
   );
 
 drop policy if exists workspaces_update on public.workspaces;
 create policy workspaces_update on public.workspaces
-  for update using (public.has_org_role(org_id, array['owner', 'admin', 'operator']));
+  for update to authenticated
+  using ((select public.has_org_role(org_id, array['owner', 'admin', 'operator'])))
+  with check ((select public.has_org_role(org_id, array['owner', 'admin', 'operator'])));
 
 drop policy if exists workspaces_delete on public.workspaces;
 create policy workspaces_delete on public.workspaces
-  for delete using (public.has_org_role(org_id, array['owner', 'admin']));
+  for delete to authenticated
+  using ((select public.has_org_role(org_id, array['owner', 'admin'])));
 
 -- Projects
 drop policy if exists projects_select on public.projects;
 create policy projects_select on public.projects
-  for select using (public.is_org_member(org_id));
+  for select to authenticated
+  using ((select public.is_org_member(org_id)));
 
 drop policy if exists projects_insert on public.projects;
 create policy projects_insert on public.projects
-  for insert with check (
-    public.has_org_role(org_id, array['owner', 'admin', 'operator', 'member'])
-    and auth.uid() = created_by
+  for insert to authenticated
+  with check (
+    (select public.has_org_role(org_id, array['owner', 'admin', 'operator', 'member']))
+    and (select auth.uid()) = created_by
   );
 
 drop policy if exists projects_update on public.projects;
 create policy projects_update on public.projects
-  for update using (public.has_org_role(org_id, array['owner', 'admin', 'operator', 'member']));
+  for update to authenticated
+  using ((select public.has_org_role(org_id, array['owner', 'admin', 'operator', 'member'])))
+  with check ((select public.has_org_role(org_id, array['owner', 'admin', 'operator', 'member'])));
 
 drop policy if exists projects_delete on public.projects;
 create policy projects_delete on public.projects
-  for delete using (public.has_org_role(org_id, array['owner', 'admin']));
+  for delete to authenticated
+  using ((select public.has_org_role(org_id, array['owner', 'admin'])));
 
 -- Tasks
 drop policy if exists tasks_select on public.tasks;
 create policy tasks_select on public.tasks
-  for select using (public.is_org_member(org_id));
+  for select to authenticated
+  using ((select public.is_org_member(org_id)));
 
 drop policy if exists tasks_insert on public.tasks;
 create policy tasks_insert on public.tasks
-  for insert with check (
-    public.has_org_role(org_id, array['owner', 'admin', 'operator', 'member'])
-    and auth.uid() = created_by
+  for insert to authenticated
+  with check (
+    (select public.has_org_role(org_id, array['owner', 'admin', 'operator', 'member']))
+    and (select auth.uid()) = created_by
   );
 
 drop policy if exists tasks_update on public.tasks;
 create policy tasks_update on public.tasks
-  for update using (public.has_org_role(org_id, array['owner', 'admin', 'operator', 'member']));
+  for update to authenticated
+  using ((select public.has_org_role(org_id, array['owner', 'admin', 'operator', 'member'])))
+  with check ((select public.has_org_role(org_id, array['owner', 'admin', 'operator', 'member'])));
 
 -- CLI Runs (append-only evidence ledger: NO update/delete policies for authenticated users)
 drop policy if exists cli_runs_select on public.cli_runs;
 create policy cli_runs_select on public.cli_runs
-  for select using (public.is_org_member(org_id));
+  for select to authenticated
+  using ((select public.is_org_member(org_id)));
 
 drop policy if exists cli_runs_insert on public.cli_runs;
 create policy cli_runs_insert on public.cli_runs
-  for insert with check (
-    public.has_org_role(org_id, array['owner', 'admin', 'operator', 'member'])
-    and auth.uid() = actor_id
+  for insert to authenticated
+  with check (
+    (select public.has_org_role(org_id, array['owner', 'admin', 'operator', 'member']))
+    and (select auth.uid()) = actor_id
   );
 
--- Dispositions (append-only audit ledger: NO update/delete policies for authenticated users)
+-- Dispositions (append-only audit ledger: NO update/delete policies; preserves legacy rows)
 drop policy if exists dispositions_select on public.osiris_dispositions;
 create policy dispositions_select on public.osiris_dispositions
-  for select using (public.is_org_member(org_id));
+  for select to authenticated
+  using (org_id is not null and (select public.is_org_member(org_id)));
 
 drop policy if exists dispositions_insert on public.osiris_dispositions;
 create policy dispositions_insert on public.osiris_dispositions
-  for insert with check (
-    public.has_org_role(org_id, array['owner', 'admin', 'operator', 'member'])
-    and auth.uid() = created_by
+  for insert to authenticated
+  with check (
+    org_id is not null
+    and (select public.has_org_role(org_id, array['owner', 'admin', 'operator', 'member']))
+    and (select auth.uid()) = created_by
   );
 
 -- Tenant API Keys (owner/admin only)
 drop policy if exists api_keys_admin on public.tenant_api_keys;
 create policy api_keys_admin on public.tenant_api_keys
-  for all
-  using (public.has_org_role(org_id, array['owner', 'admin']))
-  with check (public.has_org_role(org_id, array['owner', 'admin']));
+  for all to authenticated
+  using ((select public.has_org_role(org_id, array['owner', 'admin'])))
+  with check ((select public.has_org_role(org_id, array['owner', 'admin'])));
 
 -- -----------------------------------------------------------------------------
 -- 4. Supabase Realtime Publication & Private Broadcast Channel RLS
@@ -360,12 +413,12 @@ begin
         using (
           realtime.topic() like 'cli-stream:%'
           and split_part(realtime.topic(), ':', 2) ~ '^[0-9a-f-]{36}$'
-          and public.is_org_member(split_part(realtime.topic(), ':', 2)::uuid)
+          and (select public.is_org_member(split_part(realtime.topic(), ':', 2)::uuid))
         )
         with check (
           realtime.topic() like 'cli-stream:%'
           and split_part(realtime.topic(), ':', 2) ~ '^[0-9a-f-]{36}$'
-          and public.is_org_member(split_part(realtime.topic(), ':', 2)::uuid)
+          and (select public.is_org_member(split_part(realtime.topic(), ':', 2)::uuid))
         )
     $policy$;
   end if;

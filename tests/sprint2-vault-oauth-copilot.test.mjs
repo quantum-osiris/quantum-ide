@@ -409,8 +409,16 @@ test("Sprint 2 SQL migration secures all 5 new tables with RLS and Copilot/Integ
     )
   }
   assert.match(sql, /create or replace function public\.consume_org_quota/i)
+  assert.match(sql, /revoke all on function public\.consume_org_quota/i)
+  assert.match(sql, /revoke insert, update, delete on public\.verified_dispositions from authenticated/i)
   // verified_dispositions must NEVER have insert/update/delete policies for authenticated users
   assert.doesNotMatch(sql, /create policy\s+\w+\s+on public\.verified_dispositions[\s\S]{0,80}for (?:insert|update|delete|all)/i)
+
+  const sql1 = read("supabase/migrations/20261121000001_osiris_multitenant_rls.sql")
+  assert.match(sql1, /alter table public\.osiris_dispositions[\s\S]{0,80}add column if not exists org_id/i)
+  assert.match(sql1, /revoke all on function public\.is_org_member/i)
+  assert.match(sql1, /revoke all on function public\.has_org_role/i)
+  assert.match(sql1, /for update to authenticated[\s\S]{0,160}with check/i)
 
   assert.doesNotMatch(read("app/api/osiris/copilot/route.ts"), /ibm_brisbane|ibm_kyoto/)
   assert.doesNotMatch(read("app/ide-platform/integrations/page.tsx"), /ibm_brisbane|ibm_kyoto/)
