@@ -107,6 +107,9 @@ export function OsirisCopilotPanel({
     const text = effectiveInput.trim()
     if (!text || isStreaming) return
     void copilot.sendMessage({ text })
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("osiris:onboarding-step", { detail: { step: "usedCopilot" } }))
+    }
     setInput("")
     onClearExternalPrompt?.()
   }
