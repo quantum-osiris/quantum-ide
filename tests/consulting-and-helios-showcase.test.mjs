@@ -1,0 +1,64 @@
+// Consulting Profile, Contact & Quantinuum Helios QEC Showcase tests
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import path from "node:path"
+import { compileSource, simulateSource } from "../lib/quantum/engine.ts"
+import { lowerToQuantinuumQasm } from "../lib/osiris/providers/quantinuum.ts"
+
+const ROOT = path.resolve(import.meta.dirname, "..")
+const read = (rel) => readFileSync(path.join(ROOT, rel), "utf8")
+
+test("consulting page publishes Devin's verified email, text-preferred mobile number, and 3 engagement scopes", () => {
+  const page = read("app/consulting/page.tsx")
+  assert.match(page, /devin@quantumosiris\.com/)
+  assert.match(page, /\(859\) 513-2080/)
+  assert.match(page, /\+18595132080/)
+  assert.match(page, /TEXT PREFERRED/)
+  assert.match(page, /mailto:/)
+  assert.match(page, /sms:/)
+  assert.match(page, /Nexus Enterprise Governance Reference App/)
+  assert.match(page, /Helios \/ Guppy AI Copilot & Benchmark Suite/)
+  assert.match(page, /Regulated Vertical Proof-of-Concept/)
+  assert.doesNotMatch(page, /Math\.random\(/)
+  assert.doesNotMatch(page, /\/archive\//)
+
+  const nav = read("components/layout/osiris-top-nav.tsx")
+  assert.match(nav, /href="\/consulting"/)
+})
+
+test("Quantinuum Helios QEC Starter compiles, simulates (SIMULATED), and lowers to Quantinuum OpenQASM 2.0", () => {
+  const wb = read("components/workbench/osiris-ide-workbench.tsx")
+  assert.match(wb, /Quantinuum Helios QEC/)
+  assert.match(wb, /helios_qec_starter\.qasm/)
+
+  const heliosQec = [
+    "OPENQASM 3.0;",
+    'include "stdgates.inc";',
+    "qubit[5] q;",
+    "bit[5] c;",
+    "h q[0];",
+    "cx q[0], q[1];",
+    "cx q[0], q[2];",
+    "x q[1];",
+    "cx q[0], q[3];",
+    "cx q[1], q[3];",
+    "cx q[1], q[4];",
+    "cx q[2], q[4];",
+    "measure q -> c;",
+  ].join("\n")
+
+  const compiled = compileSource(heliosQec)
+  assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics))
+  assert.equal(compiled.numQubits, 5)
+
+  const sim = simulateSource(heliosQec, { shots: 512, seed: 42 })
+  assert.equal(sim.ok, true)
+  assert.equal(sim.receipt.evidence_class, "SIMULATED")
+  assert.equal(sim.receipt.hardware, false)
+
+  const lowered = lowerToQuantinuumQasm(heliosQec, "openqasm3")
+  assert.equal(lowered.ok, true)
+  assert.match(lowered.qasm2, /^OPENQASM 2\.0;/)
+  assert.match(lowered.qasm2, /qreg q\[5\];/)
+})

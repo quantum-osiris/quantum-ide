@@ -50,6 +50,30 @@ export interface StarterCircuitFile {
 
 export const STARTER_CIRCUITS: StarterCircuitFile[] = [
   {
+    id: "helios-qec-5q",
+    filename: "helios_qec_starter.qasm",
+    title: "Quantinuum Helios QEC",
+    subtitle: "5Q all-to-all QCCD syndrome check",
+    qubits: 5,
+    language: "openqasm",
+    source: [
+      "OPENQASM 3.0;",
+      'include "stdgates.inc";',
+      "qubit[5] q;",
+      "bit[5] c;",
+      "// 3 data qubits q[0..2] + 2 syndrome ancillas q[3..4] (QCCD all-to-all)",
+      "h q[0];",
+      "cx q[0], q[1];",
+      "cx q[0], q[2];",
+      "x q[1];",
+      "cx q[0], q[3];",
+      "cx q[1], q[3];",
+      "cx q[1], q[4];",
+      "cx q[2], q[4];",
+      "measure q -> c;",
+    ].join("\n"),
+  },
+  {
     id: "bell-2q",
     filename: "bell_state.dna",
     title: "Bell State 2Q",
@@ -481,6 +505,13 @@ export function IdeWorkbench() {
             >
               <ShieldCheck className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
               <span>Council &amp; Tasks</span>
+            </Link>
+            <Link
+              href="/consulting"
+              className="flex items-center gap-2 rounded-md px-2 py-1.5 text-slate-300 hover:bg-slate-800/70 hover:text-emerald-200"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+              <span>Consulting &amp; Pilots</span>
             </Link>
           </div>
         </aside>
