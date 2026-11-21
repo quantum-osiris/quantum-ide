@@ -7,11 +7,12 @@ import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { GlassCard } from "@/components/ui/glass-card"
 import { Badge } from "@/components/ui/badge"
-import { Terminal, ChevronRight, Plus, X, Activity, Cloud } from "lucide-react"
+import { Terminal, ChevronRight, Plus, X, Activity, Cloud, BarChart3 } from "lucide-react"
 import { claimStatus } from "@/lib/osiris/evidence"
 import { governedOutput, isTerminalVerb } from "@/lib/osiris/terminal-client"
 import { OsirisLiveTerminal } from "@/components/workbench/osiris-live-terminal"
 import { OsirisRunHistory } from "@/components/workbench/osiris-run-history"
+import { BenchmarkMatrix } from "@/components/workbench/benchmark-matrix"
 import type { CliRunRecord, LiveChunk } from "@/hooks/use-osiris-cli-stream"
 
 interface TerminalLine {
@@ -82,7 +83,7 @@ const lineType = (line: string): TerminalLine["type"] =>
   line.startsWith("[ERROR]") ? "error" : line.startsWith("[SUCCESS]") ? "success" : line.startsWith("[") ? "info" : "output"
 
 export default function TerminalPage() {
-  const [activeTab, setActiveTab] = useState<"local" | "cloud">("local")
+  const [activeTab, setActiveTab] = useState<"local" | "cloud" | "benchmarks">("local")
   const [lines, setLines] = useState<TerminalLine[]>(initialLines)
   const [input, setInput] = useState("")
   const [history, setHistory] = useState<string[]>([])
@@ -303,6 +304,16 @@ export default function TerminalPage() {
               <Cloud className="h-3 w-3 text-cyan-400" />
               <span>Cloud CLI &amp; Audit</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("benchmarks")}
+              className={`flex items-center gap-2 px-3 py-1 rounded text-sm transition ${
+                activeTab === "benchmarks" ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50"
+              }`}
+            >
+              <BarChart3 className="h-3 w-3 text-emerald-400" />
+              <span>Benchmarks</span>
+            </button>
           </div>
 
           {activeTab === "local" ? (
@@ -343,7 +354,7 @@ export default function TerminalPage() {
                 />
               </div>
             </div>
-          ) : (
+          ) : activeTab === "cloud" ? (
             <div className="flex-1 overflow-auto p-4 space-y-4">
               <div className="flex flex-wrap items-end gap-2 rounded-lg border border-border bg-card/50 p-3 text-xs font-mono">
                 <label className="flex flex-col gap-1">
@@ -411,6 +422,13 @@ export default function TerminalPage() {
                 orgId={cloudOrgId.trim() || null}
                 selectedRunId={activeRunId}
                 onSelectRun={handleSelectHistoryRun}
+              />
+            </div>
+          ) : (
+            <div className="flex-1 overflow-auto p-4">
+              <BenchmarkMatrix
+                orgId={cloudOrgId.trim() || undefined}
+                workspaceId={cloudWorkspaceId.trim() || undefined}
               />
             </div>
           )}

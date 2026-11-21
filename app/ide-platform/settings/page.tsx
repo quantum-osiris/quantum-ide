@@ -62,6 +62,97 @@ function SettingsContent() {
   const [billingMsg, setBillingMsg] = useState<string | null>(null)
   const [billingBusy, setBillingBusy] = useState(false)
 
+  // S4-05: Enterprise SSO/SAML & retention governance + signed audit export window
+  const [ssoEnforced, setSsoEnforced] = useState(false)
+  const [ssoDomain, setSsoDomain] = useState("")
+  const [ssoMetadataUrl, setSsoMetadataUrl] = useState("")
+  const [retentionDays, setRetentionDays] = useState(365)
+  const [govBusy, setGovBusy] = useState(false)
+  const [govMsg, setGovMsg] = useState<string | null>(null)
+  const [auditFrom, setAuditFrom] = useState("")
+  const [auditTo, setAuditTo] = useState("")
+
+  const loadGovernance = async () => {
+    const trimmed = orgId.trim()
+    if (!trimmed) {
+      setGovMsg("Enter your Organization UUID to load SSO & retention settings.")
+      return
+    }
+    setGovBusy(true)
+    setGovMsg(null)
+    try {
+      const res = await fetch(`/api/osiris/org/governance?orgId=${encodeURIComponent(trimmed)}`, {
+        cache: "no-store",
+      })
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean
+        error?: string
+        governance?: {
+          ssoEnforced: boolean
+          ssoProviderDomain: string | null
+          ssoIdpMetadataUrl: string | null
+          retentionDays: number
+        }
+      } | null
+      if (!res.ok || !data?.ok || !data.governance) {
+        setGovMsg(data?.error ?? `Unable to load governance policy (${res.status})`)
+        return
+      }
+      setSsoEnforced(data.governance.ssoEnforced)
+      setSsoDomain(data.governance.ssoProviderDomain ?? "")
+      setSsoMetadataUrl(data.governance.ssoIdpMetadataUrl ?? "")
+      setRetentionDays(data.governance.retentionDays)
+      setGovMsg("Loaded live organization governance settings.")
+    } catch (err) {
+      setGovMsg(err instanceof Error ? err.message : "Network error loading governance settings")
+    } finally {
+      setGovBusy(false)
+    }
+  }
+
+  const saveGovernance = async () => {
+    const trimmed = orgId.trim()
+    if (!trimmed) {
+      setGovMsg("Enter your Organization UUID before saving governance settings.")
+      return
+    }
+    setGovBusy(true)
+    setGovMsg(null)
+    try {
+      const res = await fetch("/api/osiris/org/governance", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          orgId: trimmed,
+          ssoEnforced,
+          ssoProviderDomain: ssoDomain.trim() || null,
+          ssoIdpMetadataUrl: ssoMetadataUrl.trim() || null,
+          retentionDays: Math.min(3650, Math.max(30, Number(retentionDays) || 365)),
+        }),
+      })
+      const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null
+      if (!res.ok || !data?.ok) {
+        setGovMsg(data?.error ?? `Failed to save governance policy (${res.status})`)
+        return
+      }
+      setGovMsg("Saved SSO & retention policy (audit event recorded).")
+    } catch (err) {
+      setGovMsg(err instanceof Error ? err.message : "Network error saving governance settings")
+    } finally {
+      setGovBusy(false)
+    }
+  }
+
+  const signedAuditUrl = (format: "csv" | "json") => {
+    const trimmed = orgId.trim()
+    if (!trimmed) return "#settings-org-id"
+    const params = new URLSearchParams({ orgId: trimmed, format })
+    if (auditFrom.trim()) params.set("from", auditFrom.trim())
+    if (auditTo.trim()) params.set("to", auditTo.trim())
+    return `/api/osiris/audit/export?${params.toString()}`
+  }
+
   const startUpgradeCheckout = async (planTier: "pro" | "enterprise") => {
     const trimmed = orgId.trim()
     if (!trimmed) {
@@ -545,35 +636,140 @@ function SettingsContent() {
             </GlassCard>
 
             <GlassCard depth={2}>
-              <h3 className="font-semibold mb-2">Organization Audit Log Export (CSV / JSON)</h3>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div>
+                  <h3 className="font-semibold">Enterprise SSO / SAML &amp; Data Retention</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Configure organization SAML 2.0 / OIDC IdP metadata and compliance retention windows (owner/admin
+                    role required).
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={govBusy}
+                  onClick={() => {
+                    void loadGovernance()
+                  }}
+                >
+                  Load Policy
+                </Button>
+              </div>
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-sm">Enforce SSO for Organization Members</div>
+                    <div className="text-xs text-muted-foreground">
+                      Require corporate IdP authentication before accessing workspace sessions
+                    </div>
+                  </div>
+                  <Switch checked={ssoEnforced} onCheckedChange={setSsoEnforced} />
+                </div>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs text-muted-foreground" htmlFor="sso-domain">
+                      Corporate SSO Domain
+                    </label>
+                    <Input
+                      id="sso-domain"
+                      value={ssoDomain}
+                      onChange={(e) => setSsoDomain(e.target.value)}
+                      placeholder="corp.example.com"
+                      className="mt-1 font-mono text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-muted-foreground" htmlFor="retention-days">
+                      Audit &amp; Run Retention (30–3650 days)
+                    </label>
+                    <Input
+                      id="retention-days"
+                      type="number"
+                      min={30}
+                      max={3650}
+                      value={retentionDays}
+                      onChange={(e) => setRetentionDays(Number(e.target.value) || 365)}
+                      className="mt-1 font-mono text-xs"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-xs text-muted-foreground" htmlFor="sso-metadata-url">
+                    SAML / OIDC IdP Metadata URL (HTTPS only)
+                  </label>
+                  <Input
+                    id="sso-metadata-url"
+                    value={ssoMetadataUrl}
+                    onChange={(e) => setSsoMetadataUrl(e.target.value)}
+                    placeholder="https://idp.example.com/app/saml/metadata"
+                    className="mt-1 font-mono text-xs"
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <Button
+                    size="sm"
+                    disabled={govBusy}
+                    onClick={() => {
+                      void saveGovernance()
+                    }}
+                  >
+                    {govBusy ? "Saving..." : "Save Governance Policy"}
+                  </Button>
+                  {govMsg && <span className="text-xs text-cyan-300 font-mono">{govMsg}</span>}
+                </div>
+              </div>
+            </GlassCard>
+
+            <GlassCard depth={2}>
+              <h3 className="font-semibold mb-2">Signed Organization Audit Log Export (CSV / JSON)</h3>
               <p className="text-xs text-muted-foreground mb-3">
-                Export RLS-scoped CLI runs, independent verifier records, Zenodo depositions, and governance events for compliance review (owner/admin role required).
+                Export tamper-evident RLS-scoped CLI runs, governance dispositions, independent verifier records, Zenodo
+                depositions, and vault metadata (never secret ciphertexts) signed with{" "}
+                <code>X-OSIRIS-Export-SHA256</code> and <code>X-OSIRIS-Export-Signature</code>.
               </p>
+              <div className="grid sm:grid-cols-2 gap-3 mb-3">
+                <div>
+                  <label className="text-xs text-muted-foreground" htmlFor="audit-from">
+                    From Date (ISO-8601, optional)
+                  </label>
+                  <Input
+                    id="audit-from"
+                    value={auditFrom}
+                    onChange={(e) => setAuditFrom(e.target.value)}
+                    placeholder="2026-11-01T00:00:00Z"
+                    className="mt-1 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-muted-foreground" htmlFor="audit-to">
+                    To Date (ISO-8601, optional)
+                  </label>
+                  <Input
+                    id="audit-to"
+                    value={auditTo}
+                    onChange={(e) => setAuditTo(e.target.value)}
+                    placeholder="2026-11-30T23:59:59Z"
+                    className="mt-1 font-mono text-xs"
+                  />
+                </div>
+              </div>
               <div className="flex flex-wrap gap-2">
                 <a
-                  href={
-                    orgId.trim()
-                      ? `/api/osiris/audit-export?orgId=${encodeURIComponent(orgId.trim())}&format=csv`
-                      : "#settings-org-id"
-                  }
+                  href={signedAuditUrl("csv")}
                   className={!orgId.trim() ? "pointer-events-none opacity-50" : ""}
                 >
                   <Button variant="outline" size="sm" className="gap-1.5 bg-transparent">
                     <Download className="h-3.5 w-3.5" />
-                    Export Audit CSV
+                    Export Signed CSV
                   </Button>
                 </a>
                 <a
-                  href={
-                    orgId.trim()
-                      ? `/api/osiris/audit-export?orgId=${encodeURIComponent(orgId.trim())}&format=json`
-                      : "#settings-org-id"
-                  }
+                  href={signedAuditUrl("json")}
                   className={!orgId.trim() ? "pointer-events-none opacity-50" : ""}
                 >
                   <Button variant="outline" size="sm" className="gap-1.5 bg-transparent">
                     <Download className="h-3.5 w-3.5" />
-                    Export Audit JSON
+                    Export Signed JSON
                   </Button>
                 </a>
               </div>

@@ -1,17 +1,23 @@
 "use client"
 
 import { useState } from "react"
-import { Loader2, ShieldAlert, ShieldCheck } from "lucide-react"
+import { useRouter } from "next/navigation"
+import { ArrowRight, Loader2, ShieldAlert, ShieldCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import { UUID_RE } from "@/lib/osiris/cli-contracts"
 import { EXAMPLE_BUNDLE, VERIFY_ROUTE, parseVerifyReply, readBundle, type VerifyView } from "@/lib/osiris/verify-view"
 
 /** Paste a PQA verification bundle; `POST /api/pqa/verify` decides. This page decides nothing. */
 export default function VerifyPage() {
+  const router = useRouter()
   const [text, setText] = useState("")
   const [busy, setBusy] = useState(false)
   const [view, setView] = useState<VerifyView | null>(null)
   const [error, setError] = useState("")
+  const [proofLookupId, setProofLookupId] = useState("")
+  const [lookupError, setLookupError] = useState("")
 
   async function verify() {
     setView(null); setError("")
@@ -57,6 +63,39 @@ export default function VerifyPage() {
           {view.disclaimer && <p className="mt-3 text-xs text-muted-foreground">{view.disclaimer}</p>}
         </section>
       )}
+
+      <section className="mt-8 rounded-lg border border-border bg-card/40 p-4 space-y-3">
+        <h2 className="text-base font-semibold">Look up a public verification proof</h2>
+        <p className="text-xs text-muted-foreground">
+          Enter an opt-in published disposition UUID to inspect its canonical SHA-256 hashes, Zenodo DOI link, and
+          embeddable SVG badge.
+        </p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            const trimmed = proofLookupId.trim()
+            if (!UUID_RE.test(trimmed)) {
+              setLookupError("Enter a valid disposition UUID (e.g. 00000000-0000-4000-8000-000000000000).")
+              return
+            }
+            setLookupError("")
+            router.push(`/verify/${encodeURIComponent(trimmed)}`)
+          }}
+          className="flex flex-col sm:flex-row gap-2"
+        >
+          <Input
+            value={proofLookupId}
+            onChange={(e) => setProofLookupId(e.target.value)}
+            placeholder="Disposition UUID..."
+            aria-label="Published disposition UUID"
+            className="font-mono text-xs"
+          />
+          <Button type="submit" variant="outline" className="gap-1.5 bg-transparent shrink-0">
+            Open Proof <ArrowRight className="h-3.5 w-3.5" />
+          </Button>
+        </form>
+        {lookupError && <p className="text-xs text-amber-300">{lookupError}</p>}
+      </section>
     </main>
   )
 }
