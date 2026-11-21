@@ -14,6 +14,7 @@ import { OsirisServiceState } from "@/components/osiris-service-state"
 import { OsirisAgentTask } from "@/components/osiris-agent-task"
 import { OsirisCodeRuns } from "@/components/osiris-code-runs"
 import { OsirisTaskGraph } from "@/components/osiris-task-graph"
+import { OsirisCouncilPanel } from "@/components/workbench/osiris-council-panel"
 import { DECISION_TEXT, type AgentTask } from "@/lib/osiris/agent-task"
 import {
   GOVERNANCE_STATES, RESEARCH_KINDS, TASK_COLUMNS, summarise,
@@ -608,6 +609,9 @@ export default function MissionControlPage() {
           </aside>
         </div>
 
+        <div className="mt-6">
+          <OsirisCouncilPanel />
+        </div>
         <OsirisTaskGraph className="mt-6" />
         <OsirisCodeRuns className="mt-6" />
       </div>

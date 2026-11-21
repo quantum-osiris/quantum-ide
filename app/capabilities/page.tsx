@@ -128,6 +128,59 @@ const capabilityCategories: Record<string, CapabilityCategory> = {
       },
     ],
   },
+  automation: {
+    title: "Council, CI, Plugins & SDK",
+    description:
+      "Autonomous multi-agent councils (AURA/AIDEN/IRIS), GitHub PR Quantum CI, HMAC tenant webhooks, distributed worker queues, sandboxed plugins, and TypeScript/Python SDKs.",
+    icon: Workflow,
+    features: [
+      {
+        title: "Autonomous OSIRIS Council",
+        description:
+          "POST /api/osiris/council runs bounded AURA → AIDEN → IRIS loops with Tier 3 token-budget approval gates, private Realtime turn streaming, and zero autonomous file writes.",
+        href: "/mission-control",
+        icon: Workflow,
+        highlights: ["Tier 3 approval", "IRIS adversarial audit", "hard budget cap"],
+        status: "Implemented & tested",
+      },
+      {
+        title: "GitHub PR Quantum CI Bot",
+        description:
+          "POST /api/osiris/webhooks/github verifies X-Hub-Signature-256, compiles and simulates modified .dna/.qasm files, and upserts sticky PR verification tables with /verify/[id] links.",
+        href: "/verify",
+        icon: GitBranch,
+        highlights: ["HMAC-SHA256 verified", "sticky PR comment", "quota neutral guard"],
+        status: "Implemented & tested",
+      },
+      {
+        title: "Webhooks, Worker Queue & Plugins",
+        description:
+          "Configure HMAC-signed tenant webhooks (/api/osiris/webhooks), enqueue long-running CLI sweeps (/api/osiris/cli/queue), and register zero-network WASM/container plugins (/api/osiris/plugins).",
+        href: "/ide-platform/settings",
+        icon: Plug,
+        highlights: ["HMAC webhooks", "async queue RPC", "allow_network=false"],
+        status: "Implemented & tested",
+      },
+      {
+        title: "Multi-QPU Benchmark Matrix",
+        description:
+          "Compare noiseless, depolarizing, Heron r2, and QCCD simulator profiles alongside honest static QPU cost estimates with CSV export.",
+        href: "/ide-platform/terminal",
+        icon: BarChart3,
+        highlights: ["SIMULATED vs STATIC_ESTIMATE", "CSV export", "zero retired backends"],
+        status: "Implemented & tested",
+      },
+      {
+        title: "Live Package Marketplace",
+        description:
+          "Publish verified DNA-Lang & OpenQASM 3.0 packages with Zenodo DOIs and fork them directly into RLS-isolated workspaces.",
+        href: "/ide-platform/marketplace",
+        icon: Puzzle,
+        highlights: ["verified badge", "one-click fork", "org/public RLS"],
+        status: "Implemented & tested",
+      },
+    ],
+  },
 }
 
 export default function CapabilitiesPage() {
@@ -231,6 +284,52 @@ export default function CapabilitiesPage() {
             </TabsContent>
           ))}
         </Tabs>
+
+        {/* @osiris/sdk Quickstart */}
+        <section className="mt-14 rounded-xl border border-border bg-card/60 p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xl font-bold">@osiris/sdk — TypeScript &amp; Python Quickstart</h2>
+              <p className="text-sm text-muted-foreground">
+                Authenticate with a tenant Bearer token to run benchmarks, enqueue governed CLI jobs, search Research
+                Radar, or verify public cryptographic proofs in under 15 lines.
+              </p>
+            </div>
+            <Badge variant="outline" className="font-mono text-xs">
+              sdk/ts/osiris-sdk.ts · sdk/python/osiris_sdk.py
+            </Badge>
+          </div>
+          <div className="grid md:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <div className="text-xs font-mono text-cyan-400">TypeScript (zero dependencies)</div>
+              <pre className="rounded-lg border border-border bg-background p-3 text-xs font-mono overflow-x-auto">{`import { OsirisClient } from "./sdk/ts/osiris-sdk"
+
+const client = new OsirisClient({
+  baseUrl: "https://www.quantumagentlab.com",
+  token: process.env.OSIRIS_API_TOKEN,
+  orgId: process.env.OSIRIS_ORG_ID,
+})
+
+const matrix = await client.runBenchmark({
+  source: 'OPENQASM 3.0; qubit[2] q; h q[0]; cx q[0], q[1];',
+  backends: ["statevector", "heron_r2", "ibm_fez"],
+})
+console.log(matrix.results)`}</pre>
+            </div>
+            <div className="space-y-1.5">
+              <div className="text-xs font-mono text-emerald-400">Python (stdlib urllib, Jupyter / Termux ready)</div>
+              <pre className="rounded-lg border border-border bg-background p-3 text-xs font-mono overflow-x-auto">{`from sdk.python.osiris_sdk import OsirisClient
+
+client = OsirisClient(token=os.environ["OSIRIS_API_TOKEN"], org_id=ORG_ID)
+matrix = client.run_benchmark(
+    source="OPENQASM 3.0; qubit[2] q; h q[0]; cx q[0], q[1];",
+    backends=["statevector", "qccd", "ibm_fez"],
+)
+proof = client.get_public_proof(DISPOSITION_ID)
+print(matrix["sourceSha256"], proof["proofDigest"])`}</pre>
+            </div>
+          </div>
+        </section>
 
         {/* CTA */}
         <div className="text-center mt-16 py-12 border-t border-border">

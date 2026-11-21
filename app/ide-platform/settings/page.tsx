@@ -10,6 +10,7 @@ import { Switch } from "@/components/ui/switch"
 import { Slider } from "@/components/ui/slider"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { OsirisWebhooksAndPlugins } from "@/components/workbench/osiris-webhooks-and-plugins"
 import {
   ChevronRight,
   Settings,
@@ -774,6 +775,8 @@ function SettingsContent() {
                 </a>
               </div>
             </GlassCard>
+
+            <OsirisWebhooksAndPlugins orgId={orgId} />
           </TabsContent>
 
           {/* Data */}

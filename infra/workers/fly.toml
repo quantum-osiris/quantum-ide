@@ -1,0 +1,41 @@
+# Fly.io multi-process deployment manifest for the OSIRIS Worker Fleet (Sprint 5 / S5-04)
+# Secrets (never committed; set via `fly secrets set`):
+#   OSIRIS_CLI_WORKER_TOKEN, SUPABASE_URL, SUPABASE_SECRET_KEY,
+#   OSIRIS_VAULT_MASTER_KEY, OSIRIS_VERIFIER_HMAC_SECRET
+app = "quantumagentlab-osiris-workers"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  NODE_ENV = "production"
+  OSIRIS_CLI_WORKER_HOST = "0.0.0.0"
+  OSIRIS_CLI_WORKER_PORT = "8790"
+  OSIRIS_WORKSPACE_ROOT = "/var/lib/osiris/workspaces"
+  OSIRIS_MAX_ORG_CONCURRENCY = "4"
+
+[processes]
+  cli = "node scripts/osiris-cli-worker.mjs"
+  queue = "node scripts/osiris-queue-worker.mjs"
+  verifier = "node scripts/osiris-verifier-worker.mjs"
+  oauth = "node scripts/osiris-oauth-refresh-worker.mjs"
+
+[http_service]
+  internal_port = 8790
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["cli"]
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    method = "GET"
+    path = "/health"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-2x"
+  memory = "1gb"
