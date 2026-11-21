@@ -5,7 +5,11 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { workspaceConfig } from "@/lib/osiris-hosted-workspace/config"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
-import { computeProofRecordDigest, type PublicProofRecord } from "@/lib/osiris/public-proof"
+import {
+  computeProofRecordDigest,
+  getReferencePublicProof,
+  type PublicProofRecord,
+} from "@/lib/osiris/public-proof"
 
 export const dynamic = "force-dynamic"
 
@@ -60,6 +64,10 @@ export default async function PublicProofPage({
       .single()
 
     if (data) proof = data as PublicProofRecord
+  }
+
+  if (!proof) {
+    proof = getReferencePublicProof(dispositionId)
   }
 
   if (!proof) {

@@ -6,6 +6,7 @@ import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
 import {
   computeProofRecordDigest,
+  getReferencePublicProof,
   renderVerificationBadgeSvg,
   type PublicProofRecord,
 } from "@/lib/osiris/public-proof"
@@ -48,30 +49,37 @@ export async function GET(
     return jsonNoStore({ ok: false, error: "Invalid dispositionId UUID" }, 400)
   }
 
+  let proof: PublicProofRecord | null = null
   const client = publicProofClient()
-  if (!client) {
-    return jsonNoStore(
-      { ok: false, error: "Verification proof ledger is not configured", error_code: "LEDGER_UNCONFIGURED" },
-      503,
-    )
+  if (client) {
+    const { data } = await client
+      .from("public_verification_proofs")
+      .select(
+        "disposition_id, title, compiler_version, evidence_class, hardware, verified_status, input_sha256, output_sha256, verifier_signature, verifier_id, zenodo_doi, published_at",
+      )
+      .eq("disposition_id", dispositionId)
+      .single()
+
+    if (data) proof = data as PublicProofRecord
   }
 
-  const { data, error } = await client
-    .from("public_verification_proofs")
-    .select(
-      "disposition_id, title, compiler_version, evidence_class, hardware, verified_status, input_sha256, output_sha256, verifier_signature, verifier_id, zenodo_doi, published_at",
-    )
-    .eq("disposition_id", dispositionId)
-    .single()
+  if (!proof) {
+    proof = getReferencePublicProof(dispositionId)
+  }
 
-  if (error || !data) {
+  if (!proof) {
+    if (!client) {
+      return jsonNoStore(
+        { ok: false, error: "Verification proof ledger is not configured", error_code: "LEDGER_UNCONFIGURED" },
+        503,
+      )
+    }
     return jsonNoStore(
       { ok: false, error: "No published verification proof found for this disposition ID." },
       404,
     )
   }
 
-  const proof = data as PublicProofRecord
   const url = new URL(request.url)
   if (url.searchParams.get("format") === "svg") {
     const svg = renderVerificationBadgeSvg(proof)
