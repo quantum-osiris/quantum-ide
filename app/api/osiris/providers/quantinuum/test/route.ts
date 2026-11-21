@@ -3,6 +3,7 @@ import { z } from "zod"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { decryptTenantSecret } from "@/lib/osiris/oauth-providers"
 import { checkQuantinuumConnection } from "@/lib/osiris/providers/quantinuum"
+import { enforceOrgSsoSession } from "@/lib/osiris/sso-enforcement"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -58,6 +59,9 @@ export async function POST(request: NextRequest) {
   if (!membership || !["owner", "admin"].includes(membership.role)) {
     return jsonNoStore({ error: "Forbidden: organization owner or admin role required" }, 403)
   }
+
+  const ssoBlocked = await enforceOrgSsoSession(supabase, orgId)
+  if (ssoBlocked) return jsonNoStore(ssoBlocked, 403)
 
   const { data: row } = await supabase
     .from("tenant_provider_secrets")

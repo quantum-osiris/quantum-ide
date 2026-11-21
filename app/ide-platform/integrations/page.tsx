@@ -643,6 +643,17 @@ function IntegrationsContent() {
                         </>
                       )}
                     </div>
+                    {item.id === "quantinuum_nexus" && (
+                      <Link href="/ide-platform/quantinuum" className="block pt-1">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="w-full text-xs border-cyan-500/40 text-cyan-300"
+                        >
+                          Open Nexus Dashboard
+                        </Button>
+                      </Link>
+                    )}
                   </div>
                 )}
               </GlassCard>
