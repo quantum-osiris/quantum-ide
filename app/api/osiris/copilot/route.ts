@@ -1,0 +1,294 @@
+import crypto from "node:crypto"
+import { streamText, tool, convertToModelMessages, stepCountIs, type UIMessage } from "ai"
+import { NextResponse, type NextRequest } from "next/server"
+import { z } from "zod"
+import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
+import {
+  ACTIVE_QPU_BACKENDS,
+  COMMAND_TIERS,
+  SafePath,
+  buildCliArgv,
+  commandShots,
+  type OsirisCliCommand,
+} from "@/lib/osiris/cli-contracts"
+import { executeOsirisCli } from "@/lib/osiris/cli-runner"
+import { resolveTenantProviderToken } from "@/lib/osiris/oauth-providers"
+import { fetchGitHubRepos, fetchZenodoRecords } from "@/lib/osiris/research-radar"
+
+export const runtime = "nodejs"
+export const dynamic = "force-dynamic"
+export const maxDuration = 60
+
+const MAX_COPILOT_BODY_BYTES = 131_072
+const NO_STORE = { "Cache-Control": "no-store" }
+
+const CopilotRequestSchema = z.object({
+  orgId: z.string().uuid(),
+  workspaceId: z.string().uuid(),
+  projectId: z.string().uuid().optional(),
+  activeFile: z.string().max(256).optional(),
+  activeSource: z.string().max(50_000).optional(),
+  messages: z.array(z.unknown()).min(1).max(60),
+})
+
+const SYSTEM_PROMPT = `You are the OSIRIS Quantum Copilot inside Quantum Agent Lab (DNA-Lang v0.4 & OpenQASM 3.0).
+Rules:
+1. Always verify circuits with Tier 1 osiris-cli tools (compile_circuit, inspect_circuit, simulate_circuit, decode_qec_syndrome) before claiming correctness.
+2. Never fabricate measurement counts, fidelities, or QEC thresholds; report exact tool outputs and label simulations SIMULATED (hardware=false).
+3. To edit workspace files, call propose_patch so the user can review and apply the diff in the IDE.
+4. To submit to real QPU hardware, call request_qpu_submission using active backends only (ibm_fez, ibm_marrakesh, ibm_torino, ionq_aria, braket_sv1); never assume hardware execution is approved.
+5. Use search_zenodo_research and search_github_context to ground architectural and scientific recommendations in real citations.`
+
+function jsonNoStore(body: unknown, status = 200) {
+  return NextResponse.json(body, { status, headers: NO_STORE })
+}
+
+export async function POST(request: NextRequest) {
+  const supabase = await workspaceClient({ writable: true })
+  if (!supabase) {
+    return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
+  }
+
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser()
+  if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
+
+  const rawText = await request.text().catch(() => "")
+  if (Buffer.byteLength(rawText, "utf8") > MAX_COPILOT_BODY_BYTES) {
+    return jsonNoStore({ error: "Copilot payload exceeds maximum size limit" }, 413)
+  }
+
+  let rawBody: unknown
+  try {
+    rawBody = JSON.parse(rawText)
+  } catch {
+    return jsonNoStore({ error: "Invalid JSON body" }, 400)
+  }
+
+  const parsed = CopilotRequestSchema.safeParse(rawBody)
+  if (!parsed.success) {
+    return jsonNoStore({ error: "Invalid copilot request", issues: parsed.error.issues }, 400)
+  }
+
+  const { orgId, workspaceId, projectId, activeFile, activeSource, messages } = parsed.data
+
+  // Verify tenant membership under RLS before invoking any model or tool.
+  const { data: org, error: orgError } = await supabase
+    .from("organizations")
+    .select("id, monthly_shot_quota")
+    .eq("id", orgId)
+    .single()
+
+  if (orgError || !org) {
+    return jsonNoStore({ error: "Organization access denied" }, 403)
+  }
+
+  // Atomic S2-05 token quota check when RPC is deployed (reserve nominal 1000-token turn envelope).
+  const { data: quotaRows, error: quotaRpcErr } = await supabase.rpc("consume_org_quota", {
+    target_org_id: orgId,
+    add_shots: 0,
+    add_cpu_ms: 0,
+    add_tokens: 1000,
+  })
+  if (!quotaRpcErr && Array.isArray(quotaRows) && quotaRows.length > 0) {
+    const q = quotaRows[0] as { allowed?: boolean }
+    if (q.allowed === false) {
+      return jsonNoStore({ error: "Monthly organization token quota exceeded" }, 429)
+    }
+  }
+
+  const [zenodoToken, githubToken] = await Promise.all([
+    resolveTenantProviderToken(supabase, orgId, "zenodo", process.env.ZENODO_ACCESS_TOKEN),
+    resolveTenantProviderToken(supabase, orgId, "github", process.env.GITHUB_ACCESS_TOKEN),
+  ])
+
+  // Tier 1 auto-approved CLI runner with immutable audit logging into Sprint 1 public.cli_runs schema.
+  async function runTier1(command: OsirisCliCommand) {
+    const runId = crypto.randomUUID()
+    const res = await executeOsirisCli({ orgId, workspaceId, runId, command })
+    const argv = buildCliArgv(command)
+    const shotsUsed = res.ok ? commandShots(command) : 0
+    const evidenceClass = res.ok ? "SIMULATED" : "REFUSED"
+
+    if (res.errorCode !== "BACKEND_REQUIRED") {
+      await supabase!.from("cli_runs").insert({
+        id: runId,
+        org_id: orgId,
+        workspace_id: workspaceId,
+        project_id: projectId ?? null,
+        actor_id: user!.id,
+        command: command.cmd,
+        args: argv,
+        governance_tier: COMMAND_TIERS[command.cmd],
+        exit_code: res.exitCode,
+        stdout_excerpt: res.stdout.slice(0, 8192),
+        stderr_excerpt: res.stderr.slice(0, 4096),
+        artifact_sha256: res.artifactSha256,
+        evidence_class: evidenceClass,
+        hardware: false,
+        shots_used: shotsUsed,
+        duration_ms: res.durationMs,
+      })
+    }
+
+    return {
+      runId,
+      label: "SIMULATED" as const,
+      hardware: false as const,
+      verificationStatus: "UNVERIFIED_CLI_OUTPUT" as const,
+      ok: res.ok,
+      exitCode: res.exitCode,
+      stdout: res.stdout,
+      stderr: res.stderr,
+      durationMs: res.durationMs,
+      artifactSha256: res.artifactSha256,
+      errorCode: res.errorCode ?? null,
+    }
+  }
+
+  const contextBlock = activeFile
+    ? `\n\nActive IDE file: ${activeFile}\n\`\`\`\n${activeSource ?? ""}\n\`\`\``
+    : ""
+
+  try {
+    const modelMessages = await convertToModelMessages(messages as UIMessage[])
+
+    const result = streamText({
+      model: process.env.OSIRIS_COPILOT_MODEL ?? "anthropic/claude-sonnet-4.5",
+      system: SYSTEM_PROMPT + contextBlock,
+      messages: modelMessages,
+      stopWhen: stepCountIs(6),
+      tools: {
+        // ── Tier 1: Auto-Run Sandboxed Quantum & Research Tools ────────
+        compile_circuit: tool({
+          description: "Compile a DNA-Lang or OpenQASM 3.0 file via sandboxed osiris-cli",
+          inputSchema: z.object({
+            file: SafePath,
+            target: z.enum(["openqasm3", "qiskit", "ir"]).default("openqasm3"),
+          }),
+          execute: async ({ file, target }) =>
+            runTier1({ cmd: "compile", file, target }),
+        }),
+
+        simulate_circuit: tool({
+          description: "Run classical simulation via sandboxed osiris-cli (SIMULATED, hardware=false)",
+          inputSchema: z.object({
+            file: SafePath,
+            shots: z.number().int().min(1).max(100_000).default(1024),
+            noiseModel: z.enum(["ideal", "depolarizing", "heron_r2", "qccd"]).default("ideal"),
+            seed: z.number().int().min(0).max(2_147_483_647).optional(),
+          }),
+          execute: async ({ file, shots, noiseModel, seed }) =>
+            runTier1({ cmd: "sim", file, shots, noiseModel, seed }),
+        }),
+
+        decode_qec_syndrome: tool({
+          description: "Decode QEC syndrome measurements using pymatching, mwpm, or tesseract",
+          inputSchema: z.object({
+            syndromeFile: SafePath,
+            decoder: z.enum(["pymatching", "mwpm", "tesseract"]).default("pymatching"),
+          }),
+          execute: async ({ syndromeFile, decoder }) =>
+            runTier1({ cmd: "qec-decode", syndromeFile, decoder }),
+        }),
+
+        inspect_circuit: tool({
+          description: "Inspect qubit count, circuit depth, and gate counts",
+          inputSchema: z.object({ file: SafePath }),
+          execute: async ({ file }) => runTier1({ cmd: "inspect", file }),
+        }),
+
+        search_zenodo_research: tool({
+          description: "Search Zenodo for relevant quantum computing papers, datasets, and DOIs",
+          inputSchema: z.object({
+            query: z.string().min(2).max(240),
+            limit: z.number().int().min(1).max(10).default(5),
+          }),
+          execute: async ({ query, limit }) => ({
+            source: "zenodo",
+            items: await fetchZenodoRecords(query, limit, zenodoToken),
+          }),
+        }),
+
+        search_github_context: tool({
+          description: "Search GitHub repositories for reference implementations and tooling",
+          inputSchema: z.object({
+            query: z.string().min(2).max(240),
+            limit: z.number().int().min(1).max(10).default(5),
+          }),
+          execute: async ({ query, limit }) => ({
+            source: "github",
+            items: await fetchGitHubRepos(query, limit, githubToken),
+          }),
+        }),
+
+        // ── Tier 2: Human-Approved Workspace Patch (No Server Write) ───
+        propose_patch: tool({
+          description: "Propose a code edit for the user to review and apply in the IDE diff viewer",
+          inputSchema: z.object({
+            filePath: SafePath,
+            summary: z.string().min(4).max(400),
+            updatedContent: z.string().min(1).max(65_536),
+          }),
+          execute: async ({ filePath, summary, updatedContent }) => ({
+            status: "AWAITING_USER_APPROVAL",
+            governanceTier: 2,
+            filePath,
+            summary,
+            updatedContent,
+          }),
+        }),
+
+        // ── Tier 3: Human-Approved QPU Submission & Zenodo Deposit Gates
+        request_qpu_submission: tool({
+          description: "Request human approval + signed approvalToken to submit a circuit to an active QPU backend",
+          inputSchema: z.object({
+            file: SafePath,
+            backend: z.enum(ACTIVE_QPU_BACKENDS),
+            shots: z.number().int().min(1).max(20_000).default(1024),
+          }),
+          execute: async ({ file, backend, shots }) => ({
+            status: "AWAITING_APPROVAL_TOKEN",
+            governanceTier: 3,
+            command: "submit",
+            file,
+            backend,
+            shots,
+            dryRun: false,
+          }),
+        }),
+
+        create_zenodo_deposit: tool({
+          description: "Prepare a Tier 3 Zenodo draft deposit (defaults strictly to sandbox.zenodo.org)",
+          inputSchema: z.object({
+            title: z.string().min(4).max(240),
+            description: z.string().min(10).max(4000),
+            sandbox: z.boolean().default(true),
+          }),
+          execute: async ({ title, description, sandbox }) => ({
+            status: "AWAITING_APPROVAL_TOKEN",
+            governanceTier: 3,
+            targetHost: sandbox ? "https://sandbox.zenodo.org" : "https://zenodo.org",
+            title,
+            description,
+            sandbox,
+          }),
+        }),
+      },
+    })
+
+    return result.toUIMessageStreamResponse({ headers: NO_STORE })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Copilot model gateway unavailable"
+    return jsonNoStore(
+      {
+        error: message,
+        error_code: "BACKEND_REQUIRED",
+        status: "REFUSED",
+      },
+      503,
+    )
+  }
+}

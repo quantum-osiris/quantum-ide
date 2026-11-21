@@ -26,7 +26,19 @@ import {
   Sun,
   Monitor,
   HardDrive,
+  GitBranch,
+  BookOpen,
+  Plug,
+  BarChart3,
 } from "lucide-react"
+
+interface UsageSummary {
+  orgName: string
+  planTier: string
+  periodMonth: string
+  quotas: { monthlyShotQuota: number; monthlyTokenQuota: number }
+  usage: { shotsUsed: number; cpuMsUsed: number; tokensUsed: number; requestsCount: number }
+}
 
 function SettingsContent() {
   const [notifications, setNotifications] = useState({
@@ -42,6 +54,36 @@ function SettingsContent() {
     parallelJobs: [4],
     cacheResults: true,
   })
+
+  const [orgId, setOrgId] = useState("")
+  const [usage, setUsage] = useState<UsageSummary | null>(null)
+  const [usageError, setUsageError] = useState<string | null>(null)
+  const [loadingUsage, setLoadingUsage] = useState(false)
+
+  const loadUsage = async () => {
+    const trimmed = orgId.trim()
+    if (!trimmed) {
+      setUsageError("Enter your Organization UUID to query live monthly quotas.")
+      return
+    }
+    setLoadingUsage(true)
+    setUsageError(null)
+    try {
+      const res = await fetch(`/api/osiris/usage?orgId=${encodeURIComponent(trimmed)}`, {
+        cache: "no-store",
+      })
+      const data = (await res.json().catch(() => null)) as (UsageSummary & { error?: string }) | null
+      if (!res.ok || !data) {
+        setUsageError(data?.error ?? `Failed to load quota ledger (${res.status})`)
+        return
+      }
+      setUsage(data)
+    } catch (err) {
+      setUsageError(err instanceof Error ? err.message : "Network error loading usage")
+    } finally {
+      setLoadingUsage(false)
+    }
+  }
 
   return (
     <div className="min-h-screen bg-background">
@@ -80,6 +122,10 @@ function SettingsContent() {
             <TabsTrigger value="security">
               <Shield className="h-4 w-4 mr-2" />
               Security
+            </TabsTrigger>
+            <TabsTrigger value="accounts">
+              <Plug className="h-4 w-4 mr-2" />
+              Accounts &amp; Quotas
             </TabsTrigger>
             <TabsTrigger value="data">
               <HardDrive className="h-4 w-4 mr-2" />
@@ -312,6 +358,126 @@ function SettingsContent() {
                   <Badge className="bg-secondary/20 text-secondary">Active</Badge>
                 </div>
               </div>
+            </GlassCard>
+          </TabsContent>
+
+          {/* Connected Accounts & Organization Quotas */}
+          <TabsContent value="accounts" className="space-y-6">
+            <GlassCard depth={2}>
+              <h3 className="font-semibold mb-2">Connected OAuth Accounts (GitHub &amp; Zenodo)</h3>
+              <p className="text-xs text-muted-foreground mb-4">
+                Bind your organization&apos;s GitHub and Zenodo OAuth tokens into the AES-256-GCM tenant vault so Research Radar and OSIRIS Copilot use authenticated API quotas.
+              </p>
+              <div className="space-y-4">
+                <div>
+                  <label className="text-xs font-mono text-muted-foreground" htmlFor="settings-org-id">
+                    Organization UUID
+                  </label>
+                  <Input
+                    id="settings-org-id"
+                    value={orgId}
+                    onChange={(e) => setOrgId(e.target.value)}
+                    placeholder="00000000-0000-4000-8000-000000000000"
+                    className="mt-1 font-mono text-xs"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-3">
+                  <a
+                    href={
+                      orgId.trim()
+                        ? `/api/osiris/oauth/github/start?orgId=${encodeURIComponent(orgId.trim())}`
+                        : "/ide-platform/integrations"
+                    }
+                  >
+                    <Button variant="outline" className="gap-2 bg-transparent">
+                      <GitBranch className="h-4 w-4" />
+                      Connect GitHub Account
+                    </Button>
+                  </a>
+                  <a
+                    href={
+                      orgId.trim()
+                        ? `/api/osiris/oauth/zenodo/start?orgId=${encodeURIComponent(orgId.trim())}`
+                        : "/ide-platform/integrations"
+                    }
+                  >
+                    <Button variant="outline" className="gap-2 bg-transparent">
+                      <BookOpen className="h-4 w-4 text-cyan-400" />
+                      Connect Zenodo Account
+                    </Button>
+                  </a>
+                  <Link href="/ide-platform/integrations">
+                    <Button variant="ghost" className="gap-2">
+                      <Plug className="h-4 w-4" />
+                      Open Full BYOK Vault
+                    </Button>
+                  </Link>
+                </div>
+              </div>
+            </GlassCard>
+
+            <GlassCard depth={2}>
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2">
+                  <BarChart3 className="h-4 w-4 text-primary" />
+                  <h3 className="font-semibold">Monthly Organization Quotas</h3>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={loadingUsage}
+                  onClick={() => {
+                    void loadUsage()
+                  }}
+                >
+                  {loadingUsage ? "Loading..." : "Load Live Usage"}
+                </Button>
+              </div>
+              {usageError && <p className="text-xs text-destructive mb-3">{usageError}</p>}
+              {usage ? (
+                <div className="space-y-4 text-sm">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground font-mono">
+                    <span>{usage.orgName} ({usage.planTier})</span>
+                    <span>Period: {usage.periodMonth}</span>
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span>Quantum Shots Used</span>
+                      <span className="font-mono">
+                        {usage.usage.shotsUsed.toLocaleString()} / {usage.quotas.monthlyShotQuota.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="h-2 bg-muted rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-primary"
+                        style={{
+                          width: `${Math.min(100, Math.round((usage.usage.shotsUsed / Math.max(1, usage.quotas.monthlyShotQuota)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span>Copilot Tokens Used</span>
+                      <span className="font-mono">
+                        {usage.usage.tokensUsed.toLocaleString()} / {usage.quotas.monthlyTokenQuota.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="h-2 bg-muted rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-secondary"
+                        style={{
+                          width: `${Math.min(100, Math.round((usage.usage.tokensUsed / Math.max(1, usage.quotas.monthlyTokenQuota)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Enter your Organization UUID and click Load Live Usage to inspect monthly shot and Copilot token consumption from the atomic quota ledger.
+                </p>
+              )}
             </GlassCard>
           </TabsContent>
 

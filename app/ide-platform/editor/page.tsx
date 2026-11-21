@@ -19,6 +19,8 @@ import {
   CircuitPanel, CountsPanel, DiagnosticsPanel, Empty, ModelLine, ProposalDiff, ReceiptPanel, RunPanel, Section, SyntaxGuide,
   runBadgeClass, runStateText, type RunView,
 } from "./panels"
+import { OsirisCopilotPanel } from "@/components/workbench/osiris-copilot-panel"
+import { OsirisResearchRadarPanel } from "@/components/workbench/osiris-research-radar"
 
 type Rec = Record<string, unknown>
 const rec = (v: unknown): Rec => (v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : {})
@@ -84,6 +86,7 @@ export default function EditorPage() {
   const [newName, setNewName] = useState({ project: "", file: "" })
   const [assist, setAssist] = useState<{ action: string; instruction: string; allowCloud: boolean; pending: boolean; text: string | null; route: unknown; status: string | null; proposal: Proposal | null; forKey: string | null }>(
     { action: "explain_selection", instruction: "", allowCloud: false, pending: false, text: null, route: null, status: null, proposal: null, forKey: null })
+  const [copilotPrompt, setCopilotPrompt] = useState<string | null>(null)
   const [localSha, setLocalSha] = useState<string | null>(null)
 
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -560,7 +563,7 @@ export default function EditorPage() {
           <div className="h-full border-l border-border bg-card/50">
             <Tabs value={panel} onValueChange={setPanel} className="h-full flex flex-col">
               <TabsList className="w-full justify-start overflow-x-auto rounded-none border-b border-border bg-transparent px-2">
-                {[["diagnostics", "Diagnostics"], ["circuit", "Circuit"], ["run", "Run"], ["counts", "Counts"], ["receipt", "Receipt"], ["assist", "Assist"], ["syntax", "Syntax"]].map(([v, l]) => (
+                {[["diagnostics", "Diagnostics"], ["circuit", "Circuit"], ["run", "Run"], ["counts", "Counts"], ["receipt", "Receipt"], ["copilot", "Copilot"], ["research", "Research"], ["assist", "Assist"], ["syntax", "Syntax"]].map(([v, l]) => (
                   <TabsTrigger key={v} value={v} className="text-xs">{l}</TabsTrigger>
                 ))}
               </TabsList>
@@ -580,6 +583,34 @@ export default function EditorPage() {
               </TabsContent>
               <TabsContent value="counts" className="flex-1 p-3 overflow-auto"><CountsPanel run={runView} /></TabsContent>
               <TabsContent value="receipt" className="flex-1 p-3 overflow-auto"><ReceiptPanel run={runView} localSha={localSha} /></TabsContent>
+              <TabsContent value="copilot" className="flex-1 p-3 overflow-hidden">
+                <OsirisCopilotPanel
+                  activeFile={active.title}
+                  activeSource={active.text}
+                  externalPrompt={copilotPrompt}
+                  onClearExternalPrompt={() => setCopilotPrompt(null)}
+                  onApplyPatch={(updatedContent, summary) => {
+                    if (active.readOnly) return
+                    updateDoc(active.key, (d) => editText(d, updatedContent))
+                    log("client", `Copilot patch applied to ${active.title}: ${summary}`)
+                  }}
+                />
+              </TabsContent>
+              <TabsContent value="research" className="flex-1 p-3 overflow-hidden">
+                <OsirisResearchRadarPanel
+                  activeFile={active.title}
+                  activeSource={active.text}
+                  onCiteInEditor={(citationComment) => {
+                    if (active.readOnly) return
+                    updateDoc(active.key, (d) => editText(d, `${citationComment}\n${d.text}`))
+                    log("client", `Inserted citation into ${active.title}.`)
+                  }}
+                  onAskCopilot={(prompt) => {
+                    setCopilotPrompt(prompt)
+                    setPanel("copilot")
+                  }}
+                />
+              </TabsContent>
               <TabsContent value="assist" className="flex-1 p-3 overflow-auto space-y-3">
                 <Section title="Assistance (optional)">
                   <p className="mb-2 text-xs text-muted-foreground">Answered by a model that OSIRIS selects. It can explain or propose; it cannot change, save or run anything.</p>

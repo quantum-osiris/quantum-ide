@@ -1,137 +1,280 @@
 "use client"
 
-import { useState, Suspense } from "react"
+import { useCallback, useEffect, useState, Suspense } from "react"
 import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { GlassCard } from "@/components/ui/glass-card"
+import { Input } from "@/components/ui/input"
 import { QuantumButton } from "@/components/ui/quantum-button"
 import {
-  ChevronRight,
-  Plug,
+  AlertTriangle,
+  BookOpen,
   Check,
-  Settings,
-  ExternalLink,
-  RefreshCw,
+  ChevronRight,
   Cloud,
-  Database,
+  Cpu,
   GitBranch,
-  Terminal,
+  KeyRound,
+  Plug,
+  RefreshCw,
+  Settings,
   Shield,
-  Zap,
-  Activity,
+  Sparkles,
+  Trash2,
 } from "lucide-react"
+import {
+  OAUTH_ERROR_MESSAGES,
+  normalizeOAuthConnected,
+  normalizeOAuthErrorCode,
+  type VaultProvider,
+} from "@/lib/osiris/oauth-providers"
 
-const integrations = [
-  {
-    id: "ibm-quantum",
-    name: "IBM Quantum",
-    description: "Connect to IBM's quantum processors and simulators",
-    category: "Quantum Hardware",
-    status: "connected",
-    icon: Cloud,
-    color: "text-blue-500",
-    config: {
-      apiKey: "•••••••••••••••",
-      backend: "ibm_brisbane",
-      shots: 8192,
-    },
-  },
-  {
-    id: "aws-braket",
-    name: "AWS Braket",
-    description: "Amazon's fully managed quantum computing service",
-    category: "Quantum Hardware",
-    status: "available",
-    icon: Cloud,
-    color: "text-orange-500",
-    config: null,
-  },
-  {
-    id: "azure-quantum",
-    name: "Azure Quantum",
-    description: "Microsoft's quantum computing platform",
-    category: "Quantum Hardware",
-    status: "available",
-    icon: Cloud,
-    color: "text-cyan-500",
-    config: null,
-  },
+interface StoredIntegration {
+  id: string
+  provider: VaultProvider
+  auth_kind: "oauth" | "api_key"
+  label: string
+  key_fingerprint: string
+  scopes: string | null
+  expires_at: string | null
+  updated_at: string
+}
+
+interface ProviderCardSpec {
+  id: VaultProvider
+  name: string
+  description: string
+  category: "Quantum Hardware" | "Research & Git" | "AI Models"
+  authKind: "oauth" | "api_key"
+  icon: typeof Cloud
+  color: string
+  placeholder?: string
+}
+
+const PROVIDER_CATALOG: ProviderCardSpec[] = [
   {
     id: "github",
     name: "GitHub",
-    description: "Version control and collaboration for your organisms",
-    category: "Development",
-    status: "connected",
+    description: "Connect org repositories, code search, branching, and Copilot PR context via OAuth 2.0.",
+    category: "Research & Git",
+    authKind: "oauth",
     icon: GitBranch,
     color: "text-foreground",
-    config: {
-      username: "dna-developer",
-      repos: 12,
-    },
   },
   {
-    id: "supabase",
-    name: "Supabase",
-    description: "Store organism results and evolution history",
-    category: "Database",
-    status: "connected",
-    icon: Database,
-    color: "text-emerald-500",
-    config: {
-      project: "dnalang-prod",
-      tables: 8,
-    },
+    id: "zenodo",
+    name: "Zenodo",
+    description: "Search prior art, mint sandbox/production DOIs, and archive verified quantum evidence bundles.",
+    category: "Research & Git",
+    authKind: "oauth",
+    icon: BookOpen,
+    color: "text-cyan-400",
   },
   {
-    id: "vercel",
-    name: "Vercel",
-    description: "Deploy and host your DNA-Lang applications",
-    category: "Deployment",
-    status: "connected",
-    icon: Zap,
-    color: "text-foreground",
-    config: {
-      team: "dna-team",
-      projects: 3,
-    },
+    id: "ibm_quantum",
+    name: "IBM Quantum",
+    description: "BYOK API token for active IBM Quantum backends (ibm_fez, ibm_marrakesh, ibm_torino).",
+    category: "Quantum Hardware",
+    authKind: "api_key",
+    icon: Cloud,
+    color: "text-blue-400",
+    placeholder: "IBM Quantum API key (encrypted at rest)",
   },
   {
-    id: "prometheus",
-    name: "Prometheus",
-    description: "Monitor organism performance and metrics",
-    category: "Monitoring",
-    status: "available",
-    icon: Activity,
-    color: "text-red-500",
-    config: null,
+    id: "ionq",
+    name: "IonQ Cloud",
+    description: "BYOK API key for IonQ trapped-ion QPUs (ionq_aria) and noise-calibrated simulators.",
+    category: "Quantum Hardware",
+    authKind: "api_key",
+    icon: Cpu,
+    color: "text-purple-400",
+    placeholder: "IonQ API key",
   },
   {
-    id: "vault",
-    name: "HashiCorp Vault",
-    description: "Secure secrets management for API keys",
-    category: "Security",
-    status: "available",
-    icon: Shield,
-    color: "text-amber-500",
-    config: null,
+    id: "aws_braket",
+    name: "AWS Braket",
+    description: "BYOK credentials for Amazon Braket SV1 and managed quantum hardware profiles.",
+    category: "Quantum Hardware",
+    authKind: "api_key",
+    icon: Cloud,
+    color: "text-orange-400",
+    placeholder: "AWS Braket credential token",
+  },
+  {
+    id: "anthropic",
+    name: "Anthropic (Claude)",
+    description: "Optional tenant BYOK key for OSIRIS Quantum Copilot reasoning turns.",
+    category: "AI Models",
+    authKind: "api_key",
+    icon: Sparkles,
+    color: "text-amber-400",
+    placeholder: "sk-ant-...",
+  },
+  {
+    id: "openai",
+    name: "OpenAI",
+    description: "Optional tenant BYOK key for Copilot tool orchestration and synthesis.",
+    category: "AI Models",
+    authKind: "api_key",
+    icon: Sparkles,
+    color: "text-emerald-400",
+    placeholder: "sk-...",
   },
 ]
 
-const categories = ["All", "Quantum Hardware", "Development", "Database", "Deployment", "Monitoring", "Security"]
+const CATEGORIES = ["All", "Research & Git", "Quantum Hardware", "AI Models"] as const
 
 function IntegrationsContent() {
-  const [selectedCategory, setSelectedCategory] = useState("All")
-  const [syncingId, setSyncingId] = useState<string | null>(null)
+  const searchParams = useSearchParams()
+  const connectedBanner = normalizeOAuthConnected(searchParams.get("connected"))
+  const errorCode = normalizeOAuthErrorCode(searchParams.get("error"))
 
-  const filteredIntegrations = integrations.filter((i) => selectedCategory === "All" || i.category === selectedCategory)
+  const [orgId, setOrgId] = useState("")
+  const [selectedCategory, setSelectedCategory] = useState<(typeof CATEGORIES)[number]>("All")
+  const [records, setRecords] = useState<StoredIntegration[]>([])
+  const [vaultConfigured, setVaultConfigured] = useState<boolean | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [statusMsg, setStatusMsg] = useState<string | null>(null)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({})
+  const [busyProvider, setBusyProvider] = useState<string | null>(null)
 
-  const connectedCount = integrations.filter((i) => i.status === "connected").length
+  const refreshIntegrations = useCallback(async () => {
+    const trimmed = orgId.trim()
+    if (!trimmed) return
+    setLoading(true)
+    setErrorMsg(null)
+    try {
+      const res = await fetch(`/api/osiris/integrations?orgId=${encodeURIComponent(trimmed)}`, {
+        cache: "no-store",
+      })
+      const data = (await res.json().catch(() => null)) as {
+        integrations?: StoredIntegration[]
+        vaultConfigured?: boolean
+        error?: string
+      } | null
+      if (!res.ok) {
+        setErrorMsg(data?.error ?? `Could not load tenant vault (${res.status})`)
+        return
+      }
+      setRecords(Array.isArray(data?.integrations) ? data.integrations : [])
+      setVaultConfigured(typeof data?.vaultConfigured === "boolean" ? data.vaultConfigured : null)
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Network error contacting vault API")
+    } finally {
+      setLoading(false)
+    }
+  }, [orgId])
 
-  const handleSync = (id: string) => {
-    setSyncingId(id)
-    setTimeout(() => setSyncingId(null), 2000)
+  useEffect(() => {
+    if (orgId.trim().length !== 36) return
+    let cancelled = false
+    queueMicrotask(() => {
+      if (!cancelled) void refreshIntegrations()
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [orgId, refreshIntegrations])
+
+  const recordByProvider = new Map(records.map((r) => [r.provider, r]))
+
+  const saveByokKey = async (provider: VaultProvider, name: string) => {
+    const apiKey = (keyDrafts[provider] ?? "").trim()
+    if (!orgId.trim() || apiKey.length < 8) {
+      setErrorMsg("Enter a valid Organization UUID and a key of at least 8 characters.")
+      return
+    }
+    setBusyProvider(provider)
+    setErrorMsg(null)
+    setStatusMsg(null)
+    try {
+      const res = await fetch("/api/osiris/integrations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          action: "upsert",
+          orgId: orgId.trim(),
+          provider,
+          label: `${name} BYOK`,
+          apiKey,
+        }),
+      })
+      const data = (await res.json().catch(() => null)) as { error?: string } | null
+      if (!res.ok) {
+        setErrorMsg(data?.error ?? `Failed to save ${name} key (${res.status})`)
+        return
+      }
+      // Immediately clear plaintext input after encryption & storage
+      setKeyDrafts((prev) => ({ ...prev, [provider]: "" }))
+      setStatusMsg(`Encrypted ${name} secret saved (AES-256-GCM). Plaintext is never stored or returned.`)
+      await refreshIntegrations()
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Network error saving secret")
+    } finally {
+      setBusyProvider(null)
+    }
   }
+
+  const testSecret = async (provider: VaultProvider, name: string) => {
+    if (!orgId.trim()) return
+    setBusyProvider(provider)
+    setErrorMsg(null)
+    setStatusMsg(null)
+    try {
+      const res = await fetch("/api/osiris/integrations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ action: "test", orgId: orgId.trim(), provider }),
+      })
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean
+        keyFingerprint?: string
+        expired?: boolean
+        error?: string
+      } | null
+      if (!res.ok || !data?.ok) {
+        setErrorMsg(data?.error ?? `${name} credential check failed${data?.expired ? " (token expired)" : ""}.`)
+        return
+      }
+      setStatusMsg(`${name} vault secret verified (fingerprint ${data.keyFingerprint ?? "ok"}).`)
+    } finally {
+      setBusyProvider(null)
+    }
+  }
+
+  const revokeSecret = async (provider: VaultProvider, name: string) => {
+    if (!orgId.trim()) return
+    setBusyProvider(provider)
+    setErrorMsg(null)
+    setStatusMsg(null)
+    try {
+      const res = await fetch("/api/osiris/integrations", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ orgId: orgId.trim(), provider }),
+      })
+      const data = (await res.json().catch(() => null)) as { error?: string } | null
+      if (!res.ok) {
+        setErrorMsg(data?.error ?? `Could not revoke ${name} (${res.status})`)
+        return
+      }
+      setStatusMsg(`Revoked ${name} credential from tenant vault.`)
+      await refreshIntegrations()
+    } finally {
+      setBusyProvider(null)
+    }
+  }
+
+  const filtered = PROVIDER_CATALOG.filter(
+    (p) => selectedCategory === "All" || p.category === selectedCategory,
+  )
+  const connectedCount = records.length
 
   return (
     <div className="min-h-screen bg-background">
@@ -144,46 +287,93 @@ function IntegrationsContent() {
             </Button>
           </Link>
           <Plug className="h-5 w-5 text-primary" />
-          <span className="font-semibold">Integration Hub</span>
+          <span className="font-semibold">Encrypted BYOK &amp; OAuth Vault</span>
           <Badge variant="outline" className="ml-2">
-            <Check className="h-3 w-3 mr-1 text-secondary" />
-            {connectedCount} connected
+            <Shield className="h-3 w-3 mr-1 text-secondary" />
+            AES-256-GCM · {connectedCount} connected
           </Badge>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" className="gap-2 bg-transparent">
-            <Settings className="h-4 w-4" />
-            Global Settings
-          </Button>
+          <Link href="/ide-platform/settings">
+            <Button variant="outline" size="sm" className="gap-2 bg-transparent">
+              <Settings className="h-4 w-4" />
+              Settings &amp; Quotas
+            </Button>
+          </Link>
         </div>
       </div>
 
       <div className="max-w-[1400px] mx-auto p-6 space-y-6">
-        {/* Stats */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <GlassCard depth={1} className="text-center">
-            <div className="text-2xl font-bold text-primary">{connectedCount}</div>
-            <div className="text-sm text-muted-foreground">Connected</div>
-          </GlassCard>
-          <GlassCard depth={1} className="text-center">
-            <div className="text-2xl font-bold text-secondary">{integrations.length - connectedCount}</div>
-            <div className="text-sm text-muted-foreground">Available</div>
-          </GlassCard>
-          <GlassCard depth={1} className="text-center">
-            <div className="text-2xl font-bold text-accent">3</div>
-            <div className="text-sm text-muted-foreground">Quantum Backends</div>
-          </GlassCard>
-          <GlassCard depth={1} className="text-center">
-            <div className="text-2xl font-bold">100%</div>
-            <div className="text-sm text-muted-foreground">Uptime</div>
-          </GlassCard>
-        </div>
+        {/* Safe whitelisted OAuth callback banners (never reflects raw query params) */}
+        {connectedBanner && (
+          <div
+            role="status"
+            className="flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-950/30 px-4 py-3 text-sm text-emerald-300"
+          >
+            <Check className="h-4 w-4 shrink-0" />
+            <span>
+              Successfully connected <strong className="capitalize">{connectedBanner}</strong> OAuth credentials into your encrypted tenant vault.
+            </span>
+          </div>
+        )}
+
+        {errorCode && (
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-lg border border-red-500/40 bg-red-950/30 px-4 py-3 text-sm text-red-300"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{OAUTH_ERROR_MESSAGES[errorCode]}</span>
+          </div>
+        )}
+
+        {/* Tenant Organization Context */}
+        <GlassCard depth={2}>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="space-y-1 flex-1 min-w-[260px]">
+              <label className="text-xs font-mono text-muted-foreground" htmlFor="vault-org-id">
+                Organization UUID (owner/admin role required to bind OAuth or rotate BYOK secrets)
+              </label>
+              <Input
+                id="vault-org-id"
+                value={orgId}
+                onChange={(e) => setOrgId(e.target.value)}
+                placeholder="00000000-0000-4000-8000-000000000000"
+                className="font-mono text-xs"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!orgId.trim() || loading}
+                onClick={() => {
+                  void refreshIntegrations()
+                }}
+              >
+                <RefreshCw className={`h-3.5 w-3.5 mr-1 ${loading ? "animate-spin" : ""}`} />
+                Refresh Vault
+              </Button>
+              <Link href="/mission-control/workspace">
+                <Button variant="ghost" size="sm">Workspace Sign-In</Button>
+              </Link>
+            </div>
+          </div>
+          {vaultConfigured === false && (
+            <p className="mt-2 text-xs text-amber-400">
+              Server notice: OSIRIS_VAULT_MASTER_KEY is not configured yet on this deployment.
+            </p>
+          )}
+          {statusMsg && <p className="mt-2 text-xs text-emerald-400">{statusMsg}</p>}
+          {errorMsg && <p className="mt-2 text-xs text-destructive">{errorMsg}</p>}
+        </GlassCard>
 
         {/* Category Filter */}
         <div className="flex flex-wrap gap-2">
-          {categories.map((cat) => (
+          {CATEGORIES.map((cat) => (
             <button
               key={cat}
+              type="button"
               onClick={() => setSelectedCategory(cat)}
               className={`px-3 py-1.5 rounded-full text-sm transition-colors ${
                 selectedCategory === cat ? "bg-primary text-primary-foreground" : "bg-muted hover:bg-muted/80"
@@ -194,98 +384,158 @@ function IntegrationsContent() {
           ))}
         </div>
 
-        {/* Integrations Grid */}
+        {/* Provider Vault Grid */}
         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredIntegrations.map((integration) => (
-            <GlassCard
-              key={integration.id}
-              depth={2}
-              className={integration.status === "connected" ? "border-secondary/30" : ""}
-            >
-              <div className="flex items-start justify-between mb-4">
-                <div className="flex items-center gap-3">
-                  <div className={`p-2 rounded-lg bg-muted ${integration.color}`}>
-                    <integration.icon className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <h3 className="font-semibold">{integration.name}</h3>
-                    <Badge variant="outline" className="text-xs">
-                      {integration.category}
-                    </Badge>
-                  </div>
-                </div>
-                {integration.status === "connected" ? (
-                  <Badge className="bg-secondary/20 text-secondary border-secondary/30">
-                    <Check className="h-3 w-3 mr-1" />
-                    Connected
-                  </Badge>
-                ) : (
-                  <Badge variant="outline">Available</Badge>
-                )}
-              </div>
+          {filtered.map((item) => {
+            const stored = recordByProvider.get(item.id)
+            const isConnected = Boolean(stored)
+            const isBusy = busyProvider === item.id
 
-              <p className="text-sm text-muted-foreground mb-4">{integration.description}</p>
-
-              {integration.config && (
-                <div className="bg-muted/30 rounded-lg p-3 mb-4 space-y-1 text-sm">
-                  {Object.entries(integration.config).map(([key, value]) => (
-                    <div key={key} className="flex justify-between">
-                      <span className="text-muted-foreground capitalize">{key.replace(/([A-Z])/g, " $1")}</span>
-                      <span className="font-mono">{String(value)}</span>
+            return (
+              <GlassCard
+                key={item.id}
+                depth={2}
+                className={isConnected ? "border-secondary/40" : ""}
+              >
+                <div className="flex items-start justify-between mb-3">
+                  <div className="flex items-center gap-3">
+                    <div className={`p-2 rounded-lg bg-muted ${item.color}`}>
+                      <item.icon className="h-5 w-5" />
                     </div>
-                  ))}
+                    <div>
+                      <h3 className="font-semibold">{item.name}</h3>
+                      <Badge variant="outline" className="text-xs">
+                        {item.category}
+                      </Badge>
+                    </div>
+                  </div>
+                  {isConnected ? (
+                    <Badge className="bg-secondary/20 text-secondary border-secondary/30">
+                      <Check className="h-3 w-3 mr-1" />
+                      Connected
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline">Not Connected</Badge>
+                  )}
                 </div>
-              )}
 
-              <div className="flex items-center gap-2">
-                {integration.status === "connected" ? (
-                  <>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="flex-1 gap-1 bg-transparent"
-                      onClick={() => handleSync(integration.id)}
-                    >
-                      {syncingId === integration.id ? (
-                        <RefreshCw className="h-3 w-3 animate-spin" />
-                      ) : (
-                        <RefreshCw className="h-3 w-3" />
-                      )}
-                      Sync
-                    </Button>
-                    <Button variant="outline" size="sm" className="gap-1 bg-transparent">
-                      <Settings className="h-3 w-3" />
-                    </Button>
-                  </>
-                ) : (
-                  <QuantumButton variant="compliance" size="sm" className="flex-1">
-                    <Plug className="h-3 w-3 mr-1" />
-                    Connect
-                  </QuantumButton>
+                <p className="text-sm text-muted-foreground mb-4">{item.description}</p>
+
+                {stored && (
+                  <div className="bg-muted/30 rounded-lg p-3 mb-4 space-y-1 text-xs font-mono">
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Mode</span>
+                      <span>{stored.auth_kind.toUpperCase()}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Fingerprint</span>
+                      <span>{stored.key_fingerprint || "sealed"}</span>
+                    </div>
+                    {stored.scopes && (
+                      <div className="flex justify-between gap-2">
+                        <span className="text-muted-foreground">Scopes</span>
+                        <span className="truncate">{stored.scopes}</span>
+                      </div>
+                    )}
+                  </div>
                 )}
-              </div>
-            </GlassCard>
-          ))}
-        </div>
 
-        {/* Custom Integration */}
-        <GlassCard depth={2}>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <div className="p-3 rounded-lg bg-muted">
-                <Terminal className="h-6 w-6 text-muted-foreground" />
-              </div>
-              <div>
-                <h3 className="font-semibold">Custom Integration</h3>
-                <p className="text-sm text-muted-foreground">Connect any service using webhooks or REST API</p>
-              </div>
-            </div>
-            <Button variant="outline" className="gap-2 bg-transparent">
-              <ExternalLink className="h-4 w-4" />
-              Documentation
-            </Button>
-          </div>
-        </GlassCard>
+                {item.authKind === "oauth" ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href={
+                        orgId.trim()
+                          ? `/api/osiris/oauth/${item.id}/start?orgId=${encodeURIComponent(orgId.trim())}`
+                          : "#vault-org-id"
+                      }
+                      aria-disabled={!orgId.trim()}
+                      className={`flex-1 ${!orgId.trim() ? "pointer-events-none opacity-50" : ""}`}
+                    >
+                      <QuantumButton variant="compliance" size="sm" className="w-full">
+                        <Plug className="h-3 w-3 mr-1" />
+                        {isConnected ? `Reconnect ${item.name}` : `Connect ${item.name}`}
+                      </QuantumButton>
+                    </a>
+                    {isConnected && (
+                      <>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() => {
+                            void testSecret(item.id, item.name)
+                          }}
+                        >
+                          Test
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={isBusy}
+                          aria-label={`Revoke ${item.name}`}
+                          onClick={() => {
+                            void revokeSecret(item.id, item.name)
+                          }}
+                        >
+                          <Trash2 className="h-3 w-3 text-destructive" />
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <Input
+                      type="password"
+                      autoComplete="off"
+                      value={keyDrafts[item.id] ?? ""}
+                      onChange={(e) => setKeyDrafts((p) => ({ ...p, [item.id]: e.target.value }))}
+                      placeholder={item.placeholder ?? "Paste API key"}
+                      className="h-8 text-xs font-mono"
+                    />
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        className="flex-1 gap-1"
+                        disabled={isBusy || !orgId.trim()}
+                        onClick={() => {
+                          void saveByokKey(item.id, item.name)
+                        }}
+                      >
+                        <KeyRound className="h-3 w-3" />
+                        {isConnected ? "Rotate Key" : "Save Key"}
+                      </Button>
+                      {isConnected && (
+                        <>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={isBusy}
+                            onClick={() => {
+                              void testSecret(item.id, item.name)
+                            }}
+                          >
+                            Test
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={isBusy}
+                            aria-label={`Revoke ${item.name}`}
+                            onClick={() => {
+                              void revokeSecret(item.id, item.name)
+                            }}
+                          >
+                            <Trash2 className="h-3 w-3 text-destructive" />
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </GlassCard>
+            )
+          })}
+        </div>
       </div>
     </div>
   )

@@ -1,6 +1,7 @@
 import crypto from "node:crypto"
 import { NextResponse } from "next/server"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
+import { hashCommandArgs, verifyApprovalToken } from "@/lib/osiris/approval-token"
 import {
   CliRequestSchema,
   COMMAND_TIERS,
@@ -124,7 +125,7 @@ export async function POST(req: Request) {
     return jsonNoStore({ error: "Invalid CLI request", details: parsed.error.flatten() }, 400)
   }
 
-  const { orgId, workspaceId, projectId, taskId, command, approvedByHuman } = parsed.data
+  const { orgId, workspaceId, projectId, taskId, command, approvedByHuman, approvalToken } = parsed.data
   const runId = parsed.data.runId ?? crypto.randomUUID()
   const tier = COMMAND_TIERS[command.cmd]
   const requestedShots = commandShots(command)
@@ -141,49 +142,116 @@ export async function POST(req: Request) {
     return jsonNoStore({ error: "Forbidden: Not a member of this organization" }, 403)
   }
 
+  // Atomic S2-05 quota check via Postgres RPC when available; fallback to monthly cli_runs sum.
   if (requestedShots > 0) {
-    const monthStart = new Date()
-    monthStart.setUTCDate(1)
-    monthStart.setUTCHours(0, 0, 0, 0)
+    const { data: quotaRows, error: rpcErr } = await supabase.rpc("consume_org_quota", {
+      target_org_id: orgId,
+      add_shots: requestedShots,
+      add_cpu_ms: 0,
+      add_tokens: 0,
+    })
 
-    const { data: monthRuns, error: quotaErr } = await supabase
-      .from("cli_runs")
-      .select("shots_used")
-      .eq("org_id", orgId)
-      .gte("created_at", monthStart.toISOString())
+    if (!rpcErr && Array.isArray(quotaRows) && quotaRows.length > 0) {
+      const q = quotaRows[0] as { allowed?: boolean; shots_used?: number; monthly_shot_quota?: number }
+      if (q.allowed === false) {
+        return jsonNoStore(
+          {
+            error: "Monthly quantum shot quota exceeded",
+            usedShots: q.shots_used ?? 0,
+            requestedShots,
+            monthlyShotQuota: q.monthly_shot_quota ?? org.monthly_shot_quota,
+          },
+          429,
+        )
+      }
+    } else {
+      const monthStart = new Date()
+      monthStart.setUTCDate(1)
+      monthStart.setUTCHours(0, 0, 0, 0)
 
-    if (quotaErr) {
-      return jsonNoStore({ error: "Unable to verify monthly shot quota" }, 500)
+      const { data: monthRuns, error: quotaErr } = await supabase
+        .from("cli_runs")
+        .select("shots_used")
+        .eq("org_id", orgId)
+        .gte("created_at", monthStart.toISOString())
+
+      if (quotaErr) {
+        return jsonNoStore({ error: "Unable to verify monthly shot quota" }, 500)
+      }
+
+      const usedShots = (monthRuns ?? []).reduce(
+        (sum, row) => sum + (typeof row.shots_used === "number" ? row.shots_used : 0),
+        0,
+      )
+      if (usedShots + requestedShots > org.monthly_shot_quota) {
+        return jsonNoStore(
+          {
+            error: "Monthly quantum shot quota exceeded",
+            usedShots,
+            requestedShots,
+            monthlyShotQuota: org.monthly_shot_quota,
+          },
+          429,
+        )
+      }
     }
+  }
 
-    const usedShots = (monthRuns ?? []).reduce(
-      (sum, row) => sum + (typeof row.shots_used === "number" ? row.shots_used : 0),
-      0,
-    )
-    if (usedShots + requestedShots > org.monthly_shot_quota) {
+  // Governance Gate: Tier 2 & Tier 3 require explicit human approval (and single-use HMAC token when configured).
+  const hmacSecret = process.env.OSIRIS_APPROVAL_HMAC_SECRET?.trim()
+  const argsHash = hashCommandArgs(command)
+  let tokenVerified = false
+
+  if (tier >= 2) {
+    if (approvalToken) {
+      if (!hmacSecret) {
+        return jsonNoStore(
+          { error: "Approval token signing is not configured on this server.", tier, requiresApproval: true },
+          503,
+        )
+      }
+      const check = verifyApprovalToken(
+        approvalToken,
+        { orgId, userId: user.id, command: command.cmd, argsHash },
+        hmacSecret,
+      )
+      if (!check.ok) {
+        return jsonNoStore(
+          { error: check.reason, tier, requiresApproval: true, argsHash },
+          409,
+        )
+      }
+      // Single-use replay guard: insert unique jti into approval_tokens_used.
+      const { error: replayErr } = await supabase.from("approval_tokens_used").insert({
+        jti: check.claims.jti,
+        org_id: orgId,
+        user_id: user.id,
+        command: command.cmd,
+        args_hash: argsHash,
+        expires_at: new Date(check.claims.exp * 1000).toISOString(),
+      })
+      if (replayErr) {
+        return jsonNoStore(
+          { error: "Approval token has already been used or could not be recorded.", tier, requiresApproval: true },
+          409,
+        )
+      }
+      tokenVerified = true
+    } else if (hmacSecret || !approvedByHuman) {
       return jsonNoStore(
         {
-          error: "Monthly quantum shot quota exceeded",
-          usedShots,
-          requestedShots,
-          monthlyShotQuota: org.monthly_shot_quota,
+          error: `Command '${command.cmd}' is Tier ${tier} and requires explicit human approval${hmacSecret ? " with a signed approvalToken" : ""}.`,
+          tier,
+          requiresApproval: true,
+          requiresSignedToken: Boolean(hmacSecret),
+          argsHash,
         },
-        429,
+        409,
       )
     }
   }
 
-  // Governance Gate: Tier 2 & Tier 3 require explicit human approval.
-  if (tier >= 2 && !approvedByHuman) {
-    return jsonNoStore(
-      {
-        error: `Command '${command.cmd}' is Tier ${tier} and requires explicit human approval.`,
-        tier,
-        requiresApproval: true,
-      },
-      409,
-    )
-  }
+  const effectiveApproved = approvedByHuman || tokenVerified
 
   // Tier 3 additionally requires owner, admin, or operator role.
   if (tier === 3) {
@@ -264,7 +332,7 @@ export async function POST(req: Request) {
         command: command.cmd,
         args: argv,
         governance_tier: tier,
-        approved_by: approvedByHuman ? user.id : null,
+        approved_by: effectiveApproved ? user.id : null,
         exit_code: result.exitCode,
         stdout_excerpt: result.stdout.slice(0, 8192),
         stderr_excerpt: result.stderr.slice(0, 4096),
