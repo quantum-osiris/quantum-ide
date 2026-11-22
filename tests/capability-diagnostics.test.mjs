@@ -236,7 +236,7 @@ test("freezeProjectInput binds a run to the saved row and never substitutes", ()
 
 test("CLI route reads the saved project under RLS at submission and refuses instead of falling back", () => {
   const route = read("app/api/osiris/cli/route.ts")
-  assert.match(route, /\.from\("projects"\)\s*\.select\("id, org_id, workspace_id, source_code, archived"\)\s*\.eq\("id", projectId\)\s*\.eq\("org_id", orgId\)/)
+  assert.match(route, /\.from\("projects"\)\s*\.select\("id, org_id, workspace_id, source_code, archived, language"\)\s*\.eq\("id", projectId\)\s*\.eq\("org_id", orgId\)/)
   assert.match(route, /if \(!frozen\.ok\) \{\s*return jsonNoStore/)
   assert.match(route, /result\.errorCode === "INPUT_REQUIRED"/)
 })
@@ -376,7 +376,7 @@ test("CLI route: stored run looked up under RLS before freezing; no row for unce
 
 test("labels found in browser acceptance: file name follows saved language, worker log tab, real Copilot model status", () => {
   const wb = read("components/workbench/osiris-ide-workbench.tsx")
-  assert.match(wb, /function cloudFilename\(name: string, language: string \| undefined\)/)
+  assert.match(wb, /import \{ projectFilename \} from "@\/lib\/osiris\/language-files"/)
   assert.equal((wb.match(/syncCircuitToProject\(data\.project\)/g) ?? []).length, 2) // after PATCH and after POST saves
   assert.match(wb, /terminalLabel\.startsWith\("worker "\) \? "Run Log \(osiris-cli worker\)"/)
   const panel = read("components/workbench/osiris-copilot-panel.tsx")
@@ -384,4 +384,43 @@ test("labels found in browser acceptance: file name follows saved language, work
   assert.match(panel, /fetch\("\/api\/osiris\/capabilities"/)
   assert.match(panel, /No language model: replies are the labelled local fallback/)
   assert.match(panel, /not yet verified/)
+})
+
+// ── file name follows the saved language (browser finding, runs 902c5f63/a715c2bb) ──────────────
+import { projectFilename, extensionForLanguage } from "../lib/osiris/language-files.ts"
+
+test("one rule maps a saved project's language to its file name, used by every project-loading path", () => {
+  assert.equal(projectFilename("Quantum Circuit 1", "dnalang"), "quantum_circuit_1.dna")
+  assert.equal(projectFilename("Quantum Circuit 1", "openqasm3"), "quantum_circuit_1.qasm")
+  assert.equal(extensionForLanguage(undefined), "dna")
+  const wb = read("components/workbench/osiris-ide-workbench.tsx")
+  assert.doesNotMatch(wb, /found\.language === "openqasm3" \? "qasm" : "dna"/)
+  assert.doesNotMatch(wb, /function cloudFilename/)
+  assert.equal((wb.match(/projectFilename\(/g) ?? []).length, 3) // deep link, select, after save
+})
+
+test("the server refuses an execution file name that disagrees with the saved language, both directions", () => {
+  const want = (file) => ({ orgId: ORG_A, workspaceId: WS, file })
+  const row = { id: "p1", org_id: ORG_A, workspace_id: WS, source_code: BELL_SRC, archived: false }
+  // the browser-found case: New (OpenQASM starter) → DNA-Lang saved → stale .qasm name
+  const stale = freezeProjectInput({ ...row, language: "dnalang" }, want("quantum_circuit_1.qasm"))
+  assert.equal(stale.ok, false)
+  assert.equal(stale.errorCode, "INPUT_FILENAME_MISMATCH")
+  const good = freezeProjectInput({ ...row, language: "dnalang" }, want("quantum_circuit_1.dna"))
+  assert.equal(good.ok, true)
+  assert.equal(good.input.path, "quantum_circuit_1.dna")   // argv file and delivered path are the same name
+  assert.equal(good.input.sha256, sha256Utf8(BELL_SRC))
+  // reverse transition: saved as OpenQASM, stale .dna name
+  assert.equal(freezeProjectInput({ ...row, language: "openqasm3", source_code: "OPENQASM 3.0;" }, want("c.dna")).errorCode, "INPUT_FILENAME_MISMATCH")
+  assert.equal(freezeProjectInput({ ...row, language: "openqasm3", source_code: "OPENQASM 3.0;" }, want("c.qasm")).ok, true)
+  assert.match(read("app/api/osiris/cli/route.ts"), /\.select\("id, org_id, workspace_id, source_code, archived, language"\)/)
+})
+
+test("run history shows run id, file, input hash, and never turns a missing exit code into exit=0", () => {
+  const page = read("app/mission-control/workspace/page.tsx")
+  assert.doesNotMatch(page, /exit_code \?\? 0/)
+  assert.match(page, /"exit=not reported"/)
+  assert.match(page, /data-run-id=\{r\.id\}/)
+  assert.match(page, /recordedInputHashes\(/)
+  assert.match(page, /"input sha256 not recorded"/)
 })

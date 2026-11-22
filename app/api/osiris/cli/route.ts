@@ -220,7 +220,7 @@ export async function POST(req: Request) {
   if (projectId && FILE_INPUT_COMMANDS.has(command.cmd) && "file" in command) {
     const { data: projectRow } = await supabase
       .from("projects")
-      .select("id, org_id, workspace_id, source_code, archived")
+      .select("id, org_id, workspace_id, source_code, archived, language")
       .eq("id", projectId)
       .eq("org_id", orgId)
       .maybeSingle()

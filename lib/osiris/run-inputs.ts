@@ -9,6 +9,7 @@
  */
 import crypto from "node:crypto"
 import type { WorkerInput } from "./cli-contracts.ts"
+import { extensionForLanguage } from "./language-files.ts"
 
 export const MAX_INPUT_BYTES = 64 * 1024
 
@@ -18,11 +19,12 @@ export interface SavedProjectRow {
   workspace_id: string
   source_code: string | null
   archived?: boolean | null
+  language?: string | null
 }
 
 export type FreezeResult =
   | { ok: true; input: WorkerInput; projectId: string }
-  | { ok: false; status: number; errorCode: "INPUT_NOT_FOUND" | "INPUT_EMPTY" | "INPUT_TOO_LARGE" | "INPUT_WORKSPACE_MISMATCH"; error: string }
+  | { ok: false; status: number; errorCode: "INPUT_NOT_FOUND" | "INPUT_EMPTY" | "INPUT_TOO_LARGE" | "INPUT_WORKSPACE_MISMATCH" | "INPUT_FILENAME_MISMATCH"; error: string }
 
 export const sha256Utf8 = (text: string) => crypto.createHash("sha256").update(text, "utf8").digest("hex")
 
@@ -35,6 +37,18 @@ export function freezeProjectInput(
   }
   if (row.org_id !== want.orgId || row.workspace_id !== want.workspaceId) {
     return { ok: false, status: 403, errorCode: "INPUT_WORKSPACE_MISMATCH", error: "The project belongs to a different workspace. Nothing was run." }
+  }
+  // The execution file name (argv and delivered path) must agree with the language the project was saved as.
+  if (row.language) {
+    const ext = extensionForLanguage(row.language)
+    if (!want.file.toLowerCase().endsWith(`.${ext}`)) {
+      return {
+        ok: false,
+        status: 422,
+        errorCode: "INPUT_FILENAME_MISMATCH",
+        error: `The file name ${want.file} does not match the saved project's language (${row.language} runs as .${ext}). Reload the project and run again. Nothing was run.`,
+      }
+    }
   }
   const content = row.source_code ?? ""
   if (!content.trim()) {

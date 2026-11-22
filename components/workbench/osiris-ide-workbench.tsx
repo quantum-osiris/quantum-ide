@@ -1,5 +1,6 @@
 "use client"
 
+import { projectFilename } from "@/lib/osiris/language-files"
 import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import {
@@ -160,12 +161,6 @@ interface CloudProjectItem {
 }
 
 /** The Run/Compile buttons execute the bundled TypeScript engine in this browser tab, not osiris-cli. */
-/** File name for a saved project: its name, with the extension of the language it was saved as. */
-function cloudFilename(name: string, language: string | undefined): string {
-  const stem = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "circuit"
-  return `${stem}.${language === "openqasm3" ? "qasm" : "dna"}`
-}
-
 const BROWSER_ENGINE_LABEL = "[in-browser TypeScript engine — osiris-cli did not run]"
 
 const WORKER_NOISE: Record<"ideal" | "heron" | "qccd", "ideal" | "heron_r2" | "qccd"> = {
@@ -337,8 +332,7 @@ export function IdeWorkbench() {
         if (wantedProjectId) {
           const found = list.find((p) => p.id === wantedProjectId)
           if (found && found.sourceCode.trim()) {
-            const ext = found.language === "openqasm3" ? "qasm" : "dna"
-            const filename = `${found.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "circuit"}.${ext}`
+            const filename = projectFilename(found.name, found.language)
             setActiveCloudProjectId(found.id)
             setActiveCircuit({
               id: found.id,
@@ -366,7 +360,7 @@ export function IdeWorkbench() {
       ...prev,
       id: proj.id,
       title: proj.name,
-      filename: cloudFilename(proj.name, proj.language),
+      filename: projectFilename(proj.name, proj.language),
       language: proj.language === "openqasm3" ? "openqasm" : "dna-lang",
     }))
   }, [])
@@ -535,7 +529,7 @@ export function IdeWorkbench() {
   }
 
   const selectCloudProject = (proj: CloudProjectItem) => {
-    const filename = cloudFilename(proj.name, proj.language)
+    const filename = projectFilename(proj.name, proj.language)
     const nextCode = proj.sourceCode || STARTER_CIRCUITS[0].source
     setActiveCloudProjectId(proj.id)
     setActiveCircuit({
