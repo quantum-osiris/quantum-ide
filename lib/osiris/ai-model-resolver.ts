@@ -1,4 +1,5 @@
 import "server-only"
+import { cloudModelsDisabled } from "@/lib/osiris/capabilities"
 
 import { createAnthropic } from "@ai-sdk/anthropic"
 import { createOpenAI } from "@ai-sdk/openai"
@@ -25,6 +26,8 @@ export async function resolveCopilotModel(
   supabase: SupabaseClient | null,
   orgId?: string | null,
 ): Promise<ResolvedCopilotModel | null> {
+  // Checked first, before any tenant key is decrypted or any provider client is built.
+  if (cloudModelsDisabled(process.env)) return null
   if (supabase && orgId) {
     const [tenantAnthropic, tenantOpenAi] = await Promise.all([
       resolveTenantProviderToken(supabase, orgId, "anthropic"),

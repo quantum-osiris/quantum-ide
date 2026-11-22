@@ -134,9 +134,28 @@ export interface CliRunResult {
   artifactSha256: string
   truncated: boolean
   timedOut: boolean
-  errorCode?: "BACKEND_REQUIRED" | "WORKER_ERROR" | "WORKER_AUTH" | "WORKER_PROTOCOL" | "TIMEOUT" | "INVALID_WORKSPACE"
+  errorCode?:
+    | "BACKEND_REQUIRED"
+    | "WORKER_ERROR"
+    | "WORKER_AUTH"
+    | "WORKER_PROTOCOL"
+    | "TIMEOUT"
+    | "INVALID_WORKSPACE"
+    | "INPUT_REQUIRED"
   error?: string
+  /** SHA-256 of the exact source bytes delivered to the worker for this run (input identity, not output). */
+  inputSha256?: string
 }
+
+/** One immutable input file, frozen when the run is submitted. The worker recomputes sha256 before use. */
+export interface WorkerInput {
+  path: string
+  sha256: string
+  content: string
+}
+
+/** Commands whose argv names a source file the worker must receive. */
+export const FILE_INPUT_COMMANDS = new Set<OsirisCliCommand["cmd"]>(["compile", "sim", "inspect"])
 
 /** Build a strictly tokenized argv vector (never a shell string). */
 export function buildCliArgv(command: OsirisCliCommand): string[] {

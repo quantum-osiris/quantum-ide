@@ -9,6 +9,7 @@ import {
   type CliRunResult,
   type CliStreamChunk,
   type OsirisCliCommand,
+  type WorkerInput,
 } from "./cli-contracts"
 import { computeArtifactDigest, DEFAULT_WORKSPACE_ROOT, dispatchWorkerCli } from "./cli-worker-client"
 
@@ -285,6 +286,8 @@ export async function executeOsirisCli(opts: {
   activeSource?: string
   supabase?: SupabaseClient | null
   onChunk?: (event: CliStreamChunk) => void | Promise<void>
+  /** Frozen saved revision(s) for worker runs; see lib/osiris/run-inputs.ts. */
+  inputs?: WorkerInput[]
 }): Promise<CliRunResult> {
   const workerUrl = process.env.OSIRIS_CLI_WORKER_URL?.trim()
   if (!workerUrl && COMMAND_TIERS[opts.command.cmd] === 1) {
@@ -309,5 +312,6 @@ export async function executeOsirisCli(opts: {
     workerUrl: process.env.OSIRIS_CLI_WORKER_URL,
     workerToken: process.env.OSIRIS_CLI_WORKER_TOKEN,
     workspaceRoot: process.env.OSIRIS_WORKSPACE_ROOT ?? DEFAULT_WORKSPACE_ROOT,
+    inputs: opts.inputs,
   })
 }

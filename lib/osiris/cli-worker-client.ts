@@ -15,6 +15,8 @@ import {
   type CliRunResult,
   type CliStreamChunk,
   type OsirisCliCommand,
+  type WorkerInput,
+  FILE_INPUT_COMMANDS,
 } from "./cli-contracts.ts"
 
 export const DEFAULT_WORKSPACE_ROOT = "/var/lib/osiris/workspaces"
@@ -33,6 +35,8 @@ export interface DispatchWorkerOptions {
   maxOutputBytes?: number
   onChunk?: (event: CliStreamChunk) => void | Promise<void>
   fetchImpl?: typeof fetch
+  /** Exact source bytes for this run. Required for file commands: the worker never falls back to its own copies. */
+  inputs?: WorkerInput[]
 }
 
 export function computeArtifactDigest(argv: readonly string[], stdout: string, stderr: string): string {
@@ -40,6 +44,13 @@ export function computeArtifactDigest(argv: readonly string[], stdout: string, s
 }
 
 export async function dispatchWorkerCli(opts: DispatchWorkerOptions): Promise<CliRunResult> {
+  const result = await dispatchWorkerCliInner(opts)
+  const fileArg = "file" in opts.command ? opts.command.file : null
+  const input = fileArg ? opts.inputs?.find((i) => i.path === fileArg) : undefined
+  return input ? { ...result, inputSha256: input.sha256 } : result
+}
+
+async function dispatchWorkerCliInner(opts: DispatchWorkerOptions): Promise<CliRunResult> {
   const startedAt = Date.now()
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const maxOutputBytes = opts.maxOutputBytes ?? MAX_OUTPUT_BYTES
@@ -80,6 +91,26 @@ export async function dispatchWorkerCli(opts: DispatchWorkerOptions): Promise<Cl
       truncated: false,
       timedOut: false,
       errorCode: "BACKEND_REQUIRED",
+      error: msg,
+    }
+  }
+
+  const fileCmd = FILE_INPUT_COMMANDS.has(opts.command.cmd)
+  const inputs = opts.inputs ?? []
+  const fileArg = "file" in opts.command ? opts.command.file : null
+  const input = fileArg ? inputs.find((i) => i.path === fileArg) : undefined
+  if (fileCmd && !input) {
+    const msg = `No saved revision of ${fileArg ?? "the input file"} was delivered with this run. Save the circuit and run it from its project; the worker does not use files it already has.`
+    return {
+      ok: false,
+      exitCode: -1,
+      stdout: "",
+      stderr: msg,
+      durationMs: Date.now() - startedAt,
+      artifactSha256: computeArtifactDigest(argv, "", msg),
+      truncated: false,
+      timedOut: false,
+      errorCode: "INPUT_REQUIRED",
       error: msg,
     }
   }
@@ -138,6 +169,7 @@ export async function dispatchWorkerCli(opts: DispatchWorkerOptions): Promise<Cl
         workspaceDir: tenantDir,
         argv,
         timeoutMs,
+        inputs,
       }),
     })
 
@@ -263,9 +295,8 @@ export async function dispatchWorkerCli(opts: DispatchWorkerOptions): Promise<Cl
     const isTimeout = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")
     const message = isTimeout
       ? `Command timed out after ${timeoutMs}ms`
-      : err instanceof Error
-        ? err.message
-        : "Failed to contact OSIRIS CLI worker"
+      : `Could not reach the OSIRIS CLI worker (${err instanceof Error ? err.message : "network error"}). ` +
+        "Check that the worker is running and that OSIRIS_CLI_WORKER_URL points at it. Nothing was executed."
     return {
       ok: false,
       exitCode: -1,

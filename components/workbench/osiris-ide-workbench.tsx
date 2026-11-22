@@ -159,6 +159,15 @@ interface CloudProjectItem {
   updatedAt: string
 }
 
+/** The Run/Compile buttons execute the bundled TypeScript engine in this browser tab, not osiris-cli. */
+const BROWSER_ENGINE_LABEL = "[in-browser TypeScript engine — osiris-cli did not run]"
+
+const WORKER_NOISE: Record<"ideal" | "heron" | "qccd", "ideal" | "heron_r2" | "qccd"> = {
+  ideal: "ideal",
+  heron: "heron_r2",
+  qccd: "qccd",
+}
+
 export function IdeWorkbench() {
   // Hydration-safe defaults; localStorage & auth state read inside useEffect only
   const [onboardingDismissed, setOnboardingDismissed] = useState(false)
@@ -168,6 +177,9 @@ export function IdeWorkbench() {
   const [cloudProjects, setCloudProjects] = useState<CloudProjectItem[]>([])
   const [activeCloudProjectId, setActiveCloudProjectId] = useState<string | null>(null)
   const [savingCloud, setSavingCloud] = useState(false)
+  /** Source as last saved to / loaded from the active cloud project; the worker runs this, never unsaved edits. */
+  const [savedSource, setSavedSource] = useState<string | null>(null)
+  const [workerRunning, setWorkerRunning] = useState(false)
   const [saveBanner, setSaveBanner] = useState<string | null>(null)
 
   const [activeCircuit, setActiveCircuit] = useState<StarterCircuitFile>(STARTER_CIRCUITS[0])
@@ -200,7 +212,7 @@ export function IdeWorkbench() {
         setSimResult(null)
         setTerminalLabel(`osiris compile ${filename}`)
         setTerminalChunks([
-          { stream: "stdout", text: `\x1b[36m$ osiris compile ${filename} --target openqasm3\x1b[0m\n`, seq: 1 },
+          { stream: "stdout", text: `\x1b[36m${BROWSER_ENGINE_LABEL} · compile ${filename}\x1b[0m\n`, seq: 1 },
           { stream: "stderr", text: `${diagText || "Compilation failed."}\n`, seq: 2 },
         ])
         setTerminalCompletion({
@@ -226,7 +238,7 @@ export function IdeWorkbench() {
         .join("\n")
 
       const stdout = [
-        `\x1b[36m$ osiris sim ${filename} --shots ${shotCount} --noise ${preset}\x1b[0m`,
+        `\x1b[36m${BROWSER_ENGINE_LABEL} · sim ${filename} --shots ${shotCount} --noise ${preset}\x1b[0m`,
         note ? `\x1b[33m[patch] ${note}\x1b[0m` : null,
         `\x1b[32m[compile]\x1b[0m ${compiled.numQubits} qubits · depth=${compiled.metrics.depth} · 2Q=${compiled.metrics.twoQubitGates} · gates=${compiled.gates.length}`,
         `\x1b[32m[evidence]\x1b[0m SIMULATED (hardware=false, PREVIEW_COMPLETE — not a hardware QPU run)`,
@@ -257,7 +269,7 @@ export function IdeWorkbench() {
     setTerminalLabel(`osiris compile ${activeCircuit.filename}`)
     if (!compiled.ok) {
       setTerminalChunks([
-        { stream: "stdout", text: `\x1b[36m$ osiris compile ${activeCircuit.filename}\x1b[0m\n`, seq: 1 },
+        { stream: "stdout", text: `\x1b[36m${BROWSER_ENGINE_LABEL} · compile ${activeCircuit.filename}\x1b[0m\n`, seq: 1 },
         { stream: "stderr", text: `${compiled.diagnostics.map((d) => `Line ${d.line}: ${d.message}`).join("\n")}\n`, seq: 2 },
       ])
       setTerminalCompletion({ exitCode: 1, durationMs, artifactSha256: compiled.sourceSha256 })
@@ -268,7 +280,7 @@ export function IdeWorkbench() {
       {
         stream: "stdout",
         text: [
-          `\x1b[36m$ osiris compile ${activeCircuit.filename} --target openqasm3\x1b[0m`,
+          `\x1b[36m${BROWSER_ENGINE_LABEL} · compile ${activeCircuit.filename} --target openqasm3\x1b[0m`,
           `\x1b[32m[ok]\x1b[0m Lowered to OpenQASM 3.0 (${compiled.numQubits}q, depth=${compiled.metrics.depth}, 2Q=${compiled.metrics.twoQubitGates})`,
           compiled.openqasm3,
           "",
@@ -332,6 +344,7 @@ export function IdeWorkbench() {
               source: found.sourceCode,
             })
             setSource(found.sourceCode)
+            setSavedSource(found.sourceCode)
             runSimulation(found.sourceCode, filename, 1024, "ideal")
           }
         }
@@ -365,6 +378,7 @@ export function IdeWorkbench() {
           return
         }
         setCloudProjects((prev) => [data.project!, ...prev.filter((p) => p.id !== data.project!.id)])
+        setSavedSource(source)
         setSaveBanner("Saved")
       } else {
         const res = await fetch("/api/osiris/projects", {
@@ -387,6 +401,7 @@ export function IdeWorkbench() {
         }
         setActiveCloudProjectId(data.project.id)
         setCloudProjects((prev) => [data.project!, ...prev.filter((p) => p.id !== data.project!.id)])
+        setSavedSource(source)
         setSaveBanner("Saved to workspace")
       }
       window.setTimeout(() => setSaveBanner(null), 2200)
@@ -424,6 +439,73 @@ export function IdeWorkbench() {
     }
   }
 
+  /**
+   * Runs the SAVED revision of the active cloud project on the osiris-cli worker. The server reads the project
+   * row at submission, hashes it and delivers those bytes; the worker re-hashes before running. Unsaved edits
+   * are refused here rather than silently saved or ignored.
+   */
+  const runOnWorker = async () => {
+    if (!isSignedIn || !activeCloudProjectId || workerRunning) return
+    const filename = activeCircuit.filename
+    setCenterTab("terminal")
+    setTerminalLabel(`worker sim ${filename}`)
+    if (savedSource === null || source !== savedSource) {
+      setTerminalChunks([{ stream: "stderr", text: "Unsaved changes: save first. The worker runs the saved revision of this project, not the editor buffer.\n", seq: 1 }])
+      setTerminalCompletion(null)
+      return
+    }
+    setWorkerRunning(true)
+    const started = performance.now()
+    setTerminalChunks([{ stream: "stdout", text: `\x1b[36m[submit] ${filename} (saved revision of project ${activeCloudProjectId}) → osiris-cli worker\x1b[0m\n`, seq: 1 }])
+    try {
+      const res = await fetch("/api/osiris/cli", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          orgId,
+          workspaceId,
+          projectId: activeCloudProjectId,
+          command: { cmd: "sim", file: filename, shots, noiseModel: WORKER_NOISE[noiseKey], seed: 20261121 },
+        }),
+      })
+      const body = (await res.json().catch(() => null)) as {
+        runId?: string
+        stdout?: string
+        stderr?: string
+        exitCode?: number
+        durationMs?: number
+        artifactSha256?: string
+        inputSha256?: string
+        evidenceClass?: string
+        error?: string
+        error_code?: string
+      } | null
+      const chunks: LiveChunk[] = [{ stream: "stdout", text: `\x1b[36m[submit] ${filename} → osiris-cli worker\x1b[0m\n`, seq: 1 }]
+      if (body?.stdout) chunks.push({ stream: "stdout", text: body.stdout, seq: 2 })
+      if (body?.stderr) chunks.push({ stream: "stderr", text: body.stderr, seq: 3 })
+      if (!body?.stdout && !body?.stderr) {
+        chunks.push({ stream: "stderr", text: `${body?.error ?? `Run request failed (HTTP ${res.status})`}${body?.error_code ? ` [${body.error_code}]` : ""}\n`, seq: 3 })
+      }
+      chunks.push({
+        stream: "stdout",
+        text: `[run] ${body?.runId ?? "not recorded"} · evidence=${body?.evidenceClass ?? "none"} · input sha256=${body?.inputSha256 ?? "n/a"}\n`,
+        seq: 4,
+      })
+      setTerminalChunks(chunks)
+      setTerminalCompletion({
+        exitCode: typeof body?.exitCode === "number" ? body.exitCode : -1,
+        durationMs: body?.durationMs ?? Math.round(performance.now() - started),
+        artifactSha256: body?.artifactSha256 ?? "",
+      })
+    } catch (err) {
+      setTerminalChunks([{ stream: "stderr", text: `Could not reach the IDE server: ${err instanceof Error ? err.message : "network error"}\n`, seq: 1 }])
+      setTerminalCompletion(null)
+    } finally {
+      setWorkerRunning(false)
+    }
+  }
+
   const selectCloudProject = (proj: CloudProjectItem) => {
     const ext = proj.language === "openqasm3" ? "qasm" : "dna"
     const filename = `${proj.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "circuit"}.${ext}`
@@ -439,6 +521,7 @@ export function IdeWorkbench() {
       source: nextCode,
     })
     setSource(nextCode)
+    setSavedSource(proj.sourceCode ?? null)
     runSimulation(nextCode, filename, shots, noiseKey)
     setMobilePane("editor")
   }
@@ -516,6 +599,7 @@ export function IdeWorkbench() {
       } else {
         setCloudProjects([])
         setActiveCloudProjectId(null)
+        setSavedSource(null)
       }
     })
 
@@ -548,6 +632,7 @@ export function IdeWorkbench() {
 
   const selectStarter = (item: StarterCircuitFile) => {
     setActiveCloudProjectId(null)
+    setSavedSource(null)
     setActiveCircuit(item)
     setSource(item.source)
     runSimulation(item.source, item.filename, shots, noiseKey)
@@ -841,8 +926,24 @@ export function IdeWorkbench() {
                   className="inline-flex items-center gap-1 rounded-md bg-cyan-500 px-3 py-1 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
                 >
                   <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                  Run Simulation
+                  Run in browser
                 </button>
+                {isSignedIn && activeCloudProjectId && (
+                  <button
+                    type="button"
+                    onClick={() => void runOnWorker()}
+                    disabled={workerRunning}
+                    title={
+                      savedSource !== null && source === savedSource
+                        ? "Run the saved revision on the osiris-cli worker"
+                        : "Save first: the worker runs the saved revision"
+                    }
+                    className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-60"
+                  >
+                    <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+                    {workerRunning ? "Running on worker…" : "Run on worker"}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleExportQasm}

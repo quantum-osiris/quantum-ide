@@ -24,7 +24,7 @@ import {
   type OsirisCliCommand,
 } from "@/lib/osiris/cli-contracts"
 import { executeOsirisCli } from "@/lib/osiris/cli-runner"
-import { copilotSourceHeader, describeProviderError } from "@/lib/osiris/capabilities"
+import { cloudModelsDisabled, copilotSourceHeader, describeProviderError } from "@/lib/osiris/capabilities"
 import { resolveTenantProviderToken } from "@/lib/osiris/oauth-providers"
 import { ensureUserWorkspaceProvisioned } from "@/lib/osiris/onboarding-server"
 import { fetchGitHubRepos, fetchZenodoRecords } from "@/lib/osiris/research-radar"
@@ -213,7 +213,7 @@ export async function POST(request: NextRequest) {
   if (!resolvedModel) {
     return streamStaticAssistantReply(
       buildDeterministicCopilotFallback({ prompt: lastPrompt, activeFile, activeSource }),
-      copilotSourceHeader(null),
+      copilotSourceHeader(null, cloudModelsDisabled(process.env) ? "cloud_disabled" : "ok"),
     )
   }
 
@@ -269,8 +269,9 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const contextBlock = activeFile
-    ? `\n\nActive IDE file: ${activeFile}\n\`\`\`\n${activeSource ?? ""}\n\`\`\``
+  // Send the circuit whenever there is one; a missing filename must not silently drop the source.
+  const contextBlock = activeFile || activeSource?.trim()
+    ? `\n\nActive IDE file: ${activeFile || "(unnamed)"}\n\`\`\`\n${activeSource ?? ""}\n\`\`\``
     : ""
 
   try {

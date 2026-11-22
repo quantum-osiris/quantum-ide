@@ -21,8 +21,17 @@ type Env = Record<string, string | undefined>
 
 const present = (env: Env, key: string) => Boolean(env[key]?.trim())
 
+/**
+ * OSIRIS_NO_CLOUD=1 (or true/yes): no model provider may be called, whatever keys are present in the
+ * environment or in tenant BYOK storage. Used for local and CI runs that must not make paid calls.
+ */
+export function cloudModelsDisabled(env: Env): boolean {
+  return /^(1|true|yes)$/i.test(env.OSIRIS_NO_CLOUD?.trim() ?? "")
+}
+
 /** Same precedence as resolveCopilotModel's server-env branch (after tenant BYOK). */
 export function platformCopilotProvider(env: Env): PlatformCopilotProvider | null {
+  if (cloudModelsDisabled(env)) return null
   if (present(env, "ANTHROPIC_API_KEY")) return "anthropic"
   if (present(env, "OPENAI_API_KEY")) return "openai"
   if (present(env, "MISTRAL_API_KEY")) return "mistral"
@@ -96,7 +105,8 @@ export function describeCapabilities(
   env: Env,
   opts: { tenantByok?: { anthropic: boolean; openai: boolean } | null; worker?: WorkerProbe | null } = {},
 ): CapabilityReport {
-  const tenant = opts.tenantByok ?? null
+  const noCloud = cloudModelsDisabled(env)
+  const tenant = noCloud ? null : opts.tenantByok ?? null
   const platform = platformCopilotProvider(env)
   const expectedSource: CopilotSource =
     tenant && (tenant.anthropic || tenant.openai) ? "tenant_byok" : platform ? "platform_env" : "deterministic_fallback"
@@ -107,7 +117,9 @@ export function describeCapabilities(
 
   const actions: string[] = []
   if (!storeOk) actions.push("Set OSIRIS_WORKSPACE_SUPABASE_URL and an sb_publishable_ OSIRIS_WORKSPACE_SUPABASE_PUBLISHABLE_KEY.")
-  if (expectedSource === "deterministic_fallback") {
+  if (noCloud) {
+    actions.push("OSIRIS_NO_CLOUD is set: no model provider will be called; Copilot replies come from the labelled local fallback.")
+  } else if (expectedSource === "deterministic_fallback") {
     actions.push("No language model is configured: add an Anthropic or OpenAI key in Integrations, or set a provider key on the server.")
   }
   if (!workerUrl) {
@@ -144,9 +156,9 @@ export function describeCapabilities(
 /** Header value saying where a Copilot reply came from. */
 export function copilotSourceHeader(
   resolved: { provider: string; modelId: string; source: string } | null,
-  outcome: "ok" | "provider_error" = "ok",
+  outcome: "ok" | "provider_error" | "cloud_disabled" = "ok",
 ): string {
-  if (!resolved) return "deterministic_fallback; reason=no_model_configured"
+  if (!resolved) return `deterministic_fallback; reason=${outcome === "cloud_disabled" ? "cloud_disabled" : "no_model_configured"}`
   if (outcome === "provider_error") return `deterministic_fallback; reason=provider_error; provider=${resolved.provider}`
   return `live; provider=${resolved.provider}; model=${resolved.modelId}; key=${resolved.source}`
 }

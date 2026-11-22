@@ -12,6 +12,8 @@ import {
   isHardwareCommand,
 } from "@/lib/osiris/cli-contracts"
 import { executeOsirisCli } from "@/lib/osiris/cli-runner"
+import { freezeProjectInput } from "@/lib/osiris/run-inputs"
+import { FILE_INPUT_COMMANDS, type WorkerInput } from "@/lib/osiris/cli-contracts"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -140,6 +142,23 @@ export async function POST(req: Request) {
 
   if (orgErr || !org) {
     return jsonNoStore({ error: "Forbidden: Not a member of this organization" }, 403)
+  }
+
+  // Input identity: a file command bound to a saved project runs exactly that project's source as read now,
+  // under RLS. Later edits cannot change this run; a missing project is an error, never a fallback.
+  let inputs: WorkerInput[] | undefined
+  if (projectId && FILE_INPUT_COMMANDS.has(command.cmd) && "file" in command) {
+    const { data: projectRow } = await supabase
+      .from("projects")
+      .select("id, org_id, workspace_id, source_code, archived")
+      .eq("id", projectId)
+      .eq("org_id", orgId)
+      .maybeSingle()
+    const frozen = freezeProjectInput(projectRow, { orgId, workspaceId, file: command.file })
+    if (!frozen.ok) {
+      return jsonNoStore({ error: frozen.error, error_code: frozen.errorCode, status: "REFUSED", runId }, frozen.status)
+    }
+    inputs = [frozen.input]
   }
 
   // Atomic S2-05 quota check via Postgres RPC when available; fallback to monthly cli_runs sum.
@@ -296,6 +315,7 @@ export async function POST(req: Request) {
       runId,
       command,
       supabase,
+      inputs,
       onChunk: async (chunk) => {
         if (!channelReady) return
         await channel.send({
@@ -305,6 +325,10 @@ export async function POST(req: Request) {
         })
       },
     })
+
+    if (result.errorCode === "INPUT_REQUIRED") {
+      return jsonNoStore({ error: result.error, error_code: "INPUT_REQUIRED", status: "REFUSED", runId }, 422)
+    }
 
     if (result.errorCode === "BACKEND_REQUIRED") {
       return jsonNoStore(
@@ -379,6 +403,7 @@ export async function POST(req: Request) {
         evidenceClass,
         hardware,
         verificationStatus: "UNVERIFIED_CLI_OUTPUT",
+        projectId: projectId ?? null,
         ...result,
       },
       result.ok ? 200 : 422,

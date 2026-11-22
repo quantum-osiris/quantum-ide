@@ -12,13 +12,17 @@ Security:
   * Refuses to start without OSIRIS_CLI_WORKER_TOKEN; constant-time token comparison.
   * Binds 127.0.0.1 unless OSIRIS_WORKER_BIND says otherwise.
   * The tenant directory is derived from orgId/workspaceId (UUIDs) under OSIRIS_WORKSPACE_ROOT; the
-    client-supplied workspaceDir must equal it. The input file must resolve inside that directory.
+    client-supplied workspaceDir must equal it.
+  * Input identity: the request carries the exact source bytes (`inputs: [{path, sha256, content}]`).
+    The worker re-hashes them, refuses on mismatch, and stages them in a fresh jobs/<runId>/ directory.
+    The run can see only those files: nothing already on the worker is used as a fallback.
   * No shell: argv list only, fixed interpreter, timeout, minimal environment.
 
 Stdlib only. Run:  OSIRIS_CLI_WORKER_TOKEN=... OSIRIS_WORKSPACE_ROOT=... python3 worker/osiris_cli_worker.py
 """
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import os
@@ -29,11 +33,15 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-WORKER_VERSION = "0.1.0"
+WORKER_VERSION = "0.2.0"
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 MAX_BODY = 64 * 1024
 MAX_SHOTS = 100_000
 MAX_TIMEOUT_S = 120
+MAX_INPUT_BYTES = 64 * 1024
+MAX_INPUTS = 4
+INPUT_PATH_RE = re.compile(r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$")
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 class Refusal(Exception):
@@ -47,6 +55,49 @@ def tenant_dir(root: Path, org_id: str, workspace_id: str) -> Path:
     if not d.is_relative_to(root.resolve()):
         raise Refusal("workspace escapes the worker root")
     return d
+
+
+def stage_inputs(workdir: Path, run_id: str, inputs) -> tuple[Path, list[dict]]:
+    """Write the delivered bytes into a fresh per-run directory after re-hashing them.
+
+    The run sees only these files: nothing already on the worker (older copies, other runs) is reachable.
+    """
+    if not UUID_RE.match(run_id or ""):
+        raise Refusal("runId must be a UUID")
+    if not isinstance(inputs, list) or not inputs:
+        raise Refusal("no input file was delivered with this run; the worker does not use files it already has")
+    if len(inputs) > MAX_INPUTS:
+        raise Refusal(f"at most {MAX_INPUTS} input files per run")
+    verified = []
+    for item in inputs:
+        if not isinstance(item, dict):
+            raise Refusal("malformed input")
+        path, digest, content = item.get("path"), item.get("sha256"), item.get("content")
+        if not (isinstance(path, str) and INPUT_PATH_RE.match(path)) or any(part in ("..", ".") for part in path.split("/")):
+            raise Refusal(f"unsafe input path {path!r}")
+        if not (isinstance(digest, str) and SHA256_RE.match(digest)) or not isinstance(content, str):
+            raise Refusal(f"input {path!r} needs a sha256 and text content")
+        data = content.encode("utf-8")
+        if len(data) > MAX_INPUT_BYTES:
+            raise Refusal(f"input {path!r} exceeds {MAX_INPUT_BYTES} bytes")
+        actual = hashlib.sha256(data).hexdigest()
+        if not hmac.compare_digest(actual, digest):
+            raise Refusal(f"input {path!r} failed its hash check (delivered bytes hash to {actual[:16]}..., expected {digest[:16]}...)")
+        verified.append({"path": path, "sha256": actual, "data": data})
+    jobdir = (workdir / "jobs" / run_id).resolve()
+    if not jobdir.is_relative_to(workdir):
+        raise Refusal("job directory escapes the tenant workspace")
+    try:
+        jobdir.mkdir(parents=True, exist_ok=False)
+    except FileExistsError:
+        raise Refusal("this runId was already used; each run gets a fresh directory") from None
+    for v in verified:
+        dest = (jobdir / v["path"]).resolve()
+        if not dest.is_relative_to(jobdir):
+            raise Refusal(f"input {v['path']!r} escapes the job directory")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(v.pop("data"))
+    return jobdir, verified
 
 
 def parse_sim(argv: list[str], workdir: Path) -> dict:
@@ -148,7 +199,8 @@ class Handler(BaseHTTPRequestHandler):
             if req.get("workspaceDir") and Path(str(req["workspaceDir"])).resolve() != workdir:
                 # The IDE computes the same path; a mismatch means a different tenant or root.
                 raise Refusal("workspaceDir does not match orgId/workspaceId under this worker's root")
-            plan = parse_sim(argv, workdir)
+            jobdir, verified = stage_inputs(workdir, str(req.get("runId", "")), req.get("inputs"))
+            plan = parse_sim(argv, jobdir)
         except Refusal as e:
             emit({"stream": "stderr", "text": f"[worker] refused: {e}\n"})
             emit({"type": "done", "exitCode": 2})
@@ -162,10 +214,11 @@ class Handler(BaseHTTPRequestHandler):
         emit({"stream": "stdout", "text": (
             f"[executor] osiris-cli-worker {WORKER_VERSION} -> dnalang-core {prov['dnalang'].get('version')} "
             f"(source_commit={prov['source_commit'] or 'unrecorded'})\n"
-            f"[command] {' '.join(['dnalang', 'run', plan['file'].name, *plan['cmd'][5:]])}\n"
+            + "".join(f"[input] {v['path']} sha256={v['sha256']} (recomputed by worker)\n" for v in verified)
+            + f"[command] {' '.join(['dnalang', 'run', plan['file'].name, *plan['cmd'][5:]])}\n"
             f"[evidence] SIMULATED (hardware=false, ideal Aer statevector sampling)\n")})
         try:
-            p = subprocess.run(plan["cmd"], cwd=workdir, env=env, capture_output=True, text=True, timeout=timeout_s)
+            p = subprocess.run(plan["cmd"], cwd=jobdir, env=env, capture_output=True, text=True, timeout=timeout_s)
         except subprocess.TimeoutExpired:
             emit({"stream": "stderr", "text": f"[worker] timed out after {timeout_s}s\n"})
             emit({"type": "done", "exitCode": 124})

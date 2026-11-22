@@ -4,8 +4,10 @@ Run with an interpreter that has dnalang-core and qiskit-aer installed:
     python -m unittest discover -s worker -p 'test_*.py'
 The sim test fails, rather than skips, when dnalang is missing: the production path needs it.
 """
+import hashlib
 import json
 import shutil
+import uuid
 import tempfile
 import threading
 import unittest
@@ -31,13 +33,32 @@ BELL = """organism Bell {
 """
 
 
+GHZ3 = """organism Ghz3 {
+  gene ghz() on a, b, c {
+    helix a;
+    bond a, b;
+    bond b, c;
+    cleave a -> ca;
+    cleave b -> cb;
+    cleave c -> cc;
+  }
+  genome { ghz() @ [0, 1, 2]; }
+}
+"""
+
+
+def inp(path, content, sha=None):
+    return {"path": path, "content": content, "sha256": sha or hashlib.sha256(content.encode()).hexdigest()}
+
+
 class WorkerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.root = Path(tempfile.mkdtemp())
         for org in (ORG_A, ORG_B):
             (cls.root / org / WS).mkdir(parents=True)
-        (cls.root / ORG_A / WS / "bell.dna").write_text(BELL)
+        # A stale copy on the worker that must never be used: a run must deliver its own bytes.
+        (cls.root / ORG_A / WS / "bell.dna").write_text(GHZ3)
         (cls.root / ORG_B / WS / "secret_b.dna").write_text(BELL)
         cls.srv = w.make_server(cls.root, TOKEN, port=0)
         cls.url = f"http://127.0.0.1:{cls.srv.server_address[1]}"
@@ -58,9 +79,13 @@ class WorkerTest(unittest.TestCase):
         except urllib.error.HTTPError as e:
             return e.code, e.read().decode()
 
-    def run_cli(self, argv, org=ORG_A, workspace_dir=None):
-        body = {"runId": "r", "orgId": org, "workspaceId": WS, "argv": argv, "timeoutMs": 60_000,
+    def run_cli(self, argv, org=ORG_A, workspace_dir=None, inputs="default", run_id=None):
+        if inputs == "default":
+            inputs = [inp("bell.dna", BELL)]
+        body = {"runId": run_id or str(uuid.uuid4()), "orgId": org, "workspaceId": WS, "argv": argv, "timeoutMs": 60_000,
                 "workspaceDir": workspace_dir if workspace_dir is not None else str(self.root / org / WS)}
+        if inputs is not None:
+            body["inputs"] = inputs
         status, text = self.call("POST", "/v1/cli/run", body)
         self.assertEqual(status, 200, text)
         frames = [json.loads(line) for line in text.splitlines() if line.strip()]
@@ -114,8 +139,51 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("not in this workspace", err)
 
+    def test_delivered_bytes_run_not_the_stale_worker_copy(self):
+        # the tenant dir holds a 3-qubit GHZ under the same name; the run must use the delivered Bell pair
+        code, out, err = self.run_cli(["sim", "bell.dna", "--shots", "64", "--noise", "ideal", "--seed", "3"])
+        self.assertEqual(code, 0, err)
+        counts = json.loads(out[out.index("{"):out.index("}") + 1])
+        self.assertTrue(all(len(k) == 2 for k in counts), counts)
+        self.assertIn(f"[input] bell.dna sha256={hashlib.sha256(BELL.encode()).hexdigest()}", out)
+
+    def test_two_revisions_give_two_input_hashes(self):
+        a = self.run_cli(["sim", "c.dna", "--shots", "16", "--noise", "ideal"], inputs=[inp("c.dna", BELL)])
+        b = self.run_cli(["sim", "c.dna", "--shots", "16", "--noise", "ideal"], inputs=[inp("c.dna", GHZ3)])
+        self.assertEqual((a[0], b[0]), (0, 0), (a[2], b[2]))
+        self.assertIn(hashlib.sha256(BELL.encode()).hexdigest(), a[1])
+        self.assertIn(hashlib.sha256(GHZ3.encode()).hexdigest(), b[1])
+        ka = json.loads(a[1][a[1].index("{"):a[1].index("}") + 1]); kb = json.loads(b[1][b[1].index("{"):b[1].index("}") + 1])
+        self.assertEqual({len(k) for k in ka}, {2}); self.assertEqual({len(k) for k in kb}, {3})
+
+    def test_no_delivered_input_is_refused_even_if_worker_has_the_file(self):
+        code, out, err = self.run_cli(["sim", "bell.dna", "--shots", "8", "--noise", "ideal"], inputs=None)
+        self.assertEqual(code, 2)
+        self.assertIn("no input file was delivered", err)
+        self.assertNotIn("{", out)
+
+    def test_corrupted_bytes_fail_the_hash_check_before_simulation(self):
+        bad = inp("bell.dna", BELL, sha=hashlib.sha256(b"something else").hexdigest())
+        code, out, err = self.run_cli(["sim", "bell.dna", "--shots", "8", "--noise", "ideal"], inputs=[bad])
+        self.assertEqual(code, 2)
+        self.assertIn("failed its hash check", err)
+        self.assertNotIn("[command]", out)
+
+    def test_unsafe_input_paths_are_refused(self):
+        for path in ("../x.dna", "/abs.dna", "a/../../b.dna", "./x.dna"):
+            code, _, err = self.run_cli(["sim", "x.dna"], inputs=[inp(path, BELL)])
+            self.assertEqual(code, 2, path)
+            self.assertIn("unsafe input path", err)
+
+    def test_run_id_reuse_is_refused(self):
+        rid = str(uuid.uuid4())
+        self.assertEqual(self.run_cli(["sim", "bell.dna", "--shots", "8", "--noise", "ideal"], run_id=rid)[0], 0)
+        code, _, err = self.run_cli(["sim", "bell.dna", "--shots", "8", "--noise", "ideal"], run_id=rid)
+        self.assertEqual(code, 2)
+        self.assertIn("already used", err)
+
     def test_cross_tenant_file_traversal_is_refused(self):
-        code, _, err = self.run_cli(["sim", f"../../{ORG_B}/{WS}/secret_b.dna", "--shots", "8", "--noise", "ideal"])
+        code, _, err = self.run_cli(["sim", f"../../../../{ORG_B}/{WS}/secret_b.dna", "--shots", "8", "--noise", "ideal"])
         self.assertEqual(code, 2)
         self.assertIn("escapes the tenant workspace", err)
 

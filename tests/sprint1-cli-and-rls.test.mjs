@@ -200,6 +200,8 @@ test("S1-02: dispatchWorkerCli fails closed without OSIRIS_CLI_WORKER_URL and st
     command: { cmd: "compile", file: "bell.dna", target: "openqasm3" },
     workerUrl: "https://worker.internal",
     workerToken: "secret-worker-token-value",
+    // file commands must deliver the exact saved bytes (input identity); the worker never uses its own copies
+    inputs: [{ path: "bell.dna", sha256: "0".repeat(64), content: "organism Bell {}" }],
     onChunk: (chunk) => {
       received.push(chunk)
     },
@@ -217,6 +219,7 @@ test("S1-02: dispatchWorkerCli fails closed without OSIRIS_CLI_WORKER_URL and st
   assert.equal(seenRequests[0].url, "https://worker.internal/v1/cli/run")
   assert.equal(seenRequests[0].headers["X-OSIRIS-Worker-Token"], "secret-worker-token-value")
   assert.deepEqual(seenRequests[0].body.argv, ["compile", "bell.dna", "--target", "openqasm3"])
+  assert.equal(seenRequests[0].body.inputs[0].path, "bell.dna")
 })
 
 test("S1-02 API route enforces auth (401), body size (413), quota (429), Tier 2/3 approval (409), private Broadcast, and no-store", () => {

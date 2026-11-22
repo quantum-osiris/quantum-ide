@@ -11,6 +11,8 @@ import {
   probeWorker,
 } from "../lib/osiris/capabilities.ts"
 import { dispatchWorkerCli } from "../lib/osiris/cli-worker-client.ts"
+import { freezeProjectInput, sha256Utf8, MAX_INPUT_BYTES } from "../lib/osiris/run-inputs.ts"
+import { cloudModelsDisabled } from "../lib/osiris/capabilities.ts"
 
 const ROOT = path.resolve(import.meta.dirname, "..")
 const read = (rel) => readFileSync(path.join(ROOT, rel), "utf8")
@@ -20,6 +22,8 @@ const ORG_B = "44444444-4444-4444-8444-444444444444"
 const WS = "22222222-2222-4222-8222-222222222222"
 const RUN = "33333333-3333-4333-8333-333333333333"
 const SIM = { cmd: "sim", file: "bell.dna", shots: 64, noiseModel: "ideal", seed: 7 }
+const BELL_SRC = "organism Bell { gene g() on a, b { helix a; bond a, b; cleave a -> ca; cleave b -> cb; } genome { g() @ [0, 1]; } }"
+const INPUTS = [{ path: "bell.dna", sha256: sha256Utf8(BELL_SRC), content: BELL_SRC }]
 const WORKER = "http://worker.invalid"
 
 const ndjson = (lines, status = 200) =>
@@ -92,9 +96,10 @@ test("unavailable worker: dispatch fails closed with WORKER_ERROR and probe says
   const refused = async () => {
     throw Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:8787"), { name: "TypeError" })
   }
-  const r = await dispatchWorkerCli({ orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, workerUrl: WORKER, workerToken: "t", fetchImpl: refused })
+  const r = await dispatchWorkerCli({ orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, inputs: INPUTS, workerUrl: WORKER, workerToken: "t", fetchImpl: refused })
   assert.equal(r.ok, false)
   assert.equal(r.errorCode, "WORKER_ERROR")
+  assert.match(r.stderr, /Could not reach the OSIRIS CLI worker .*Nothing was executed/)
   assert.equal(r.stdout, "")
   const p = await probeWorker({ workerUrl: WORKER, workerToken: "t", fetchImpl: refused })
   assert.deepEqual([p.reachable, p.authAccepted], [false, null])
@@ -112,7 +117,7 @@ test("no worker URL: dispatch refuses with BACKEND_REQUIRED and executes nothing
 
 test("worker stream without a done frame is not counted as a completed run", async () => {
   const r = await dispatchWorkerCli({
-    orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, workerUrl: WORKER, workerToken: "t",
+    orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, inputs: INPUTS, workerUrl: WORKER, workerToken: "t",
     fetchImpl: async () => ndjson([{ stream: "stdout", text: "partial\n" }]),
   })
   assert.equal(r.ok, false)
@@ -124,7 +129,7 @@ test("worker stream without a done frame is not counted as a completed run", asy
 test("invalid worker token: 401/403 map to WORKER_AUTH; probe reports the rejection", async () => {
   for (const status of [401, 403]) {
     const r = await dispatchWorkerCli({
-      orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, workerUrl: WORKER, workerToken: "wrong",
+      orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, inputs: INPUTS, workerUrl: WORKER, workerToken: "wrong",
       fetchImpl: async () => new Response(JSON.stringify({ error: "unauthorized" }), { status }),
     })
     assert.equal(r.ok, false)
@@ -140,7 +145,7 @@ test("invalid worker token: 401/403 map to WORKER_AUTH; probe reports the reject
 test("successful worker run: exit code and output are the worker's own", async () => {
   let sent
   const r = await dispatchWorkerCli({
-    orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, workerUrl: WORKER, workerToken: "t",
+    orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, inputs: INPUTS, workerUrl: WORKER, workerToken: "t",
     workspaceRoot: "/srv/ws",
     fetchImpl: async (url, init) => {
       sent = { url, headers: init.headers, body: JSON.parse(init.body) }
@@ -160,13 +165,13 @@ test("cross-tenant: non-UUID or traversal tenant ids are refused before any requ
   let called = false
   const fetchImpl = async () => { called = true; return ndjson([{ type: "done", exitCode: 0 }]) }
   for (const orgId of [`../${ORG_B}`, `${ORG_A}/../${ORG_B}`, "", "not-a-uuid"]) {
-    const r = await dispatchWorkerCli({ orgId, workspaceId: WS, runId: RUN, command: SIM, workerUrl: WORKER, workerToken: "t", fetchImpl })
+    const r = await dispatchWorkerCli({ orgId, workspaceId: WS, runId: RUN, command: SIM, inputs: INPUTS, workerUrl: WORKER, workerToken: "t", fetchImpl })
     assert.equal(r.errorCode, "INVALID_WORKSPACE", orgId)
   }
   assert.equal(called, false)
   // tenant A's request names only tenant A's directory
   let body
-  await dispatchWorkerCli({ orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, workerUrl: WORKER, workerToken: "t", workspaceRoot: "/srv/ws",
+  await dispatchWorkerCli({ orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, inputs: INPUTS, workerUrl: WORKER, workerToken: "t", workspaceRoot: "/srv/ws",
     fetchImpl: async (_u, init) => { body = JSON.parse(init.body); return ndjson([{ type: "done", exitCode: 0 }]) } })
   assert.ok(!body.workspaceDir.includes(ORG_B))
 })
@@ -186,4 +191,86 @@ test("in-process runner labels its executor, refuses qec-decode, and never subst
   assert.doesNotMatch(runner, /lower\.includes\("ghz"\)/)    // no fuzzy template substitution
   assert.doesNotMatch(runner, /\?\? projects\.find/)          // no "any saved project" fallback
   assert.doesNotMatch(runner, /`\$ \$\{argv\.join\(" "\)\}`/) // no shell-prompt line implying osiris ran
+})
+
+// ── input identity: saved revision → exact bytes → worker ───────────────────────────────────────
+test("worker file commands without delivered input are refused before any request", async () => {
+  let called = false
+  const r = await dispatchWorkerCli({ orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, workerUrl: WORKER, workerToken: "t",
+    fetchImpl: async () => { called = true } })
+  assert.equal(r.errorCode, "INPUT_REQUIRED")
+  assert.equal(called, false)
+  // an input for a different path does not count either
+  const r2 = await dispatchWorkerCli({ orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, workerUrl: WORKER, workerToken: "t",
+    inputs: [{ ...INPUTS[0], path: "other.dna" }], fetchImpl: async () => { called = true } })
+  assert.equal(r2.errorCode, "INPUT_REQUIRED")
+  assert.equal(called, false)
+})
+
+test("delivered bytes and their sha256 are sent, and the result carries the input hash", async () => {
+  let body
+  const r = await dispatchWorkerCli({ orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, inputs: INPUTS, workerUrl: WORKER, workerToken: "t",
+    fetchImpl: async (_u, init) => { body = JSON.parse(init.body); return ndjson([{ type: "done", exitCode: 0 }]) } })
+  assert.equal(body.inputs[0].content, BELL_SRC)
+  assert.equal(body.inputs[0].sha256, sha256Utf8(BELL_SRC))
+  assert.equal(r.inputSha256, sha256Utf8(BELL_SRC))
+})
+
+test("freezeProjectInput binds a run to the saved row and never substitutes", () => {
+  const want = { orgId: ORG_A, workspaceId: WS, file: "bell.dna" }
+  const row = { id: "p1", org_id: ORG_A, workspace_id: WS, source_code: BELL_SRC, archived: false }
+  const ok = freezeProjectInput(row, want)
+  assert.equal(ok.ok, true)
+  assert.equal(ok.input.content, BELL_SRC)
+  assert.equal(ok.input.sha256, sha256Utf8(BELL_SRC))
+  // revision B gives a different identity
+  assert.notEqual(freezeProjectInput({ ...row, source_code: BELL_SRC + "\n// B" }, want).input.sha256, ok.input.sha256)
+  assert.equal(freezeProjectInput(null, want).errorCode, "INPUT_NOT_FOUND")
+  assert.equal(freezeProjectInput({ ...row, archived: true }, want).errorCode, "INPUT_NOT_FOUND")
+  assert.equal(freezeProjectInput({ ...row, org_id: ORG_B }, want).errorCode, "INPUT_WORKSPACE_MISMATCH")
+  assert.equal(freezeProjectInput({ ...row, workspace_id: RUN }, want).errorCode, "INPUT_WORKSPACE_MISMATCH")
+  assert.equal(freezeProjectInput({ ...row, source_code: "   " }, want).errorCode, "INPUT_EMPTY")
+  assert.equal(freezeProjectInput({ ...row, source_code: "x".repeat(MAX_INPUT_BYTES + 1) }, want).errorCode, "INPUT_TOO_LARGE")
+})
+
+test("CLI route reads the saved project under RLS at submission and refuses instead of falling back", () => {
+  const route = read("app/api/osiris/cli/route.ts")
+  assert.match(route, /\.from\("projects"\)\s*\.select\("id, org_id, workspace_id, source_code, archived"\)\s*\.eq\("id", projectId\)\s*\.eq\("org_id", orgId\)/)
+  assert.match(route, /if \(!frozen\.ok\) \{\s*return jsonNoStore/)
+  assert.match(route, /result\.errorCode === "INPUT_REQUIRED"/)
+})
+
+test("workbench: Run on worker sends the project id, refuses unsaved edits, and the browser path is labelled", () => {
+  const wb = read("components/workbench/osiris-ide-workbench.tsx")
+  assert.match(wb, /projectId: activeCloudProjectId/)
+  assert.match(wb, /savedSource === null \|\| source !== savedSource/)
+  assert.match(wb, /osiris-cli did not run/)
+  assert.doesNotMatch(wb, /\$ osiris sim/)
+  assert.doesNotMatch(wb, /\$ osiris compile/)
+})
+
+// ── no-cloud mode ────────────────────────────────────────────────────────────────────────────────
+test("OSIRIS_NO_CLOUD disables every provider even when keys are present", () => {
+  const keys = { ANTHROPIC_API_KEY: "a", OPENAI_API_KEY: "o", MISTRAL_API_KEY: "m", AI_GATEWAY_API_KEY: "g" }
+  for (const v of ["1", "true", "YES"]) {
+    assert.equal(cloudModelsDisabled({ OSIRIS_NO_CLOUD: v }), true)
+    assert.equal(platformCopilotProvider({ ...keys, OSIRIS_NO_CLOUD: v }), null)
+    const rep = describeCapabilities({ ...keys, OSIRIS_NO_CLOUD: v }, { tenantByok: { anthropic: true, openai: true } })
+    assert.equal(rep.copilot.expectedSource, "deterministic_fallback")
+    assert.ok(rep.actions.some((a) => /OSIRIS_NO_CLOUD/.test(a)))
+  }
+  assert.equal(cloudModelsDisabled({ OSIRIS_NO_CLOUD: "0" }), false)
+  assert.equal(platformCopilotProvider({ ...keys, OSIRIS_NO_CLOUD: "0" }), "anthropic")
+  assert.equal(copilotSourceHeader(null, "cloud_disabled"), "deterministic_fallback; reason=cloud_disabled")
+  // the resolver checks it before decrypting tenant keys or building any provider client
+  const resolver = read("lib/osiris/ai-model-resolver.ts")
+  const body = resolver.slice(resolver.indexOf("export async function resolveCopilotModel"))
+  assert.ok(body.indexOf("cloudModelsDisabled(process.env)") < body.indexOf("resolveTenantProviderToken"))
+  assert.ok(body.indexOf("cloudModelsDisabled(process.env)") < body.indexOf("createAnthropic"))
+})
+
+test("copilot sends the active circuit to the model even when no filename is given", () => {
+  const route = read("app/api/osiris/copilot/route.ts")
+  assert.match(route, /const contextBlock = activeFile \|\| activeSource\?\.trim\(\)/)
+  assert.match(route, /system: SYSTEM_PROMPT \+ contextBlock/)
 })
