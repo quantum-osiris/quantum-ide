@@ -79,7 +79,9 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(self.call("GET", "/v1/health", token="wrong-token-xxxxxxxx")[0], 401)
         status, text = self.call("GET", "/v1/health")
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(text)["commands"], ["sim"])
+        body = json.loads(text)
+        self.assertEqual(body["commands"], ["sim"])
+        self.assertIsNotNone(body["provenance"]["dnalang"].get("version"))  # simulator really importable
 
     def test_run_requires_the_token(self):
         status, _ = self.call("POST", "/v1/cli/run", {"argv": ["sim", "bell.dna"]}, token="wrong-token-xxxxxxxx")

@@ -170,6 +170,10 @@ class Handler(BaseHTTPRequestHandler):
             emit({"stream": "stderr", "text": f"[worker] timed out after {timeout_s}s\n"})
             emit({"type": "done", "exitCode": 124})
             return
+        except OSError as e:  # the simulator could not be started: report it, never leave the run open
+            emit({"stream": "stderr", "text": f"[worker] could not start dnalang: {e}\n"})
+            emit({"type": "done", "exitCode": 127})
+            return
         if p.stdout:
             emit({"stream": "stdout", "text": p.stdout})
         if p.stderr:
@@ -181,6 +185,10 @@ class Handler(BaseHTTPRequestHandler):
 def make_server(root: Path, token: str, host: str = "127.0.0.1", port: int = 8787) -> ThreadingHTTPServer:
     if not token or len(token) < 16:
         raise SystemExit("OSIRIS_CLI_WORKER_TOKEN must be set (at least 16 characters)")
+    if not sys.executable:
+        raise SystemExit("cannot determine the Python interpreter (sys.executable is empty); start the worker by absolute path")
+    if "error" in provenance()["dnalang"]:
+        raise SystemExit(f"{provenance()['dnalang']['error']}: install dnalang-core into this interpreter")
     srv = ThreadingHTTPServer((host, port), Handler)
     srv.root = root.resolve()
     srv.token = token
