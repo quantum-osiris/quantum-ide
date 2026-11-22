@@ -373,3 +373,15 @@ test("CLI route: stored run looked up under RLS before freezing; no row for unce
   assert.match(route, /"RUN_ID_UNAVAILABLE"/)
   assert.doesNotMatch(route.slice(route.indexOf('"RUN_ID_UNAVAILABLE"') - 400, route.indexOf('"RUN_ID_UNAVAILABLE"')), /stdout|org_id:/)
 })
+
+test("labels found in browser acceptance: file name follows saved language, worker log tab, real Copilot model status", () => {
+  const wb = read("components/workbench/osiris-ide-workbench.tsx")
+  assert.match(wb, /function cloudFilename\(name: string, language: string \| undefined\)/)
+  assert.equal((wb.match(/syncCircuitToProject\(data\.project\)/g) ?? []).length, 2) // after PATCH and after POST saves
+  assert.match(wb, /terminalLabel\.startsWith\("worker "\) \? "Run Log \(osiris-cli worker\)"/)
+  const panel = read("components/workbench/osiris-copilot-panel.tsx")
+  assert.doesNotMatch(panel, /Cloud AI &amp; Tier 1 tools ready/)
+  assert.match(panel, /fetch\("\/api\/osiris\/capabilities"/)
+  assert.match(panel, /No language model: replies are the labelled local fallback/)
+  assert.match(panel, /not yet verified/)
+})

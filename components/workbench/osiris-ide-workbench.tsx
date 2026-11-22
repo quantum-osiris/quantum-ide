@@ -160,6 +160,12 @@ interface CloudProjectItem {
 }
 
 /** The Run/Compile buttons execute the bundled TypeScript engine in this browser tab, not osiris-cli. */
+/** File name for a saved project: its name, with the extension of the language it was saved as. */
+function cloudFilename(name: string, language: string | undefined): string {
+  const stem = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "circuit"
+  return `${stem}.${language === "openqasm3" ? "qasm" : "dna"}`
+}
+
 const BROWSER_ENGINE_LABEL = "[in-browser TypeScript engine — osiris-cli did not run]"
 
 const WORKER_NOISE: Record<"ideal" | "heron" | "qccd", "ideal" | "heron_r2" | "qccd"> = {
@@ -355,6 +361,16 @@ export function IdeWorkbench() {
     [runSimulation],
   )
 
+  const syncCircuitToProject = useCallback((proj: CloudProjectItem) => {
+    setActiveCircuit((prev) => ({
+      ...prev,
+      id: proj.id,
+      title: proj.name,
+      filename: cloudFilename(proj.name, proj.language),
+      language: proj.language === "openqasm3" ? "openqasm" : "dna-lang",
+    }))
+  }, [])
+
   const handleSaveToWorkspace = useCallback(async () => {
     if (!isSignedIn || savingCloud) return
     setSavingCloud(true)
@@ -379,6 +395,8 @@ export function IdeWorkbench() {
         }
         setCloudProjects((prev) => [data.project!, ...prev.filter((p) => p.id !== data.project!.id)])
         setSavedSource(source)
+        // The file name follows the language just saved (a starter's .qasm must not label DNA-Lang source).
+        syncCircuitToProject(data.project)
         setSaveBanner("Saved")
       } else {
         const res = await fetch("/api/osiris/projects", {
@@ -402,13 +420,14 @@ export function IdeWorkbench() {
         setActiveCloudProjectId(data.project.id)
         setCloudProjects((prev) => [data.project!, ...prev.filter((p) => p.id !== data.project!.id)])
         setSavedSource(source)
+        syncCircuitToProject(data.project)
         setSaveBanner("Saved to workspace")
       }
       window.setTimeout(() => setSaveBanner(null), 2200)
     } finally {
       setSavingCloud(false)
     }
-  }, [isSignedIn, savingCloud, source, activeCloudProjectId, orgId, workspaceId, activeCircuit])
+  }, [isSignedIn, savingCloud, source, activeCloudProjectId, orgId, workspaceId, activeCircuit, syncCircuitToProject])
 
   const handleCreateNewCircuit = async () => {
     if (!isSignedIn || savingCloud) return
@@ -516,8 +535,7 @@ export function IdeWorkbench() {
   }
 
   const selectCloudProject = (proj: CloudProjectItem) => {
-    const ext = proj.language === "openqasm3" ? "qasm" : "dna"
-    const filename = `${proj.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "circuit"}.${ext}`
+    const filename = cloudFilename(proj.name, proj.language)
     const nextCode = proj.sourceCode || STARTER_CIRCUITS[0].source
     setActiveCloudProjectId(proj.id)
     setActiveCircuit({
@@ -1049,7 +1067,7 @@ export function IdeWorkbench() {
                 }`}
               >
                 <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
-                Simulation Log (Browser)
+                {terminalLabel.startsWith("worker ") ? "Run Log (osiris-cli worker)" : "Simulation Log (Browser)"}
               </button>
               <button
                 type="button"

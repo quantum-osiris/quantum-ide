@@ -86,6 +86,8 @@ export function OsirisCopilotPanel({
   const [orgId, setOrgId] = useState(initialOrgId)
   const [workspaceId, setWorkspaceId] = useState(initialWorkspaceId)
   const [input, setInput] = useState("")
+  // What the server reports it would use for a reply; "configured" is not "verified" (a provider can still refuse).
+  const [modelStatus, setModelStatus] = useState<{ source: string; provider: string | null } | null>(null)
   const [appliedKeys, setAppliedKeys] = useState<Record<string, "applied" | "rejected">>({})
   const [approvalModal, setApprovalModal] = useState<{
     gate: QpuGateOutput
@@ -94,6 +96,22 @@ export function OsirisCopilotPanel({
     result: string | null
     estimateUsd: number
   } | null>(null)
+
+  useEffect(() => {
+    if (authStatus !== "authenticated") return
+    let cancelled = false
+    fetch("/api/osiris/capabilities", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((cap: { copilot?: { expectedSource?: string; platformProvider?: string | null } } | null) => {
+        if (!cancelled && cap?.copilot?.expectedSource) {
+          setModelStatus({ source: cap.copilot.expectedSource, provider: cap.copilot.platformProvider ?? null })
+        }
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [authStatus])
 
   useEffect(() => {
     let active = true
@@ -298,10 +316,22 @@ export function OsirisCopilotPanel({
           </p>
         ) : isAuthenticated ? (
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5 text-emerald-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              Cloud AI &amp; Tier 1 tools ready
-            </span>
+            {modelStatus === null ? (
+              <span className="inline-flex items-center gap-1.5 text-slate-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
+                Checking model configuration…
+              </span>
+            ) : modelStatus.source === "deterministic_fallback" ? (
+              <span className="inline-flex items-center gap-1.5 text-amber-300" data-copilot-model="fallback">
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+                No language model: replies are the labelled local fallback
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-emerald-300" data-copilot-model="configured">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                Model configured ({modelStatus.source === "tenant_byok" ? "your key" : modelStatus.provider ?? "server key"}), not yet verified
+              </span>
+            )}
             <Link href="/ide-platform/integrations" className="text-[10px] font-mono text-cyan-400 hover:underline">
               BYOK Models
             </Link>
