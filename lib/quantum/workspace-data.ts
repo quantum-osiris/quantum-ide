@@ -119,6 +119,20 @@ export const VERIFIED_EVIDENCE_LEDGER: EvidenceRecord[] = [
     metrics: "R=7 per-cycle ε_L: bit_flip_z 0.00731→0.00195 (Λ(3→7)=3.75×); phase_flip_x 0.02301→0.00265 (Λ(3→7)=8.69×); MWPM vs majority 7.22× (Z) / 4.86× (X)",
   },
   {
+    id: "XTOP-005",
+    title: "Code-Space Hayden–Preskill Recovery: [[4,2,2]]-Encoded Idle Reference vs Staggered XY4 Decoupling (XTOP-005)",
+    verdict: "PARTIAL",
+    verdictLabel: "SUPPORTED (DD: H2, H3); encoding (H1, H4) not supported",
+    evidenceClass: "HARDWARE_ATTESTED",
+    evidenceTag: "HARDWARE",
+    doi: "10.5281/zenodo.24425627",
+    backend: "ibm_marrakesh (156Q Heron r2, job dc0uhdts2omc7389tmt0)",
+    shots: 216000,
+    summary:
+      "Preregistered (10.5281/zenodo.24425416) 4-arm factorial, 216 circuits × 1,000 shots, 63 QPU s. Staggered native-gate XY4 raised two-pair Bell fidelity by 0.10–0.18 at a 20 µs idle window (4/4 DD tests supported, Holm α = 0.01); the [[4,2,2]]-encoded reference did not help. FakeMarrakesh simulation predicted the opposite on both counts. Includes a 72-circuit Quantinuum H2-1 design (1,336 HQC for the decisive comparison).",
+    metrics: "L=1, 20 µs: F = 0.164 bare · 0.286 bare+XY4 · 0.111 encoded · 0.246 encoded+XY4 (encoded arms post-selected, 33–36% kept)",
+  },
+  {
     id: "ERRATA-KINGSTON-40Q",
     title:
       "Re-execution and Errata for 'Hardware-Verified 1,000,000x Quantum Error Suppression via 40-Qubit Tesseract Resonance': Null Result on ibm_kingston",

@@ -137,3 +137,19 @@ test("AI-AND-AUTH-E2E-CONTRACTS: Copilot multi-provider resolver, live-ref trans
   assert.match(read("components/workbench/osiris-ide-workbench.tsx"), /handleSaveToWorkspace/)
   assert.match(read("app/mission-control/workspace/page.tsx"), /Saved Cloud Circuits/)
 })
+
+test("every page carries the operating legal entity in a site-wide footer", () => {
+  const layout = read("app/layout.tsx")
+  assert.match(layout, /<SiteFooter \/>/)
+  const footer = read("components/layout/site-footer.tsx")
+  for (const s of ["861 Corporate Dr.", "Lexington, KY 40503", "9HUP5", "DEFAULT_BRAND_CONFIG.organization"]) assert.ok(footer.includes(s), s)
+})
+
+test("XTOP-005 is in the evidence ledger with its preregistration and job", () => {
+  const x = VERIFIED_EVIDENCE_LEDGER.find((r) => r.id === "XTOP-005")
+  assert.equal(x.doi, "10.5281/zenodo.24425627")
+  assert.equal(x.shots, 216000)
+  assert.equal(x.verdict, "PARTIAL")
+  assert.match(x.summary, /24425416/)
+  assert.match(x.backend, /dc0uhdts2omc7389tmt0/)
+})
