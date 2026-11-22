@@ -11,7 +11,10 @@ export function workspaceConfig() {
     url,
     key,
     cookieOptions: {
-      httpOnly: true,
+      // Not httpOnly: the workbench, Copilot and Realtime run Supabase's browser client, which reads the session
+      // from document.cookie. An httpOnly session (set by OAuth/SSO, Mission Control sign-in and every proxy
+      // refresh) left signed-in users looking signed out in the browser. This is @supabase/ssr's default.
+      httpOnly: false,
       sameSite: "lax" as const,
       secure: process.env.NODE_ENV === "production",
     },

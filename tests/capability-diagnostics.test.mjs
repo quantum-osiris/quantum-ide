@@ -503,3 +503,16 @@ test("history and replay read the input hash recorded by either engine", () => {
   assert.deepEqual(recordedInputHashes(`[input] a.dna sha256=${h} (recomputed by worker)\n`), [h])
   assert.deepEqual(recordedInputHashes(`[input] a.dna sha256=${h} (claimed by client)\n`), [])
 })
+
+// ── production finding 2026-11-22: signed in on the server, "sign in" in the browser ─────────────
+test("the Supabase session cookie is readable by the browser client (server sign-in, OAuth and refresh alike)", () => {
+  const cfg = read("lib/osiris-hosted-workspace/config.ts")
+  assert.match(cfg, /httpOnly: false,/)
+  assert.doesNotMatch(cfg, /httpOnly: true/)
+  assert.match(cfg, /sameSite: "lax"/)
+  assert.match(cfg, /secure: process\.env\.NODE_ENV === "production"/)
+  // the server session, the proxy refresh and the OAuth callback all use these options
+  assert.match(read("lib/osiris-hosted-workspace/session.ts"), /cookieOptions: config\.cookieOptions/)
+  assert.match(read("lib/osiris-hosted-workspace/proxy.ts"), /cookieOptions: config\.cookieOptions/)
+  assert.match(read("app/auth/callback/route.ts"), /workspaceClient\(\{ writable: true \}\)/)
+})
