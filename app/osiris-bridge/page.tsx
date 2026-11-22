@@ -227,7 +227,7 @@ bridge.sync_manifold();`)
   // Initial witness entry
   useEffect(() => {
     addWitnessEntry("OSIRIS_BRIDGE_INITIALIZED")
-    addWitnessEntry(`PALS_CONNECTED: Signature 9HUP5`)
+    addWitnessEntry(`PALS_CONNECTED: CAGE 9HUP5`)
   }, [addWitnessEntry])
 
   const hemisphereColors = {
@@ -711,7 +711,7 @@ bridge.sync_manifold();`)
                 NAVIGATION LOCK
               </Badge>
               <span className="hidden md:inline">|</span>
-              <span className="hidden md:inline font-mono">SIGNATURE: 9HUP5</span>
+              <span className="hidden md:inline font-mono">CAGE: 9HUP5</span>
             </div>
 
             <div className="flex items-center gap-2">
