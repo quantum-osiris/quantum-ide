@@ -485,3 +485,21 @@ test("route in ledger mode: lookup by (org, key), reserve and mark dispatched be
   // the direct insert is reached only when the ledger is off
   assert.ok(route.indexOf("if (ledger) return await finishWithLedger()") < route.indexOf('.from("cli_runs")\n      .insert('))
 })
+
+// ── production finding 2026-11-22 (run e962de55): no worker → the saved project was looked up by name and not found ──
+test("without a worker, the in-process engine runs the frozen saved revision, never a name lookup", () => {
+  const runner = read("lib/osiris/cli-runner.ts")
+  assert.match(runner, /return runInProcessTier1\(\{[\s\S]*?inputs: opts\.inputs,[\s\S]*?\}\)/)
+  assert.match(runner, /const delivered = opts\.inputs\.find\(\(i\) => i\.path === cmd\.file\)/)
+  assert.match(runner, /recomputed !== delivered\.sha256/)
+  assert.match(runner, /\(recomputed by in-process engine\)/)
+  // the name lookup is only the no-input path
+  assert.ok(runner.indexOf("const delivered = opts.inputs.find") < runner.indexOf("source = await resolveWorkspaceFileSource("))
+})
+
+test("history and replay read the input hash recorded by either engine", () => {
+  const h = "c".repeat(64)
+  assert.deepEqual(recordedInputHashes(`[executor] x\n[input] a.dna sha256=${h} (recomputed by in-process engine)\n`), [h])
+  assert.deepEqual(recordedInputHashes(`[input] a.dna sha256=${h} (recomputed by worker)\n`), [h])
+  assert.deepEqual(recordedInputHashes(`[input] a.dna sha256=${h} (claimed by client)\n`), [])
+})

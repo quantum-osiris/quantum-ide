@@ -1,5 +1,6 @@
 import "server-only"
 
+import { createHash } from "node:crypto"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { compileSource, QUANTUM_TEMPLATES, simulateSource, type NoiseConfig } from "@/lib/quantum/engine"
 import {
@@ -114,6 +115,8 @@ async function runInProcessTier1(opts: {
   activeSource?: string
   supabase?: SupabaseClient | null
   onChunk?: (event: CliStreamChunk) => void | Promise<void>
+  /** Frozen saved revision(s). When present, the file is taken from here only: no lookup, no fallback. */
+  inputs?: WorkerInput[]
 }): Promise<CliRunResult> {
   const startedAt = Date.now()
   const workspaceRoot = process.env.OSIRIS_WORKSPACE_ROOT ?? DEFAULT_WORKSPACE_ROOT
@@ -139,7 +142,7 @@ async function runInProcessTier1(opts: {
   const argv = buildCliArgv(opts.command)
   const cmd = opts.command
   // No worker: say plainly which engine produced the output; osiris-cli did not run.
-  const header = `[executor] ${IN_PROCESS_EXECUTOR_LABEL} · requested: osiris ${argv.join(" ")}`
+  let header = `[executor] ${IN_PROCESS_EXECUTOR_LABEL} · requested: osiris ${argv.join(" ")}`
 
   if (cmd.cmd !== "compile" && cmd.cmd !== "sim" && cmd.cmd !== "inspect") {
     const msg = `Command '${cmd.cmd}' requires an external OSIRIS CLI worker.`
@@ -157,13 +160,35 @@ async function runInProcessTier1(opts: {
     }
   }
 
-  const source = await resolveWorkspaceFileSource({
-    file: cmd.file,
-    activeFile: opts.activeFile,
-    activeSource: opts.activeSource,
-    supabase: opts.supabase,
-    orgId: opts.orgId,
-  })
+  let source: string | null
+  let inputSha256: string | undefined
+  if (opts.inputs && opts.inputs.length > 0) {
+    // Same contract as the worker: run exactly the delivered bytes for this path, re-hashed here.
+    const delivered = opts.inputs.find((i) => i.path === cmd.file)
+    const recomputed = delivered ? createHash("sha256").update(delivered.content, "utf8").digest("hex") : null
+    if (!delivered || recomputed !== delivered.sha256) {
+      const stderr = delivered
+        ? `Input ${cmd.file} failed its hash check (expected ${delivered.sha256}, got ${recomputed}). Nothing was run.\n`
+        : `No input was delivered for ${cmd.file}. Nothing was run.\n`
+      await opts.onChunk?.({ stream: "stderr", text: stderr, seq: 1 })
+      return {
+        ok: false, exitCode: 2, stdout: "", stderr, durationMs: Math.max(1, Date.now() - startedAt),
+        artifactSha256: computeArtifactDigest(argv, "", stderr), truncated: false, timedOut: false,
+        errorCode: "INPUT_REQUIRED", error: stderr.trim(),
+      }
+    }
+    source = delivered.content
+    inputSha256 = recomputed
+    header += `\n[input] ${delivered.path} sha256=${recomputed} (recomputed by in-process engine)`
+  } else {
+    source = await resolveWorkspaceFileSource({
+      file: cmd.file,
+      activeFile: opts.activeFile,
+      activeSource: opts.activeSource,
+      supabase: opts.supabase,
+      orgId: opts.orgId,
+    })
+  }
 
   if (!source) {
     const stderr = `File '${cmd.file}' was not found in workspace or built-in starter templates (try bell_state.dna, ghz_4q.dna, helios_qec_starter.qasm, or save your project first).\n`
@@ -299,7 +324,8 @@ export async function executeOsirisCli(opts: {
       activeSource: opts.activeSource,
       supabase: opts.supabase,
       onChunk: opts.onChunk,
-    })
+      inputs: opts.inputs,
+    }).then((r) => (opts.inputs?.length && r.exitCode === 0 ? { ...r, inputSha256: opts.inputs.find((i) => r.stdout.includes(`[input] ${i.path} `))?.sha256 } : r))
   }
 
   return dispatchWorkerCli({
