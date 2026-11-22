@@ -29,7 +29,7 @@ export function EnterpriseNav() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
                 <DropdownMenuItem asChild>
-                  <Link href="/archive/quantum-os">Quantum OS</Link>
+                  <Link href="/ide-platform">Platform Hub</Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
                   <Link href="/dna-lang">DNA-Lang</Link>
@@ -54,7 +54,7 @@ export function EnterpriseNav() {
                   <Link href="/cli">CLI Tools</Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
-                  <Link href="/archive/aura">Aura AI</Link>
+                  <Link href="/docs">Documentation</Link>
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -74,7 +74,7 @@ export function EnterpriseNav() {
 
           {/* CTA Buttons */}
           <div className="hidden md:flex items-center gap-2">
-            <Link href="/mission-control/workspace/sign-in">
+            <Link href="/auth">
               <Button variant="outline" size="sm">
                 Sign In
               </Button>
@@ -100,8 +100,8 @@ export function EnterpriseNav() {
         {/* Mobile Menu */}
         {mobileMenuOpen && (
           <div className="md:hidden py-3 space-y-1 border-t border-border">
-            <Link href="/archive/quantum-os" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">
-              Quantum OS
+            <Link href="/ide-platform" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">
+              Platform Hub
             </Link>
             <Link href="/dna-lang" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">
               DNA-Lang
@@ -115,14 +115,14 @@ export function EnterpriseNav() {
             <Link href="/cli" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">
               CLI Tools
             </Link>
-            <Link href="/archive/aura" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">
-              Aura AI
+            <Link href="/docs" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">
+              Documentation
             </Link>
             <Link href="/capabilities" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">
               Capabilities
             </Link>
             <div className="pt-3 space-y-2">
-              <Link href="/mission-control/workspace/sign-in" className="block">
+              <Link href="/auth" className="block">
                 <Button variant="outline" className="w-full bg-transparent">
                   Sign In
                 </Button>

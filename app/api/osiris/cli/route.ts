@@ -295,6 +295,7 @@ export async function POST(req: Request) {
       workspaceId,
       runId,
       command,
+      supabase,
       onChunk: async (chunk) => {
         if (!channelReady) return
         await channel.send({

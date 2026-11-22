@@ -42,7 +42,7 @@ function readStoredMeta(userMetadata: unknown): StoredOnboardingMeta {
 }
 
 export async function GET() {
-  const supabase = await workspaceClient({ writable: false })
+  const supabase = await workspaceClient({ writable: true })
   if (!supabase) {
     return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
   }
@@ -55,7 +55,7 @@ export async function GET() {
 
   const storedMeta = readStoredMeta(user.user_metadata)
 
-  const { data: membership } = await supabase
+  let { data: membership } = await supabase
     .from("organization_members")
     .select("org_id")
     .eq("user_id", user.id)
@@ -63,20 +63,30 @@ export async function GET() {
     .limit(1)
     .maybeSingle()
 
+  // Auto-provision default org + workspace + starter project idempotently so
+  // signed-in users never land on a page with null orgId/workspaceId.
   if (!membership?.org_id) {
-    return jsonNoStore({
-      ok: true,
-      onboarded: false,
-      orgId: null,
-      workspaceId: null,
-      projectId: null,
-      dismissed: Boolean(storedMeta.dismissed),
-      steps: {
-        ranSimulation: Boolean(storedMeta.ranSimulation),
-        usedCopilot: Boolean(storedMeta.usedCopilot),
-        connectedProvider: Boolean(storedMeta.connectedProvider),
-      } satisfies OnboardingSteps,
-    })
+    try {
+      const provisioned = await ensureUserWorkspaceProvisioned(supabase, {
+        id: user.id,
+        email: user.email,
+      })
+      membership = { org_id: provisioned.orgId }
+    } catch {
+      return jsonNoStore({
+        ok: true,
+        onboarded: false,
+        orgId: null,
+        workspaceId: null,
+        projectId: null,
+        dismissed: Boolean(storedMeta.dismissed),
+        steps: {
+          ranSimulation: Boolean(storedMeta.ranSimulation),
+          usedCopilot: Boolean(storedMeta.usedCopilot),
+          connectedProvider: Boolean(storedMeta.connectedProvider),
+        } satisfies OnboardingSteps,
+      })
+    }
   }
 
   const orgId = String(membership.org_id)
@@ -107,6 +117,22 @@ export async function GET() {
       .maybeSingle(),
   ])
 
+  let resolvedWorkspaceId = wsRes.data?.id ? String(wsRes.data.id) : null
+  let resolvedProjectId = projRes.data?.id ? String(projRes.data.id) : null
+
+  if (!resolvedWorkspaceId || !resolvedProjectId) {
+    try {
+      const provisioned = await ensureUserWorkspaceProvisioned(supabase, {
+        id: user.id,
+        email: user.email,
+      })
+      resolvedWorkspaceId = provisioned.workspaceId
+      resolvedProjectId = provisioned.projectId
+    } catch {
+      /* non-fatal */
+    }
+  }
+
   const steps: OnboardingSteps = {
     ranSimulation: Boolean(storedMeta.ranSimulation || runRes.data?.id),
     usedCopilot: Boolean(storedMeta.usedCopilot || copilotRes.data?.id),
@@ -116,9 +142,10 @@ export async function GET() {
   return jsonNoStore({
     ok: true,
     onboarded: true,
+    email: user.email ?? null,
     orgId,
-    workspaceId: wsRes.data?.id ? String(wsRes.data.id) : null,
-    projectId: projRes.data?.id ? String(projRes.data.id) : null,
+    workspaceId: resolvedWorkspaceId,
+    projectId: resolvedProjectId,
     dismissed: Boolean(storedMeta.dismissed),
     steps,
   })

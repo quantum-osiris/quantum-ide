@@ -1,7 +1,8 @@
 "use client"
 
-import { useState, Suspense } from "react"
+import { useEffect, useState, Suspense } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { GlassCard } from "@/components/ui/glass-card"
@@ -11,6 +12,7 @@ import { Slider } from "@/components/ui/slider"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { OsirisWebhooksAndPlugins } from "@/components/workbench/osiris-webhooks-and-plugins"
+import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import {
   ChevronRight,
   Settings,
@@ -29,6 +31,9 @@ import {
   HardDrive,
   GitBranch,
   BookOpen,
+  Check,
+  LogIn,
+  LogOut,
   Plug,
   BarChart3,
 } from "lucide-react"
@@ -42,6 +47,13 @@ interface UsageSummary {
 }
 
 function SettingsContent() {
+  const router = useRouter()
+  const [authStatus, setAuthStatus] = useState<"checking" | "guest" | "authenticated">("checking")
+  const [displayName, setDisplayName] = useState("")
+  const [userEmail, setUserEmail] = useState("")
+  const [orgName, setOrgName] = useState("")
+  const [savedNotice, setSavedNotice] = useState<string | null>(null)
+
   const [notifications, setNotifications] = useState({
     evolutionComplete: true,
     errorAlerts: true,
@@ -50,7 +62,7 @@ function SettingsContent() {
   })
 
   const [execution, setExecution] = useState({
-    defaultShots: [8192],
+    defaultShots: [1024],
     autoOptimize: true,
     parallelJobs: [4],
     cacheResults: true,
@@ -207,6 +219,133 @@ function SettingsContent() {
     }
   }
 
+  useEffect(() => {
+    let active = true
+    try {
+      const storedPrefs = window.localStorage.getItem("qal.settings.v1")
+      if (storedPrefs) {
+        const parsed = JSON.parse(storedPrefs) as {
+          displayName?: string
+          defaultShots?: number
+          autoOptimize?: boolean
+          cacheResults?: boolean
+        }
+        queueMicrotask(() => {
+          if (!active) return
+          if (parsed.displayName) setDisplayName(parsed.displayName)
+          if (typeof parsed.defaultShots === "number") {
+            setExecution((prev) => ({
+              ...prev,
+              defaultShots: [parsed.defaultShots!],
+              autoOptimize: parsed.autoOptimize ?? prev.autoOptimize,
+              cacheResults: parsed.cacheResults ?? prev.cacheResults,
+            }))
+          }
+        })
+      }
+    } catch {
+      /* ignore */
+    }
+
+    const client = getOsirisRealtimeClient()
+    if (!client) {
+      queueMicrotask(() => {
+        if (active) setAuthStatus("guest")
+      })
+      return () => {
+        active = false
+      }
+    }
+
+    void client.auth
+      .getUser()
+      .then(async ({ data }) => {
+        if (!active) return
+        if (!data.user) {
+          setAuthStatus("guest")
+          return
+        }
+        setAuthStatus("authenticated")
+        const email = data.user.email ?? ""
+        setUserEmail(email)
+        setDisplayName((prev) => prev || email.split("@")[0] || "Researcher")
+
+        try {
+          const res = await fetch("/api/osiris/onboarding", { cache: "no-store" })
+          const ob = (await res.json().catch(() => null)) as { orgId?: string | null } | null
+          const resolvedOrg = ob?.orgId ? String(ob.orgId) : ""
+          if (!active || !resolvedOrg) return
+          setOrgId(resolvedOrg)
+
+          const [usageRes, govRes] = await Promise.all([
+            fetch(`/api/osiris/usage?orgId=${encodeURIComponent(resolvedOrg)}`, { cache: "no-store" }),
+            fetch(`/api/osiris/org/governance?orgId=${encodeURIComponent(resolvedOrg)}`, { cache: "no-store" }),
+          ])
+          const usageData = (await usageRes.json().catch(() => null)) as UsageSummary | null
+          if (active && usageRes.ok && usageData?.orgName) {
+            setUsage(usageData)
+            setOrgName(usageData.orgName)
+          }
+          const govData = (await govRes.json().catch(() => null)) as {
+            ok?: boolean
+            governance?: {
+              ssoEnforced: boolean
+              ssoProviderDomain: string | null
+              ssoIdpMetadataUrl: string | null
+              retentionDays: number
+            }
+          } | null
+          if (active && govRes.ok && govData?.ok && govData.governance) {
+            setSsoEnforced(govData.governance.ssoEnforced)
+            setSsoDomain(govData.governance.ssoProviderDomain ?? "")
+            setSsoMetadataUrl(govData.governance.ssoIdpMetadataUrl ?? "")
+            setRetentionDays(govData.governance.retentionDays)
+          }
+        } catch {
+          /* non-fatal */
+        }
+      })
+      .catch(() => {
+        if (active) setAuthStatus("guest")
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const handleSaveAll = () => {
+    try {
+      window.localStorage.setItem(
+        "qal.settings.v1",
+        JSON.stringify({
+          displayName: displayName.trim(),
+          defaultShots: execution.defaultShots[0] ?? 1024,
+          autoOptimize: execution.autoOptimize,
+          cacheResults: execution.cacheResults,
+          notifications,
+        }),
+      )
+    } catch {
+      /* ignore */
+    }
+    if (authStatus === "authenticated" && orgId.trim()) {
+      void saveGovernance()
+    }
+    setSavedNotice("Settings saved")
+    window.setTimeout(() => setSavedNotice(null), 2200)
+  }
+
+  const handleSignOut = async () => {
+    const client = getOsirisRealtimeClient()
+    if (client) {
+      await client.auth.signOut().catch(() => {})
+    }
+    setAuthStatus("guest")
+    router.push("/auth")
+    router.refresh()
+  }
+
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
@@ -220,10 +359,18 @@ function SettingsContent() {
           <Settings className="h-5 w-5 text-primary" />
           <span className="font-semibold">Settings</span>
         </div>
-        <QuantumButton variant="compliance" size="sm">
-          <Save className="h-4 w-4 mr-1" />
-          Save All Changes
-        </QuantumButton>
+        <div className="flex items-center gap-2">
+          {authStatus === "authenticated" && (
+            <Button variant="outline" size="sm" onClick={() => void handleSignOut()} className="gap-1.5 bg-transparent">
+              <LogOut className="h-3.5 w-3.5" />
+              Sign out
+            </Button>
+          )}
+          <QuantumButton variant="compliance" size="sm" onClick={handleSaveAll}>
+            {savedNotice ? <Check className="h-4 w-4 mr-1" /> : <Save className="h-4 w-4 mr-1" />}
+            {savedNotice ?? "Save All Changes"}
+          </QuantumButton>
+        </div>
       </div>
 
       <div className="max-w-4xl mx-auto p-6">
@@ -257,20 +404,52 @@ function SettingsContent() {
 
           {/* General Settings */}
           <TabsContent value="general" className="space-y-6">
+            {authStatus === "guest" && (
+              <GlassCard depth={2} className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="font-semibold text-sm">Sign in to manage your Quantum Workspace</div>
+                  <p className="text-xs text-muted-foreground">
+                    View live monthly shot &amp; Copilot token quotas, configure SAML SSO, and connect BYOK credentials.
+                  </p>
+                </div>
+                <Link href="/auth?next=%2Fide-platform%2Fsettings">
+                  <Button size="sm" className="gap-1.5">
+                    <LogIn className="h-3.5 w-3.5" />
+                    Sign In
+                  </Button>
+                </Link>
+              </GlassCard>
+            )}
             <GlassCard depth={2}>
-              <h3 className="font-semibold mb-4">Profile</h3>
+              <h3 className="font-semibold mb-4">Profile &amp; Workspace</h3>
               <div className="space-y-4">
                 <div>
-                  <label className="text-sm text-muted-foreground">Display Name</label>
-                  <Input defaultValue="DNA Developer" className="mt-1" />
+                  <label htmlFor="settings-display-name" className="text-sm text-muted-foreground">Display Name</label>
+                  <Input
+                    id="settings-display-name"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder="Your name or handle"
+                    className="mt-1"
+                  />
                 </div>
                 <div>
-                  <label className="text-sm text-muted-foreground">Email</label>
-                  <Input defaultValue="dev@dnalang.io" className="mt-1" />
+                  <label htmlFor="settings-email" className="text-sm text-muted-foreground">Account Email</label>
+                  <Input
+                    id="settings-email"
+                    value={userEmail || "Not signed in"}
+                    readOnly
+                    className="mt-1 opacity-80"
+                  />
                 </div>
                 <div>
-                  <label className="text-sm text-muted-foreground">Organization</label>
-                  <Input defaultValue="Quantum Research Labs" className="mt-1" />
+                  <label htmlFor="settings-org-name" className="text-sm text-muted-foreground">Organization</label>
+                  <Input
+                    id="settings-org-name"
+                    value={orgName || (authStatus === "authenticated" ? "Default Quantum Workspace" : "Not signed in")}
+                    readOnly
+                    className="mt-1 opacity-80"
+                  />
                 </div>
               </div>
             </GlassCard>
@@ -293,12 +472,9 @@ function SettingsContent() {
                   </div>
                 </div>
                 <div>
-                  <label className="text-sm text-muted-foreground mb-2 block">Language</label>
-                  <select className="w-full px-3 py-2 rounded-md border border-border bg-background">
+                  <label htmlFor="settings-language" className="text-sm text-muted-foreground mb-2 block">Language</label>
+                  <select id="settings-language" className="w-full px-3 py-2 rounded-md border border-border bg-background">
                     <option>English</option>
-                    <option>Spanish</option>
-                    <option>Japanese</option>
-                    <option>German</option>
                   </select>
                 </div>
               </div>

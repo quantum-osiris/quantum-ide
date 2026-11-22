@@ -246,14 +246,16 @@ test("every terminal in the application uses this client", () => {
   assert.doesNotMatch(read("components/osiris-terminal.tsx"), /fetch\(/)
 })
 
-test("the IDE terminal no longer prints a hardware submission, and marks its sample output", () => {
+test("the IDE terminal has zero fake demo commands, zero Φ: 0.847 badge, and routes governed verbs via terminal-client", () => {
   const page = read("app/ide-platform/terminal/page.tsx")
   assert.doesNotMatch(page, /Submitting to ibm_brisbane/)
   assert.doesNotMatch(page, /Outcome '00': 4089/)
   assert.doesNotMatch(page, /Connected Habitat/)
-  assert.match(page, /const DEMO_NOTE = "\[DEMO\] Sample output\. Nothing was run, created or connected\."/)
+  assert.doesNotMatch(page, /0\.847/)
+  assert.doesNotMatch(page, /singularity/)
+  assert.doesNotMatch(page, /Starting evolution for/)
+  assert.doesNotMatch(page, /Connecting to habitat:/)
   assert.match(page, /isTerminalVerb\(command\)/)
-  // The commands that still print sample text are the four that have no backend.
-  const table = page.slice(page.indexOf("const commands"), page.indexOf("const DEMO_NOTE"))
-  assert.deepEqual([...table.matchAll(/^ {2}(\w+): \(/gm)].map((m) => m[1]), ["help", "phi", "habitat", "evolve", "organism"])
+  const table = page.slice(page.indexOf("const commands"), page.indexOf("const lineType"))
+  assert.deepEqual([...table.matchAll(/^ {2}(\w+): \(/gm)].map((m) => m[1]), ["help"])
 })

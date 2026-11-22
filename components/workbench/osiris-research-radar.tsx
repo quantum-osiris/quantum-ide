@@ -1,21 +1,26 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { BookOpen, Copy, ExternalLink, GitBranch, Search, Sparkles } from "lucide-react"
+import Link from "next/link"
+import { BookOpen, Copy, ExternalLink, GitBranch, LogIn, Search, Sparkles } from "lucide-react"
+import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import { formatBibtex, type ResearchItem } from "@/lib/osiris/research-radar"
 
 export function OsirisResearchRadarPanel({
   activeFile,
   activeSource,
+  initialOrgId = "",
   onCiteInEditor,
   onAskCopilot,
 }: {
   activeFile: string
   activeSource: string
+  initialOrgId?: string
   onCiteInEditor?: (citationComment: string) => void
   onAskCopilot?: (prompt: string) => void
 }) {
-  const [orgId, setOrgId] = useState("")
+  const [authStatus, setAuthStatus] = useState<"checking" | "guest" | "authenticated">("checking")
+  const [orgId, setOrgId] = useState(initialOrgId)
   const [query, setQuery] = useState("")
   const [autoScan, setAutoScan] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -24,9 +29,68 @@ export function OsirisResearchRadarPanel({
   const [items, setItems] = useState<ResearchItem[]>([])
   const [copiedId, setCopiedId] = useState<string | null>(null)
 
+  useEffect(() => {
+    let active = true
+    const client = getOsirisRealtimeClient()
+    if (!client) {
+      queueMicrotask(() => {
+        if (active) setAuthStatus("guest")
+      })
+      return () => {
+        active = false
+      }
+    }
+
+    const hydrate = async () => {
+      try {
+        const res = await fetch("/api/osiris/onboarding", { cache: "no-store" })
+        if (!active || !res.ok) return
+        const data = (await res.json().catch(() => null)) as { orgId?: string | null } | null
+        if (active && data?.orgId) {
+          setOrgId((prev) => prev || String(data.orgId))
+        }
+      } catch {
+        /* non-fatal */
+      }
+    }
+
+    void client.auth
+      .getUser()
+      .then(({ data }) => {
+        if (!active) return
+        if (data.user) {
+          setAuthStatus("authenticated")
+          void hydrate()
+        } else {
+          setAuthStatus("guest")
+        }
+      })
+      .catch(() => {
+        if (active) setAuthStatus("guest")
+      })
+
+    const { data: sub } = client.auth.onAuthStateChange((_e, session) => {
+      if (!active) return
+      if (session?.user) {
+        setAuthStatus("authenticated")
+        void hydrate()
+      } else {
+        setAuthStatus("guest")
+      }
+    })
+
+    return () => {
+      active = false
+      sub.subscription.unsubscribe()
+    }
+  }, [])
+
+  const effectiveOrgId = orgId.trim() || initialOrgId.trim()
+  const isAuthenticated = authStatus === "authenticated"
+
   const runSearch = useCallback(async () => {
-    if (!orgId.trim()) {
-      setError("Enter your Organization UUID (authenticated workspace session required).")
+    if (!isAuthenticated) {
+      setError("Sign in at /auth to scan Zenodo DOIs and GitHub repositories.")
       return
     }
     setLoading(true)
@@ -37,7 +101,7 @@ export function OsirisResearchRadarPanel({
         headers: { "Content-Type": "application/json" },
         cache: "no-store",
         body: JSON.stringify({
-          orgId: orgId.trim(),
+          ...(effectiveOrgId ? { orgId: effectiveOrgId } : {}),
           ...(query.trim() ? { query: query.trim() } : {}),
           activeFile,
           activeSource: activeSource.slice(0, 10_000),
@@ -60,16 +124,15 @@ export function OsirisResearchRadarPanel({
     } finally {
       setLoading(false)
     }
-  }, [orgId, query, activeFile, activeSource])
+  }, [isAuthenticated, effectiveOrgId, query, activeFile, activeSource])
 
-  // Debounced auto-refresh on active file/source edits when enabled (S3-01)
   useEffect(() => {
-    if (!autoScan || orgId.trim().length !== 36) return
+    if (!autoScan || !isAuthenticated) return
     const timer = window.setTimeout(() => {
       void runSearch()
     }, 900)
     return () => window.clearTimeout(timer)
-  }, [autoScan, orgId, activeFile, activeSource, runSearch])
+  }, [autoScan, isAuthenticated, activeFile, activeSource, runSearch])
 
   const copyBibtex = async (item: ResearchItem) => {
     if (typeof navigator === "undefined" || !navigator.clipboard) return
@@ -90,34 +153,43 @@ export function OsirisResearchRadarPanel({
             <BookOpen className="h-3.5 w-3.5 text-primary" />
             <span>Similar Research &amp; Prior Art (Zenodo + GitHub)</span>
           </div>
-          <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
-            <input
-              type="checkbox"
-              checked={autoScan}
-              onChange={(e) => setAutoScan(e.target.checked)}
-            />
-            <span>Auto-scan</span>
-          </label>
+          {isAuthenticated ? (
+            <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={autoScan}
+                onChange={(e) => setAutoScan(e.target.checked)}
+              />
+              <span>Auto-scan</span>
+            </label>
+          ) : authStatus !== "checking" ? (
+            <Link
+              href="/auth"
+              className="inline-flex items-center gap-1 rounded bg-cyan-500 px-2 py-0.5 text-[10px] font-semibold text-slate-950 hover:bg-cyan-400"
+            >
+              <LogIn className="h-3 w-3" />
+              Sign in
+            </Link>
+          ) : null}
         </div>
-        <input
-          type="text"
-          value={orgId}
-          onChange={(e) => setOrgId(e.target.value)}
-          placeholder="Organization UUID"
-          aria-label="Research radar organization UUID"
-          className="w-full rounded border border-border bg-background px-2 py-1 font-mono text-[11px]"
-        />
+
         <div className="flex gap-1.5">
           <input
             type="text"
             value={query}
+            disabled={!isAuthenticated}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Optional keywords (auto-derived from editor if blank)"
-            className="flex-1 rounded border border-border bg-background px-2 py-1 text-[11px]"
+            aria-label="Research radar keywords"
+            placeholder={
+              isAuthenticated
+                ? "Keywords (auto-derived from active circuit if blank)"
+                : "Sign in to search Zenodo & GitHub prior art"
+            }
+            className="flex-1 rounded border border-border bg-background px-2 py-1 text-[11px] disabled:opacity-50"
           />
           <button
             type="button"
-            disabled={loading}
+            disabled={loading || !isAuthenticated}
             onClick={() => {
               void runSearch()
             }}
@@ -135,8 +207,10 @@ export function OsirisResearchRadarPanel({
 
       <div className="flex-1 space-y-2 overflow-auto pr-1">
         {items.length === 0 && !loading && (
-          <p className="text-muted-foreground">
-            Click Scan to retrieve matching Zenodo DOIs and GitHub repositories using your organization&apos;s connected OAuth credentials.
+          <p className="text-muted-foreground leading-relaxed">
+            {isAuthenticated
+              ? "Click Scan to retrieve matching Zenodo DOIs and GitHub repositories for your active circuit."
+              : "Sign in to search Zenodo papers, datasets, and GitHub quantum reference implementations."}
           </p>
         )}
 

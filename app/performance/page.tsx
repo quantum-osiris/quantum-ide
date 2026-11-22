@@ -345,11 +345,11 @@ export default function PerformanceDashboard() {
             Last host sample: {receivedAt ? new Date(receivedAt).toLocaleTimeString() : "none"}
           </div>
           <div className="flex items-center gap-4">
-            <Link href="/archive/telemetry" className="hover:text-foreground transition-colors">
-              CCCE Telemetry
+            <Link href="/verify" className="hover:text-foreground transition-colors">
+              Evidence Ledger
             </Link>
-            <Link href="/archive/ai-assistant" className="hover:text-foreground transition-colors">
-              NC-LM Chat
+            <Link href="/" className="hover:text-foreground transition-colors">
+              Workbench
             </Link>
           </div>
         </div>

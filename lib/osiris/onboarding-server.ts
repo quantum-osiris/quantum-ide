@@ -1,6 +1,6 @@
 import "server-only"
 
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import {
   provisionStarterWorkspace,
@@ -21,13 +21,15 @@ function createSupabaseOnboardingStore(supabase: SupabaseClient): OnboardingStor
     },
 
     async createOrganization({ slug, name, createdBy }) {
-      const { data, error } = await supabase
+      // Omit `.select("id")` on INSERT (`Prefer: return=minimal`) so PostgREST does
+      // not evaluate `orgs_select` in the pre-trigger snapshot before `trg_org_auto_owner`
+      // inserts the owner row into `public.organization_members`.
+      const orgId = randomUUID()
+      const { error } = await supabase
         .from("organizations")
-        .insert({ slug, name, plan_tier: "research", created_by: createdBy })
-        .select("id")
-        .single()
+        .insert({ id: orgId, slug, name, plan_tier: "research", created_by: createdBy })
 
-      if (data?.id) return { orgId: String(data.id) }
+      if (!error) return { orgId }
 
       // Handle concurrent first-login race gracefully by re-querying memberships
       const { data: existing } = await supabase
@@ -41,14 +43,13 @@ function createSupabaseOnboardingStore(supabase: SupabaseClient): OnboardingStor
       if (existing?.org_id) return { orgId: String(existing.org_id) }
 
       // Fallback unique slug if collision with another user's slug prefix
+      const retryOrgId = randomUUID()
       const fallbackSlug = `${slug.slice(0, 36)}-${createHash("sha256").update(createdBy).digest("hex").slice(0, 8)}`
-      const { data: retry, error: retryErr } = await supabase
+      const { error: retryErr } = await supabase
         .from("organizations")
-        .insert({ slug: fallbackSlug, name, plan_tier: "research", created_by: createdBy })
-        .select("id")
-        .single()
+        .insert({ id: retryOrgId, slug: fallbackSlug, name, plan_tier: "research", created_by: createdBy })
 
-      if (retry?.id) return { orgId: String(retry.id) }
+      if (!retryErr) return { orgId: retryOrgId }
       throw new Error(retryErr?.message ?? error?.message ?? "Failed to create starter organization")
     },
 

@@ -45,26 +45,22 @@ test("opportunities: NSF 26-506 PESOSE replaces archived 24-606, with verified d
 
 test("KPI summary is computed from the evidence ledger, not hardcoded", () => {
   const kpi = summarizeEvidenceKpi(VERIFIED_EVIDENCE_LEDGER)
-  assert.equal(kpi.hardwareQpuShots, 585728 + 393216 + 65536) // 1,044,480 across 3 hardware DOIs
+  assert.equal(kpi.hardwareQpuShots, 585728 + 393216 + 20000) // HP-004 + QEC-001 + ibm_kingston null errata
   assert.equal(kpi.hardwareDoiCount, 3)
-  assert.ok(kpi.simulatedShots >= 20000)
+  assert.ok(kpi.simulatedShots >= 25600)
   assert.ok(kpi.quarantinedCount >= 1)
   assert.ok(!read("components/workbench/quantum-workspace.tsx").includes("978,944"), "stale hardcoded KPI removed")
 })
 
-test("next.config.mjs quarantines quantumosiris.com hosts with permanent redirects", async () => {
+test("next.config.mjs quarantines quantumosiris.com hosts with permanent redirects and serves no /archive redirects", async () => {
   const mod = await import("../next.config.mjs")
   const rules = await mod.default.redirects()
   const hostRule = rules.find((r) => Array.isArray(r.has) && r.has.some((h) => String(h.value).includes("quantumosiris")))
   assert.ok(hostRule, "host-conditioned rule exists")
   assert.equal(hostRule.permanent, true)
   assert.match(hostRule.destination, /^https:\/\/www\.quantumagentlab\.com/)
-  // On this host, legacy pages go to /archive (banner, noindex) with a temporary redirect; only the
-  // host-conditioned quantumosiris.com rule is permanent, so nothing on quantumagentlab.com is cached as moved.
-  const legacy = rules.find((r) => r.source === "/genesis-cockpit")
-  assert.ok(legacy, "legacy path rule exists")
-  assert.equal(legacy.destination, "/archive/genesis-cockpit")
-  assert.equal(legacy.permanent, false)
+  // Legacy demo paths are deleted and must return 404, not redirect to /archive/*
+  assert.equal(rules.some((r) => String(r.destination).startsWith("/archive/")), false)
   assert.deepEqual(rules.filter((r) => r.permanent && !r.has), [])
 })
 

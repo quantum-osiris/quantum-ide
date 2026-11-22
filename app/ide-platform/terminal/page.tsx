@@ -1,14 +1,12 @@
 "use client"
 
 import type React from "react"
-
 import { useState, useRef, useEffect } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { GlassCard } from "@/components/ui/glass-card"
-import { Badge } from "@/components/ui/badge"
-import { Terminal, ChevronRight, Plus, X, Activity, Cloud, BarChart3 } from "lucide-react"
-import { claimStatus } from "@/lib/osiris/evidence"
+import { Terminal, ChevronRight, Cloud, BarChart3, LogIn } from "lucide-react"
+import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import { governedOutput, isTerminalVerb } from "@/lib/osiris/terminal-client"
 import { OsirisLiveTerminal } from "@/components/workbench/osiris-live-terminal"
 import { OsirisRunHistory } from "@/components/workbench/osiris-run-history"
@@ -18,83 +16,51 @@ import type { CliRunRecord, LiveChunk } from "@/hooks/use-osiris-cli-stream"
 interface TerminalLine {
   type: "input" | "output" | "error" | "success" | "info"
   content: string
-  timestamp: Date
 }
 
 const initialLines: TerminalLine[] = [
-  { type: "info", content: "DNA-Lang Quantum Terminal v4.0.0-singularity", timestamp: new Date() },
-  { type: "info", content: "Type 'help' for available commands", timestamp: new Date() },
+  { type: "info", content: "OSIRIS Quantum CLI Terminal" },
   {
     type: "info",
-    content: "ls, cat, express, status and osiris use the local governed OSIRIS service. [DEMO] marks sample output.",
-    timestamp: new Date(),
+    content: "Type 'help' for local-daemon commands, or switch to 'Cloud CLI & Audit' or 'Backend Comparison' above.",
   },
-  { type: "info", content: "", timestamp: new Date() },
+  { type: "info", content: "" },
 ]
 
 const commands: Record<string, (args: string[]) => string[]> = {
   help: () => [
     "Available commands:",
     "",
-    "Local OSIRIS service (governed, simulator only):",
-    "  ls                 - List the DNA-Lang examples the service ships",
-    "  cat <file>         - View an example's source",
-    "  express <file>     - Run an example on the simulator; prints the result and its receipt",
-    "  status             - Show the service's status",
+    "Local OSIRIS CLI daemon (available when running the local osiris-cli service):",
+    "  ls                 - List the DNA-Lang examples shipped by the local service",
+    "  cat <file>         - View an example's source from the local service",
+    "  express <file>     - Run an example on the local simulator and print its receipt",
+    "  status             - Show local OSIRIS daemon status",
     "  osiris <command>   - status, repos, governance, jobs, receipts, claims, examples",
     "",
-    "Demo output (nothing is run, created or connected):",
-    "  organism <name>    - Create new organism",
-    "  evolve <gen>       - Run evolution for N generations",
-    "  habitat <name>     - Connect to quantum habitat",
-    "  phi                - Show current Φ metrics",
-    "",
     "  clear              - Clear terminal",
+    "",
+    "On the public web deployment, use the 'Cloud CLI & Audit' or 'Backend Comparison' tabs above,",
+    "or install osiris-cli locally to run daemon commands.",
   ],
-  phi: () => [
-    "Φ, ΛΦ and the 51.843° angle are REFUTED in the evidence register (Claims Firewall).",
-    "No such metric is measured or reported here.",
-  ],
-  habitat: (args) => {
-    if (args.length === 0) return ["Current habitat: ibm_fez", "Use 'habitat <name>' to switch"]
-    return [`Connecting to habitat: ${args[0]}...`, `[SUCCESS] Connected to ${args[0]}`, `Qubits available: 156`]
-  },
-  evolve: (args) => {
-    const gens = Number.parseInt(args[0]) || 10
-    return [
-      `Starting evolution for ${gens} generations...`,
-      `[EVOLUTION] Gen 1/${gens} - Fitness: 0.72`,
-      `[EVOLUTION] Gen ${Math.floor(gens / 2)}/${gens} - Fitness: 0.85`,
-      `[EVOLUTION] Gen ${gens}/${gens} - Fitness: 0.94`,
-      `[SUCCESS] Evolution complete. Best fitness: 0.94`,
-    ]
-  },
-  organism: (args) => {
-    if (args.length === 0) return ["[ERROR] Usage: organism <name>"]
-    return [`Creating organism: ${args[0]}`, `[SUCCESS] Organism ${args[0]}.dna created`]
-  },
 }
-
-/** Printed before the output of the commands that have no backend: what follows is sample text. */
-const DEMO_NOTE = "[DEMO] Sample output. Nothing was run, created or connected."
-const PHI_NOTE = `[DEMO] These values are not measured. Claims register: ${claimStatus("CCCE_METRICS")}; ${claimStatus("LAMBDA_PHI")}; ${claimStatus("THETA_LOCK")}.`
 
 const lineType = (line: string): TerminalLine["type"] =>
   line.startsWith("[ERROR]") ? "error" : line.startsWith("[SUCCESS]") ? "success" : line.startsWith("[") ? "info" : "output"
 
 export default function TerminalPage() {
-  const [activeTab, setActiveTab] = useState<"local" | "cloud" | "benchmarks">("local")
+  const [activeTab, setActiveTab] = useState<"local" | "cloud" | "benchmarks">("benchmarks")
   const [lines, setLines] = useState<TerminalLine[]>(initialLines)
   const [input, setInput] = useState("")
   const [history, setHistory] = useState<string[]>([])
   const [historyIndex, setHistoryIndex] = useState(-1)
-  const [phi] = useState(0.847)
+  const [authStatus, setAuthStatus] = useState<"checking" | "guest" | "authenticated">("checking")
   const [cloudOrgId, setCloudOrgId] = useState("")
   const [cloudWorkspaceId, setCloudWorkspaceId] = useState("")
-  const [cloudFile, setCloudFile] = useState("bell.dna")
+  const [cloudFile, setCloudFile] = useState("bell_state.dna")
   const [cloudCmd, setCloudCmd] = useState<"compile" | "sim" | "inspect">("sim")
   const [activeRunId, setActiveRunId] = useState<string | null>(null)
-  const [cloudLabel, setCloudLabel] = useState<string>("OSIRIS Live Terminal")
+  const [cloudLabel, setCloudLabel] = useState<string>("OSIRIS Hosted CLI Runner")
   const [cloudError, setCloudError] = useState<string | null>(null)
   const [cloudRunning, setCloudRunning] = useState(false)
   const [fallbackChunks, setFallbackChunks] = useState<LiveChunk[]>([])
@@ -108,7 +74,7 @@ export default function TerminalPage() {
 
   const runCloudCli = async () => {
     if (!cloudOrgId.trim() || !cloudWorkspaceId.trim()) {
-      setCloudError("Organization UUID and Workspace UUID are required.")
+      setCloudError("Organization UUID and Workspace UUID are required (sign in at /auth first).")
       return
     }
     const nextRunId = crypto.randomUUID()
@@ -140,7 +106,13 @@ export default function TerminalPage() {
       })
       const body = (await res.json().catch(() => null)) as Record<string, unknown> | null
       if (!res.ok) {
-        setCloudError(typeof body?.error === "string" ? body.error : `Request failed (${res.status})`)
+        setCloudError(
+          res.status === 401
+            ? "Sign in at /auth to dispatch hosted CLI runs."
+            : typeof body?.error === "string"
+              ? body.error
+              : `Request failed (${res.status})`,
+        )
         return
       }
       const nextChunks: LiveChunk[] = []
@@ -184,6 +156,47 @@ export default function TerminalPage() {
   }
 
   useEffect(() => {
+    let active = true
+    const client = getOsirisRealtimeClient()
+    if (!client) {
+      queueMicrotask(() => {
+        if (active) setAuthStatus("guest")
+      })
+      return () => {
+        active = false
+      }
+    }
+    void client.auth
+      .getUser()
+      .then(async ({ data }) => {
+        if (!active) return
+        if (!data.user) {
+          setAuthStatus("guest")
+          return
+        }
+        setAuthStatus("authenticated")
+        try {
+          const res = await fetch("/api/osiris/onboarding", { cache: "no-store" })
+          const payload = (await res.json().catch(() => null)) as {
+            orgId?: string | null
+            workspaceId?: string | null
+          } | null
+          if (!active || !res.ok || !payload) return
+          if (payload.orgId) setCloudOrgId((prev) => prev || String(payload.orgId))
+          if (payload.workspaceId) setCloudWorkspaceId((prev) => prev || String(payload.workspaceId))
+        } catch {
+          /* non-fatal */
+        }
+      })
+      .catch(() => {
+        if (active) setAuthStatus("guest")
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
     if (terminalRef.current) {
       terminalRef.current.scrollTop = terminalRef.current.scrollHeight
     }
@@ -196,35 +209,38 @@ export default function TerminalPage() {
     setHistory([...history, trimmed])
     setHistoryIndex(-1)
 
-    const newLines: TerminalLine[] = [{ type: "input", content: `> ${trimmed}`, timestamp: new Date() }]
-
+    const newLines: TerminalLine[] = [{ type: "input", content: `> ${trimmed}` }]
     const [command, ...args] = trimmed.split(" ")
 
     if (command === "clear") {
       setLines(initialLines)
+      setInput("")
       return
     }
 
     if (isTerminalVerb(command)) {
-      // Answered by the governed OSIRIS service; the lines arrive when it replies.
       setLines((prev) => [...prev, ...newLines])
       setInput("")
       void governedOutput(command, args).then((output) => {
-        setLines((prev) => [...prev, ...output.map((line) => ({ type: lineType(line), content: line, timestamp: new Date() }))])
+        const publicDisabled = output.some((l) => /disabled on this public deployment/i.test(l))
+        const display = publicDisabled
+          ? [
+              "[INFO] Available in the local CLI (osiris-cli) when connected to a local OSIRIS service. Use 'Backend Comparison' or 'Cloud CLI & Audit' above on this public site.",
+            ]
+          : output
+        setLines((prev) => [...prev, ...display.map((line) => ({ type: lineType(line), content: line }))])
       })
       return
     }
 
     if (commands[command]) {
-      const output = command === "help" ? commands[command](args) : [command === "phi" ? PHI_NOTE : DEMO_NOTE, ...commands[command](args)]
-      output.forEach((line) => {
-        newLines.push({ type: lineType(line), content: line, timestamp: new Date() })
+      commands[command](args).forEach((line) => {
+        newLines.push({ type: lineType(line), content: line })
       })
     } else {
       newLines.push({
         type: "error",
         content: `Command not found: ${command}. Type 'help' for available commands.`,
-        timestamp: new Date(),
       })
     }
 
@@ -260,39 +276,32 @@ export default function TerminalPage() {
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-card">
         <div className="flex items-center gap-2">
-          <Link href="/ide-platform">
+          <Link href="/ide-platform" aria-label="Back to Platform Hub">
             <Button variant="ghost" size="sm">
               <ChevronRight className="h-4 w-4 rotate-180" />
             </Button>
           </Link>
           <Terminal className="h-5 w-5 text-primary" />
-          <span className="font-semibold">Quantum Terminal</span>
-          <Badge variant="outline" className="ml-2">
-            <Activity className="h-3 w-3 mr-1 text-secondary" />
-            Φ: {phi.toFixed(3)}
-          </Badge>
+          <h1 className="font-semibold text-base">Terminal &amp; Backend Comparison</h1>
         </div>
-        <div className="flex items-center gap-2">
-          <Button variant="ghost" size="sm">
-            <Plus className="h-4 w-4" />
-          </Button>
-        </div>
+        <Link href="/docs" className="text-xs font-mono text-cyan-400 hover:underline">
+          CLI Documentation
+        </Link>
       </div>
 
-      <div className="p-4 h-[calc(100vh-180px)]">
-        <GlassCard depth={3} className="h-full flex flex-col">
+      <div className="p-4 min-h-[calc(100vh-140px)]">
+        <GlassCard depth={3} className="min-h-[600px] flex flex-col">
           {/* Terminal Tabs */}
-          <div className="flex items-center gap-1 px-2 py-1 border-b border-border">
+          <div className="flex flex-wrap items-center gap-1 px-2 py-1 border-b border-border">
             <button
               type="button"
-              onClick={() => setActiveTab("local")}
+              onClick={() => setActiveTab("benchmarks")}
               className={`flex items-center gap-2 px-3 py-1 rounded text-sm transition ${
-                activeTab === "local" ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50"
+                activeTab === "benchmarks" ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50"
               }`}
             >
-              <Terminal className="h-3 w-3" />
-              <span>Terminal 1</span>
-              <X className="h-3 w-3 opacity-60" />
+              <BarChart3 className="h-3.5 w-3.5 text-emerald-400" />
+              <span>Backend Comparison</span>
             </button>
             <button
               type="button"
@@ -301,23 +310,22 @@ export default function TerminalPage() {
                 activeTab === "cloud" ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50"
               }`}
             >
-              <Cloud className="h-3 w-3 text-cyan-400" />
+              <Cloud className="h-3.5 w-3.5 text-cyan-400" />
               <span>Cloud CLI &amp; Audit</span>
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab("benchmarks")}
+              onClick={() => setActiveTab("local")}
               className={`flex items-center gap-2 px-3 py-1 rounded text-sm transition ${
-                activeTab === "benchmarks" ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50"
+                activeTab === "local" ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50"
               }`}
             >
-              <BarChart3 className="h-3 w-3 text-emerald-400" />
-              <span>Benchmarks</span>
+              <Terminal className="h-3.5 w-3.5" />
+              <span>Local CLI Daemon</span>
             </button>
           </div>
 
           {activeTab === "local" ? (
-            /* Terminal Content */
             <div
               ref={terminalRef}
               className="flex-1 p-4 font-mono text-sm overflow-auto"
@@ -339,76 +347,82 @@ export default function TerminalPage() {
                 </div>
               ))}
 
-              {/* Input Line */}
               <div className="flex items-center">
                 <span className="text-primary mr-2">{">"}</span>
                 <input
                   ref={inputRef}
                   type="text"
+                  aria-label="Local CLI terminal command"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={handleKeyDown}
                   className="flex-1 bg-transparent outline-none text-foreground"
-                  autoFocus
                   spellCheck={false}
                 />
               </div>
             </div>
           ) : activeTab === "cloud" ? (
             <div className="flex-1 overflow-auto p-4 space-y-4">
-              <div className="flex flex-wrap items-end gap-2 rounded-lg border border-border bg-card/50 p-3 text-xs font-mono">
-                <label className="flex flex-col gap-1">
-                  <span className="text-muted-foreground">Organization UUID</span>
-                  <input
-                    type="text"
-                    value={cloudOrgId}
-                    onChange={(e) => setCloudOrgId(e.target.value)}
-                    placeholder="00000000-0000-4000-8000-000000000000"
-                    className="w-64 rounded border border-border bg-background px-2 py-1 text-xs"
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-muted-foreground">Workspace UUID</span>
-                  <input
-                    type="text"
-                    value={cloudWorkspaceId}
-                    onChange={(e) => setCloudWorkspaceId(e.target.value)}
-                    placeholder="00000000-0000-4000-8000-000000000001"
-                    className="w-64 rounded border border-border bg-background px-2 py-1 text-xs"
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-muted-foreground">Command (Tier 1)</span>
-                  <select
-                    value={cloudCmd}
-                    onChange={(e) => setCloudCmd(e.target.value as "compile" | "sim" | "inspect")}
-                    className="rounded border border-border bg-background px-2 py-1 text-xs"
+              {authStatus === "guest" ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-cyan-500/30 bg-cyan-500/10 p-4 text-xs">
+                  <div className="space-y-1">
+                    <div className="font-semibold text-foreground">Sign in to run Cloud CLI &amp; view SHA-256 audit history</div>
+                    <p className="text-muted-foreground">
+                      Your workspace automatically provisions organization &amp; workspace context so you can compile,
+                      inspect, and simulate circuits with immutable <code className="font-mono">cli_runs</code> audit receipts.
+                    </p>
+                  </div>
+                  <Link href="/auth?next=%2Fide-platform%2Fterminal">
+                    <Button size="sm" className="gap-1.5">
+                      <LogIn className="h-3.5 w-3.5" />
+                      Sign In
+                    </Button>
+                  </Link>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card/50 p-3 text-xs font-mono">
+                  <label className="flex flex-col gap-1">
+                    <span className="text-muted-foreground">Command (Tier 1)</span>
+                    <select
+                      value={cloudCmd}
+                      onChange={(e) => setCloudCmd(e.target.value as "compile" | "sim" | "inspect")}
+                      className="rounded border border-border bg-background px-2.5 py-1.5 text-xs"
+                    >
+                      <option value="sim">sim (1,024 shots · ideal)</option>
+                      <option value="compile">compile (OpenQASM 3.0)</option>
+                      <option value="inspect">inspect (metrics &amp; SHA-256)</option>
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-muted-foreground">Circuit / Template</span>
+                    <select
+                      value={cloudFile}
+                      onChange={(e) => setCloudFile(e.target.value)}
+                      className="rounded border border-border bg-background px-2.5 py-1.5 text-xs"
+                    >
+                      <option value="bell_state.dna">bell_state.dna (2Q Bell)</option>
+                      <option value="ghz_4q.dna">ghz_4q.dna (4Q GHZ)</option>
+                      <option value="helios_qec_starter.qasm">helios_qec_starter.qasm (5Q QEC)</option>
+                      <option value="bitflip_qec.qasm">bitflip_qec.qasm (3Q Bit-Flip)</option>
+                      <option value="steane_qec.dna">steane_qec.dna (7Q Steane)</option>
+                      <option value="vqe_h2.qasm">vqe_h2.qasm (2Q H2 VQE)</option>
+                    </select>
+                  </label>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      void runCloudCli()
+                    }}
+                    disabled={cloudRunning || !cloudOrgId}
                   >
-                    <option value="sim">sim</option>
-                    <option value="compile">compile</option>
-                    <option value="inspect">inspect</option>
-                  </select>
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-muted-foreground">File</span>
-                  <input
-                    type="text"
-                    value={cloudFile}
-                    onChange={(e) => setCloudFile(e.target.value)}
-                    className="w-36 rounded border border-border bg-background px-2 py-1 text-xs"
-                  />
-                </label>
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    void runCloudCli()
-                  }}
-                  disabled={cloudRunning}
-                >
-                  {cloudRunning ? "Running..." : "Dispatch CLI"}
-                </Button>
-                {cloudError && <p className="w-full text-destructive">{cloudError}</p>}
-              </div>
+                    {cloudRunning ? "Running..." : "Dispatch CLI"}
+                  </Button>
+                  <span className="ml-auto text-[11px] text-emerald-300">
+                    {cloudOrgId ? "Workspace connected" : "Loading workspace…"}
+                  </span>
+                  {cloudError && <p className="w-full text-destructive">{cloudError}</p>}
+                </div>
+              )}
 
               <OsirisLiveTerminal
                 orgId={cloudOrgId.trim() || null}

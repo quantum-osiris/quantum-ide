@@ -49,7 +49,7 @@ test("S7-01: reference Helios QEC public proof is deterministic, strictly SIMULA
   assert.match(svg, /PREVIEW ONLY/)
 
   const wb = read("components/workbench/osiris-ide-workbench.tsx")
-  assert.match(wb, /QPU Benchmark \(QCCD vs IBM\)/)
+  assert.match(wb, /Backend comparison \(simulated \+ cost estimates\)/)
   assert.match(wb, /<BenchmarkMatrix/)
 })
 

@@ -52,7 +52,7 @@ export const CURRENT_OPPORTUNITIES: readonly OpportunityRecord[] = [
     sourceUrl: "https://www.olcf.ornl.gov/olcf-resources/compute-systems/quantum-computing-user-program/",
     status: "ACTIVE_TRACK",
     relevance:
-      "Addresses the planar SWAP inflation and spectator readout floor measured in Zenodo 22870279 & 24293756. QCUP PI eligibility is restricted to faculty / national-lab / institutional staff on non-commercial fundamental research — confirm PI eligibility before applying.",
+      "Addresses the 3.344 μs/round spectator readout floor measured on ibm_fez in QEC-001 (Zenodo 24293756) and heavy-hex routing overhead. QCUP PI eligibility is restricted to faculty / national-lab / institutional staff on non-commercial fundamental research — confirm PI eligibility before applying.",
     nextAction: "Confirm eligible institutional PI lead; prepare firewalled Track B open-science workload budget.",
   },
   {
@@ -73,7 +73,7 @@ export const CURRENT_OPPORTUNITIES: readonly OpportunityRecord[] = [
     sourceUrl: "https://www.nsf.gov/funding/opportunities/pesose-pathways-enable-secure-open-source-ecosystems/nsf26-506/solicitation",
     status: "ACTIVE_TRACK",
     relevance:
-      "Supersedes NSF 24-606 (POSE, archived). Three proposal tracks: (1) scope/plan an OSE, (2) establish/expand a sustainable OSE, (3) improve safety/security/privacy of an existing OSE — Track 3 covers secure open-source ecosystems incl. agent tooling. Supports the 20,000-program differential conformance suite (Zenodo 22862567).",
+      "Supersedes NSF 24-606 (POSE, archived). Three proposal tracks: (1) scope/plan an OSE, (2) establish/expand a sustainable OSE, (3) improve safety/security/privacy of an existing OSE — Track 3 covers secure open-source ecosystems incl. agent tooling.",
     nextAction:
       "Full proposals due first Tuesday in March and first Tuesday in September (next: 2027-03-02). NSF bars owners/equity holders of the proposing entity from sub-award salary — confirm a non-conflicted lead structure before drafting.",
     verifiedNote: "Solicitation number, successor status, track structure and deadline cadence verified via web search 2026-11-18; award amounts per the solicitation text.",
@@ -82,7 +82,7 @@ export const CURRENT_OPPORTUNITIES: readonly OpportunityRecord[] = [
 
 /** Minimal structural type for evidence records (compatible with lib/quantum/workspace-data.ts). */
 export interface EvidenceKpiRecord {
-  verdict: "SUPPORTED" | "NULL" | "REFUTED"
+  verdict: "SUPPORTED" | "PARTIAL" | "NULL" | "REFUTED"
   evidenceClass: "HARDWARE_ATTESTED" | "SIMULATED_BENCHMARK" | "FALSIFIED_QUARANTINED"
   doi?: string
   shots: number

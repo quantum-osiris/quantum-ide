@@ -1,6 +1,8 @@
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
+import { generateText } from "ai"
 import { NextResponse, type NextRequest } from "next/server"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
+import { resolveCopilotModel } from "@/lib/osiris/ai-model-resolver"
 import { verifyApprovalToken } from "@/lib/osiris/approval-token"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
 import {
@@ -210,6 +212,32 @@ export async function POST(request: NextRequest) {
   }
 
   const outcome = runAutonomousCouncil(input)
+
+  // Enrich AURA & IRIS synthesis with live AI reasoning when an LLM gateway is configured,
+  // while keeping AIDEN's compiler/simulator verification & IRIS claims-firewall strictly deterministic.
+  try {
+    const resolvedModel = await resolveCopilotModel(supabase, input.orgId)
+    if (resolvedModel && outcome.turns.length >= 3) {
+      const auraTurn = outcome.turns.find((t) => t.agentRole === "AURA")
+      const aidenTurn = outcome.turns.find((t) => t.agentRole === "AIDEN")
+      const irisTurn = outcome.turns.find((t) => t.agentRole === "IRIS")
+      if (auraTurn && aidenTurn && irisTurn) {
+        const aiBrief = await generateText({
+          model: resolvedModel.model,
+          maxOutputTokens: 360,
+          system:
+            "You are the OSIRIS Quantum Verification Council. Provide a concise 4-bullet technical audit of the compiled circuit and simulation below. Never invent hardware results; keep SIMULATED (hardware=false) explicit.",
+          prompt: `Objective: ${input.objective}\n\nAIDEN compiler/sim report:\n${aidenTurn.content}\n\nProposed patch:\n${outcome.proposedPatch.slice(0, 1800)}`,
+        })
+        if (aiBrief.text.trim()) {
+          irisTurn.content = `${irisTurn.content}\n\n[LLM Audit · ${resolvedModel.modelId}]\n${aiBrief.text.trim()}`
+          irisTurn.artifactSha256 = createHash("sha256").update(irisTurn.content, "utf8").digest("hex")
+        }
+      }
+    }
+  } catch {
+    // Deterministic council outcome remains intact if external LLM gateway is rate-limited
+  }
 
   // Broadcast turns over private org-scoped Realtime channel + persist to council_turns.
   const channel = supabase.channel(`council-stream:${input.orgId}:${councilRunId}`, {

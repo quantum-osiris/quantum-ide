@@ -1,8 +1,20 @@
 import crypto from "node:crypto"
-import { streamText, tool, convertToModelMessages, stepCountIs, type UIMessage } from "ai"
+import {
+  convertToModelMessages,
+  createUIMessageStream,
+  createUIMessageStreamResponse,
+  stepCountIs,
+  streamText,
+  tool,
+  type UIMessage,
+} from "ai"
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
+import {
+  buildDeterministicCopilotFallback,
+  resolveCopilotModel,
+} from "@/lib/osiris/ai-model-resolver"
 import {
   ACTIVE_QPU_BACKENDS,
   COMMAND_TIERS,
@@ -13,6 +25,7 @@ import {
 } from "@/lib/osiris/cli-contracts"
 import { executeOsirisCli } from "@/lib/osiris/cli-runner"
 import { resolveTenantProviderToken } from "@/lib/osiris/oauth-providers"
+import { ensureUserWorkspaceProvisioned } from "@/lib/osiris/onboarding-server"
 import { fetchGitHubRepos, fetchZenodoRecords } from "@/lib/osiris/research-radar"
 import {
   GitHubBranchSchema,
@@ -28,10 +41,19 @@ export const maxDuration = 60
 const MAX_COPILOT_BODY_BYTES = 131_072
 const NO_STORE = { "Cache-Control": "no-store" }
 
+const OptionalUuidOrEmpty = z
+  .string()
+  .trim()
+  .optional()
+  .transform((val) => (val && val.length > 0 ? val : undefined))
+  .refine((val) => val === undefined || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val), {
+    message: "Invalid UUID",
+  })
+
 const CopilotRequestSchema = z.object({
-  orgId: z.string().uuid(),
-  workspaceId: z.string().uuid(),
-  projectId: z.string().uuid().optional(),
+  orgId: OptionalUuidOrEmpty,
+  workspaceId: OptionalUuidOrEmpty,
+  projectId: OptionalUuidOrEmpty,
   activeFile: z.string().max(256).optional(),
   activeSource: z.string().max(50_000).optional(),
   messages: z.array(z.unknown()).min(1).max(60),
@@ -39,14 +61,46 @@ const CopilotRequestSchema = z.object({
 
 const SYSTEM_PROMPT = `You are the OSIRIS Quantum Copilot inside Quantum Agent Lab (DNA-Lang v0.4 & OpenQASM 3.0).
 Rules:
-1. Always verify circuits with Tier 1 osiris-cli tools (compile_circuit, inspect_circuit, simulate_circuit, decode_qec_syndrome) before claiming correctness.
-2. Never fabricate measurement counts, fidelities, or QEC thresholds; report exact tool outputs and label simulations SIMULATED (hardware=false).
-3. To edit workspace files, call propose_patch so the user can review and apply the diff in the IDE.
-4. To submit to real QPU hardware, call request_qpu_submission using active backends only (ibm_fez, ibm_marrakesh, ibm_torino, ionq_aria, braket_sv1); never assume hardware execution is approved.
-5. Use search_zenodo_research and search_github_context to ground architectural and scientific recommendations in real citations.`
+1. Always verify circuits with Tier 1 osiris-cli tools (compile_circuit, inspect_circuit, simulate_circuit, decode_qec_syndrome) before claiming correctness. Pass the active file name when inspecting or simulating the open buffer.
+2. Never fabricate measurement counts, fidelities, or QEC thresholds; report exact tool outputs and label simulations SIMULATED (hardware=false). Bitstrings use little-endian ordering q[n-1]...q[0].
+3. When asked to refactor, optimize, or add QEC, call propose_patch with the complete valid DNA-Lang v0.4 or OpenQASM 3.0 source so the user can review and apply the diff in 1 click.
+4. To submit to real QPU hardware, call request_qpu_submission using active backends only; never assume hardware execution is approved.
+5. Use search_zenodo_research and search_github_context to ground scientific recommendations in real citations.`
 
 function jsonNoStore(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: NO_STORE })
+}
+
+function extractLastUserPrompt(messages: unknown[]): string {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i] as Record<string, unknown> | null
+    if (!m || m.role !== "user") continue
+    if (typeof m.content === "string" && m.content.trim()) return m.content.trim()
+    if (Array.isArray(m.parts)) {
+      const text = m.parts
+        .map((p) =>
+          p && typeof p === "object" && (p as Record<string, unknown>).type === "text"
+            ? String((p as Record<string, unknown>).text ?? "")
+            : "",
+        )
+        .join("\n")
+        .trim()
+      if (text) return text
+    }
+  }
+  return "Analyze active circuit"
+}
+
+function streamStaticAssistantReply(text: string) {
+  const partId = `txt-${crypto.randomUUID()}`
+  const stream = createUIMessageStream({
+    execute: ({ writer }) => {
+      writer.write({ type: "text-start", id: partId })
+      writer.write({ type: "text-delta", id: partId, delta: text })
+      writer.write({ type: "text-end", id: partId })
+    },
+  })
+  return createUIMessageStreamResponse({ stream, headers: NO_STORE })
 }
 
 export async function POST(request: NextRequest) {
@@ -78,7 +132,25 @@ export async function POST(request: NextRequest) {
     return jsonNoStore({ error: "Invalid copilot request", issues: parsed.error.issues }, 400)
   }
 
-  const { orgId, workspaceId, projectId, activeFile, activeSource, messages } = parsed.data
+  let { orgId, workspaceId, projectId } = parsed.data
+  const { activeFile, activeSource, messages } = parsed.data
+
+  if (!orgId || !workspaceId) {
+    try {
+      const provisioned = await ensureUserWorkspaceProvisioned(supabase, {
+        id: user.id,
+        email: user.email,
+      })
+      orgId = orgId ?? provisioned.orgId
+      workspaceId = workspaceId ?? provisioned.workspaceId
+      projectId = projectId ?? provisioned.projectId
+    } catch (err) {
+      return jsonNoStore(
+        { error: err instanceof Error ? err.message : "Failed to initialize workspace context" },
+        500,
+      )
+    }
+  }
 
   // Verify tenant membership under RLS before invoking any model or tool.
   const { data: org, error: orgError } = await supabase
@@ -105,15 +177,56 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const [zenodoToken, githubToken] = await Promise.all([
-    resolveTenantProviderToken(supabase, orgId, "zenodo", process.env.ZENODO_ACCESS_TOKEN),
-    resolveTenantProviderToken(supabase, orgId, "github", process.env.GITHUB_ACCESS_TOKEN),
+  const lastPrompt = extractLastUserPrompt(messages)
+  const resolvedOrgId = orgId
+  const resolvedWorkspaceId = workspaceId
+
+  void (async () => {
+    try {
+      const { data: existingSession } = await supabase
+        .from("copilot_sessions")
+        .select("id")
+        .eq("org_id", resolvedOrgId)
+        .limit(1)
+        .maybeSingle()
+      if (!existingSession?.id) {
+        await supabase.from("copilot_sessions").insert({
+          org_id: resolvedOrgId,
+          workspace_id: resolvedWorkspaceId,
+          project_id: projectId ?? null,
+          title: lastPrompt.slice(0, 120) || "OSIRIS Copilot Session",
+          created_by: user.id,
+        })
+      }
+    } catch {
+      /* non-fatal */
+    }
+  })()
+
+  const [zenodoToken, githubToken, resolvedModel] = await Promise.all([
+    resolveTenantProviderToken(supabase, resolvedOrgId, "zenodo", process.env.ZENODO_ACCESS_TOKEN),
+    resolveTenantProviderToken(supabase, resolvedOrgId, "github", process.env.GITHUB_ACCESS_TOKEN),
+    resolveCopilotModel(supabase, resolvedOrgId),
   ])
+
+  if (!resolvedModel) {
+    return streamStaticAssistantReply(
+      buildDeterministicCopilotFallback({ prompt: lastPrompt, activeFile, activeSource }),
+    )
+  }
 
   // Tier 1 auto-approved CLI runner with immutable audit logging into Sprint 1 public.cli_runs schema.
   async function runTier1(command: OsirisCliCommand) {
     const runId = crypto.randomUUID()
-    const res = await executeOsirisCli({ orgId, workspaceId, runId, command })
+    const res = await executeOsirisCli({
+      orgId: resolvedOrgId,
+      workspaceId: resolvedWorkspaceId,
+      runId,
+      command,
+      activeFile,
+      activeSource,
+      supabase,
+    })
     const argv = buildCliArgv(command)
     const shotsUsed = res.ok ? commandShots(command) : 0
     const evidenceClass = res.ok ? "SIMULATED" : "REFUSED"
@@ -121,8 +234,8 @@ export async function POST(request: NextRequest) {
     if (res.errorCode !== "BACKEND_REQUIRED") {
       await supabase!.from("cli_runs").insert({
         id: runId,
-        org_id: orgId,
-        workspace_id: workspaceId,
+        org_id: resolvedOrgId,
+        workspace_id: resolvedWorkspaceId,
         project_id: projectId ?? null,
         actor_id: user!.id,
         command: command.cmd,
@@ -162,7 +275,7 @@ export async function POST(request: NextRequest) {
     const modelMessages = await convertToModelMessages(messages as UIMessage[])
 
     const result = streamText({
-      model: process.env.OSIRIS_COPILOT_MODEL ?? "anthropic/claude-sonnet-4.5",
+      model: resolvedModel.model,
       system: SYSTEM_PROMPT + contextBlock,
       messages: modelMessages,
       stopWhen: stepCountIs(6),
@@ -241,7 +354,7 @@ export async function POST(request: NextRequest) {
             const { data } = await supabase
               .from("workspace_embeddings")
               .select("id, source_kind, source_ref, content_excerpt, metadata")
-              .eq("org_id", orgId)
+              .eq("org_id", resolvedOrgId)
               .ilike("content_excerpt", safePattern)
               .limit(limit)
             return {
@@ -358,15 +471,9 @@ export async function POST(request: NextRequest) {
     })
 
     return result.toUIMessageStreamResponse({ headers: NO_STORE })
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Copilot model gateway unavailable"
-    return jsonNoStore(
-      {
-        error: message,
-        error_code: "BACKEND_REQUIRED",
-        status: "REFUSED",
-      },
-      503,
+  } catch {
+    return streamStaticAssistantReply(
+      buildDeterministicCopilotFallback({ prompt: lastPrompt, activeFile, activeSource }),
     )
   }
 }

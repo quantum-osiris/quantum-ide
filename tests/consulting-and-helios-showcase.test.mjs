@@ -9,14 +9,21 @@ import { lowerToQuantinuumQasm } from "../lib/osiris/providers/quantinuum.ts"
 const ROOT = path.resolve(import.meta.dirname, "..")
 const read = (rel) => readFileSync(path.join(ROOT, rel), "utf8")
 
-test("consulting page publishes Devin's verified email, text-preferred mobile number, and 3 engagement scopes", () => {
+test("consulting page publishes Devin Phillip Davis profile, verified contact, hardware DOIs, and non-affiliation notice", () => {
   const page = read("app/consulting/page.tsx")
+  assert.match(page, /Devin Phillip Davis/)
   assert.match(page, /devin@quantumosiris\.com/)
   assert.match(page, /\(859\) 513-2080/)
   assert.match(page, /\+18595132080/)
   assert.match(page, /TEXT PREFERRED/)
   assert.match(page, /mailto:/)
   assert.match(page, /sms:/)
+  assert.match(page, /github\.com\/quantum-osiris/)
+  assert.match(page, /10\.5281\/zenodo\.24287505/)
+  assert.match(page, /10\.5281\/zenodo\.24293756/)
+  assert.match(page, /Not affiliated with or endorsed by Quantinuum/)
+  assert.doesNotMatch(page, /from<code>SIMULATED/)
+  assert.doesNotMatch(page, /Quantinuum Nexus Ready/)
   assert.match(page, /Nexus Enterprise Governance Reference App/)
   assert.match(page, /Helios \/ Guppy AI Copilot & Benchmark Suite/)
   assert.match(page, /Regulated Vertical Proof-of-Concept/)
@@ -27,9 +34,9 @@ test("consulting page publishes Devin's verified email, text-preferred mobile nu
   assert.match(nav, /href="\/consulting"/)
 })
 
-test("Quantinuum Helios QEC Starter compiles, simulates (SIMULATED), and lowers to Quantinuum OpenQASM 2.0", () => {
+test("5Q Repetition Syndrome Check starter compiles, simulates (SIMULATED), and lowers to Quantinuum OpenQASM 2.0", () => {
   const wb = read("components/workbench/osiris-ide-workbench.tsx")
-  assert.match(wb, /Quantinuum Helios QEC/)
+  assert.match(wb, /5Q Repetition Syndrome Check \(All-to-All\)/)
   assert.match(wb, /helios_qec_starter\.qasm/)
 
   const heliosQec = [

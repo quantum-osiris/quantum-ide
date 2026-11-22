@@ -1,12 +1,45 @@
-import archivedRoutes from "./lib/archive-routes.json" with { type: "json" }
-
 /** @type {import('next').NextConfig} */
+const securityHeaders = [
+  {
+    key: "Strict-Transport-Security",
+    value: "max-age=63072000; includeSubDomains; preload",
+  },
+  {
+    key: "X-Content-Type-Options",
+    value: "nosniff",
+  },
+  {
+    key: "X-Frame-Options",
+    value: "DENY",
+  },
+  {
+    key: "Referrer-Policy",
+    value: "strict-origin-when-cross-origin",
+  },
+  {
+    key: "Permissions-Policy",
+    value: "camera=(), microphone=(), geolocation=()",
+  },
+  {
+    key: "Content-Security-Policy",
+    value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+  },
+]
+
 const nextConfig = {
   typescript: {
     ignoreBuildErrors: false,
   },
   images: {
     unoptimized: true,
+  },
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: securityHeaders,
+      },
+    ]
   },
   async redirects() {
     return [
@@ -18,9 +51,6 @@ const nextConfig = {
         destination: "https://www.quantumagentlab.com/:path*",
         permanent: true,
       },
-      // Legacy demo pages (simulated numbers or refuted claims) moved under /archive. Temporary redirects.
-      // Exact paths only: live subpages (e.g. /shift-platform/iris) must not follow an archived parent.
-      ...archivedRoutes.map((r) => ({ source: `/${r}`, destination: `/archive/${r}`, permanent: false })),
     ]
   },
 }

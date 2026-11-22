@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
-import { ArrowRight, Play, BookOpen, Github } from "lucide-react"
+import { ArrowRight, Play, BookOpen } from "lucide-react"
 
 export function CTASection() {
   return (
@@ -34,7 +34,7 @@ export function CTASection() {
               <ArrowRight className="h-5 w-5" />
             </Button>
           </Link>
-          <Link href="/archive/ide-platform/docs">
+          <Link href="/docs">
             <Button 
               size="lg" 
               variant="outline" 

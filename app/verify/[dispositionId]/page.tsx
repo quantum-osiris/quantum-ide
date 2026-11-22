@@ -140,7 +140,10 @@ export default async function PublicProofPage({
         <div>
           <h1 className="text-2xl font-bold">{proof.title}</h1>
           <p className="mt-1 text-xs font-mono text-muted-foreground">
-            Disposition ID: {proof.disposition_id} · Published {new Date(proof.published_at).toUTCString()}
+            Disposition ID: {proof.disposition_id}
+            {proof.verifier_signature === null ? " (reserved sample preview ID)" : ""} · Timestamp{" "}
+            {new Date(proof.published_at).toUTCString()}
+            {proof.verifier_signature === null ? " (static fixture)" : ""}
           </p>
         </div>
 
@@ -201,9 +204,21 @@ export default async function PublicProofPage({
         </div>
 
         <p className="text-xs text-muted-foreground border-t border-border pt-3">
-          Integrity disclaimer: this cryptographic proof attests to deterministic SHA-256 input/output reproducibility
-          recorded by the independent verifier. When <code>hardware=false</code>, execution occurred on a classical
-          simulator rather than physical quantum hardware.
+          {proof.verifier_signature ? (
+            <>
+              Integrity disclaimer: this signed SHA-256 record attests to deterministic input/output digest matching
+              recorded by <code className="font-mono">{proof.verifier_id ?? "verifier"}</code>. It is an integrity check
+              only and does not by itself validate scientific claims. When <code>hardware=false</code>, execution
+              occurred on a classical simulator rather than physical quantum hardware.
+            </>
+          ) : (
+            <>
+              Integrity disclaimer: this is an <strong>unsigned SHA-256 integrity record</strong> (
+              <code>verifier_signature: null</code>) generated from deterministic preview fixtures for inspection. Two
+              unsigned SHA-256 digests establish input/output hash reproducibility only — they do not establish
+              hardware execution or scientific validity.
+            </>
+          )}
         </p>
       </section>
     </main>
