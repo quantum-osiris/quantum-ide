@@ -64,7 +64,7 @@ export function getReferencePublicProof(dispositionId: string): PublicProofRecor
 
   return {
     disposition_id: DEMO_HELIOS_PROOF_ID,
-    title: "Quantinuum Helios 5Q QEC Reference Preview (SIMULATED · hardware=false)",
+    title: "5-Qubit Repetition Syndrome Check — Sample Integrity Record (SIMULATED · hardware=false)",
     compiler_version: "dnalang-0.4 / openqasm-3.0 -> qasm-2.0",
     evidence_class: "SIMULATED",
     hardware: false,

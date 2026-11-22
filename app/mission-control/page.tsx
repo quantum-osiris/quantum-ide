@@ -594,8 +594,8 @@ export default function MissionControlPage() {
               </div>
               <p className="mt-1.5 text-[11px] font-mono text-muted-foreground break-words">
                 {supabaseActive
-                  ? `Supabase ref ${storeStatus.projectRef}: connected (osiris_projects, osiris_tasks, osiris_dispositions).`
-                  : `Supabase ref ${storeStatus?.projectRef || "unconfigured"}: ${storeStatus?.reason ?? "CHECKING"} — saving locally until OSIRIS_SUPABASE_URL & OSIRIS_SUPABASE_SERVICE_KEY are set on the OSIRIS backend.`}
+                  ? `Hosted workspace store connected (osiris_projects, osiris_tasks, osiris_dispositions).`
+                  : `Hosted workspace store not connected in this browser session — edits remain in local browser storage.`}
               </p>
             </div>
             <OsirisAgentTask

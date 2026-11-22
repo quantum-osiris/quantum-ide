@@ -11,12 +11,14 @@ import {
   ExternalLink,
   FlaskConical,
   GitFork,
+  LogIn,
   Plus,
   Puzzle,
   Search,
   Shield,
   Sparkles,
 } from "lucide-react"
+import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { GlassCard } from "@/components/ui/glass-card"
@@ -43,6 +45,7 @@ function MarketplaceContent() {
   const [searchQuery, setSearchQuery] = useState("")
   const [activeCategory, setActiveCategory] = useState("all")
   const [visibilityFilter, setVisibilityFilter] = useState<"all" | "public" | "org">("all")
+  const [authStatus, setAuthStatus] = useState<"checking" | "guest" | "authenticated">("checking")
   const [orgId, setOrgId] = useState("")
   const [workspaceId, setWorkspaceId] = useState("")
   const [loading, setLoading] = useState(false)
@@ -77,6 +80,47 @@ function MarketplaceContent() {
       setLoading(false)
     }
   }, [activeCategory, visibilityFilter, searchQuery, orgId])
+
+  useEffect(() => {
+    let active = true
+    const client = getOsirisRealtimeClient()
+    if (!client) {
+      queueMicrotask(() => {
+        if (active) setAuthStatus("guest")
+      })
+      return () => {
+        active = false
+      }
+    }
+    void client.auth
+      .getUser()
+      .then(async ({ data }) => {
+        if (!active) return
+        if (!data.user) {
+          setAuthStatus("guest")
+          return
+        }
+        setAuthStatus("authenticated")
+        try {
+          const res = await fetch("/api/osiris/onboarding", { cache: "no-store" })
+          const payload = (await res.json().catch(() => null)) as {
+            orgId?: string | null
+            workspaceId?: string | null
+          } | null
+          if (!active || !res.ok || !payload) return
+          if (payload.orgId) setOrgId((prev) => prev || String(payload.orgId))
+          if (payload.workspaceId) setWorkspaceId((prev) => prev || String(payload.workspaceId))
+        } catch {
+          /* non-fatal */
+        }
+      })
+      .catch(() => {
+        if (active) setAuthStatus("guest")
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -180,7 +224,7 @@ function MarketplaceContent() {
                 </Button>
               </Link>
               <Puzzle className="h-6 w-6 text-primary" />
-              <h1 className="text-2xl font-bold">Quantum Package Marketplace</h1>
+              <h1 className="text-2xl font-bold">Circuit Templates &amp; Registry</h1>
             </div>
             <div className="flex items-center gap-2">
               <Link href="/ide-platform/templates">
@@ -190,38 +234,41 @@ function MarketplaceContent() {
               </Link>
               <QuantumButton size="sm" variant="compliance" onClick={() => setShowPublish((prev) => !prev)}>
                 <Plus className="h-4 w-4 mr-1" />
-                Publish Package
+                Publish Template
               </QuantumButton>
             </div>
           </div>
 
           <p className="text-sm text-muted-foreground">
-            Live multi-tenant registry of DNA-Lang &amp; OpenQASM 3.0 packages backed by Supabase RLS, verified
-            provenance dispositions, and one-click workspace forks. Zero fabricated metrics.
+            Built-in DNA-Lang &amp; OpenQASM 3.0 starter templates plus an opt-in org registry backed by Supabase RLS.
+            The <code className="font-mono text-xs">VERIFIED</code> badge means the template compiles and simulates
+            deterministically in the local TypeScript engine (it is not a hardware result).
           </p>
 
-          <div className="grid gap-3 md:grid-cols-3">
-            <div className="relative">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative flex-1 min-w-[260px]">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
+                aria-label="Search packages"
                 placeholder="Search packages, slugs, or tags..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-10"
               />
             </div>
-            <Input
-              placeholder="Organization UUID (optional for org packages & fork)"
-              value={orgId}
-              onChange={(e) => setOrgId(e.target.value)}
-              className="font-mono text-xs"
-            />
-            <Input
-              placeholder="Workspace UUID (required for one-click fork)"
-              value={workspaceId}
-              onChange={(e) => setWorkspaceId(e.target.value)}
-              className="font-mono text-xs"
-            />
+            {authStatus === "authenticated" ? (
+              <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-mono text-emerald-300">
+                Workspace connected · 1-click Fork &amp; Publish ready
+              </span>
+            ) : authStatus === "guest" ? (
+              <Link
+                href="/auth?next=%2Fide-platform%2Fmarketplace"
+                className="inline-flex items-center gap-1.5 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-3 py-2 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                Sign in to Fork or Publish
+              </Link>
+            ) : null}
           </div>
 
           {statusMsg && (
@@ -396,15 +443,15 @@ function MarketplaceContent() {
                   </div>
 
                   <div className="pt-3 border-t border-border flex items-center justify-between gap-2">
-                    <Link href="/ide-platform/editor">
+                    <Link href={`/?template=${encodeURIComponent(pkg.slug)}`}>
                       <Button variant="ghost" size="sm" className="text-xs">
-                        Open Editor
+                        Open in Workbench
                       </Button>
                     </Link>
                     <QuantumButton
                       size="sm"
                       variant="compliance"
-                      disabled={forkingId === pkg.id}
+                      disabled={forkingId === pkg.id || authStatus !== "authenticated"}
                       onClick={() => void handleFork(pkg)}
                     >
                       <GitFork className="h-3.5 w-3.5 mr-1" />

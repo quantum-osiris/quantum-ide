@@ -138,17 +138,30 @@ export function isQuantinuumHardwareTarget(target: QuantinuumTarget): boolean {
   return TARGET_SPECS[target].kind === "hardware"
 }
 
+/**
+ * Computes Quantinuum H-Series HQC estimate using the published formula:
+ *   HQC = 5 + C * (N_1q + 10 * N_2q + 5 * N_m) / 5000
+ * where C = shots, N_1q = 1-qubit gates, N_2q = 2-qubit gates, N_m = measurements.
+ * Syntax checkers (`H2-1SC`, `H2-2SC`) always cost 0 HQC.
+ * Emulators apply an illustrative 0.35x emulator factor; Helios uses an illustrative 1.5x
+ * multiplier until public Helios HQC pricing is published.
+ */
 export function estimateQuantinuumHqc(
   target: QuantinuumTarget,
   numQubits: number,
   twoQubitGates: number,
   shots: number,
+  oneQubitGates?: number,
+  measurements?: number,
 ): number {
   const spec = TARGET_SPECS[target]
   if (spec.kind === "syntax_checker") return 0
-  // Standard Quantinuum HQC cost structure scales linearly with shots, 2Q gates, and mid-circuit ops.
-  const hqc = ((5 + twoQubitGates * 0.45 + numQubits * 0.15) * shots) / 5000 + (spec.hqcPer1kShotsBase * shots) / 1000
-  return Number(hqc.toFixed(2))
+  const n1q = typeof oneQubitGates === "number" ? Math.max(0, oneQubitGates) : Math.max(1, numQubits)
+  const n2q = Math.max(0, twoQubitGates)
+  const nMeas = typeof measurements === "number" ? Math.max(0, measurements) : Math.max(1, numQubits)
+  const baseHqc = 5 + (shots * (n1q + 10 * n2q + 5 * nMeas)) / 5000
+  const multiplier = spec.kind === "emulator" ? 0.35 : target === "Helios" ? 1.5 : 1.0
+  return Number((baseHqc * multiplier).toFixed(2))
 }
 
 export function quantinuumApprovalArgsHash(input: {

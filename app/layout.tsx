@@ -20,8 +20,31 @@ const ibmPlexMono = IBM_Plex_Mono({
 })
 
 export const metadata: Metadata = {
-  title: `${DEFAULT_BRAND_CONFIG.productName} — DNA-Lang & OpenQASM 3.0`,
+  metadataBase: new URL("https://www.quantumagentlab.com"),
+  title: {
+    default: `${DEFAULT_BRAND_CONFIG.productName} — DNA-Lang & OpenQASM 3.0`,
+    template: `%s — ${DEFAULT_BRAND_CONFIG.productName}`,
+  },
   description: DEFAULT_BRAND_CONFIG.tagline,
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/icon-dark-32x32.png", sizes: "32x32", type: "image/png" },
+    ],
+    apple: "/apple-icon.png",
+  },
+  openGraph: {
+    type: "website",
+    siteName: DEFAULT_BRAND_CONFIG.productName,
+    title: `${DEFAULT_BRAND_CONFIG.productName} — DNA-Lang & OpenQASM 3.0`,
+    description: DEFAULT_BRAND_CONFIG.tagline,
+    url: "https://www.quantumagentlab.com",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: `${DEFAULT_BRAND_CONFIG.productName} — DNA-Lang & OpenQASM 3.0`,
+    description: DEFAULT_BRAND_CONFIG.tagline,
+  },
 }
 
 export const viewport: Viewport = {

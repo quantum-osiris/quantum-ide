@@ -38,7 +38,6 @@ function walkLiveCode(dir, out = []) {
 
 test("all internal href links across live pages and components resolve to valid routes", () => {
   const routes = collectAppRoutes(path.join(ROOT, "app"))
-  const archived = new Set(JSON.parse(read("lib/archive-routes.json")).map((r) => `/${r}`))
   const broken = []
 
   for (const full of [...walkLiveCode(path.join(ROOT, "app")), ...walkLiveCode(path.join(ROOT, "components"))]) {
@@ -47,7 +46,7 @@ test("all internal href links across live pages and components resolve to valid 
     for (const m of src.matchAll(/href=["'](\/[^"'#?]*)/g)) {
       const target = m[1].replace(/\/$/, "") || "/"
       if (target.startsWith("/api/") || target.startsWith("/_next/")) continue
-      if (!routes.has(target) && !archived.has(target)) {
+      if (!routes.has(target)) {
         broken.push(`${rel} -> ${m[1]}`)
       }
     }

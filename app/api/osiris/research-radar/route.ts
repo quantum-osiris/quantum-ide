@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { resolveTenantProviderToken } from "@/lib/osiris/oauth-providers"
+import { ensureUserWorkspaceProvisioned } from "@/lib/osiris/onboarding-server"
 import {
   deriveSearchQuery,
   fetchGitHubRepos,
@@ -15,7 +16,14 @@ const MAX_RADAR_BODY_BYTES = 24_576
 const NO_STORE = { "Cache-Control": "no-store" }
 
 const RadarRequestSchema = z.object({
-  orgId: z.string().uuid(),
+  orgId: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : undefined))
+    .refine((v) => v === undefined || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v), {
+      message: "Invalid orgId UUID",
+    }),
   query: z.string().min(2).max(300).optional(),
   activeFile: z.string().max(256).optional(),
   activeSource: z.string().max(12_000).optional(),
@@ -27,7 +35,7 @@ function jsonNoStore(body: unknown, status = 200) {
 }
 
 export async function POST(request: NextRequest) {
-  const supabase = await workspaceClient({ writable: false })
+  const supabase = await workspaceClient({ writable: true })
   if (!supabase) {
     return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
   }
@@ -55,7 +63,16 @@ export async function POST(request: NextRequest) {
     return jsonNoStore({ error: "Invalid radar request", issues: parsed.error.issues }, 400)
   }
 
-  const { orgId, query, activeFile, activeSource, limit } = parsed.data
+  let { orgId } = parsed.data
+  const { query, activeFile, activeSource, limit } = parsed.data
+
+  if (!orgId) {
+    const provisioned = await ensureUserWorkspaceProvisioned(supabase, {
+      id: user.id,
+      email: user.email,
+    })
+    orgId = provisioned.orgId
+  }
 
   const { data: org } = await supabase.from("organizations").select("id").eq("id", orgId).single()
   if (!org) return jsonNoStore({ error: "Organization access denied" }, 403)

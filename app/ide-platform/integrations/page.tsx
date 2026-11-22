@@ -30,6 +30,7 @@ import {
   normalizeOAuthErrorCode,
   type VaultProvider,
 } from "@/lib/osiris/oauth-providers"
+import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 
 interface StoredIntegration {
   id: string
@@ -111,12 +112,13 @@ const PROVIDER_CATALOG: ProviderCardSpec[] = [
   {
     id: "aws_braket",
     name: "AWS Braket",
-    description: "BYOK credentials for Amazon Braket SV1 and managed quantum hardware profiles.",
+    description:
+      "BYOK IAM credentials (Access Key ID + Secret Access Key) for Amazon Braket SV1 and managed quantum hardware profiles.",
     category: "Quantum Hardware",
     authKind: "api_key",
     icon: Cloud,
     color: "text-orange-400",
-    placeholder: "AWS Braket credential token",
+    placeholder: "AKIA...:secretAccessKey (Access Key ID : Secret Access Key)",
   },
   {
     id: "anthropic",
@@ -147,6 +149,7 @@ function IntegrationsContent() {
   const connectedBanner = normalizeOAuthConnected(searchParams.get("connected"))
   const errorCode = normalizeOAuthErrorCode(searchParams.get("error"))
 
+  const [authStatus, setAuthStatus] = useState<"checking" | "guest" | "authenticated">("checking")
   const [orgId, setOrgId] = useState("")
   const [selectedCategory, setSelectedCategory] = useState<(typeof CATEGORIES)[number]>("All")
   const [records, setRecords] = useState<StoredIntegration[]>([])
@@ -188,7 +191,47 @@ function IntegrationsContent() {
   }, [orgId])
 
   useEffect(() => {
-    if (orgId.trim().length !== 36) return
+    let cancelled = false
+    const client = getOsirisRealtimeClient()
+    if (!client) {
+      queueMicrotask(() => {
+        if (!cancelled) setAuthStatus("guest")
+      })
+      return () => {
+        cancelled = true
+      }
+    }
+
+    void client.auth
+      .getUser()
+      .then(async ({ data }) => {
+        if (cancelled) return
+        if (!data?.user) {
+          setAuthStatus("guest")
+          return
+        }
+        setAuthStatus("authenticated")
+        try {
+          const res = await fetch("/api/osiris/onboarding", { cache: "no-store" })
+          const payload = (await res.json().catch(() => null)) as { orgId?: string } | null
+          if (!cancelled && res.ok && typeof payload?.orgId === "string" && payload.orgId.length === 36) {
+            setOrgId((prev) => (prev.trim() ? prev : payload.orgId!))
+          }
+        } catch {
+          // Non-fatal: user can enter or refresh their workspace UUID manually.
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setAuthStatus("guest")
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (authStatus !== "authenticated" || orgId.trim().length !== 36) return
     let cancelled = false
     queueMicrotask(() => {
       if (!cancelled) void refreshIntegrations()
@@ -196,7 +239,7 @@ function IntegrationsContent() {
     return () => {
       cancelled = true
     }
-  }, [orgId, refreshIntegrations])
+  }, [authStatus, orgId, refreshIntegrations])
 
   const recordByProvider = new Map(records.map((r) => [r.provider, r]))
 
@@ -401,45 +444,73 @@ function IntegrationsContent() {
           </div>
         )}
 
-        {/* Tenant Organization Context */}
-        <GlassCard depth={2}>
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="space-y-1 flex-1 min-w-[260px]">
-              <label className="text-xs font-mono text-muted-foreground" htmlFor="vault-org-id">
-                Organization UUID (owner/admin role required to bind OAuth or rotate BYOK secrets)
-              </label>
-              <Input
-                id="vault-org-id"
-                value={orgId}
-                onChange={(e) => setOrgId(e.target.value)}
-                placeholder="00000000-0000-4000-8000-000000000000"
-                className="font-mono text-xs"
-              />
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!orgId.trim() || loading}
-                onClick={() => {
-                  void refreshIntegrations()
-                }}
-              >
-                <RefreshCw className={`h-3.5 w-3.5 mr-1 ${loading ? "animate-spin" : ""}`} />
-                Refresh Vault
-              </Button>
-              <Link href="/mission-control/workspace">
-                <Button variant="ghost" size="sm">Workspace Sign-In</Button>
+        {/* Tenant Organization Context & Credential Handling Policy */}
+        <GlassCard depth={2} className="space-y-3">
+          {authStatus !== "authenticated" ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+              <div className="space-y-1">
+                <div className="font-semibold text-foreground">Sign in to connect GitHub, Zenodo, or QPU credentials</div>
+                <p className="text-xs text-muted-foreground">
+                  Tenant secrets are encrypted server-side with AES-256-GCM under organization Row-Level Security.
+                  Review our{" "}
+                  <Link href="/privacy" className="text-cyan-400 hover:underline">
+                    Privacy &amp; Credential Policy
+                  </Link>{" "}
+                  and{" "}
+                  <Link href="/terms" className="text-cyan-400 hover:underline">
+                    Terms of Service
+                  </Link>{" "}
+                  before storing provider keys.
+                </p>
+              </div>
+              <Link href="/auth?next=/ide-platform/integrations">
+                <Button size="sm" variant="secondary">
+                  Sign In / Get Started
+                </Button>
               </Link>
             </div>
-          </div>
+          ) : (
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div className="space-y-1 flex-1 min-w-[260px]">
+                <label className="text-xs font-mono text-muted-foreground" htmlFor="vault-org-id">
+                  Organization Workspace ID (owner/admin role required to bind OAuth or rotate BYOK secrets)
+                </label>
+                <Input
+                  id="vault-org-id"
+                  value={orgId}
+                  onChange={(e) => setOrgId(e.target.value)}
+                  placeholder="00000000-0000-4000-8000-000000000000"
+                  className="font-mono text-xs"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!orgId.trim() || loading}
+                  onClick={() => {
+                    void refreshIntegrations()
+                  }}
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 mr-1 ${loading ? "animate-spin" : ""}`} />
+                  Refresh Vault
+                </Button>
+                <Link href="/privacy" className="text-xs text-cyan-400 hover:underline px-1">
+                  Privacy Policy
+                </Link>
+                <Link href="/terms" className="text-xs text-cyan-400 hover:underline px-1">
+                  Terms
+                </Link>
+              </div>
+            </div>
+          )}
           {vaultConfigured === false && (
-            <p className="mt-2 text-xs text-amber-400">
-              Server notice: OSIRIS_VAULT_MASTER_KEY is not configured yet on this deployment.
+            <p className="text-xs text-amber-400">
+              Server notice: encrypted credential vault is not yet initialized on this deployment.
             </p>
           )}
-          {statusMsg && <p className="mt-2 text-xs text-emerald-400">{statusMsg}</p>}
-          {errorMsg && <p className="mt-2 text-xs text-destructive">{errorMsg}</p>}
+          {statusMsg && <p className="text-xs text-emerald-400">{statusMsg}</p>}
+          {errorMsg && <p className="text-xs text-destructive">{errorMsg}</p>}
         </GlassCard>
 
         {/* Category Filter */}
@@ -597,14 +668,27 @@ function IntegrationsContent() {
                         </label>
                       </div>
                     )}
-                    <Input
-                      type="password"
-                      autoComplete="off"
-                      value={keyDrafts[item.id] ?? ""}
-                      onChange={(e) => setKeyDrafts((p) => ({ ...p, [item.id]: e.target.value }))}
-                      placeholder={item.placeholder ?? "Paste API key"}
-                      className="h-8 text-xs font-mono"
-                    />
+                    <label htmlFor={`vault-key-${item.id}`} className="block space-y-1">
+                      <span className="text-[11px] font-mono text-muted-foreground">
+                        {item.id === "aws_braket"
+                          ? "AWS Access Key ID & Secret Access Key"
+                          : `${item.name} API Credential`}
+                      </span>
+                      <Input
+                        id={`vault-key-${item.id}`}
+                        aria-label={
+                          item.id === "aws_braket"
+                            ? "AWS Braket Access Key ID and Secret Access Key"
+                            : `${item.name} API key`
+                        }
+                        type="password"
+                        autoComplete="off"
+                        value={keyDrafts[item.id] ?? ""}
+                        onChange={(e) => setKeyDrafts((p) => ({ ...p, [item.id]: e.target.value }))}
+                        placeholder={item.placeholder ?? "Paste API key"}
+                        className="h-8 text-xs font-mono"
+                      />
+                    </label>
                     <div className="flex items-center gap-2">
                       <Button
                         size="sm"

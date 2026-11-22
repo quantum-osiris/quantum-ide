@@ -109,7 +109,7 @@ export function OsirisAgentTask({
         />
         <label className="flex items-start gap-2 text-[11px] text-muted-foreground">
           <input type="checkbox" className="mt-0.5" checked={allowCloud} disabled={busy} onChange={(e) => setAllowCloud(e.target.checked)} />
-          <span>Allow Google Gemini if a local model is unavailable. Off: the objective and project text stay on this machine.</span>
+          <span>Allow Google Gemini if a local model is unavailable. Off: restricts execution to local self-hosted models when a local OSIRIS service is connected.</span>
         </label>
         <Button type="submit" size="sm" className="w-full" disabled={busy || !objective.trim()}>
           {busy ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> OSIRIS is running the task…</> : <><Play className="h-4 w-4 mr-2" /> Run through OSIRIS</>}

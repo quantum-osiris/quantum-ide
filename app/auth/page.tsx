@@ -16,6 +16,7 @@ import {
   Dna,
   Github,
   KeyRound,
+  Lock,
   Mail,
   ShieldCheck,
 } from "lucide-react"
@@ -28,17 +29,25 @@ const AUTH_ERROR_TEXT: Record<string, string> = {
   workspace_unconfigured: "Hosted authentication is not configured on this deployment.",
 }
 
+type AuthMode = "signin" | "signup" | "magic"
+
 function AuthPageContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const safeNext = sanitizeNextPath(searchParams.get("next"), "/")
   const errorParam = searchParams.get("error") ?? ""
 
+  const [mode, setMode] = useState<AuthMode>("signin")
   const [email, setEmail] = useState("")
+  const [password, setPassword] = useState("")
   const [otpCode, setOtpCode] = useState("")
-  const [stage, setStage] = useState<"email" | "sent" | "sso">("email")
+  const [stage, setStage] = useState<"form" | "sent" | "sso">("form")
   const [ssoDomain, setSsoDomain] = useState<string | null>(null)
-  const [busy, setBusy] = useState<"github" | "google" | "email" | "otp" | "sso" | null>(null)
+  const [oauthEnabled, setOauthEnabled] = useState<{ github: boolean; google: boolean }>({
+    github: false,
+    google: false,
+  })
+  const [busy, setBusy] = useState<"github" | "google" | "submit" | "otp" | "sso" | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(
     AUTH_ERROR_TEXT[errorParam] ?? null,
@@ -47,15 +56,26 @@ function AuthPageContent() {
   useEffect(() => {
     let active = true
     const client = getOsirisRealtimeClient()
-    if (!client) return
-    void client.auth
-      .getUser()
-      .then(({ data }) => {
-        if (active && data.user) {
-          router.replace(safeNext)
+    if (client) {
+      void client.auth
+        .getUser()
+        .then(({ data }) => {
+          if (active && data.user) {
+            router.replace(safeNext)
+          }
+        })
+        .catch(() => {})
+    }
+
+    void fetch("/api/osiris/auth/providers", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d: { github?: boolean; google?: boolean }) => {
+        if (active) {
+          setOauthEnabled({ github: Boolean(d?.github), google: Boolean(d?.google) })
         }
       })
       .catch(() => {})
+
     return () => {
       active = false
     }
@@ -143,7 +163,13 @@ function AuthPageContent() {
     }
   }
 
-  const handleEmailSubmit = async (e: React.FormEvent) => {
+  const finalizeProvisionAndRedirect = async () => {
+    await fetch("/api/osiris/onboarding", { method: "POST", cache: "no-store" }).catch(() => {})
+    router.replace(safeNext)
+    router.refresh()
+  }
+
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setErrorMessage(null)
     setStatusMessage(null)
@@ -160,7 +186,7 @@ function AuthPageContent() {
       return
     }
 
-    setBusy("email")
+    setBusy("submit")
     try {
       const enforcedDomain = await checkEnterpriseSso(trimmed)
       if (enforcedDomain) {
@@ -172,6 +198,55 @@ function AuthPageContent() {
         return
       }
 
+      if (mode === "signin") {
+        if (password.length < 6) {
+          setErrorMessage("Enter your password (or switch to Magic Link / OTP if you signed up without a password).")
+          return
+        }
+        const { error } = await client.auth.signInWithPassword({
+          email: trimmed,
+          password,
+        })
+        if (error) {
+          setErrorMessage(
+            error.message.includes("Invalid login credentials")
+              ? "Invalid email or password. If you signed up with a magic link, use the 'Magic Link / OTP' tab or 'Create Account'."
+              : error.message,
+          )
+          return
+        }
+        await finalizeProvisionAndRedirect()
+        return
+      }
+
+      if (mode === "signup") {
+        if (password.length < 8) {
+          setErrorMessage("Choose a password of at least 8 characters.")
+          return
+        }
+        const { data, error } = await client.auth.signUp({
+          email: trimmed,
+          password,
+          options: {
+            emailRedirectTo: getCallbackUrl(),
+          },
+        })
+        if (error) {
+          setErrorMessage(error.message)
+          return
+        }
+        if (data.session) {
+          await finalizeProvisionAndRedirect()
+          return
+        }
+        setStage("sent")
+        setStatusMessage(
+          `Account created for ${trimmed}. Check your inbox for the confirmation link or enter the 6-digit verification code below.`,
+        )
+        return
+      }
+
+      // mode === "magic"
       const { error } = await client.auth.signInWithOtp({
         email: trimmed,
         options: {
@@ -184,7 +259,7 @@ function AuthPageContent() {
       }
       setStage("sent")
       setStatusMessage(
-        `We sent a sign-in magic link and verification code to ${trimmed}. Click the link or paste the 6-digit code below.`,
+        `Sent a magic link and 6-digit code to ${trimmed}. Click the email link or enter the code below.`,
       )
     } finally {
       setBusy(null)
@@ -204,35 +279,73 @@ function AuthPageContent() {
       const { error } = await client.auth.verifyOtp({
         email: email.trim(),
         token: otpCode.trim(),
-        type: "email",
+        type: mode === "signup" ? "signup" : "email",
       })
       if (error) {
-        setErrorMessage(error.message)
-        return
+        // Fallback to standard email OTP type if signup token was an email OTP
+        const retry = await client.auth.verifyOtp({
+          email: email.trim(),
+          token: otpCode.trim(),
+          type: "email",
+        })
+        if (retry.error) {
+          setErrorMessage(retry.error.message)
+          return
+        }
       }
-      await fetch("/api/osiris/onboarding", { method: "POST", cache: "no-store" }).catch(() => {})
-      router.replace(safeNext)
+      await finalizeProvisionAndRedirect()
     } finally {
       setBusy(null)
     }
   }
 
+  const hasAnyOauth = oauthEnabled.github || oauthEnabled.google
+
   return (
-    <div className="min-h-[calc(100vh-4rem)] bg-background flex items-center justify-center px-4 py-12">
-      <div className="w-full max-w-md space-y-6">
+    <div className="min-h-[calc(100vh-4rem)] bg-background flex items-center justify-center px-4 py-10">
+      <div className="w-full max-w-md space-y-5">
         <div className="text-center space-y-2">
           <Badge className="bg-cyan-500/15 text-cyan-300 border-cyan-500/30">
             <Dna className="h-3 w-3 mr-1" />
             Quantum Agent Lab · OSIRIS
           </Badge>
-          <h1 className="text-3xl font-bold tracking-tight">Sign Up or Sign In</h1>
+          <h1 className="text-3xl font-bold tracking-tight">Sign In or Create Workspace</h1>
           <p className="text-sm text-muted-foreground">
-            Create your free multi-tenant quantum workspace in under 60 seconds—with starter Bell,
-            GHZ, and Quantinuum QEC circuits pre-loaded.
+            Your workspace auto-provisions starter DNA-Lang &amp; OpenQASM 3.0 circuits, OSIRIS AI Copilot, and cloud{" "}
+            <code className="font-mono text-xs text-cyan-300">osiris-cli</code> audit history.
           </p>
         </div>
 
-        <GlassCard depth={2} className="space-y-5">
+        <GlassCard depth={2} className="space-y-4">
+          {/* Mode Tabs */}
+          <div className="grid grid-cols-3 gap-1 rounded-lg border border-border bg-muted/40 p-1 text-xs">
+            {(
+              [
+                ["signin", "Sign In"],
+                ["signup", "Create Account"],
+                ["magic", "Magic Link / OTP"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => {
+                  setMode(key)
+                  setStage("form")
+                  setErrorMessage(null)
+                  setStatusMessage(null)
+                }}
+                className={`rounded-md py-1.5 font-medium transition ${
+                  mode === key
+                    ? "bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
           {errorMessage && (
             <div
               role="alert"
@@ -253,45 +366,49 @@ function AuthPageContent() {
             </div>
           )}
 
-          {/* OAuth Providers */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy !== null}
-              onClick={() => void handleOAuth("github")}
-              className="w-full gap-2"
-            >
-              <Github className="h-4 w-4" />
-              {busy === "github" ? "Redirecting…" : "GitHub"}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy !== null}
-              onClick={() => void handleOAuth("google")}
-              className="w-full gap-2"
-            >
-              <KeyRound className="h-4 w-4 text-cyan-400" />
-              {busy === "google" ? "Redirecting…" : "Google"}
-            </Button>
-          </div>
+          {hasAnyOauth && (
+            <>
+              <div className="grid grid-cols-2 gap-2.5">
+                {oauthEnabled.github && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy !== null}
+                    onClick={() => void handleOAuth("github")}
+                    className="w-full gap-2"
+                  >
+                    <Github className="h-4 w-4" />
+                    {busy === "github" ? "Redirecting…" : "GitHub"}
+                  </Button>
+                )}
+                {oauthEnabled.google && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy !== null}
+                    onClick={() => void handleOAuth("google")}
+                    className="w-full gap-2"
+                  >
+                    <KeyRound className="h-4 w-4 text-cyan-400" />
+                    {busy === "google" ? "Redirecting…" : "Google"}
+                  </Button>
+                )}
+              </div>
 
-          <div className="relative">
-            <div className="absolute inset-0 flex items-center">
-              <span className="w-full border-t border-border" />
-            </div>
-            <div className="relative flex justify-center text-[11px] uppercase">
-              <span className="bg-card px-2 text-muted-foreground font-mono">
-                Or continue with Email / Enterprise SSO
-              </span>
-            </div>
-          </div>
+              <div className="relative">
+                <div className="absolute inset-0 flex items-center">
+                  <span className="w-full border-t border-border" />
+                </div>
+                <div className="relative flex justify-center text-[11px] uppercase">
+                  <span className="bg-card px-2 text-muted-foreground font-mono">Or continue with Email</span>
+                </div>
+              </div>
+            </>
+          )}
 
-          {/* Email Magic Link / OTP + Enterprise SSO Detection */}
-          <form onSubmit={(e) => void handleEmailSubmit(e)} className="space-y-3">
+          <form onSubmit={(e) => void handleFormSubmit(e)} className="space-y-3">
             <label className="block space-y-1.5 text-xs">
-              <span className="text-muted-foreground">Work or Personal Email</span>
+              <span className="text-muted-foreground">Email Address</span>
               <Input
                 type="email"
                 autoComplete="email"
@@ -305,6 +422,24 @@ function AuthPageContent() {
                 className="h-9"
               />
             </label>
+
+            {mode !== "magic" && !ssoDomain && (
+              <label className="block space-y-1.5 text-xs">
+                <span className="text-muted-foreground">
+                  {mode === "signup" ? "Create Password (min 8 characters)" : "Password"}
+                </span>
+                <Input
+                  type="password"
+                  autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                  required
+                  minLength={mode === "signup" ? 8 : 6}
+                  placeholder={mode === "signup" ? "At least 8 characters" : "Enter your password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="h-9"
+                />
+              </label>
+            )}
 
             {ssoDomain && (
               <div className="rounded-md border border-cyan-500/40 bg-cyan-500/10 p-2.5 text-xs flex items-center justify-between gap-2">
@@ -326,12 +461,16 @@ function AuthPageContent() {
             )}
 
             <QuantumButton type="submit" variant="compliance" className="w-full" disabled={busy !== null}>
-              <Mail className="h-4 w-4 mr-2" />
-              {busy === "email"
-                ? "Checking & sending…"
+              {mode === "magic" ? <Mail className="h-4 w-4 mr-2" /> : <Lock className="h-4 w-4 mr-2" />}
+              {busy === "submit"
+                ? "Authenticating…"
                 : ssoDomain
                   ? `Sign In with ${ssoDomain} SAML SSO`
-                  : "Send Magic Link / OTP"}
+                  : mode === "signin"
+                    ? "Sign In to Workspace"
+                    : mode === "signup"
+                      ? "Create Free Workspace"
+                      : "Send Magic Link & 6-Digit Code"}
               <ArrowRight className="h-4 w-4 ml-2" />
             </QuantumButton>
           </form>
@@ -339,7 +478,7 @@ function AuthPageContent() {
           {stage === "sent" && (
             <form onSubmit={(e) => void handleVerifyOtp(e)} className="space-y-2.5 pt-2 border-t border-border">
               <label className="block space-y-1 text-xs">
-                <span className="text-muted-foreground">Or enter your 6-digit email OTP code</span>
+                <span className="text-muted-foreground">Enter 6-digit email verification code</span>
                 <Input
                   inputMode="numeric"
                   autoComplete="one-time-code"
@@ -356,7 +495,7 @@ function AuthPageContent() {
                 className="w-full"
                 disabled={busy !== null || otpCode.trim().length < 6}
               >
-                {busy === "otp" ? "Verifying…" : "Verify Code & Provision Workspace"}
+                {busy === "otp" ? "Verifying…" : "Verify Code & Open IDE"}
               </Button>
             </form>
           )}

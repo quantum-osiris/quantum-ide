@@ -128,9 +128,9 @@ export function BenchmarkMatrix({ orgId, workspaceId, initialSource }: Benchmark
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <BarChart3 className="h-4 w-4 text-cyan-400" />
-            <h3 className="text-sm font-semibold">Multi-QPU Benchmark Matrix</h3>
+            <h3 className="text-sm font-semibold">Backend Comparison (Simulated + Static Cost Estimates)</h3>
             <Badge variant="outline" className="font-mono text-[10px]">
-              SIMULATED + STATIC QPU COST ESTIMATES
+              SIMULATED + ILLUSTRATIVE ESTIMATES
             </Badge>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -251,6 +251,23 @@ export function BenchmarkMatrix({ orgId, workspaceId, initialSource }: Benchmark
             Persist benchmark run to organization ledger (`public.benchmark_runs`)
           </label>
         )}
+
+        <div className="rounded-md border border-border/70 bg-background/60 p-2.5 text-[11px] font-mono text-muted-foreground space-y-1">
+          <div>
+            <strong className="text-foreground">Illustrative simulator noise presets (not hardware telemetry):</strong>{" "}
+            statevector (p1q=0, p2q=0, p_ro=0) · depolarizing (0.002 / 0.010 / 0.015) · heron_r2 (0.001 / 0.006 / 0.012) ·
+            qccd (0.0003 / 0.0015 / 0.003).
+          </div>
+          <div>
+            <strong className="text-foreground">Overlap vs Ideal (classicalOverlap):</strong> Bhattacharyya coefficient
+            Σ√(p_sim(x)·p_ideal(x)) between noisy and noiseless sampled bitstrings.
+          </div>
+          <div>
+            <strong className="text-foreground">HQC &amp; cost model:</strong> Quantinuum H-Series formula HQC = 5 +
+            shots·(N_1q + 10·N_2q + 5·N_m)/5000 (Helios shown with illustrative 1.5× headroom; illustrative $10/HQC &amp;
+            static placeholder queue durations — no hardware job is submitted).
+          </div>
+        </div>
 
         {error && (
           <p role="alert" className="flex items-center gap-1.5 text-xs text-destructive">

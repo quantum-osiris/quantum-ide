@@ -64,8 +64,10 @@ export interface ResearchOpportunity {
 export interface EvidenceRecord {
   id: string
   title: string
-  verdict: "SUPPORTED" | "NULL" | "REFUTED"
+  verdict: "SUPPORTED" | "PARTIAL" | "NULL" | "REFUTED"
+  verdictLabel?: string
   evidenceClass: "HARDWARE_ATTESTED" | "SIMULATED_BENCHMARK" | "FALSIFIED_QUARANTINED"
+  evidenceTag?: "HARDWARE" | "SIMULATED" | "REGISTER"
   doi?: string
   backend: string
   shots: number
@@ -90,57 +92,68 @@ export interface TeamFinding {
 export const VERIFIED_EVIDENCE_LEDGER: EvidenceRecord[] = [
   {
     id: "HP-004-004B",
-    title: "Joint-Stabilizer High-Dimensional Entanglement Certification",
+    title: "Joint-Stabilizer High-Dimensional Entanglement Certification (HP-004 / 004B)",
     verdict: "SUPPORTED",
+    verdictLabel: "SUPPORTED",
     evidenceClass: "HARDWARE_ATTESTED",
+    evidenceTag: "HARDWARE",
     doi: "10.5281/zenodo.24287505",
     backend: "ibm_marrakesh & ibm_fez (156Q Heron r2)",
     shots: 585728,
     summary:
-      "Pre-registered joint X⊗4 / Z⊗4 stabilizer witness certifying Schmidt number d_S ≥ 3 across two independent processors and Terhal–Vollbrecht entanglement of formation above 1 ebit.",
+      "Pre-registered nine-basis stabilizer tomography and F_joint > 0.5 witness certifying Schmidt number d_S ≥ 3 across two independent processors and Terhal–Vollbrecht entanglement of formation above 1 ebit.",
     metrics: "F_joint = 0.6334 (marrakesh), 0.7307 (fez vs 0.5000 d_S≤2 bound); E_F ≥ 1.147 ebits (95% LCL 1.124 ebits)",
   },
   {
     id: "QEC-001",
-    title: "Multi-Round Syndrome Scaling & Space-Time MWPM Suppression",
-    verdict: "SUPPORTED",
+    title: "Multi-Round Syndrome Scaling & Space-Time MWPM Suppression (QEC-001)",
+    verdict: "PARTIAL",
+    verdictLabel: "SUPPORTED (H1, H2); H3 not met",
     evidenceClass: "HARDWARE_ATTESTED",
+    evidenceTag: "HARDWARE",
     doi: "10.5281/zenodo.24293756",
-    backend: "ibm_fez (156Q Heron r2)",
+    backend: "ibm_fez (156Q Heron r2, job dbtl2vb2kf8s73c9a0d0)",
     shots: 393216,
     summary:
-      "Monotonic sub-threshold logical error suppression across distances d ∈ {3, 5, 7} and syndrome rounds R ∈ {1, 3, 5, 7} decoded with Blossom V minimum-weight perfect matching.",
-    metrics: "7.22× MWPM error reduction at d=7, R=7 in bit_flip_z (9.74% → 1.35%; phase_flip_x 4.86×); 3.344 μs/round mid-circuit readout/reset floor quantified",
+      "Monotonic per-cycle logical error suppression across all 8 (basis, R) curves (d ∈ {3,5,7}, R ∈ {1,3,5,7}). QEC-H1 and QEC-H2 passed; QEC-H3 failed its pre-registered 0.1200 defect ceiling in phase_flip_x at R=7 (0.1265–0.1284, traced to localized q107 T2 = 18.17 µs hotspot).",
+    metrics: "R=7 per-cycle ε_L: bit_flip_z 0.00731→0.00195 (Λ(3→7)=3.75×); phase_flip_x 0.02301→0.00265 (Λ(3→7)=8.69×); MWPM vs majority 7.22× (Z) / 4.86× (X)",
   },
   {
-    id: "DNALANG-CONF-01",
-    title: "DNA-Lang OpenQASM 3.0 Differential Compiler Conformance",
-    verdict: "SUPPORTED",
-    evidenceClass: "SIMULATED_BENCHMARK",
-    doi: "10.5281/zenodo.22862567",
-    backend: "Differential Statevector & Qiskit Equivalence Suite",
+    id: "ERRATA-KINGSTON-40Q",
+    title:
+      "Re-execution and Errata for 'Hardware-Verified 1,000,000x Quantum Error Suppression via 40-Qubit Tesseract Resonance': Null Result on ibm_kingston",
+    verdict: "NULL",
+    verdictLabel: "NULL (ERRATA / WITHDRAWN)",
+    evidenceClass: "HARDWARE_ATTESTED",
+    evidenceTag: "HARDWARE",
+    doi: "10.5281/zenodo.22870279",
+    backend: "ibm_kingston (20,000 shots/circuit)",
     shots: 20000,
     summary:
-      "Randomized differential compilation and unitary equivalence testing across 20,000 generated DNA-Lang organism programs and parameterized gate lowering passes.",
-    metrics: "20,000 randomized programs; < 0.015% discrepancy rate; deterministic RFC 8785 source-to-QASM hashing",
+      "Controlled re-execution on ibm_kingston returning a null result that formally withdraws the earlier '1,000,000x Quantum Error Suppression via 40-Qubit Tesseract Resonance' claims.",
+    metrics: "Null result — earlier claims formally withdrawn; preserved transparently in the public evidence ledger",
   },
   {
-    id: "SWAP-INFLATION-40Q",
-    title: "Planar Heavy-Hex SWAP-Routing Gate Inflation Benchmark",
-    verdict: "SUPPORTED",
-    evidenceClass: "HARDWARE_ATTESTED",
-    doi: "10.5281/zenodo.22870279",
-    backend: "40Q Planar Transmon vs Chain Topology",
-    shots: 65536,
+    id: "DNALANG-STACK-2026-09",
+    title: "dnalang stack 2026-09-20: dnalang-core, organism_sim, bridge — Pre-Registered Results",
+    verdict: "PARTIAL",
+    verdictLabel: "PARTIAL (SIMULATION ONLY)",
+    evidenceClass: "SIMULATED_BENCHMARK",
+    evidenceTag: "SIMULATED",
+    doi: "10.5281/zenodo.22862567",
+    backend: "Classical Simulation Suite (dnalang-core / organism_sim / bridge)",
+    shots: 0,
     summary:
-      "Quantified two-qubit gate inflation when embedding non-planar entanglement graphs onto sparse planar superconducting lattices.",
-    metrics: "39 → 166 two-qubit gates (4.26× inflation), 3.3× fidelity support loss — motivates all-to-all QCCD co-design",
+      "Pre-registered simulation-only evaluation of dnalang-core, organism_sim, and bridge; several pre-registered criteria failed and are reported alongside passing runs.",
+    metrics: "Simulation-only record; no physical QPU execution",
   },
   {
     id: "QKERNEL-GENOMICS-V2",
     title: "Pre-Registered Quantum-Kernel vs Classical Genotype Benchmark",
     verdict: "NULL",
+    verdictLabel: "NULL",
     evidenceClass: "SIMULATED_BENCHMARK",
+    evidenceTag: "SIMULATED",
     backend: "Exact & Shot-Sampled 6-Qubit Statevector + Nested CV",
     shots: 25600,
     summary:
@@ -151,13 +164,61 @@ export const VERIFIED_EVIDENCE_LEDGER: EvidenceRecord[] = [
     id: "FIREWALL-THETA-LOCK",
     title: "Legacy 51.843° Resonance Angle & Synthetic Consciousness Metrics",
     verdict: "REFUTED",
+    verdictLabel: "REFUTED",
     evidenceClass: "FALSIFIED_QUARANTINED",
+    evidenceTag: "REGISTER",
     backend: "Claims Firewall Audit Register",
     shots: 0,
     summary:
       "Previously hypothesized θ_lock = 51.843° phase-lock angle and synthetic Φ = 0.7734 consciousness telemetry failed controlled falsification checks and have been permanently stripped from product execution.",
     metrics: "QUARANTINED — blocked from compiler defaults, telemetry bars, and scientific claims",
   },
+]
+
+/**
+ * QEC-001 (ibm_fez job dbtl2vb2kf8s73c9a0d0, DOI 10.5281/zenodo.24293756) verbatim per-cycle
+ * logical error ε_L(d, R) and distance-scaling suppression Λ_{d -> d+2} across all 8 (basis, R) curves.
+ * Copied directly from experiments/qec001/RESULT.md (16,384 pooled shots/cell, pre-submission priors).
+ */
+export const QEC001_PER_CYCLE_SCALING_ROWS: {
+  sector: "bit_flip_z" | "phase_flip_x"
+  rounds: number
+  epsD3: string
+  epsD5: string
+  epsD7: string
+  lambda3to5: number
+  lambda5to7: number
+  lambda3to7: number
+}[] = [
+  { sector: "bit_flip_z", rounds: 1, epsD3: "0.00757 ± 0.00068", epsD5: "0.00140 ± 0.00042", epsD7: "0.00049 ± 0.00017", lambda3to5: 5.39, lambda5to7: 2.88, lambda3to7: 15.5 },
+  { sector: "bit_flip_z", rounds: 3, epsD3: "0.00792 ± 0.00041", epsD5: "0.00215 ± 0.00026", epsD7: "0.00133 ± 0.00016", lambda3to5: 3.69, lambda5to7: 1.62, lambda3to7: 5.97 },
+  { sector: "bit_flip_z", rounds: 5, epsD3: "0.00757 ± 0.00031", epsD5: "0.00224 ± 0.00017", epsD7: "0.00187 ± 0.00015", lambda3to5: 3.38, lambda5to7: 1.2, lambda3to7: 4.05 },
+  { sector: "bit_flip_z", rounds: 7, epsD3: "0.00731 ± 0.00026", epsD5: "0.00211 ± 0.00025", epsD7: "0.00195 ± 0.00018", lambda3to5: 3.46, lambda5to7: 1.08, lambda3to7: 3.75 },
+  { sector: "phase_flip_x", rounds: 1, epsD3: "0.01477 ± 0.00094", epsD5: "0.00208 ± 0.00036", epsD7: "0.00079 ± 0.00022", lambda3to5: 7.12, lambda5to7: 2.62, lambda3to7: 18.62 },
+  { sector: "phase_flip_x", rounds: 3, epsD3: "0.02130 ± 0.00068", epsD5: "0.00470 ± 0.00041", epsD7: "0.00174 ± 0.00020", lambda3to5: 4.53, lambda5to7: 2.71, lambda3to7: 12.27 },
+  { sector: "phase_flip_x", rounds: 5, epsD3: "0.02174 ± 0.00066", epsD5: "0.00553 ± 0.00026", epsD7: "0.00230 ± 0.00017", lambda3to5: 3.93, lambda5to7: 2.4, lambda3to7: 9.44 },
+  { sector: "phase_flip_x", rounds: 7, epsD3: "0.02301 ± 0.00051", epsD5: "0.00592 ± 0.00025", epsD7: "0.00265 ± 0.00020", lambda3to5: 3.89, lambda5to7: 2.23, lambda3to7: 8.69 },
+]
+
+/**
+ * QEC-001 (ibm_fez, R=7) Space-Time Blossom MWPM vs Final-Round Majority Vote decoder comparison
+ * and mean detector defect density (verbatim from experiments/qec001/RESULT.md).
+ */
+export const QEC001_R7_DECODER_ROWS: {
+  sector: "bit_flip_z" | "phase_flip_x"
+  distance: number
+  mwpmPl: string
+  majorityPl: string
+  mwpmVsMajority: number
+  meanDefect: string
+  meetsH3Ceiling: boolean
+}[] = [
+  { sector: "bit_flip_z", distance: 3, mwpmPl: "4.90% (802)", majorityPl: "10.15% (1,663)", mwpmVsMajority: 2.07, meanDefect: "0.0621", meetsH3Ceiling: true },
+  { sector: "bit_flip_z", distance: 5, mwpmPl: "1.46% (239)", majorityPl: "7.34% (1,203)", mwpmVsMajority: 5.03, meanDefect: "0.0663", meetsH3Ceiling: true },
+  { sector: "bit_flip_z", distance: 7, mwpmPl: "1.35% (221)", majorityPl: "9.74% (1,596)", mwpmVsMajority: 7.22, meanDefect: "0.0765", meetsH3Ceiling: true },
+  { sector: "phase_flip_x", distance: 3, mwpmPl: "14.04% (2,301)", majorityPl: "20.28% (3,322)", mwpmVsMajority: 1.44, meanDefect: "0.1266", meetsH3Ceiling: false },
+  { sector: "phase_flip_x", distance: 5, mwpmPl: "4.00% (655)", majorityPl: "12.00% (1,966)", mwpmVsMajority: 3.0, meanDefect: "0.1284", meetsH3Ceiling: false },
+  { sector: "phase_flip_x", distance: 7, mwpmPl: "1.83% (299)", majorityPl: "8.87% (1,453)", mwpmVsMajority: 4.86, meanDefect: "0.1265", meetsH3Ceiling: false },
 ]
 
 /**
@@ -308,7 +369,7 @@ export const INITIAL_OPPORTUNITIES: ResearchOpportunity[] = [
     programType: "Facility Access",
     sourceUrl: "https://www.olcf.ornl.gov/olcf-resources/compute-systems/quantum-computing-user-program/",
     status: "ACTIVE_TRACK",
-    relevance: "Directly addresses the 4.26× planar SWAP inflation and 3.344 μs/round spectator readout floor measured in Zenodo 22870279 & 24293756.",
+    relevance: "Directly addresses the 3.344 μs/round spectator readout floor measured on ibm_fez in QEC-001 (Zenodo 24293756).",
     nextAction: "Submit firewalled open-science WP1–WP3 HQC workload budget (21,500 HQC) with DOE DE-AC05-00OR22725 acknowledgment.",
   },
   {
@@ -331,7 +392,7 @@ export const INITIAL_OPPORTUNITIES: ResearchOpportunity[] = [
     sourceUrl: "https://www.nsf.gov/funding/opportunities/pesose-pathways-enable-secure-open-source-ecosystems/nsf26-506/solicitation",
     status: "ACTIVE_TRACK",
     relevance:
-      "Supersedes NSF 24-606 (POSE, archived). Track 3 funds security of existing open-source ecosystems (incl. agent tooling & evaluation). Supports the 20,000-program OpenQASM 3 differential conformance suite (Zenodo 22862567).",
+      "Supersedes NSF 24-606 (POSE, archived). Track 3 funds security of existing open-source ecosystems (incl. agent tooling & evaluation).",
     nextAction:
       "Full proposals due first Tuesday in March / first Tuesday in September (next: 2027-03-02). NSF bars owners/equity holders of the proposing entity from sub-award salary — confirm a non-conflicted lead first. Verified via web search 2026-11-18.",
   },

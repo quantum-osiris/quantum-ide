@@ -15,13 +15,16 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Play,
+  Plus,
   Puzzle,
+  Save,
   ShieldCheck,
   Sparkles,
   Terminal,
   X,
 } from "lucide-react"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
+import { BUILTIN_MARKETPLACE_PACKAGES } from "@/lib/osiris/marketplace"
 import {
   compileSource,
   QUANTUM_TEMPLATES,
@@ -54,8 +57,8 @@ export const STARTER_CIRCUITS: StarterCircuitFile[] = [
   {
     id: "helios-qec-5q",
     filename: "helios_qec_starter.qasm",
-    title: "Quantinuum Helios QEC",
-    subtitle: "5Q all-to-all QCCD syndrome check",
+    title: "5Q Repetition Syndrome Check (All-to-All)",
+    subtitle: "3 data qubits + 2 parity ancillas",
     qubits: 5,
     language: "openqasm",
     source: [
@@ -148,10 +151,24 @@ const NOISE_OPTIONS: Record<"ideal" | "heron" | "qccd", { label: string; config:
   qccd: { label: "QCCD Trapped-Ion", config: { depolarizing1Q: 0.0003, depolarizing2Q: 0.0015, readoutError: 0.003 } },
 }
 
+interface CloudProjectItem {
+  id: string
+  name: string
+  language: "dnalang" | "openqasm3"
+  sourceCode: string
+  updatedAt: string
+}
+
 export function IdeWorkbench() {
   // Hydration-safe defaults; localStorage & auth state read inside useEffect only
   const [onboardingDismissed, setOnboardingDismissed] = useState(false)
   const [isSignedIn, setIsSignedIn] = useState<boolean | null>(null)
+  const [orgId, setOrgId] = useState("")
+  const [workspaceId, setWorkspaceId] = useState("")
+  const [cloudProjects, setCloudProjects] = useState<CloudProjectItem[]>([])
+  const [activeCloudProjectId, setActiveCloudProjectId] = useState<string | null>(null)
+  const [savingCloud, setSavingCloud] = useState(false)
+  const [saveBanner, setSaveBanner] = useState<string | null>(null)
 
   const [activeCircuit, setActiveCircuit] = useState<StarterCircuitFile>(STARTER_CIRCUITS[0])
   const [source, setSource] = useState<string>(STARTER_CIRCUITS[0].source)
@@ -283,9 +300,156 @@ export function IdeWorkbench() {
     window.setTimeout(() => setQasmCopied(false), 1800)
   }
 
-  // Hydrate onboarding preference, auth state, and run initial deterministic Bell preview
+  const loadCloudWorkspace = useCallback(
+    async (wantedProjectId?: string | null) => {
+      try {
+        const res = await fetch("/api/osiris/projects", { cache: "no-store" })
+        if (!res.ok) return
+        const data = (await res.json().catch(() => null)) as {
+          ok?: boolean
+          orgId?: string
+          workspaceId?: string | null
+          projects?: CloudProjectItem[]
+        } | null
+        if (!data?.ok) return
+        if (data.orgId) setOrgId(data.orgId)
+        if (data.workspaceId) setWorkspaceId(data.workspaceId)
+        const list = Array.isArray(data.projects) ? data.projects : []
+        setCloudProjects(list)
+        if (wantedProjectId) {
+          const found = list.find((p) => p.id === wantedProjectId)
+          if (found && found.sourceCode.trim()) {
+            const ext = found.language === "openqasm3" ? "qasm" : "dna"
+            const filename = `${found.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "circuit"}.${ext}`
+            setActiveCloudProjectId(found.id)
+            setActiveCircuit({
+              id: found.id,
+              filename,
+              title: found.name,
+              subtitle: "Saved cloud circuit",
+              qubits: compileSource(found.sourceCode).numQubits || 2,
+              language: found.language === "openqasm3" ? "openqasm" : "dna-lang",
+              source: found.sourceCode,
+            })
+            setSource(found.sourceCode)
+            runSimulation(found.sourceCode, filename, 1024, "ideal")
+          }
+        }
+      } catch {
+        /* non-fatal */
+      }
+    },
+    [runSimulation],
+  )
+
+  const handleSaveToWorkspace = useCallback(async () => {
+    if (!isSignedIn || savingCloud) return
+    setSavingCloud(true)
+    setSaveBanner(null)
+    const detectedLang: "dnalang" | "openqasm3" = /^\s*OPENQASM/im.test(source) ? "openqasm3" : "dnalang"
+    try {
+      if (activeCloudProjectId) {
+        const res = await fetch("/api/osiris/projects", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({
+            projectId: activeCloudProjectId,
+            language: detectedLang,
+            sourceCode: source,
+          }),
+        })
+        const data = (await res.json().catch(() => null)) as { ok?: boolean; project?: CloudProjectItem; error?: string } | null
+        if (!res.ok || !data?.ok || !data.project) {
+          setSaveBanner(data?.error ?? "Could not save circuit")
+          return
+        }
+        setCloudProjects((prev) => [data.project!, ...prev.filter((p) => p.id !== data.project!.id)])
+        setSaveBanner("Saved")
+      } else {
+        const res = await fetch("/api/osiris/projects", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({
+            ...(orgId ? { orgId } : {}),
+            ...(workspaceId ? { workspaceId } : {}),
+            name: activeCircuit.title,
+            description: activeCircuit.subtitle,
+            language: detectedLang,
+            sourceCode: source,
+          }),
+        })
+        const data = (await res.json().catch(() => null)) as { ok?: boolean; project?: CloudProjectItem; error?: string } | null
+        if (!res.ok || !data?.ok || !data.project) {
+          setSaveBanner(data?.error ?? "Could not save circuit")
+          return
+        }
+        setActiveCloudProjectId(data.project.id)
+        setCloudProjects((prev) => [data.project!, ...prev.filter((p) => p.id !== data.project!.id)])
+        setSaveBanner("Saved to workspace")
+      }
+      window.setTimeout(() => setSaveBanner(null), 2200)
+    } finally {
+      setSavingCloud(false)
+    }
+  }, [isSignedIn, savingCloud, source, activeCloudProjectId, orgId, workspaceId, activeCircuit])
+
+  const handleCreateNewCircuit = async () => {
+    if (!isSignedIn || savingCloud) return
+    const index = cloudProjects.length + 1
+    const defaultName = `Quantum Circuit ${index}`
+    setSavingCloud(true)
+    try {
+      const res = await fetch("/api/osiris/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          ...(orgId ? { orgId } : {}),
+          ...(workspaceId ? { workspaceId } : {}),
+          name: defaultName,
+          description: "Custom workspace circuit",
+          language: "openqasm3",
+          sourceCode: STARTER_CIRCUITS[3].source,
+        }),
+      })
+      const data = (await res.json().catch(() => null)) as { ok?: boolean; project?: CloudProjectItem } | null
+      if (res.ok && data?.ok && data.project) {
+        setCloudProjects((prev) => [data.project!, ...prev])
+        selectCloudProject(data.project)
+      }
+    } finally {
+      setSavingCloud(false)
+    }
+  }
+
+  const selectCloudProject = (proj: CloudProjectItem) => {
+    const ext = proj.language === "openqasm3" ? "qasm" : "dna"
+    const filename = `${proj.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "circuit"}.${ext}`
+    const nextCode = proj.sourceCode || STARTER_CIRCUITS[0].source
+    setActiveCloudProjectId(proj.id)
+    setActiveCircuit({
+      id: proj.id,
+      filename,
+      title: proj.name,
+      subtitle: "Saved cloud circuit",
+      qubits: compileSource(nextCode).numQubits || 2,
+      language: proj.language === "openqasm3" ? "openqasm" : "dna-lang",
+      source: nextCode,
+    })
+    setSource(nextCode)
+    runSimulation(nextCode, filename, shots, noiseKey)
+    setMobilePane("editor")
+  }
+
+  // Hydrate onboarding preference, URL params, auth state, and initial circuit preview
   useEffect(() => {
     let cancelled = false
+    const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null
+    const wantedProject = params?.get("project") ?? null
+    const wantedTemplate = params?.get("template") ?? null
+
     queueMicrotask(() => {
       if (cancelled) return
       try {
@@ -295,6 +459,27 @@ export function IdeWorkbench() {
       } catch {
         // ignore storage restrictions
       }
+
+      if (wantedTemplate) {
+        const pkg = BUILTIN_MARKETPLACE_PACKAGES.find((p) => p.slug === wantedTemplate)
+        if (pkg) {
+          const ext = pkg.language === "openqasm3" ? "qasm" : "dna"
+          const fname = `${pkg.slug.replace(/[^a-z0-9_-]/gi, "_")}.${ext}`
+          setActiveCircuit({
+            id: pkg.id,
+            filename: fname,
+            title: pkg.name,
+            subtitle: pkg.category,
+            qubits: compileSource(pkg.source_code).numQubits || 2,
+            language: pkg.language === "openqasm3" ? "openqasm" : "dna-lang",
+            source: pkg.source_code,
+          })
+          setSource(pkg.source_code)
+          runSimulation(pkg.source_code, fname, 1024, "ideal")
+          return
+        }
+      }
+
       runSimulation(STARTER_CIRCUITS[0].source, STARTER_CIRCUITS[0].filename, 1024, "ideal")
     })
 
@@ -311,16 +496,46 @@ export function IdeWorkbench() {
     void client.auth
       .getUser()
       .then(({ data }) => {
-        if (!cancelled) setIsSignedIn(Boolean(data.user))
+        if (cancelled) return
+        const authed = Boolean(data.user)
+        setIsSignedIn(authed)
+        if (authed) {
+          void loadCloudWorkspace(wantedProject)
+        }
       })
       .catch(() => {
         if (!cancelled) setIsSignedIn(false)
       })
 
+    const { data: sub } = client.auth.onAuthStateChange((_ev, session) => {
+      if (cancelled) return
+      const authed = Boolean(session?.user)
+      setIsSignedIn(authed)
+      if (authed) {
+        void loadCloudWorkspace(wantedProject)
+      } else {
+        setCloudProjects([])
+        setActiveCloudProjectId(null)
+      }
+    })
+
     return () => {
       cancelled = true
+      sub.subscription.unsubscribe()
     }
-  }, [runSimulation])
+  }, [runSimulation, loadCloudWorkspace])
+
+  useEffect(() => {
+    if (!isSignedIn) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault()
+        void handleSaveToWorkspace()
+      }
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [isSignedIn, handleSaveToWorkspace])
 
   const dismissOnboarding = () => {
     setOnboardingDismissed(true)
@@ -332,6 +547,7 @@ export function IdeWorkbench() {
   }
 
   const selectStarter = (item: StarterCircuitFile) => {
+    setActiveCloudProjectId(null)
     setActiveCircuit(item)
     setSource(item.source)
     runSimulation(item.source, item.filename, shots, noiseKey)
@@ -342,8 +558,8 @@ export function IdeWorkbench() {
 
   return (
     <div className="mx-auto max-w-[1600px] px-3 py-3 sm:px-5 sm:py-4 space-y-3">
-      {/* S6-02: Compact Plain-English Onboarding Strip (collapsible + persisted) */}
-      {!onboardingDismissed && (
+      {/* S6-02: Compact Plain-English Onboarding Strip for Guests (collapsible + persisted) */}
+      {!onboardingDismissed && isSignedIn !== true && (
         <section
           aria-label="Getting started with OSIRIS"
           className="rounded-xl border border-cyan-500/25 bg-gradient-to-r from-[#0b1322] via-[#0b101b] to-[#0b1420] p-3.5 sm:p-4"
@@ -462,6 +678,56 @@ export function IdeWorkbench() {
             mobilePane === "files" ? "block" : "hidden lg:block"
           }`}
         >
+          {isSignedIn && (
+            <div className="space-y-1.5 border-b border-[#1a2436] pb-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-emerald-300">
+                  Cloud Workspace
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleCreateNewCircuit()}
+                  disabled={savingCloud}
+                  className="inline-flex items-center gap-0.5 rounded border border-cyan-500/40 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-medium text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-50"
+                >
+                  <Plus className="h-3 w-3" />
+                  New
+                </button>
+              </div>
+              {cloudProjects.length === 0 ? (
+                <p className="text-[11px] text-slate-400">
+                  Click <strong>Save</strong> in the toolbar to store any circuit in your workspace.
+                </p>
+              ) : (
+                <ul className="space-y-1 max-h-44 overflow-y-auto pr-0.5">
+                  {cloudProjects.map((proj) => {
+                    const selected = activeCloudProjectId === proj.id
+                    return (
+                      <li key={proj.id}>
+                        <button
+                          type="button"
+                          onClick={() => selectCloudProject(proj)}
+                          className={`w-full rounded-lg border px-2.5 py-1.5 text-left transition ${
+                            selected
+                              ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-100"
+                              : "border-transparent bg-[#0f1522]/70 text-slate-300 hover:border-[#223049] hover:text-slate-100"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-xs font-medium truncate">{proj.name}</span>
+                            <span className="font-mono text-[9px] uppercase text-emerald-300">
+                              {proj.language === "openqasm3" ? "QASM" : "DNA"}
+                            </span>
+                          </div>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
+
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400">Starter Circuits</span>
             <FileCode2 className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
@@ -546,6 +812,21 @@ export function IdeWorkbench() {
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
+                {isSignedIn && (
+                  <button
+                    type="button"
+                    disabled={savingCloud}
+                    onClick={() => void handleSaveToWorkspace()}
+                    className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+                  >
+                    {saveBanner ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+                    ) : (
+                      <Save className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+                    )}
+                    {savingCloud ? "Saving…" : saveBanner ?? "Save"}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={runCompileOnly}
@@ -658,7 +939,7 @@ export function IdeWorkbench() {
                 }`}
               >
                 <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
-                Live Terminal (osiris-cli)
+                Simulation Log (Browser)
               </button>
               <button
                 type="button"
@@ -670,7 +951,7 @@ export function IdeWorkbench() {
                 }`}
               >
                 <BarChart3 className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-                QPU Benchmark (QCCD vs IBM)
+                Backend comparison (simulated + cost estimates)
               </button>
             </div>
 
@@ -692,7 +973,8 @@ export function IdeWorkbench() {
                   <div className="space-y-2 border-t border-[#1a2436] pt-3">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
                       <span>
-                        Measurement Histogram ({simResult.shots.toLocaleString()} shots · SIMULATED · hardware=false)
+                        Measurement Histogram ({simResult.shots.toLocaleString()} shots · SIMULATED · hardware=false ·
+                        bitstrings q[n-1]…q[0])
                       </span>
                       {simResult.receipt && (
                         <span className="text-emerald-300">
@@ -722,7 +1004,7 @@ export function IdeWorkbench() {
             ) : centerTab === "terminal" ? (
               <div className="p-3">
                 <OsirisLiveTerminal
-                  orgId={null}
+                  orgId={orgId || null}
                   activeRunId={null}
                   commandLabel={terminalLabel}
                   fallbackChunks={terminalChunks}
@@ -731,7 +1013,12 @@ export function IdeWorkbench() {
               </div>
             ) : (
               <div className="p-3">
-                <BenchmarkMatrix key={activeCircuit.id} initialSource={source} />
+                <BenchmarkMatrix
+                  key={activeCircuit.id}
+                  initialSource={source}
+                  orgId={orgId || undefined}
+                  workspaceId={workspaceId || undefined}
+                />
               </div>
             )}
           </div>
@@ -777,6 +1064,8 @@ export function IdeWorkbench() {
                 <OsirisCopilotPanel
                   activeFile={activeCircuit.filename}
                   activeSource={source}
+                  initialOrgId={orgId}
+                  initialWorkspaceId={workspaceId}
                   externalPrompt={externalPrompt}
                   onClearExternalPrompt={() => setExternalPrompt(null)}
                   onApplyPatch={(updatedContent, summary) => {
@@ -788,6 +1077,7 @@ export function IdeWorkbench() {
                 <OsirisResearchRadarPanel
                   activeFile={activeCircuit.filename}
                   activeSource={source}
+                  initialOrgId={orgId}
                   onCiteInEditor={(line) => setSource((prev) => `${line}\n${prev}`)}
                   onAskCopilot={(prompt) => {
                     setExternalPrompt(prompt)

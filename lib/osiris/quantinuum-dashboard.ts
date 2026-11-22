@@ -124,7 +124,12 @@ export function getTargetCardInfo(target: QuantinuumDashboardTarget): Quantinuum
   return TARGET_MAP.get(target) ?? QUANTINUUM_DASHBOARD_TARGETS[0]
 }
 
-export function estimateCircuitShape(source: string): { numQubits: number; twoQubitGates: number } {
+export function estimateCircuitShape(source: string): {
+  numQubits: number
+  oneQubitGates: number
+  twoQubitGates: number
+  measurements: number
+} {
   let numQubits = 0
   const q3 = source.matchAll(/\bqubit\s*\[\s*(\d+)\s*\]/g)
   for (const m of q3) numQubits = Math.max(numQubits, Number(m[1]))
@@ -137,10 +142,17 @@ export function estimateCircuitShape(source: string): { numQubits: number; twoQu
       if (nums.length > 0) numQubits = Math.max(...nums) + 1
     }
   }
+  const safeQubits = Math.max(1, numQubits || 2)
+  const oneQMatches = source.match(/\b(?:h|x|y|z|s|t|sx|rx|ry|rz|helix|twist|fold|splice)\b/gi)
   const twoQMatches = source.match(/\b(?:cx|cz|swap|rzz|ccx|bond)\b/gi)
+  const regMeasure = /\bmeasure\s+[a-zA-Z_]\w*\s*->\s*[a-zA-Z_]\w*\s*;/.test(source)
+  const explicitMeasures = source.match(/\b(?:measure|cleave)\b/gi)?.length ?? 0
+  const measurements = regMeasure ? safeQubits : Math.max(explicitMeasures, safeQubits)
   return {
-    numQubits: Math.max(1, numQubits || 2),
+    numQubits: safeQubits,
+    oneQubitGates: oneQMatches ? oneQMatches.length : 0,
     twoQubitGates: twoQMatches ? twoQMatches.length : 0,
+    measurements,
   }
 }
 
@@ -152,11 +164,11 @@ export function estimateDashboardHqc(
   const info = getTargetCardInfo(target)
   if (info.kind === "syntax_checker") return 0
   const safeShots = Math.max(1, Math.min(10_000, Math.floor(shots)))
-  const { numQubits, twoQubitGates } = estimateCircuitShape(source)
-  const hqc =
-    ((5 + twoQubitGates * 0.45 + numQubits * 0.15) * safeShots) / 5000 +
-    (info.hqcPer1kShotsBase * safeShots) / 1000
-  return Number(hqc.toFixed(2))
+  const { oneQubitGates, twoQubitGates, measurements } = estimateCircuitShape(source)
+  // Published H-Series formula: HQC = 5 + C * (N_1q + 10*N_2q + 5*N_m) / 5000
+  const baseHqc = 5 + (safeShots * (oneQubitGates + 10 * twoQubitGates + 5 * measurements)) / 5000
+  const multiplier = info.kind === "emulator" ? 0.35 : target === "Helios" ? 1.5 : 1.0
+  return Number((baseHqc * multiplier).toFixed(2))
 }
 
 export type AttestationBadgeKind = "SIMULATED" | "HARDWARE_ATTESTED"

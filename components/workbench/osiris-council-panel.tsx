@@ -44,6 +44,7 @@ interface PendingApprovalPrompt {
 }
 
 export function OsirisCouncilPanel({ defaultOrgId = "" }: { defaultOrgId?: string }) {
+  const [authStatus, setAuthStatus] = useState<"checking" | "guest" | "authenticated">("checking")
   const [orgId, setOrgId] = useState(defaultOrgId)
   const [objective, setObjective] = useState(
     "Design a 3-qubit bit-flip QEC circuit in OpenQASM 3.0, simulate under depolarizing noise, and verify logical parity.",
@@ -109,6 +110,56 @@ export function OsirisCouncilPanel({ defaultOrgId = "" }: { defaultOrgId?: strin
     },
     [orgId],
   )
+
+  useEffect(() => {
+    let active = true
+    const client = getOsirisRealtimeClient()
+    if (!client) {
+      queueMicrotask(() => {
+        if (active) setAuthStatus("guest")
+      })
+      return () => {
+        active = false
+      }
+    }
+    void client.auth
+      .getUser()
+      .then(async ({ data }) => {
+        if (!active) return
+        if (!data.user) {
+          setAuthStatus("guest")
+          return
+        }
+        setAuthStatus("authenticated")
+        try {
+          const res = await fetch("/api/osiris/onboarding", { cache: "no-store" })
+          const payload = (await res.json().catch(() => null)) as { orgId?: string | null } | null
+          if (active && res.ok && payload?.orgId) {
+            const nextOrg = String(payload.orgId)
+            setOrgId((prev) => prev || nextOrg)
+          }
+        } catch {
+          /* non-fatal */
+        }
+      })
+      .catch(() => {
+        if (active) setAuthStatus("guest")
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (authStatus !== "authenticated" || orgId.trim().length !== 36) return
+    let cancelled = false
+    queueMicrotask(() => {
+      if (!cancelled) void loadRunHistory()
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [authStatus, orgId, loadRunHistory])
 
   useEffect(() => {
     const trimmed = orgId.trim()

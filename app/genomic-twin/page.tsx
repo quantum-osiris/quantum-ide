@@ -109,7 +109,7 @@ export default function GenomicTwinPage() {
               </p>
             </div>
             <div className="flex gap-3">
-              <Link href="/archive/ide-platform/docs">
+              <Link href="/docs">
                 <Button variant="outline" className="gap-2 bg-transparent">
                   <FileJson className="h-4 w-4" />
                   API Docs

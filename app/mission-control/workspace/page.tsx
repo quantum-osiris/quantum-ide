@@ -1,194 +1,320 @@
 import Link from "next/link"
 import { redirect } from "next/navigation"
-import { developerPath, signInPath, workspacePath } from "@/lib/osiris-hosted-workspace/config"
-import { isUuid, statusLabels, taskStatuses, type TaskStatus } from "@/lib/osiris-hosted-workspace/forms"
+import {
+  ArrowRight,
+  Bot,
+  Cpu,
+  FileCode2,
+  GitBranch,
+  LogOut,
+  Settings,
+  ShieldCheck,
+  Terminal,
+} from "lucide-react"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
-import { field, panel, primary, secondary, WorkspaceError, WorkspaceFrame } from "@/lib/osiris-hosted-workspace/ui"
-import { createProject, createTask, requestProposal, signOut, updateTaskStatus } from "./actions"
+import { ensureUserWorkspaceProvisioned } from "@/lib/osiris/onboarding-server"
+import { signOut } from "./actions"
 
 export const dynamic = "force-dynamic"
-export const metadata = { title: "Workspace | Mission Control" }
-
-type Task = { id: string; title: string; status: TaskStatus }
-type Proposal = { id: string; task_id: string; status: "queued" | "processing" | "saved" }
-type Disposition = { id: string; decision: string; reason: string; receipt_hash: string }
-
-const proposalStatus: Record<Proposal["status"], string> = {
-  queued: "Waiting for a local worker",
-  processing: "Processing on the local worker",
-  saved: "Disposition recorded",
+export const metadata = {
+  title: "Workspace Hub",
+  description: "Manage your Quantum Agent Lab cloud circuits, CLI audit runs, quotas, and integrations.",
 }
 
-const actionErrors: Record<string, string> = {
-  project: "Enter a project name and check the description length.",
-  task: "Check the task fields and try again.",
-  proposal: "Enter an objective of up to 4,000 characters.",
-  active: "This task already has a proposal in progress.",
-  save: "The workspace could not save this change.",
-  signOut: "Sign-out failed. Try again.",
-}
+export default async function WorkspacePage() {
+  const client = await workspaceClient({ writable: true })
+  if (!client) redirect("/auth?error=workspace_unconfigured")
 
-function TaskItem({ task, project, proposal, archived }: {
-  task: Task
-  project: string
-  proposal: Proposal | undefined
-  archived: boolean
-}) {
-  return (
-    <li className="space-y-3 border-t border-slate-700/70 py-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <h3 className="min-w-0 break-words font-medium">{task.title}</h3>
-        {archived ? <p className="text-sm text-slate-300">{statusLabels[task.status]}</p> : (
-          <form action={updateTaskStatus} className="flex flex-wrap gap-2">
-            <input type="hidden" name="project" value={project} />
-            <input type="hidden" name="task" value={task.id} />
-            <select className={`${field} w-auto`} name="status" aria-label={`Status for ${task.title}`} defaultValue={task.status}>
-              {taskStatuses.map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}
-            </select>
-            <button type="submit" className={secondary}>Update</button>
-          </form>
-        )}
-      </div>
-      {proposal && <p className="text-sm text-slate-300">{proposalStatus[proposal.status]}</p>}
-      {!archived && (!proposal || proposal.status === "saved") && (
-        <details className="space-y-3">
-          <summary className="cursor-pointer text-sm text-cyan-300">New council proposal</summary>
-          <form action={requestProposal} className="space-y-2">
-            <input type="hidden" name="id" value={crypto.randomUUID()} />
-            <input type="hidden" name="project" value={project} />
-            <input type="hidden" name="task" value={task.id} />
-            <label className="block space-y-1 text-sm">
-              <span>Objective</span>
-              <textarea className={field} name="objective" rows={2} maxLength={4000} required />
-            </label>
-            <button type="submit" className={secondary}>Queue proposal</button>
-          </form>
-        </details>
-      )}
-    </li>
-  )
-}
+  const {
+    data: { user },
+    error: authError,
+  } = await client.auth.getUser()
+  if (authError || !user) redirect("/auth?next=%2Fmission-control%2Fworkspace")
 
-export default async function WorkspacePage({ searchParams }: {
-  searchParams: Promise<{ project?: string | string[]; error?: string | string[] }>
-}) {
-  const client = await workspaceClient()
-  if (!client) redirect(`${signInPath}?error=unavailable`)
-  const { data: { user }, error: authError } = await client.auth.getUser()
-  if (authError || !user) redirect(signInPath)
-
-  const query = await searchParams
-  const [projects, developer] = await Promise.all([
-    client.from("osiris_projects").select("id, name, description, archived").order("created_at", { ascending: false }).limit(100),
-    client.from("osiris_platform_developers").select("user_id").eq("user_id", user.id).maybeSingle(),
-  ])
-  const list = projects.data ?? []
-  const projectId = isUuid(query.project) ? query.project : list[0]?.id
-  const selected = list.find((project) => project.id === projectId) ?? (projectId
-    ? (await client.from("osiris_projects").select("id, name, description, archived").eq("id", projectId).maybeSingle()).data
-    : null)
-  const errorMessage = typeof query.error === "string" && Object.hasOwn(actionErrors, query.error) ? actionErrors[query.error] : null
-  const navigation = (
-    <nav aria-label="Workspace account" className="flex flex-wrap items-center gap-3">
-      {developer.data && <Link className={secondary} href={developerPath}>Developer console</Link>}
-      <form action={signOut}><button className={secondary}>Sign out</button></form>
-    </nav>
-  )
-
-  return (
-    <WorkspaceFrame title="Workspace" subtitle={user.email} navigation={navigation}>
-      {errorMessage && <WorkspaceError>{errorMessage}</WorkspaceError>}
-      {projects.error ? <WorkspaceError>The workspace store is currently unavailable.</WorkspaceError> : (
-        <div className="grid items-start gap-5 lg:grid-cols-[18rem_minmax(0,1fr)]">
-          <aside className={`${panel} space-y-5`}>
-            <nav aria-label="Recent projects" className="space-y-2">
-              <h2 className="font-semibold">Recent projects</h2>
-              {list.length === 0 && <p className="text-sm text-slate-300">Create your first project.</p>}
-              {list.map((project) => (
-                <Link key={project.id} href={`${workspacePath}?project=${project.id}`}
-                  aria-current={project.id === selected?.id ? "page" : undefined}
-                  className={`block break-words rounded-md px-2 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-cyan-300 ${project.id === selected?.id ? "bg-slate-700 text-white" : "text-slate-300 hover:bg-slate-800"}`}>
-                  {project.name}
-                </Link>
-              ))}
-            </nav>
-            <form action={createProject} className="space-y-3 border-t border-slate-700 pt-4">
-              <input type="hidden" name="id" value={crypto.randomUUID()} />
-              <label className="block space-y-1 text-sm">
-                <span>Project name</span>
-                <input name="name" className={field} maxLength={200} required />
-              </label>
-              <label className="block space-y-1 text-sm">
-                <span>Description</span>
-                <textarea name="description" className={field} rows={2} maxLength={4000} />
-              </label>
-              <button className={primary}>Create project</button>
-            </form>
-          </aside>
-          {selected && <ProjectDetails client={client} project={selected} />}
-          {!selected && projectId && <WorkspaceError>This project is unavailable.</WorkspaceError>}
-        </div>
-      )}
-    </WorkspaceFrame>
-  )
-}
-
-async function ProjectDetails({ client, project }: {
-  client: NonNullable<Awaited<ReturnType<typeof workspaceClient>>>
-  project: { id: string; name: string; description: string; archived: boolean }
-}) {
-  const [tasks, proposals, dispositions] = await Promise.all([
-    client.from("osiris_tasks").select("id, title, status").eq("project_id", project.id).order("created_at", { ascending: false }).limit(100),
-    client.from("osiris_proposal_requests").select("id, task_id, status").eq("project_id", project.id).order("created_at", { ascending: false }).limit(100),
-    client.from("osiris_dispositions").select("id, decision, reason, receipt_hash").eq("project_id", project.id).order("created_at", { ascending: false }).limit(25),
-  ])
-  const latestByTask = new Map<string, Proposal>()
-  for (const proposal of (proposals.data ?? []) as Proposal[]) {
-    if (!latestByTask.has(proposal.task_id)) latestByTask.set(proposal.task_id, proposal)
+  let orgId = ""
+  let workspaceId = ""
+  try {
+    const provisioned = await ensureUserWorkspaceProvisioned(client, {
+      id: user.id,
+      email: user.email,
+    })
+    orgId = provisioned.orgId
+    workspaceId = provisioned.workspaceId
+  } catch {
+    const { data: mem } = await client
+      .from("organization_members")
+      .select("org_id")
+      .eq("user_id", user.id)
+      .limit(1)
+      .maybeSingle()
+    orgId = mem?.org_id ? String(mem.org_id) : ""
   }
 
+  const [orgRes, projectsRes, runsRes, dispRes, secretsRes] = orgId
+    ? await Promise.all([
+        client
+          .from("organizations")
+          .select("id, name, slug, plan_tier, monthly_shot_quota, monthly_token_quota")
+          .eq("id", orgId)
+          .maybeSingle(),
+        client
+          .from("projects")
+          .select("id, name, description, language, updated_at")
+          .eq("org_id", orgId)
+          .eq("archived", false)
+          .order("updated_at", { ascending: false })
+          .limit(20),
+        client
+          .from("cli_runs")
+          .select("id, command, exit_code, evidence_class, shots_used, artifact_sha256, created_at")
+          .eq("org_id", orgId)
+          .order("created_at", { ascending: false })
+          .limit(10),
+        client
+          .from("osiris_dispositions")
+          .select("id, decision, reason, receipt_hash, created_at")
+          .eq("org_id", orgId)
+          .order("created_at", { ascending: false })
+          .limit(8),
+        client
+          .from("tenant_provider_secrets")
+          .select("provider, label")
+          .eq("org_id", orgId)
+          .is("revoked_at", null),
+      ])
+    : [null, null, null, null, null]
+
+  const org = orgRes?.data
+  const projects = projectsRes?.data ?? []
+  const runs = runsRes?.data ?? []
+  const dispositions = dispRes?.data ?? []
+  const secrets = secretsRes?.data ?? []
+
   return (
-    <div className="min-w-0 space-y-5">
-      <section className={`${panel} space-y-4`}>
-        <h2 className="break-words text-xl font-semibold">{project.name}</h2>
-        {project.description && <p className="whitespace-pre-wrap break-words text-sm text-slate-300">{project.description}</p>}
-        {project.archived && <p className="text-sm text-slate-300">Archived project</p>}
-        {!project.archived && (
-          <form action={createTask} className="flex flex-wrap items-end gap-2">
-            <input type="hidden" name="id" value={crypto.randomUUID()} />
-            <input type="hidden" name="project" value={project.id} />
-            <label className="min-w-36 flex-1 space-y-1 text-sm">
-              <span>Task title</span>
-              <input name="title" className={field} maxLength={400} required />
-            </label>
-            <button className={primary}>Add task</button>
+    <div className="mx-auto max-w-[1280px] px-4 py-8 space-y-6">
+      {/* Header Banner */}
+      <section className="rounded-xl border border-cyan-500/30 bg-gradient-to-r from-[#0b1322] via-[#0b101b] to-[#0b1420] p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl sm:text-2xl font-bold text-slate-100">
+              {org?.name ?? "Quantum Workspace"}
+            </h1>
+            <span className="rounded border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 font-mono text-[11px] uppercase text-cyan-300">
+              {org?.plan_tier ?? "research"} plan
+            </span>
+          </div>
+          <p className="text-xs text-slate-400">
+            Signed in as <strong className="text-slate-200">{user.email}</strong>
+            {workspaceId ? ` · RLS-isolated multi-tenant workspace` : ""}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 rounded-md bg-cyan-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+          >
+            <Cpu className="h-3.5 w-3.5" />
+            Open IDE Workbench
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+          <Link
+            href="/ide-platform/settings"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#223049] bg-[#0e1420] px-3 py-2 text-xs font-medium text-slate-200 hover:border-cyan-500/40"
+          >
+            <Settings className="h-3.5 w-3.5" />
+            Settings
+          </Link>
+          <form action={signOut}>
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#223049] bg-[#0e1420] px-3 py-2 text-xs font-medium text-slate-300 hover:border-rose-500/40 hover:text-rose-300"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Sign out
+            </button>
           </form>
-        )}
-        <h3 className="text-sm font-semibold">Recent tasks</h3>
-        {tasks.error || proposals.error ? <WorkspaceError>Tasks or proposal statuses could not be loaded.</WorkspaceError> : (
-          <ul>
-            {(tasks.data as Task[]).map((task) => (
-              <TaskItem key={task.id} task={task} project={project.id} proposal={latestByTask.get(task.id)} archived={project.archived} />
-            ))}
-            {tasks.data?.length === 0 && <li className="text-sm text-slate-300">No tasks yet.</li>}
-          </ul>
-        )}
+        </div>
       </section>
-      <section className={`${panel} space-y-3`}>
-        <h2 className="font-semibold">Recent council dispositions</h2>
-        {dispositions.error ? <WorkspaceError>Dispositions could not be loaded.</WorkspaceError> : (
-          <ul className="space-y-3">
-            {(dispositions.data as Disposition[]).map((item) => (
-              <li key={item.id} className="space-y-1 border-t border-slate-700/70 pt-3 text-sm">
-                <p className="font-semibold capitalize">{item.decision.toLowerCase().replaceAll("_", " ")}</p>
-                <p className="break-words text-slate-300">{item.reason}</p>
-                <p className="text-slate-300">Receipt <code className="break-all text-xs text-cyan-200">{item.receipt_hash}</code></p>
-              </li>
-            ))}
-            {dispositions.data?.length === 0 && <li className="text-sm text-slate-300">No saved dispositions yet.</li>}
-          </ul>
-        )}
+
+      {/* Quick Navigation Cards */}
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Link
+          href="/"
+          className="rounded-xl border border-[#1a2436] bg-[#0b0f18] p-4 hover:border-cyan-500/40 transition space-y-1.5"
+        >
+          <div className="flex items-center justify-between text-cyan-300">
+            <Cpu className="h-4 w-4" />
+            <span className="font-mono text-[10px]">IDE + AI</span>
+          </div>
+          <div className="font-semibold text-sm text-slate-100">Workbench &amp; OSIRIS Copilot</div>
+          <p className="text-xs text-slate-400">
+            Edit DNA-Lang &amp; OpenQASM 3.0, simulate with noise models, and refactor with AI.
+          </p>
+        </Link>
+
+        <Link
+          href="/ide-platform/integrations"
+          className="rounded-xl border border-[#1a2436] bg-[#0b0f18] p-4 hover:border-cyan-500/40 transition space-y-1.5"
+        >
+          <div className="flex items-center justify-between text-emerald-300">
+            <GitBranch className="h-4 w-4" />
+            <span className="font-mono text-[10px]">{secrets.length} connected</span>
+          </div>
+          <div className="font-semibold text-sm text-slate-100">Integrations &amp; BYOK Vault</div>
+          <p className="text-xs text-slate-400">
+            Connect GitHub, Zenodo, Quantinuum Nexus, IBM Quantum, or OpenAI/Anthropic keys.
+          </p>
+        </Link>
+
+        <Link
+          href="/ide-platform/terminal"
+          className="rounded-xl border border-[#1a2436] bg-[#0b0f18] p-4 hover:border-cyan-500/40 transition space-y-1.5"
+        >
+          <div className="flex items-center justify-between text-sky-300">
+            <Terminal className="h-4 w-4" />
+            <span className="font-mono text-[10px]">{runs.length} recent runs</span>
+          </div>
+          <div className="font-semibold text-sm text-slate-100">Cloud CLI &amp; Benchmarks</div>
+          <p className="text-xs text-slate-400">
+            Run governed compile/simulate jobs and compare QCCD vs heavy-hex estimates.
+          </p>
+        </Link>
+
+        <Link
+          href="/mission-control"
+          className="rounded-xl border border-[#1a2436] bg-[#0b0f18] p-4 hover:border-cyan-500/40 transition space-y-1.5"
+        >
+          <div className="flex items-center justify-between text-violet-300">
+            <Bot className="h-4 w-4" />
+            <span className="font-mono text-[10px]">Tier 3 Governed</span>
+          </div>
+          <div className="font-semibold text-sm text-slate-100">Autonomous OSIRIS Council</div>
+          <p className="text-xs text-slate-400">
+            Run AURA → AIDEN → IRIS multi-agent circuit synthesis &amp; QEC verification.
+          </p>
+        </Link>
       </section>
+
+      {/* Main Two-Column Grid: Saved Circuits + Audit Activity */}
+      <div className="grid gap-5 lg:grid-cols-12 items-start">
+        {/* Saved Cloud Circuits */}
+        <section className="lg:col-span-7 rounded-xl border border-[#1a2436] bg-[#0b0f18] p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <FileCode2 className="h-4 w-4 text-cyan-400" />
+              <h2 className="font-semibold text-base text-slate-100">Saved Cloud Circuits</h2>
+            </div>
+            <Link href="/" className="text-xs font-mono text-cyan-400 hover:underline">
+              + New in Workbench
+            </Link>
+          </div>
+
+          {projects.length === 0 ? (
+            <p className="text-xs text-slate-400">
+              No saved circuits yet. Open the{" "}
+              <Link href="/" className="text-cyan-400 underline">
+                IDE Workbench
+              </Link>{" "}
+              and click <strong>Save to Workspace</strong>.
+            </p>
+          ) : (
+            <ul className="divide-y divide-[#1a2436]">
+              {projects.map((proj) => (
+                <li key={proj.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium text-sm text-slate-100 truncate">{proj.name}</span>
+                      <span className="rounded border border-[#24324c] bg-[#101828] px-1.5 py-0.5 font-mono text-[10px] text-cyan-300">
+                        {proj.language}
+                      </span>
+                    </div>
+                    {proj.description && (
+                      <p className="text-xs text-slate-400 truncate max-w-lg">{proj.description}</p>
+                    )}
+                    <p className="font-mono text-[10px] text-slate-500">
+                      Updated {String(proj.updated_at).replace("T", " ").slice(0, 16)} UTC
+                    </p>
+                  </div>
+                  <Link
+                    href={`/?project=${encodeURIComponent(String(proj.id))}`}
+                    className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25"
+                  >
+                    Open in IDE
+                    <ArrowRight className="h-3 w-3" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {/* Recent Audit Runs & Dispositions */}
+        <section className="lg:col-span-5 space-y-4">
+          <div className="rounded-xl border border-[#1a2436] bg-[#0b0f18] p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Terminal className="h-4 w-4 text-emerald-400" />
+                <h2 className="font-semibold text-sm text-slate-100">Recent CLI &amp; Copilot Tool Runs</h2>
+              </div>
+              <span className="font-mono text-[10px] text-slate-400">
+                Quota: {(org?.monthly_shot_quota ?? 50000).toLocaleString()} shots/mo
+              </span>
+            </div>
+
+            {runs.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                No cloud CLI runs recorded yet. Prompt OSIRIS Copilot or dispatch a run in Terminal.
+              </p>
+            ) : (
+              <ul className="space-y-2 text-xs">
+                {runs.map((r) => (
+                  <li
+                    key={r.id}
+                    className="rounded-lg border border-[#182234] bg-[#0e1422] px-3 py-2 flex items-center justify-between gap-2 font-mono"
+                  >
+                    <div className="truncate">
+                      <span className="text-cyan-300">osiris {r.command}</span>
+                      <span className="text-slate-500 ml-2">exit={r.exit_code ?? 0}</span>
+                    </div>
+                    <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-300 shrink-0">
+                      {r.evidence_class}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-[#1a2436] bg-[#0b0f18] p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-sky-400" />
+              <h2 className="font-semibold text-sm text-slate-100">Council Dispositions</h2>
+            </div>
+            {dispositions.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                No council dispositions recorded yet. Launch an AURA → AIDEN → IRIS run in{" "}
+                <Link href="/mission-control" className="text-cyan-400 underline">
+                  Council &amp; Tasks
+                </Link>
+                .
+              </p>
+            ) : (
+              <ul className="space-y-2 text-xs">
+                {dispositions.map((d) => (
+                  <li key={d.id} className="rounded-lg border border-[#182234] bg-[#0e1422] p-2.5 space-y-1">
+                    <div className="font-mono text-[11px] font-semibold text-sky-300">{d.decision}</div>
+                    <p className="text-slate-300 line-clamp-2">{d.reason}</p>
+                    <div className="font-mono text-[10px] text-slate-500">
+                      sha256:{String(d.receipt_hash).slice(0, 18)}…
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+      </div>
     </div>
   )
 }

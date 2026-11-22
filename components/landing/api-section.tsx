@@ -7,7 +7,6 @@ import Link from "next/link"
 import {
   Server,
   Zap,
-  MessageSquare,
   Database,
   Lock,
   Globe,
@@ -186,15 +185,15 @@ export function APISection() {
             </Card>
 
             <div className="mt-6 flex gap-4">
-              <Link href="/archive/ide-platform/docs">
+              <Link href="/docs">
                 <Button className="gap-2">
                   Read Documentation
                   <ArrowRight className="h-4 w-4" />
                 </Button>
               </Link>
-              <Link href="/archive/ai-assistant">
+              <Link href="/">
                 <Button variant="outline" className="gap-2 bg-transparent">
-                  Try Interactive Demo
+                  Try Interactive Workbench
                 </Button>
               </Link>
             </div>

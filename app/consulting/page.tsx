@@ -9,6 +9,8 @@ import {
   Check,
   Copy,
   Cpu,
+  ExternalLink,
+  Github,
   Mail,
   MessageSquare,
   Plug,
@@ -26,6 +28,25 @@ const CONTACT_EMAIL = "devin@quantumosiris.com"
 const CONTACT_PHONE_DISPLAY = "(859) 513-2080"
 const CONTACT_PHONE_E164 = "+18595132080"
 
+const PUBLISHED_HARDWARE_RECORDS = [
+  {
+    code: "HP-004 / 004B",
+    title: "Joint-Stabilizer High-Dimensional Entanglement Certification",
+    summary:
+      "585,728 shots across ibm_marrakesh & ibm_fez (156Q Heron r2). Nine-basis stabilizer tomography & F_joint > 0.5 witness certifying d_S ≥ 3 (F_joint = 0.6334 / 0.7307; E_F ≥ 1.147 ebits).",
+    doi: "10.5281/zenodo.24287505",
+    status: "SUPPORTED",
+  },
+  {
+    code: "QEC-001",
+    title: "Multi-Round Syndrome Scaling & Space-Time MWPM Decoding on ibm_fez",
+    summary:
+      "393,216 shots (d ∈ {3,5,7}, R ∈ {1,3,5,7}). Monotonic per-cycle ε_L suppression across all 8 curves (R=7 Λ(3→7)=3.75× in Z, 8.69× in X). QEC-H1 & H2 passed; QEC-H3 defect ceiling not met on phase_flip_x (0.1265–0.1284 > 0.1200).",
+    doi: "10.5281/zenodo.24293756",
+    status: "SUPPORTED (H1, H2); H3 not met",
+  },
+] as const
+
 const ENGAGEMENT_OPTIONS = [
   {
     id: "nexus-governance",
@@ -33,10 +54,10 @@ const ENGAGEMENT_OPTIONS = [
     duration: "4–6 Weeks",
     title: "Nexus Enterprise Governance Reference App",
     summary:
-      "Deliver an open-source or white-labeled multi-tenant Quantinuum Nexus starter with Supabase RLS, SAML/SSO hooks, AES-256-GCM credential vault, HQC/shot caps, and HMAC-signed audit exports.",
+      "Deliver an open-source or white-labeled multi-tenant QPU governance starter with Supabase RLS, SAML/SSO enforcement, AES-256-GCM credential vault, HQC/shot caps, and HMAC-signed audit exports.",
     deliverables: [
-      "Multi-tenant RBAC + org-isolated Quantinuum Nexus vault",
-      "Automated H2-1SC free syntax pre-flight & per-job HQC guardrails",
+      "Multi-tenant RBAC + org-isolated BYOK QPU vault architecture",
+      "Automated free syntax pre-flight & per-job HQC/shot guardrails",
       "Single-use Tier 3 HMAC approval tokens & signed CSV/JSON audit logs",
     ],
   },
@@ -46,11 +67,11 @@ const ENGAGEMENT_OPTIONS = [
     duration: "4–8 Weeks",
     title: "Helios / Guppy AI Copilot & Benchmark Suite",
     summary:
-      "Build an AI-assisted OpenQASM / DNA-Lang-to-Helios workflow and interactive QCCD-vs-superconducting benchmark toolkit for DevRel and Solutions Architects.",
+      "Build an AI-assisted OpenQASM / DNA-Lang-to-QCCD workflow and interactive simulator comparison toolkit for DevRel and Solutions Architects.",
     deliverables: [
-      "Mid-circuit measurement & QEC starter library tuned for all-to-all QCCD",
-      "Side-by-side quantinuum_h2_1 / quantinuum_helios vs ibm_fez benchmark matrix",
-      "90-second live sales-enablement demo & CI GitHub PR Quantum Verification bot",
+      "Mid-circuit measurement & QEC starter library for all-to-all QCCD architectures",
+      "Side-by-side QCCD vs heavy-hex simulator & cost-model comparison matrix",
+      "CI GitHub PR Quantum Verification bot & reproducible workflow templates",
     ],
   },
   {
@@ -59,10 +80,10 @@ const ENGAGEMENT_OPTIONS = [
     duration: "6–8 Weeks",
     title: "Regulated Vertical Proof-of-Concept (Defense / Pharma / Finance)",
     summary:
-      "Package end-to-end /verify/[dispositionId] cryptographic proof ledgers, SVG attestation badges, and Zenodo DOI archival for compliance-sensitive quantum workloads.",
+      "Package end-to-end /verify/[dispositionId] SHA-256 integrity ledgers, embeddable attestation badges, and Zenodo DOI archival pipelines for compliance-sensitive quantum workloads.",
     deliverables: [
-      "DB-enforced SIMULATED vs HARDWARE_ATTESTED separation with Nexus job_id",
-      "Public & internal /verify/[dispositionId] proof pages + embeddable SVG badges",
+      "DB-enforced SIMULATED vs HARDWARE_ATTESTED separation with provider job_id",
+      "Public & internal /verify/[dispositionId] integrity records + SVG badges",
       "Reproducible Zenodo sandbox-to-production DOI pipeline with SHA-256 manifests",
     ],
   },
@@ -107,42 +128,75 @@ export default function ConsultingPage() {
           <div className="flex flex-wrap items-center gap-2">
             <Badge className="border-cyan-500/40 bg-cyan-500/15 text-cyan-200 font-mono text-xs">
               <Briefcase className="mr-1.5 h-3.5 w-3.5" />
-              Quantum Engineering &amp; AI Governance Consulting
+              Quantum Software Engineering &amp; Governance Consulting
             </Badge>
             <Badge variant="outline" className="border-emerald-500/40 text-emerald-300 font-mono text-xs">
-              Quantinuum Nexus Ready · H2-1 &amp; Helios
+              QCCD &amp; Multi-QPU Governance Architecture
             </Badge>
           </div>
 
           <div className="grid gap-6 lg:grid-cols-12 items-start">
             <div className="lg:col-span-7 space-y-3">
               <h1 className="text-2xl sm:text-4xl font-bold tracking-tight text-slate-50">
-                Devin — Principal Quantum Software &amp; Governed AI Copilot Architect
+                Devin Phillip Davis — Quantum Software &amp; Governed Execution Architect
               </h1>
               <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
-                Creator of <strong>Quantum Agent Lab (OSIRIS)</strong> — a production multi-tenant Quantum Copilot,
-                compiler, and cryptographic verification platform deployed live at{" "}
-                <code className="text-cyan-300">quantumagentlab.com</code>. I help quantum hardware providers,
-                enterprise R&amp;D teams, and regulated organizations ship zero-waste QPU onboarding, HQC budget
-                governance, QEC tooling, and hardware-attested audit trails.
+                Creator of <strong>Quantum Agent Lab (OSIRIS)</strong> — an open-source reference workbench, compiler
+                toolchain, and execution-governance architecture at{" "}
+                <code className="text-cyan-300">quantumagentlab.com</code>. I help quantum teams and R&amp;D
+                organizations design pre-flight circuit validation, HQC/shot budget guardrails, QEC benchmark
+                pipelines, and SHA-256 provenance ledgers.
               </p>
+
+              {/* Profile & Published Links */}
+              <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
+                <a
+                  href="https://github.com/quantum-osiris"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#25344f] bg-[#0b1220] px-2.5 py-1.5 font-mono text-slate-200 hover:border-cyan-500/50 hover:text-cyan-300"
+                >
+                  <Github className="h-3.5 w-3.5" />
+                  github.com/quantum-osiris
+                  <ExternalLink className="h-3 w-3 opacity-70" />
+                </a>
+                <a
+                  href="https://doi.org/10.5281/zenodo.24287505"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#25344f] bg-[#0b1220] px-2.5 py-1.5 font-mono text-emerald-300 hover:border-emerald-500/50"
+                >
+                  Zenodo HP-004 (DOI 24287505)
+                  <ExternalLink className="h-3 w-3 opacity-70" />
+                </a>
+                <a
+                  href="https://doi.org/10.5281/zenodo.24293756"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#25344f] bg-[#0b1220] px-2.5 py-1.5 font-mono text-emerald-300 hover:border-emerald-500/50"
+                >
+                  Zenodo QEC-001 (DOI 24293756)
+                  <ExternalLink className="h-3 w-3 opacity-70" />
+                </a>
+              </div>
+
               <div className="flex flex-wrap gap-2 pt-1">
                 <Link href="/">
                   <Button size="sm" className="gap-1.5 bg-cyan-500 text-slate-950 hover:bg-cyan-400">
                     <Sparkles className="h-3.5 w-3.5" />
-                    Try Live 3-Pane IDE
+                    Try 3-Pane Workbench
                   </Button>
                 </Link>
                 <Link href="/ide-platform/terminal">
                   <Button size="sm" variant="outline" className="gap-1.5 bg-transparent border-[#25344f]">
                     <BarChart3 className="h-3.5 w-3.5 text-cyan-400" />
-                    H2-1 / Helios Benchmark Matrix
+                    Backend Comparison Matrix
                   </Button>
                 </Link>
                 <Link href="/verify">
                   <Button size="sm" variant="outline" className="gap-1.5 bg-transparent border-[#25344f]">
                     <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-                    Cryptographic Proof Verifier
+                    Published Evidence Ledger
                   </Button>
                 </Link>
               </div>
@@ -153,7 +207,7 @@ export default function ConsultingPage() {
               <div>
                 <div className="text-xs font-mono uppercase tracking-wider text-cyan-300">Direct Contact</div>
                 <p className="mt-1 text-xs text-slate-400">
-                  Fastest response via text message or direct email for consulting scopes, pilots, and technical demos.
+                  Fastest response via text message or direct email for consulting scopes, pilots, and engineering roles.
                 </p>
               </div>
 
@@ -184,7 +238,11 @@ export default function ConsultingPage() {
                       onClick={() => copyValue("phone", "8595132080")}
                       className="rounded-md border border-[#243450] p-1.5 text-slate-300 hover:text-white"
                     >
-                      {copiedField === "phone" ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                      {copiedField === "phone" ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-400" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
                     </button>
                   </div>
                 </div>
@@ -201,7 +259,7 @@ export default function ConsultingPage() {
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
                     <a
-                      href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Quantum Consulting & Nexus Governance Inquiry")}`}
+                      href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Quantum Engineering Consulting Inquiry")}`}
                       className="rounded-md bg-cyan-500/20 px-2.5 py-1 text-xs font-medium text-cyan-200 hover:bg-cyan-500/30"
                     >
                       Email
@@ -212,50 +270,93 @@ export default function ConsultingPage() {
                       onClick={() => copyValue("email", CONTACT_EMAIL)}
                       className="rounded-md border border-[#243450] p-1.5 text-slate-300 hover:text-white"
                     >
-                      {copiedField === "email" ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                      {copiedField === "email" ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-400" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
                     </button>
                   </div>
                 </div>
               </div>
             </div>
           </div>
+
+          <p className="text-[11px] text-slate-400 border-t border-[#1d2a42] pt-3">
+            Independent engineering profile. Not affiliated with or endorsed by Quantinuum, IBM, IonQ, or AWS; all
+            trademarks belong to their respective owners.
+          </p>
         </section>
 
-        {/* Core Value Pillars */}
+        {/* Published Hardware Records */}
+        <section className="space-y-3">
+          <div>
+            <h2 className="text-xl font-bold">Published Hardware Experimental Records (IBM Heron r2)</h2>
+            <p className="text-xs sm:text-sm text-slate-400">
+              Pre-registered datasets with raw measurement bitstrings, calibration snapshots, job IDs, and SHA-256
+              checksums archived on Zenodo.
+            </p>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            {PUBLISHED_HARDWARE_RECORDS.map((rec) => (
+              <GlassCard key={rec.code} depth={2} className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Badge variant="outline" className="font-mono text-xs border-emerald-500/40 text-emerald-300">
+                    {rec.code} · HARDWARE
+                  </Badge>
+                  <span className="font-mono text-[11px] text-slate-300">{rec.status}</span>
+                </div>
+                <h3 className="text-sm font-semibold text-slate-100">{rec.title}</h3>
+                <p className="text-xs text-slate-300 leading-relaxed">{rec.summary}</p>
+                <a
+                  href={`https://doi.org/${encodeURIComponent(rec.doi)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-mono text-xs text-cyan-400 hover:underline pt-1"
+                >
+                  DOI: {rec.doi}
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </GlassCard>
+            ))}
+          </div>
+        </section>
+
+        {/* Designed Architecture Pillars */}
         <section className="grid gap-4 md:grid-cols-3">
           <GlassCard depth={2} className="space-y-2">
             <div className="flex items-center gap-2 text-cyan-300 font-semibold text-sm">
               <Cpu className="h-4 w-4" />
-              Zero-Waste Pre-Flight Governance
+              Pre-Flight Lowering &amp; Budget Guardrails
             </div>
             <p className="text-xs text-slate-300 leading-relaxed">
-              Automatically lowers DNA-Lang and OpenQASM 3.0 to Quantinuum OpenQASM 2.0 (preserving mid-circuit
-              measurement, reset, and classical control), runs free <code>H2-1SC</code> syntax checks and local QCCD
-              noise simulation first, and enforces hard shot &amp; HQC caps before live QPU credits are spent.
+              Designed to lower DNA-Lang and OpenQASM 3.0 to Quantinuum-compatible OpenQASM 2.0 (preserving mid-circuit
+              measurement, reset, and classical control), run free <code>H2-1SC</code> syntax checks and local QCCD
+              simulation first, and enforce org shot &amp; HQC caps prior to hardware dispatch.
             </p>
           </GlassCard>
 
           <GlassCard depth={2} className="space-y-2">
             <div className="flex items-center gap-2 text-emerald-300 font-semibold text-sm">
               <ShieldCheck className="h-4 w-4" />
-              Hardware-Attested Proof Badges
+              Receipt &amp; Attestation Architecture
             </div>
             <p className="text-xs text-slate-300 leading-relaxed">
-              Every live H2 or Helios run produces a tamper-evident SHA-256 receipt binding Nexus <code>job_id</code>,
-              exact shots, HQC cost, and calibration metadata—strictly separated at the database constraint layer from
-              <code>SIMULATED</code> runs and verifiable publicly at <code>/verify/[dispositionId]</code>.
+              Designed so authenticated hardware runs record a SHA-256 integrity receipt binding provider{" "}
+              <code>job_id</code>, shots, and calibration metadata—strictly separated at the database constraint layer
+              from <code>SIMULATED</code> runs. (The public preview record on <code>/verify</code> is currently{" "}
+              <code>SIMULATED</code>.)
             </p>
           </GlassCard>
 
           <GlassCard depth={2} className="space-y-2">
             <div className="flex items-center gap-2 text-sky-300 font-semibold text-sm">
               <Terminal className="h-4 w-4" />
-              AI-Assisted QEC &amp; CI Pipelines
+              AI-Assisted QEC &amp; CI Workflows
             </div>
             <p className="text-xs text-slate-300 leading-relaxed">
-              Combines a streaming AI Copilot, bounded multi-agent verification councils (AURA/AIDEN/IRIS), GitHub PR
-              Quantum CI checks, and multi-tenant Supabase RLS so enterprise teams move from prototype circuits to
-              auditable QPU execution safely.
+              Combines an authenticated AI Copilot, bounded multi-agent verification workflows, GitHub PR quantum check
+              bots, and Supabase Row-Level Security so R&amp;D teams can standardize circuit review and provenance.
             </p>
           </GlassCard>
         </section>
@@ -266,11 +367,15 @@ export default function ConsultingPage() {
             <div>
               <h2 className="text-xl font-bold">Focused 4–8 Week Consulting &amp; Pilot Scopes</h2>
               <p className="text-xs sm:text-sm text-slate-400">
-                Fixed-scope engineering sprints built directly on production-tested patterns live in Quantum Agent Lab.
+                Fixed-scope engineering sprints built on open-source reference patterns from Quantum Agent Lab and{" "}
+                <code className="font-mono">osiris-cli</code>.
               </p>
             </div>
-            <Link href="/ide-platform/integrations" className="text-xs font-mono text-cyan-300 hover:underline inline-flex items-center gap-1">
-              <Plug className="h-3.5 w-3.5" /> Inspect Live Quantinuum Nexus Vault <ArrowRight className="h-3 w-3" />
+            <Link
+              href="/ide-platform/quantinuum"
+              className="text-xs font-mono text-cyan-300 hover:underline inline-flex items-center gap-1"
+            >
+              <Plug className="h-3.5 w-3.5" /> Inspect QCCD Governance Console <ArrowRight className="h-3 w-3" />
             </Link>
           </div>
 
@@ -332,12 +437,14 @@ export default function ConsultingPage() {
           <div className="grid gap-3 sm:grid-cols-3">
             <Input
               placeholder="Your Name"
+              aria-label="Your Name"
               value={senderName}
               onChange={(e) => setSenderName(e.target.value)}
               className="bg-[#070a10] border-[#223049] text-xs"
             />
             <Input
-              placeholder="Company / Lab (e.g. Quantinuum)"
+              placeholder="Company / Lab"
+              aria-label="Company or Lab"
               value={organization}
               onChange={(e) => setOrganization(e.target.value)}
               className="bg-[#070a10] border-[#223049] text-xs"
@@ -352,30 +459,32 @@ export default function ConsultingPage() {
 
           <Textarea
             rows={3}
-            placeholder="Share your target hardware (H2-1, Helios, IBM Heron), governance requirements, or timeline..."
+            placeholder="Optional context (target QPU backend, timeline, QEC or governance requirements)..."
+            aria-label="Additional context"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             className="bg-[#070a10] border-[#223049] text-xs"
           />
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <a href={smsHref}>
               <Button size="sm" className="gap-1.5 bg-emerald-500 text-slate-950 hover:bg-emerald-400">
                 <MessageSquare className="h-3.5 w-3.5" />
-                Text {CONTACT_PHONE_DISPLAY}
+                Open Pre-Filled Text ({CONTACT_PHONE_DISPLAY})
               </Button>
             </a>
             <a href={mailtoHref}>
-              <Button size="sm" className="gap-1.5 bg-cyan-500 text-slate-950 hover:bg-cyan-400">
+              <Button size="sm" variant="outline" className="gap-1.5 bg-transparent border-cyan-500/40 text-cyan-200">
                 <Mail className="h-3.5 w-3.5" />
-                Email {CONTACT_EMAIL}
+                Open Pre-Filled Email ({CONTACT_EMAIL})
               </Button>
             </a>
             <Button
+              type="button"
               size="sm"
-              variant="outline"
-              className="gap-1.5 bg-transparent border-[#243450]"
+              variant="ghost"
               onClick={() => copyValue("brief", composedBrief)}
+              className="gap-1.5 text-xs text-slate-300"
             >
               {copiedField === "brief" ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
               {copiedField === "brief" ? "Brief Copied" : "Copy Brief"}

@@ -1,11 +1,12 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import {
   AlertTriangle,
   Check,
   Cpu,
+  LogIn,
   RotateCcw,
   Send,
   ShieldAlert,
@@ -15,6 +16,7 @@ import {
   X,
 } from "lucide-react"
 import { useOsirisCopilot } from "@/hooks/use-osiris-copilot"
+import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import { lineDiff } from "@/lib/osiris/editor-model"
 
 interface PatchOutput {
@@ -80,6 +82,7 @@ export function OsirisCopilotPanel({
   initialOrgId?: string
   initialWorkspaceId?: string
 }) {
+  const [authStatus, setAuthStatus] = useState<"checking" | "guest" | "authenticated">("checking")
   const [orgId, setOrgId] = useState(initialOrgId)
   const [workspaceId, setWorkspaceId] = useState(initialWorkspaceId)
   const [input, setInput] = useState("")
@@ -92,9 +95,73 @@ export function OsirisCopilotPanel({
     estimateUsd: number
   } | null>(null)
 
+  useEffect(() => {
+    let active = true
+    const client = getOsirisRealtimeClient()
+    if (!client) {
+      queueMicrotask(() => {
+        if (active) setAuthStatus("guest")
+      })
+      return () => {
+        active = false
+      }
+    }
+
+    const hydrateTenant = async () => {
+      try {
+        const res = await fetch("/api/osiris/onboarding", { cache: "no-store" })
+        if (!active || !res.ok) return
+        const data = (await res.json().catch(() => null)) as {
+          ok?: boolean
+          orgId?: string | null
+          workspaceId?: string | null
+        } | null
+        if (!active || !data?.ok) return
+        if (data.orgId) setOrgId((prev) => prev || String(data.orgId))
+        if (data.workspaceId) setWorkspaceId((prev) => prev || String(data.workspaceId))
+      } catch {
+        /* ignore */
+      }
+    }
+
+    void client.auth
+      .getUser()
+      .then(({ data }) => {
+        if (!active) return
+        if (data.user) {
+          setAuthStatus("authenticated")
+          void hydrateTenant()
+        } else {
+          setAuthStatus("guest")
+        }
+      })
+      .catch(() => {
+        if (active) setAuthStatus("guest")
+      })
+
+    const { data: sub } = client.auth.onAuthStateChange((_event, session) => {
+      if (!active) return
+      if (session?.user) {
+        setAuthStatus("authenticated")
+        void hydrateTenant()
+      } else {
+        setAuthStatus("guest")
+      }
+    })
+
+    return () => {
+      active = false
+      sub.subscription.unsubscribe()
+    }
+  }, [])
+
+  const isAuthenticated = authStatus === "authenticated"
+  const effectiveOrgId = orgId.trim() || initialOrgId.trim()
+  const effectiveWorkspaceId = workspaceId.trim() || initialWorkspaceId.trim()
+
   const copilot = useOsirisCopilot({
-    orgId: orgId.trim(),
-    workspaceId: workspaceId.trim(),
+    orgId: effectiveOrgId,
+    workspaceId: effectiveWorkspaceId,
     activeFile,
     activeSource,
   })
@@ -104,6 +171,7 @@ export function OsirisCopilotPanel({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    if (!isAuthenticated) return
     const text = effectiveInput.trim()
     if (!text || isStreaming) return
     void copilot.sendMessage({ text })
@@ -131,7 +199,7 @@ export function OsirisCopilotPanel({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         cache: "no-store",
-        body: JSON.stringify({ orgId: orgId.trim(), command }),
+        body: JSON.stringify({ orgId: effectiveOrgId, command }),
       })
       const tokenBody = (await tokenRes.json().catch(() => null)) as {
         approvalToken?: string
@@ -155,8 +223,8 @@ export function OsirisCopilotPanel({
         headers: { "Content-Type": "application/json" },
         cache: "no-store",
         body: JSON.stringify({
-          orgId: orgId.trim(),
-          workspaceId: workspaceId.trim(),
+          orgId: effectiveOrgId,
+          workspaceId: effectiveWorkspaceId,
           command,
           approvedByHuman: true,
           approvalToken: tokenBody.approvalToken,
@@ -205,30 +273,40 @@ export function OsirisCopilotPanel({
 
   return (
     <div className="flex h-full flex-col gap-3 text-xs">
-      {/* Tenant binding bar */}
-      <div className="space-y-1.5 rounded-md border border-border bg-muted/20 p-2 font-mono">
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
-          <Sparkles className="h-3.5 w-3.5 text-primary" />
-          <span>OSIRIS Quantum Copilot (AI SDK v6)</span>
+      {/* Copilot Header & Auth State */}
+      <div className="space-y-2 rounded-md border border-border bg-muted/20 p-2.5">
+        <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-foreground">
+          <span className="inline-flex items-center gap-1.5">
+            <Sparkles className="h-3.5 w-3.5 text-primary" />
+            <span>OSIRIS Quantum Copilot</span>
+          </span>
+          {!isAuthenticated && authStatus !== "checking" && (
+            <Link
+              href="/auth"
+              className="inline-flex items-center gap-1 rounded bg-cyan-500 px-2 py-0.5 text-[10px] font-semibold text-slate-950 hover:bg-cyan-400"
+            >
+              <LogIn className="h-3 w-3" />
+              Sign in
+            </Link>
+          )}
         </div>
-        <div className="grid grid-cols-2 gap-1.5">
-          <input
-            type="text"
-            value={orgId}
-            onChange={(e) => setOrgId(e.target.value)}
-            placeholder="Org UUID"
-            aria-label="Copilot organization UUID"
-            className="rounded border border-border bg-background px-2 py-1 text-[11px]"
-          />
-          <input
-            type="text"
-            value={workspaceId}
-            onChange={(e) => setWorkspaceId(e.target.value)}
-            placeholder="Workspace UUID"
-            aria-label="Copilot workspace UUID"
-            className="rounded border border-border bg-background px-2 py-1 text-[11px]"
-          />
-        </div>
+
+        {!isAuthenticated && authStatus !== "checking" ? (
+          <p className="text-[11px] text-muted-foreground leading-relaxed">
+            Sign in to use OSIRIS Copilot for circuit refactoring, QEC review, and research synthesis. Tier 1 browser
+            compilation &amp; simulation work immediately without an account.
+          </p>
+        ) : isAuthenticated ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5 text-emerald-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              Cloud AI &amp; Tier 1 tools ready
+            </span>
+            <Link href="/ide-platform/integrations" className="text-[10px] font-mono text-cyan-400 hover:underline">
+              BYOK Models
+            </Link>
+          </div>
+        ) : null}
       </div>
 
       {/* Actionable error banner */}
@@ -267,7 +345,7 @@ export function OsirisCopilotPanel({
             )}
             {copilot.errorInfo.code === "AUTH" && (
               <Link
-                href="/mission-control/workspace"
+                href="/auth"
                 className="rounded bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700"
               >
                 Sign in
@@ -301,13 +379,15 @@ export function OsirisCopilotPanel({
                 <button
                   key={prompt}
                   type="button"
-                  disabled={isStreaming}
+                  disabled={isStreaming || !isAuthenticated}
+                  title={!isAuthenticated ? "Sign in at /auth to send Copilot prompts" : undefined}
                   onClick={() => {
+                    if (!isAuthenticated) return
                     onClearExternalPrompt?.()
                     setInput("")
                     void copilot.sendMessage({ text: prompt })
                   }}
-                  className="w-full rounded-md border border-cyan-500/30 bg-cyan-500/5 px-2.5 py-2 text-left text-[11px] text-slate-200 transition hover:border-cyan-400/60 hover:bg-cyan-500/15 disabled:opacity-40"
+                  className="w-full rounded-md border border-cyan-500/30 bg-cyan-500/5 px-2.5 py-2 text-left text-[11px] text-slate-200 transition hover:border-cyan-400/60 hover:bg-cyan-500/15 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <Sparkles className="mr-1.5 inline h-3 w-3 text-cyan-400" aria-hidden="true" />
                   {prompt}
@@ -523,13 +603,19 @@ export function OsirisCopilotPanel({
       <form onSubmit={handleSubmit} className="flex gap-1.5 border-t border-border pt-2">
         <input
           type="text"
+          disabled={!isAuthenticated}
           value={effectiveInput}
           onChange={(e) => {
             onClearExternalPrompt?.()
             setInput(e.target.value)
           }}
-          placeholder="Ask OSIRIS Copilot to compile, simulate, or patch..."
-          className="flex-1 rounded border border-border bg-background px-2.5 py-1.5 text-xs focus:outline-none"
+          placeholder={
+            isAuthenticated
+              ? "Ask OSIRIS Copilot to compile, simulate, or patch..."
+              : "Sign in at /auth to chat with OSIRIS Copilot..."
+          }
+          aria-label="OSIRIS Copilot prompt"
+          className="flex-1 rounded border border-border bg-background px-2.5 py-1.5 text-xs focus:outline-none disabled:opacity-50"
         />
         {isStreaming ? (
           <button
@@ -545,7 +631,7 @@ export function OsirisCopilotPanel({
         ) : (
           <button
             type="submit"
-            disabled={!effectiveInput.trim()}
+            disabled={!isAuthenticated || !effectiveInput.trim()}
             aria-label="Send message"
             className="rounded bg-primary px-2.5 py-1.5 text-xs text-primary-foreground disabled:opacity-40"
           >

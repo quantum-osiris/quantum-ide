@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import {
   Briefcase,
   Cpu,
   Dna,
   GitBranch,
   LogIn,
+  LogOut,
   Menu,
   Puzzle,
   Settings,
@@ -34,8 +35,18 @@ function isRouteActive(pathname: string, href: string): boolean {
 
 export function TopNav() {
   const pathname = usePathname() ?? "/"
+  const router = useRouter()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [userLabel, setUserLabel] = useState<string | null>(null)
+
+  const handleSignOut = async () => {
+    const client = getOsirisRealtimeClient()
+    if (client) {
+      await client.auth.signOut().catch(() => {})
+    }
+    setUserLabel(null)
+    router.refresh()
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -128,7 +139,7 @@ export function TopNav() {
             }`}
           >
             <Cpu className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-            <span>Quantinuum</span>
+            <span>QCCD / Nexus</span>
           </Link>
 
           <Link
@@ -159,6 +170,7 @@ export function TopNav() {
 
           <Link
             href={userLabel ? "/mission-control/workspace" : "/auth"}
+            title={userLabel ? "Open Workspace Overview" : "Sign In or Create Account"}
             className="inline-flex items-center gap-1.5 rounded-md bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
           >
             {userLabel ? (
@@ -173,6 +185,18 @@ export function TopNav() {
               </>
             )}
           </Link>
+
+          {userLabel && (
+            <button
+              type="button"
+              onClick={() => void handleSignOut()}
+              title="Sign out"
+              aria-label="Sign out"
+              className="hidden sm:inline-flex items-center justify-center rounded-md border border-[#223049] bg-[#0e1420] p-1.5 text-slate-300 hover:border-rose-500/40 hover:text-rose-300"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+          )}
 
           {/* Mobile Drawer Trigger */}
           <button
@@ -218,7 +242,7 @@ export function TopNav() {
             className="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-cyan-300 hover:bg-slate-800/70"
           >
             <Cpu className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Quantinuum Nexus</span>
+            <span>QCCD / Nexus Console</span>
           </Link>
           <Link
             href="/consulting"

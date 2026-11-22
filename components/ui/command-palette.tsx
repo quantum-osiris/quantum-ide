@@ -8,22 +8,15 @@ import { cn } from "@/lib/utils"
 import {
   Cpu,
   Network,
-  Atom,
-  FlaskConical,
-  Brain,
   Layers,
   Settings,
   Search,
   ArrowRight,
-  Database,
   Globe,
   Shield,
-  Sigma,
   Users,
   Workflow,
-  Radio,
   Home,
-  Zap,
 } from "lucide-react"
 
 interface CommandItem {
@@ -38,152 +31,16 @@ interface CommandItem {
 }
 
 const commands: CommandItem[] = [
-  { id: "home", label: "Home", icon: Home, href: "/", category: "Navigation", shortcut: "G H" },
-  {
-    id: "quantum-os",
-    label: "Quantum OS",
-    description: "Legacy demo, simulated numbers. Desktop environment",
-    icon: Cpu,
-    href: "/archive/quantum-os",
-    category: "Archive (legacy demos)",
-    shortcut: "G Q",
-  },
-  {
-    id: "orchestrator",
-    label: "AIDEN|AURA Orchestrator",
-    description: "Multi-agent control",
-    icon: Network,
-    href: "/orchestrator",
-    category: "Platform",
-  },
-  {
-    id: "ccce",
-    label: "CCCE Engine",
-    description: "Legacy demo, simulated numbers. Coherence engine",
-    icon: Atom,
-    href: "/archive/ccce",
-    category: "Archive (legacy demos)",
-  },
-  {
-    id: "uqcb",
-    label: "UQCB Bridge",
-    description: "Legacy demo, simulated numbers. Quantum-Classical Bridge",
-    icon: Workflow,
-    href: "/archive/uqcb",
-    category: "Archive (legacy demos)",
-  },
-  {
-    id: "pqa",
-    label: "PQA Service",
-    description: "Legacy demo, simulated numbers. Post-Quantum Advantage",
-    icon: Shield,
-    href: "/archive/pqa-service",
-    category: "Archive (legacy demos)",
-  },
-  {
-    id: "physics",
-    label: "Physics Research Lab",
-    description: "Legacy demo, simulated numbers. DAG node editor",
-    icon: FlaskConical,
-    href: "/archive/physics-research",
-    category: "Archive (legacy demos)",
-  },
-  {
-    id: "nclm",
-    label: "Non-Causal LM",
-    description: "Legacy demo, simulated numbers. Sovereign inference",
-    icon: Brain,
-    href: "/archive/noncausal-lm",
-    category: "Archive (legacy demos)",
-  },
-  {
-    id: "world-engine",
-    label: "World Engine",
-    description: "Legacy demo, simulated numbers. 11D manifold control",
-    icon: Globe,
-    href: "/archive/world-engine",
-    category: "Archive (legacy demos)",
-  },
-  {
-    id: "omega",
-    label: "Omega Analysis",
-    description: "Legacy demo, simulated numbers. Recursive formalism",
-    icon: Sigma,
-    href: "/archive/omega-analysis",
-    category: "Archive (legacy demos)",
-  },
-  {
-    id: "genesis",
-    label: "Genesis 3.0 Cockpit",
-    description: "Legacy demo, simulated numbers. Sovereign telemetry command",
-    icon: Radio,
-    href: "/archive/genesis-cockpit",
-    category: "Archive (legacy demos)",
-  },
-  {
-    id: "sovereign-security",
-    label: "Sovereign Security",
-    description: "Legacy demo, simulated numbers. Platform integrity command center",
-    icon: Shield,
-    href: "/archive/sovereign-security",
-    category: "Archive (legacy demos)",
-  },
-  {
-    id: "repo-evolution",
-    label: "Repository Evolution",
-    description: "Legacy demo, simulated numbers. AETERNA_PORTA migration dashboard",
-    icon: Workflow,
-    href: "/archive/repo-evolution",
-    category: "Archive (legacy demos)",
-  },
-  {
-    id: "wardenclyffe",
-    label: "WardenClyffe-Q Engine",
-    description: "Legacy demo, simulated numbers. Information-gated energy extraction",
-    icon: Zap,
-    href: "/archive/wardenclyffe",
-    category: "Archive (legacy demos)",
-  },
-  {
-    id: "data",
-    label: "Data Platform",
-    description: "Real-time telemetry",
-    icon: Database,
-    href: "/data-platform",
-    category: "Tools",
-  },
-  {
-    id: "power",
-    label: "Power Dashboard",
-    description: "Legacy demo, simulated numbers. Piezo-swap metrics",
-    icon: Radio,
-    href: "/archive/scimitar-power-dashboard",
-    category: "Archive (legacy demos)",
-  },
-  {
-    id: "arch",
-    label: "Architecture",
-    description: "Legacy demo, simulated numbers. System overview",
-    icon: Layers,
-    href: "/archive/architecture",
-    category: "Archive (legacy demos)",
-  },
-  {
-    id: "community",
-    label: "Research Gateway",
-    description: "Legacy demo, simulated numbers. Community portal",
-    icon: Users,
-    href: "/archive/research-gateway",
-    category: "Archive (legacy demos)",
-  },
-  {
-    id: "settings",
-    label: "Settings",
-    description: "Platform configuration",
-    icon: Settings,
-    href: "/setup",
-    category: "Settings",
-  },
+  { id: "home", label: "Workbench & Copilot", description: "DNA-Lang & OpenQASM 3.0 IDE", icon: Home, href: "/", category: "Navigation", shortcut: "G H" },
+  { id: "editor", label: "Genome Editor", description: "Full-screen DNA-Lang editor", icon: Cpu, href: "/ide-platform/editor", category: "Platform", shortcut: "G E" },
+  { id: "terminal", label: "Terminal & Benchmarks", description: "Cloud CLI & backend comparison", icon: Workflow, href: "/ide-platform/terminal", category: "Platform", shortcut: "G T" },
+  { id: "quantinuum", label: "QCCD / Nexus Governance", description: "Target health, HQC caps & receipts", icon: Shield, href: "/ide-platform/quantinuum", category: "Platform" },
+  { id: "templates", label: "Circuit Templates", description: "Verified DNA-Lang & OpenQASM starters", icon: Layers, href: "/ide-platform/marketplace", category: "Platform" },
+  { id: "integrations", label: "Integrations & Vault", description: "GitHub, Zenodo & QPU BYOK credentials", icon: Network, href: "/ide-platform/integrations", category: "Platform" },
+  { id: "verify", label: "Verify & Evidence Ledger", description: "SHA-256 integrity checks & Zenodo DOIs", icon: Shield, href: "/verify", category: "Verification" },
+  { id: "docs", label: "Documentation", description: "DNA-Lang v0.4 & OpenQASM 3.0 guide", icon: Globe, href: "/docs", category: "Documentation" },
+  { id: "consulting", label: "Consulting & Contact", description: "Engineering scopes & published hardware records", icon: Users, href: "/consulting", category: "About" },
+  { id: "settings", label: "Settings", description: "Organization RBAC, SSO & retention", icon: Settings, href: "/ide-platform/settings", category: "Settings" },
 ]
 
 export function CommandPalette() {
@@ -194,7 +51,13 @@ export function CommandPalette() {
   const router = useRouter()
 
   useEffect(() => {
-    setMounted(true)
+    let active = true
+    queueMicrotask(() => {
+      if (active) setMounted(true)
+    })
+    return () => {
+      active = false
+    }
   }, [])
 
   const filteredCommands = commands.filter((cmd) => {
@@ -263,11 +126,6 @@ export function CommandPalette() {
     return () => window.removeEventListener("keydown", handleKeyDown)
   }, [open, filteredCommands, selectedIndex, handleSelect])
 
-  // Reset selection when search changes
-  useEffect(() => {
-    setSelectedIndex(0)
-  }, [search])
-
   if (!mounted || !open) return null
 
   return (
@@ -294,7 +152,10 @@ export function CommandPalette() {
             type="text"
             placeholder="Search commands..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value)
+              setSelectedIndex(0)
+            }}
             className="flex-1 bg-transparent border-none outline-none text-foreground placeholder:text-muted-foreground"
             autoFocus
             autoComplete="off"

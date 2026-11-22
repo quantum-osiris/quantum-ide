@@ -688,10 +688,10 @@ print(telemetry)`}
         <div className="mt-16 text-center">
           <h3 className="text-xl font-bold mb-4">Ready to Deploy Sovereign?</h3>
           <div className="flex flex-wrap justify-center gap-4">
-            <Link href="/archive/pricing">
+            <Link href="/consulting">
               <Button size="lg" className="gap-2">
                 <Zap className="h-4 w-4" />
-                View Pricing Tiers
+                Consulting &amp; Scopes
               </Button>
             </Link>
             <Link href="/ide-platform">

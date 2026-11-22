@@ -15,34 +15,49 @@ export interface UseOsirisCopilotOptions {
   activeSource?: string
 }
 
+const copilotTransport = new DefaultChatTransport({
+  api: "/api/osiris/copilot",
+})
+
 export function useOsirisCopilot(opts: UseOsirisCopilotOptions) {
   const { orgId, workspaceId, projectId, activeFile, activeSource } = opts
 
-  const transport = useMemo(
-    () =>
-      new DefaultChatTransport({
-        api: "/api/osiris/copilot",
-        body: () => ({
-          orgId,
-          workspaceId,
-          ...(projectId ? { projectId } : {}),
-          ...(activeFile ? { activeFile } : {}),
-          ...(activeSource ? { activeSource } : {}),
-        }),
-      }),
+  const {
+    messages,
+    sendMessage: rawSendMessage,
+    regenerate,
+    clearError,
+    stop,
+    status,
+    error,
+    setMessages,
+  } = useChat({
+    transport: copilotTransport,
+  })
+
+  const buildRequestBody = useCallback(
+    () => ({
+      ...(orgId ? { orgId } : {}),
+      ...(workspaceId ? { workspaceId } : {}),
+      ...(projectId ? { projectId } : {}),
+      ...(activeFile ? { activeFile } : {}),
+      ...(activeSource ? { activeSource } : {}),
+    }),
     [orgId, workspaceId, projectId, activeFile, activeSource],
   )
 
-  const { messages, sendMessage, regenerate, clearError, stop, status, error, setMessages } = useChat({
-    transport,
-  })
+  const sendMessage = useCallback(
+    (message: Parameters<typeof rawSendMessage>[0]) =>
+      rawSendMessage(message, { body: buildRequestBody() }),
+    [rawSendMessage, buildRequestBody],
+  )
 
   const errorInfo = useMemo(() => classifyCopilotError(error), [error])
 
   const retryLastTurn = useCallback(() => {
     clearError()
-    void regenerate()
-  }, [clearError, regenerate])
+    void regenerate({ body: buildRequestBody() })
+  }, [clearError, regenerate, buildRequestBody])
 
   return {
     messages,

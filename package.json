@@ -12,6 +12,8 @@
     "test:planner": "python3 -B -m unittest discover -s osiris/tests"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^3.0.143",
+    "@ai-sdk/openai": "^3.0.144",
     "@ai-sdk/react": "3.0.99",
     "@babel/core": "7.29.0",
     "@emotion/is-prop-valid": "1.4.0",

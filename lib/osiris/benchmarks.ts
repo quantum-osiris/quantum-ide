@@ -213,12 +213,15 @@ export function runMultiBackendBenchmark(input: BenchmarkRequest): {
     } else {
       const hw = HARDWARE_SPECS[backend as (typeof BENCHMARK_HARDWARE_TARGETS)[number]]
       const fits = compiled.numQubits <= hw.qubits
+      const oneQubitGates = Math.max(0, compiled.gates.length - compiled.metrics.twoQubitGates)
       const estimatedHqc = hw.quantinuumTarget
         ? estimateQuantinuumHqc(
             hw.quantinuumTarget,
             compiled.numQubits,
             compiled.metrics.twoQubitGates,
             input.shots,
+            oneQubitGates,
+            compiled.numQubits,
           )
         : null
       const estCost =
