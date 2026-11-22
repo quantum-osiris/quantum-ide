@@ -1,5 +1,5 @@
 -- =============================================================================
--- PROPOSAL v2. NOT APPLIED. Needs owner approval before it goes into supabase/migrations/ or near production.
+-- PROPOSAL v2 (+ public wrappers, section 10). NOT APPLIED TO PRODUCTION. Needs owner approval before it goes into supabase/migrations/ or near production.
 -- Tested only on a disposable PGlite database: proposals/test_cli_runs_execution_identity.mjs
 -- Requires PostgreSQL 15+ (ON DELETE SET NULL (column list)); production reports Postgres 17.
 --
@@ -227,6 +227,27 @@ revoke all on function private.transition_cli_run(jsonb) from public, anon, auth
 grant usage on schema private to service_role;
 grant execute on function private.reserve_cli_run(jsonb), private.transition_cli_run(jsonb) to service_role;
 
+-- 10. API entry points. The Data API serves only exposed schemas (public), so the server reaches the private
+--     functions through these invoker wrappers. They run as the caller and are executable by service_role only,
+--     so anon and signed-in users still cannot reserve or transition runs.
+create or replace function public.reserve_cli_run(r jsonb)
+returns table (run_id uuid, reserved boolean, conflict boolean, execution_status text, input_manifest_sha256 text)
+language sql
+security invoker
+set search_path = ''
+as $$ select * from private.reserve_cli_run(r) $$;
+
+create or replace function public.transition_cli_run(t jsonb)
+returns text
+language sql
+security invoker
+set search_path = ''
+as $$ select private.transition_cli_run(t) $$;
+
+revoke all on function public.reserve_cli_run(jsonb) from public, anon, authenticated;
+revoke all on function public.transition_cli_run(jsonb) from public, anon, authenticated;
+grant execute on function public.reserve_cli_run(jsonb), public.transition_cli_run(jsonb) to service_role;
+
 commit;
 
 -- =============================================================================
@@ -243,6 +264,8 @@ commit;
 --
 -- ROLLBACK (restores the current schema; reservations, inputs and events written after the migration are lost):
 --   begin;
+--   drop function if exists public.transition_cli_run(jsonb);
+--   drop function if exists public.reserve_cli_run(jsonb);
 --   drop function if exists private.transition_cli_run(jsonb);
 --   drop function if exists private.reserve_cli_run(jsonb);
 --   drop table if exists public.cli_run_events;

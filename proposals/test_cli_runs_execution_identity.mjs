@@ -79,7 +79,7 @@ check("validation refuses while those rows exist (nothing is rewritten automatic
 // ── 2. Effective privileges ─────────────────────────────────────────────────────────────────────
 const fnPriv = async (role, fn) => (await db.query(`select has_function_privilege($1, $2, 'execute') p`, [role, fn])).rows[0].p
 const tblPriv = async (role, tbl, p) => (await db.query(`select has_table_privilege($1, $2, $3) p`, [role, tbl, p])).rows[0].p
-const fns = ["private.reserve_cli_run(jsonb)", "private.transition_cli_run(jsonb)"]
+const fns = ["private.reserve_cli_run(jsonb)", "private.transition_cli_run(jsonb)", "public.reserve_cli_run(jsonb)", "public.transition_cli_run(jsonb)"]
 const fnMatrix = {}
 for (const fn of fns) for (const role of ["public", "anon", "authenticated", "service_role"]) fnMatrix[`${role}:${fn.split("(")[0]}`] = await fnPriv(role, fn)
 check("functions: EXECUTE only for service_role (PUBLIC, anon, authenticated: none)",
@@ -90,10 +90,14 @@ check("tables: authenticated may only SELECT; anon nothing", Object.entries(tblM
 check("members cannot insert run records directly", !(await as("authenticated", UA, () => legacyInsert(ORG_A, WA, PA, UA))).ok)
 const viaRpc = await as("authenticated", UA, () => attempt("select * from private.reserve_cli_run($1::jsonb)", [JSON.stringify({ org_id: ORG_A })]))
 check("members cannot call the backend functions", !viaRpc.ok, viaRpc.error ?? "")
+const viaWrapper = await as("authenticated", UA, () => attempt("select * from public.reserve_cli_run($1::jsonb)", [JSON.stringify({ org_id: ORG_A })]))
+check("members cannot call the API wrappers either (what PostgREST would expose)", !viaWrapper.ok, viaWrapper.error ?? "")
+const anonWrapper = await as("anon", "", () => attempt("select public.transition_cli_run($1::jsonb)", [JSON.stringify({})]))
+check("anon cannot call the API wrappers", !anonWrapper.ok, anonWrapper.error ?? "")
 
 // ── 3. Reserve before dispatch ──────────────────────────────────────────────────────────────────
-const reserve = (r) => as("service_role", "", () => attempt("select * from private.reserve_cli_run($1::jsonb)", [JSON.stringify(r)]))
-const transition = (t) => as("service_role", "", () => attempt("select private.transition_cli_run($1::jsonb) s", [JSON.stringify(t)]))
+const reserve = (r) => as("service_role", "", () => attempt("select * from public.reserve_cli_run($1::jsonb)", [JSON.stringify(r)]))  // the path the app uses
+const transition = (t) => as("service_role", "", () => attempt("select public.transition_cli_run($1::jsonb) s", [JSON.stringify(t)]))
 const base = { org_id: ORG_A, workspace_id: WA, project_id: PA, actor_id: UA, command: "sim", args: ["sim", "pa.dna"], governance_tier: 1,
   file: "pa.dna", expected_input_sha256: sha(SRC_A), request_sha256: "a".repeat(64), idempotency_key: "submit-0001" }
 const r1 = await reserve(base)
