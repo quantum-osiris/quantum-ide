@@ -173,6 +173,15 @@ check("every move is an ordered event", JSON.stringify(events.map((e) => `${e.fr
   JSON.stringify(["->queued", "queued>not_dispatched", "not_dispatched>dispatched", "dispatched>unknown", "unknown>succeeded"]), JSON.stringify(events.map((e) => e.to_status)))
 check("members cannot write events or alter runs", !(await as("authenticated", UA, () => attempt("insert into public.cli_run_events (run_id, org_id, to_status) values ($1, $2, 'succeeded')", [R, ORG_A]))).ok &&
   !(await as("authenticated", UA, () => attempt("update public.cli_runs set evidence_class = 'HARDWARE_SUBMITTED' where id = $1", [R]))).ok)
+// The route marks a run dispatched just before calling the worker; a refused connection proves nothing was delivered.
+const r2 = (await reserve({ ...base, expected_input_sha256: sha(SRC_B), idempotency_key: "submit-edge-dispatch", request_sha256: "d".repeat(64) })).rows[0]
+const R2 = r2.run_id, REQ2 = "d".repeat(64)
+const path2 = []
+for (const to of ["dispatched", "not_dispatched", "dispatched"]) { const t = await transition({ run_id: R2, request_sha256: REQ2, to, error_code: to === "not_dispatched" ? "WORKER_ERROR" : undefined }); path2.push(t.ok ? true : t.error) }
+path2.push((await transition({ run_id: R2, request_sha256: REQ2, to: "succeeded", evidence_class: "SIMULATED", exit_code: 0, shots_used: 1024 })).ok)
+check("dispatched → not_dispatched (connection refused) → dispatched → succeeded", r2.reserved && path2.every((x) => x === true), JSON.stringify(path2))
+check("running → not_dispatched stays refused (the worker had the request)",
+  !(await transition({ run_id: run1.run_id, request_sha256: REQ, to: "not_dispatched" })).ok)
 check("'UNKNOWN' is not an evidence class", !(await attempt("update public.cli_runs set evidence_class = 'UNKNOWN' where id = $1", [R])).ok)
 
 // ── 5. Validate after a reviewed fix of the legacy rows (disposable database only), then roll back ────────────

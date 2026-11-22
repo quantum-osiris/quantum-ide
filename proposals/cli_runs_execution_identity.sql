@@ -195,7 +195,7 @@ begin
   if not (
     (v_row.execution_status = 'queued' and v_to in ('dispatched', 'not_dispatched', 'rejected', 'cancelled')) or
     (v_row.execution_status = 'not_dispatched' and v_to in ('dispatched', 'cancelled')) or
-    (v_row.execution_status = 'dispatched' and v_to in ('running', 'succeeded', 'failed', 'rejected', 'unknown')) or
+    (v_row.execution_status = 'dispatched' and v_to in ('running', 'not_dispatched', 'succeeded', 'failed', 'rejected', 'unknown')) or
     (v_row.execution_status = 'running' and v_to in ('succeeded', 'failed', 'unknown')) or
     (v_row.execution_status = 'unknown' and v_to in ('dispatched', 'succeeded', 'failed', 'rejected'))
   ) then
