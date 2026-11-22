@@ -6,6 +6,7 @@ The sim test fails, rather than skips, when dnalang is missing: the production p
 """
 import hashlib
 import json
+import os
 import shutil
 import uuid
 import tempfile
@@ -137,7 +138,7 @@ class WorkerTest(unittest.TestCase):
     def test_missing_file_is_reported_not_substituted(self):
         code, _, err = self.run_cli(["sim", "ghz_4q.dna", "--shots", "8", "--noise", "ideal"])
         self.assertEqual(code, 2)
-        self.assertIn("not in this workspace", err)
+        self.assertIn("was not among the delivered inputs", err)
 
     def test_delivered_bytes_run_not_the_stale_worker_copy(self):
         # the tenant dir holds a 3-qubit GHZ under the same name; the run must use the delivered Bell pair
@@ -175,17 +176,100 @@ class WorkerTest(unittest.TestCase):
             self.assertEqual(code, 2, path)
             self.assertIn("unsafe input path", err)
 
-    def test_run_id_reuse_is_refused(self):
+    def test_same_run_id_and_payload_replays_without_running_again(self):
+        rid = str(uuid.uuid4())
+        argv = ["sim", "bell.dna", "--shots", "32", "--noise", "ideal", "--seed", "9"]
+        first = self.run_cli(argv, run_id=rid)
+        again = self.run_cli(argv, run_id=rid)
+        self.assertEqual((first[0], again[0]), (0, 0), (first[2], again[2]))
+        self.assertIn("returning its recorded result, not running again", again[2])
+        self.assertEqual(first[1], again[1])  # the recorded output, byte for byte
+
+    def test_same_run_id_with_a_different_payload_is_refused(self):
         rid = str(uuid.uuid4())
         self.assertEqual(self.run_cli(["sim", "bell.dna", "--shots", "8", "--noise", "ideal"], run_id=rid)[0], 0)
+        code, _, err = self.run_cli(["sim", "bell.dna", "--shots", "8", "--noise", "ideal"], run_id=rid, inputs=[inp("bell.dna", GHZ3)])
+        self.assertEqual(code, 2)
+        self.assertIn("different request", err)
+
+    def test_concurrent_duplicates_execute_once(self):
+        rid = str(uuid.uuid4())
+        argv = ["sim", "bell.dna", "--shots", "64", "--noise", "ideal"]
+        results = []
+        ts = [threading.Thread(target=lambda: results.append(self.run_cli(argv, run_id=rid))) for _ in range(4)]
+        for t in ts: t.start()
+        for t in ts: t.join()
+        executed = [r for r in results if r[0] == 0 and "not running again" not in r[2]]
+        self.assertEqual(len(executed), 1, [(r[0], r[2][:80]) for r in results])
+        for r in results:
+            self.assertTrue(r in executed or r[0] == w.EXIT_IN_PROGRESS or "not running again" in r[2], r[2])
+
+    def test_symlinked_job_paths_are_refused(self):
+        rid = str(uuid.uuid4())
+        target = Path(tempfile.mkdtemp())
+        jobs = self.root / ORG_A / WS / "jobs"
+        jobs.mkdir(parents=True, exist_ok=True)
+        os.symlink(target, jobs / rid)
         code, _, err = self.run_cli(["sim", "bell.dna", "--shots", "8", "--noise", "ideal"], run_id=rid)
         self.assertEqual(code, 2)
-        self.assertIn("already used", err)
+        self.assertIn("symlink", err)
+        ws2 = str(uuid.uuid4()); (self.root / ORG_A / ws2).mkdir()
+        os.symlink(target, self.root / ORG_A / ws2 / "jobs")
+        body = {"runId": str(uuid.uuid4()), "orgId": ORG_A, "workspaceId": ws2, "argv": ["sim", "bell.dna"], "inputs": [inp("bell.dna", BELL)]}
+        _, text = self.call("POST", "/v1/cli/run", body)
+        self.assertIn("symlink", text)
+        self.assertEqual(list(target.iterdir()), [])  # nothing was written through either link
+
+    def test_duplicate_input_paths_are_refused(self):
+        code, _, err = self.run_cli(["sim", "bell.dna"], inputs=[inp("bell.dna", BELL), inp("bell.dna", GHZ3)])
+        self.assertEqual(code, 2)
+        self.assertIn("delivered twice", err)
+
+    def test_input_limit_counts_utf8_bytes_not_characters(self):
+        big = "// " + "\u00e9" * 33_000 + "\n" + BELL   # ~66 KB in UTF-8, ~33 K characters
+        code, _, err = self.run_cli(["sim", "bell.dna"], inputs=[inp("bell.dna", big)])
+        self.assertEqual(code, 2)
+        self.assertIn("UTF-8 bytes", err)
+
+    def test_a_64kib_input_fits_in_the_request_body(self):
+        # quotes and backslashes double in JSON: the body limit must not reject a legal input
+        src = BELL + "// " + ('"\\' * 20_000) + "\n"
+        self.assertLessEqual(len(src.encode()), w.MAX_INPUT_BYTES)
+        status, text = self.call("POST", "/v1/cli/run", {"runId": str(uuid.uuid4()), "orgId": ORG_A, "workspaceId": WS,
+                                                          "argv": ["sim", "bell.dna", "--shots", "8"], "inputs": [inp("bell.dna", src)]})
+        self.assertEqual(status, 200, text[:200])
+        self.assertIn('"type": "done"', text)
+
+    def test_child_environment_carries_no_credentials(self):
+        saved = dict(os.environ)
+        try:
+            os.environ.update({"OSIRIS_CLI_WORKER_TOKEN": "t" * 20, "ANTHROPIC_API_KEY": "k", "SUPABASE_SECRET_KEY": "s", "AWS_SECRET_ACCESS_KEY": "a"})
+            env = w.child_env(Path("/job"))
+        finally:
+            os.environ.clear(); os.environ.update(saved)
+        self.assertLessEqual(set(env), {"PATH", "PYTHONNOUSERSITE", "HOME", "LANG", "PYTHONPATH"})
+        self.assertEqual(env["HOME"], "/job")
+
+    def test_output_is_capped(self):
+        text, truncated = w.cap("x" * (w.MAX_OUTPUT_BYTES + 10))
+        self.assertTrue(truncated)
+        self.assertLessEqual(len(text.encode()), w.MAX_OUTPUT_BYTES + 64)
+
+    def test_validators_match_whole_strings(self):
+        self.assertTrue(w.is_uuid(ORG_A))
+        for bad in (ORG_A + "\n", " " + ORG_A, ORG_A + "0", None, 7):
+            self.assertFalse(w.is_uuid(bad), repr(bad))
+        code, _, err = self.run_cli(["sim", "bell.dna"], inputs=[inp("bell.dna\n", BELL)])
+        self.assertEqual(code, 2)
+        self.assertIn("unsafe input path", err)
+        code, _, err = self.run_cli(["sim", "bell.dna", "--shots", "\u0661\u0662"])  # Arabic-Indic digits
+        self.assertEqual(code, 2)
+        self.assertIn("--shots", err)
 
     def test_cross_tenant_file_traversal_is_refused(self):
         code, _, err = self.run_cli(["sim", f"../../../../{ORG_B}/{WS}/secret_b.dna", "--shots", "8", "--noise", "ideal"])
         self.assertEqual(code, 2)
-        self.assertIn("escapes the tenant workspace", err)
+        self.assertIn("escapes the job's input directory", err)
 
     def test_cross_tenant_workspace_dir_mismatch_is_refused(self):
         code, _, err = self.run_cli(["sim", "secret_b.dna", "--shots", "8", "--noise", "ideal"],

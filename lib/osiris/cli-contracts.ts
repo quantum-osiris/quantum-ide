@@ -111,6 +111,8 @@ export const CliRequestSchema = z.object({
   orgId: z.string().uuid(),
   workspaceId: z.string().uuid(),
   projectId: z.string().uuid().optional(),
+  /** SHA-256 of the saved source the browser believes it is running; required with projectId for file commands. */
+  expectedInputSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   taskId: z.string().uuid().optional(),
   command: OsirisCliCommandSchema,
   approvedByHuman: z.boolean().default(false),
@@ -139,6 +141,7 @@ export interface CliRunResult {
     | "WORKER_ERROR"
     | "WORKER_AUTH"
     | "WORKER_PROTOCOL"
+    | "WORKER_STATUS_UNKNOWN"
     | "TIMEOUT"
     | "INVALID_WORKSPACE"
     | "INPUT_REQUIRED"

@@ -94,12 +94,13 @@ test("copilot route wires the source header and the stream onError classifier", 
 // ── unavailable worker ──────────────────────────────────────────────────────────────────────────
 test("unavailable worker: dispatch fails closed with WORKER_ERROR and probe says unreachable", async () => {
   const refused = async () => {
-    throw Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:8787"), { name: "TypeError" })
+    // what Node's fetch actually throws for a refused connection
+    throw Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:8787"), { code: "ECONNREFUSED" }) })
   }
   const r = await dispatchWorkerCli({ orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, inputs: INPUTS, workerUrl: WORKER, workerToken: "t", fetchImpl: refused })
   assert.equal(r.ok, false)
   assert.equal(r.errorCode, "WORKER_ERROR")
-  assert.match(r.stderr, /Could not reach the OSIRIS CLI worker .*Nothing was executed/)
+  assert.match(r.stderr, /Could not reach the OSIRIS CLI worker \(ECONNREFUSED\)\. The request was not delivered, so nothing ran/)
   assert.equal(r.stdout, "")
   const p = await probeWorker({ workerUrl: WORKER, workerToken: "t", fetchImpl: refused })
   assert.deepEqual([p.reachable, p.authAccepted], [false, null])
@@ -273,4 +274,42 @@ test("copilot sends the active circuit to the model even when no filename is giv
   const route = read("app/api/osiris/copilot/route.ts")
   assert.match(route, /const contextBlock = activeFile \|\| activeSource\?\.trim\(\)/)
   assert.match(route, /system: SYSTEM_PROMPT \+ contextBlock/)
+})
+
+test("a failure after the request may have arrived is reported as unknown, never as 'nothing ran'", async () => {
+  const cases = {
+    reset: async () => { throw Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("socket hang up"), { code: "ECONNRESET" }) }) },
+    uncoded: async () => { throw new TypeError("fetch failed") },
+    midStream: async () => new Response(new ReadableStream({ start(c) {
+      c.enqueue(new TextEncoder().encode(JSON.stringify({ stream: "stdout", text: "[executor] ...\n" }) + "\n"))
+      c.error(Object.assign(new Error("terminated"), { code: "UND_ERR_SOCKET" }))
+    } }), { status: 200, headers: { "content-type": "application/x-ndjson" } }),
+    noDoneFrame: async () => ndjson([{ stream: "stdout", text: "partial\n" }]),
+  }
+  for (const [name, fetchImpl] of Object.entries(cases)) {
+    const r = await dispatchWorkerCli({ orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, inputs: INPUTS, workerUrl: WORKER, workerToken: "t", fetchImpl })
+    assert.equal(r.ok, false, name)
+    assert.doesNotMatch(r.stderr, /nothing ran|Nothing was executed/i, name)
+    assert.match(r.stderr, new RegExp(`Execution status unknown: check run ${RUN} before retrying`), name)
+    if (name !== "noDoneFrame") assert.equal(r.errorCode, "WORKER_STATUS_UNKNOWN", name)
+  }
+  const t = await dispatchWorkerCli({ orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, inputs: INPUTS, workerUrl: WORKER, workerToken: "t",
+    fetchImpl: async () => { throw Object.assign(new Error("timed out"), { name: "TimeoutError" }) } })
+  assert.equal(t.errorCode, "TIMEOUT")
+  assert.match(t.stderr, /Execution status unknown/)
+})
+
+test("saved-project runs must name the revision the browser saved; a mismatch is refused, not run", () => {
+  const route = read("app/api/osiris/cli/route.ts")
+  const freeze = route.indexOf("freezeProjectInput(projectRow")
+  const need = route.indexOf('"INPUT_HASH_REQUIRED"')
+  const mismatch = route.indexOf('"INPUT_REVISION_MISMATCH"')
+  const assign = route.indexOf("inputs = [frozen.input]")
+  assert.ok(freeze > 0 && freeze < need && need < mismatch && mismatch < assign)
+  assert.match(route, /expectedInputSha256 !== frozen\.input\.sha256/)
+  assert.match(route, /executionStatus:/)
+  const wb = read("components/workbench/osiris-ide-workbench.tsx")
+  assert.match(wb, /crypto\.subtle\.digest\("SHA-256", new TextEncoder\(\)\.encode\(savedSource\)\)/)
+  assert.match(wb, /expectedInputSha256,/)
+  assert.match(wb, /Execution status unknown: check run \$\{runId\}/)
 })

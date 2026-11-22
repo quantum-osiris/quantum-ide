@@ -8,15 +8,27 @@ Scope, on purpose narrow:
                       Every other command, and any non-ideal noise model, is refused with exit code 2.
 It never substitutes output: stdout/stderr and the exit code are the subprocess's own.
 
-Security:
+What it guarantees:
   * Refuses to start without OSIRIS_CLI_WORKER_TOKEN; constant-time token comparison.
   * Binds 127.0.0.1 unless OSIRIS_WORKER_BIND says otherwise.
   * The tenant directory is derived from orgId/workspaceId (UUIDs) under OSIRIS_WORKSPACE_ROOT; the
     client-supplied workspaceDir must equal it.
-  * Input identity: the request carries the exact source bytes (`inputs: [{path, sha256, content}]`).
-    The worker re-hashes them, refuses on mismatch, and stages them in a fresh jobs/<runId>/ directory.
-    The run can see only those files: nothing already on the worker is used as a fallback.
-  * No shell: argv list only, fixed interpreter, timeout, minimal environment.
+  * Input selection: the request carries the exact source bytes (`inputs: [{path, sha256, content}]`).
+    The worker re-hashes them, refuses on mismatch, and stages them in a fresh jobs/<runId>/inputs/
+    directory. The simulator is only ever given a file from that snapshot; files already on the worker
+    are never used as a fallback.
+  * Replay safety: a run id is bound to the hash of its request. Repeating the same request returns the
+    recorded result without running again; a different payload under the same id is refused; a duplicate
+    that arrives while the first is still running is reported as in progress.
+  * No shell: argv list only, fixed interpreter, timeout, output cap, and a child environment built from
+    scratch (no worker token, no provider or database credentials).
+
+What it does NOT guarantee:
+  * Filesystem isolation. The subprocess starts in the job directory, but a working directory is not a
+    sandbox: it runs as the worker's OS user and can read whatever that user can, including other
+    tenants' job directories. Single-user local use only. A hosted multi-tenant worker needs a real
+    boundary (an unprivileged per-job identity or container exposing only the job's inputs) plus a
+    negative test that a read outside the job is denied. See worker/README.md.
 
 Stdlib only. Run:  OSIRIS_CLI_WORKER_TOKEN=... OSIRIS_WORKSPACE_ROOT=... python3 worker/osiris_cli_worker.py
 """
@@ -29,27 +41,41 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-WORKER_VERSION = "0.2.0"
-UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
-MAX_BODY = 64 * 1024
+WORKER_VERSION = "0.3.0"
+UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+SHA256_RE = re.compile(r"[0-9a-f]{64}")
+INPUT_PATH_RE = re.compile(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
 MAX_SHOTS = 100_000
 MAX_TIMEOUT_S = 120
-MAX_INPUT_BYTES = 64 * 1024
+MAX_INPUT_BYTES = 64 * 1024          # UTF-8 bytes per input file
 MAX_INPUTS = 4
-INPUT_PATH_RE = re.compile(r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$")
-SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+# JSON escaping can grow text up to 6x (\uXXXX), plus metadata: the body limit must exceed the input limit.
+MAX_BODY = MAX_INPUTS * MAX_INPUT_BYTES * 6 + 64 * 1024
+MAX_OUTPUT_BYTES = 1024 * 1024       # per stream, from the simulator
+EXIT_REFUSED = 2
+EXIT_IN_PROGRESS = 75                # EX_TEMPFAIL: a duplicate of a run that has not finished
+_JOB_LOCK = threading.Lock()
 
 
 class Refusal(Exception):
-    """A request the worker will not execute; reported as exit code 2 with this message."""
+    """A request the worker will not execute; reported as exit code 2 (or `code`) with this message."""
+
+    def __init__(self, msg: str, code: int = EXIT_REFUSED):
+        super().__init__(msg)
+        self.code = code
 
 
-def tenant_dir(root: Path, org_id: str, workspace_id: str) -> Path:
-    if not (UUID_RE.match(org_id or "") and UUID_RE.match(workspace_id or "")):
+def is_uuid(v) -> bool:
+    return isinstance(v, str) and UUID_RE.fullmatch(v) is not None
+
+
+def tenant_dir(root: Path, org_id, workspace_id) -> Path:
+    if not (is_uuid(org_id) and is_uuid(workspace_id)):
         raise Refusal("orgId and workspaceId must be UUIDs")
     d = (root / org_id / workspace_id).resolve()
     if not d.is_relative_to(root.resolve()):
@@ -57,51 +83,110 @@ def tenant_dir(root: Path, org_id: str, workspace_id: str) -> Path:
     return d
 
 
-def stage_inputs(workdir: Path, run_id: str, inputs) -> tuple[Path, list[dict]]:
-    """Write the delivered bytes into a fresh per-run directory after re-hashing them.
-
-    The run sees only these files: nothing already on the worker (older copies, other runs) is reachable.
-    """
-    if not UUID_RE.match(run_id or ""):
-        raise Refusal("runId must be a UUID")
+def validate_inputs(inputs) -> list[dict]:
+    """Check every delivered input (shape, path, size in UTF-8 bytes, hash) before touching the disk."""
     if not isinstance(inputs, list) or not inputs:
         raise Refusal("no input file was delivered with this run; the worker does not use files it already has")
     if len(inputs) > MAX_INPUTS:
         raise Refusal(f"at most {MAX_INPUTS} input files per run")
+    seen: set[str] = set()
     verified = []
     for item in inputs:
         if not isinstance(item, dict):
             raise Refusal("malformed input")
         path, digest, content = item.get("path"), item.get("sha256"), item.get("content")
-        if not (isinstance(path, str) and INPUT_PATH_RE.match(path)) or any(part in ("..", ".") for part in path.split("/")):
+        if not (isinstance(path, str) and INPUT_PATH_RE.fullmatch(path)) or any(p in ("..", ".") for p in path.split("/")):
             raise Refusal(f"unsafe input path {path!r}")
-        if not (isinstance(digest, str) and SHA256_RE.match(digest)) or not isinstance(content, str):
+        if path in seen:
+            raise Refusal(f"input path {path!r} was delivered twice")
+        seen.add(path)
+        if not (isinstance(digest, str) and SHA256_RE.fullmatch(digest)) or not isinstance(content, str):
             raise Refusal(f"input {path!r} needs a sha256 and text content")
         data = content.encode("utf-8")
         if len(data) > MAX_INPUT_BYTES:
-            raise Refusal(f"input {path!r} exceeds {MAX_INPUT_BYTES} bytes")
+            raise Refusal(f"input {path!r} is {len(data)} UTF-8 bytes; the limit is {MAX_INPUT_BYTES}")
         actual = hashlib.sha256(data).hexdigest()
         if not hmac.compare_digest(actual, digest):
             raise Refusal(f"input {path!r} failed its hash check (delivered bytes hash to {actual[:16]}..., expected {digest[:16]}...)")
         verified.append({"path": path, "sha256": actual, "data": data})
-    jobdir = (workdir / "jobs" / run_id).resolve()
-    if not jobdir.is_relative_to(workdir):
-        raise Refusal("job directory escapes the tenant workspace")
-    try:
-        jobdir.mkdir(parents=True, exist_ok=False)
-    except FileExistsError:
-        raise Refusal("this runId was already used; each run gets a fresh directory") from None
+    return verified
+
+
+def request_digest(org_id: str, workspace_id: str, argv: list[str], verified: list[dict]) -> str:
+    """What a run id is bound to: who, which command, and which exact inputs."""
+    body = {"orgId": org_id, "workspaceId": workspace_id, "argv": argv,
+            "inputs": sorted((v["path"], v["sha256"]) for v in verified)}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def claim_job(workdir: Path, run_id, digest: str):
+    """Create jobs/<runId>/ for a new run, or describe the existing run with that id.
+
+    Returns ("new", jobdir) or ("replay", frames). Raises Refusal for conflicts, in-progress duplicates
+    and symlinked job paths.
+    """
+    if not is_uuid(run_id):
+        raise Refusal("runId must be a UUID")
+    jobs = workdir / "jobs"
+    with _JOB_LOCK:
+        workdir.mkdir(parents=True, exist_ok=True)
+        if jobs.is_symlink():
+            raise Refusal("the jobs directory is a symlink; refusing")
+        jobs.mkdir(exist_ok=True)
+        jobdir = jobs / run_id
+        if jobdir.is_symlink():
+            raise Refusal("this run's job directory is a symlink; refusing")
+        try:
+            jobdir.mkdir()
+        except FileExistsError:
+            recorded = jobdir / "request.sha256"
+            if not recorded.is_file():
+                raise Refusal(f"run {run_id} is already in progress", EXIT_IN_PROGRESS) from None
+            if not hmac.compare_digest(recorded.read_text().strip(), digest):
+                raise Refusal(f"run id {run_id} was already used for a different request; refusing to run a conflicting payload") from None
+            result = jobdir / "result.ndjson"
+            if not result.is_file():
+                raise Refusal(f"run {run_id} is already in progress", EXIT_IN_PROGRESS) from None
+            return "replay", [json.loads(line) for line in result.read_text().splitlines() if line.strip()]
+        (jobdir / "request.sha256").write_text(digest + "\n")
+    return "new", jobdir.resolve()
+
+
+def write_inputs(jobdir: Path, verified: list[dict]) -> Path:
+    indir = jobdir / "inputs"
+    indir.mkdir()
     for v in verified:
-        dest = (jobdir / v["path"]).resolve()
-        if not dest.is_relative_to(jobdir):
+        dest = (indir / v["path"]).resolve()
+        if not dest.is_relative_to(indir.resolve()):
             raise Refusal(f"input {v['path']!r} escapes the job directory")
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(v.pop("data"))
-    return jobdir, verified
+        dest.write_bytes(v["data"])
+    return indir.resolve()
 
 
-def parse_sim(argv: list[str], workdir: Path) -> dict:
-    """Translate the IDE's `sim` argv into a dnalang run. Raises Refusal on anything unsupported."""
+def child_env(home: Path) -> dict[str, str]:
+    """Built from scratch: nothing from the worker's own environment except PATH/PYTHONPATH."""
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONNOUSERSITE": "1", "HOME": str(home), "LANG": "C.UTF-8"}
+    if os.environ.get("PYTHONPATH"):
+        env["PYTHONPATH"] = os.environ["PYTHONPATH"]
+    return env
+
+
+def cap(text: str) -> tuple[str, bool]:
+    data = text.encode("utf-8")
+    if len(data) <= MAX_OUTPUT_BYTES:
+        return text, False
+    return data[:MAX_OUTPUT_BYTES].decode("utf-8", errors="ignore") + "\n[worker] output truncated\n", True
+
+
+DIGITS_RE = re.compile(r"[0-9]{1,10}")
+
+
+def parse_sim(argv: list[str], workdir: Path | None) -> dict:
+    """Translate the IDE's `sim` argv into a dnalang run. Raises Refusal on anything unsupported.
+
+    With workdir=None only the arguments are checked (used before a job directory exists).
+    """
     if not argv or argv[0] != "sim":
         raise Refusal(f"command {argv[0] if argv else '(empty)'!r} is not supported by this worker (only 'sim')")
     if len(argv) < 2 or argv[1].startswith("-"):
@@ -116,15 +201,17 @@ def parse_sim(argv: list[str], workdir: Path) -> dict:
         opts[flag] = val
     if opts["--noise"] != "ideal":
         raise Refusal(f"noise model {opts['--noise']!r} is not supported: dnalang run is an ideal Aer simulation")
-    if not opts["--shots"].isdigit() or not 1 <= int(opts["--shots"]) <= MAX_SHOTS:
+    if not DIGITS_RE.fullmatch(opts["--shots"]) or not 1 <= int(opts["--shots"]) <= MAX_SHOTS:
         raise Refusal("--shots must be an integer from 1 to 100000")
-    if opts["--seed"] is not None and not opts["--seed"].isdigit():
+    if opts["--seed"] is not None and not DIGITS_RE.fullmatch(opts["--seed"]):
         raise Refusal("--seed must be a non-negative integer")
+    if workdir is None:
+        return {"opts": opts}
     src = (workdir / argv[1]).resolve()
     if not src.is_relative_to(workdir):
-        raise Refusal("file escapes the tenant workspace")
+        raise Refusal("file escapes the job's input directory")
     if not src.is_file():
-        raise Refusal(f"file {argv[1]!r} is not in this workspace on the worker")
+        raise Refusal(f"file {argv[1]!r} was not among the delivered inputs")
     cmd = [sys.executable, "-m", "dnalang.cli", "run", str(src), "--shots", opts["--shots"]]
     if opts["--seed"] is not None:
         cmd += ["--seed", opts["--seed"]]
@@ -174,11 +261,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(404, {"error": "not found"})
         if not self._authorized():
             return self._json(401, {"error": "unauthorized"})
-        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return self._json(400, {"error": "bad Content-Length"})
         if length <= 0 or length > MAX_BODY:
-            return self._json(413, {"error": "body size"})
+            return self._json(413, {"error": f"body must be 1..{MAX_BODY} bytes"})
         try:
             req = json.loads(self.rfile.read(length))
+            if not isinstance(req, dict):
+                raise ValueError("body must be a JSON object")
             argv = req["argv"]
             if not (isinstance(argv, list) and all(isinstance(a, str) for a in argv)):
                 raise ValueError("argv must be a list of strings")
@@ -188,28 +280,44 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson")
         self.end_headers()
+        frames: list[dict] = []
 
-        def emit(obj: dict) -> None:
+        def emit(obj: dict, record: bool = True) -> None:
+            if record:
+                frames.append(obj)
             self.wfile.write((json.dumps(obj) + "\n").encode())
             self.wfile.flush()
 
         started = time.time()
+        jobdir = None
         try:
-            workdir = tenant_dir(self.server.root, str(req.get("orgId", "")), str(req.get("workspaceId", "")))
+            org_id, workspace_id, run_id = req.get("orgId"), req.get("workspaceId"), req.get("runId")
+            workdir = tenant_dir(self.server.root, org_id, workspace_id)
             if req.get("workspaceDir") and Path(str(req["workspaceDir"])).resolve() != workdir:
                 # The IDE computes the same path; a mismatch means a different tenant or root.
                 raise Refusal("workspaceDir does not match orgId/workspaceId under this worker's root")
-            jobdir, verified = stage_inputs(workdir, str(req.get("runId", "")), req.get("inputs"))
-            plan = parse_sim(argv, jobdir)
+            verified = validate_inputs(req.get("inputs"))
+            plan = parse_sim(argv, None)   # argv checks only; the file is resolved inside the job below
+            state, value = claim_job(workdir, run_id, request_digest(org_id, workspace_id, argv, verified))
+            if state == "replay":
+                emit({"stream": "stderr", "text": f"[worker] run {run_id} already completed; returning its recorded result, not running again\n"}, record=False)
+                for f in value:
+                    emit(f, record=False)
+                return
+            jobdir = value
+            indir = write_inputs(jobdir, verified)
+            plan = parse_sim(argv, indir)
         except Refusal as e:
-            emit({"stream": "stderr", "text": f"[worker] refused: {e}\n"})
-            emit({"type": "done", "exitCode": 2})
+            emit({"stream": "stderr", "text": f"[worker] refused: {e}\n"}, record=jobdir is not None)
+            emit({"type": "done", "exitCode": e.code}, record=jobdir is not None)
+            if jobdir is not None:
+                self._record(jobdir, frames)
             return
 
-        timeout_s = min(MAX_TIMEOUT_S, max(1, int(req.get("timeoutMs", 60_000)) // 1000))
-        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONNOUSERSITE": "1", "HOME": str(workdir)}
-        if os.environ.get("PYTHONPATH"):
-            env["PYTHONPATH"] = os.environ["PYTHONPATH"]
+        try:
+            timeout_s = min(MAX_TIMEOUT_S, max(1, int(req.get("timeoutMs", 60_000)) // 1000))
+        except (TypeError, ValueError):
+            timeout_s = 60
         prov = provenance()
         emit({"stream": "stdout", "text": (
             f"[executor] osiris-cli-worker {WORKER_VERSION} -> dnalang-core {prov['dnalang'].get('version')} "
@@ -218,21 +326,31 @@ class Handler(BaseHTTPRequestHandler):
             + f"[command] {' '.join(['dnalang', 'run', plan['file'].name, *plan['cmd'][5:]])}\n"
             f"[evidence] SIMULATED (hardware=false, ideal Aer statevector sampling)\n")})
         try:
-            p = subprocess.run(plan["cmd"], cwd=jobdir, env=env, capture_output=True, text=True, timeout=timeout_s)
+            p = subprocess.run(plan["cmd"], cwd=indir, env=child_env(jobdir), capture_output=True, text=True, timeout=timeout_s)
         except subprocess.TimeoutExpired:
             emit({"stream": "stderr", "text": f"[worker] timed out after {timeout_s}s\n"})
             emit({"type": "done", "exitCode": 124})
-            return
+            return self._record(jobdir, frames)
         except OSError as e:  # the simulator could not be started: report it, never leave the run open
             emit({"stream": "stderr", "text": f"[worker] could not start dnalang: {e}\n"})
             emit({"type": "done", "exitCode": 127})
-            return
-        if p.stdout:
-            emit({"stream": "stdout", "text": p.stdout})
-        if p.stderr:
-            emit({"stream": "stderr", "text": p.stderr})
+            return self._record(jobdir, frames)
+        out, t1 = cap(p.stdout)
+        err, t2 = cap(p.stderr)
+        if out:
+            emit({"stream": "stdout", "text": out})
+        if err:
+            emit({"stream": "stderr", "text": err})
         emit({"stream": "stdout", "text": f"[worker] exit={p.returncode} duration_ms={int((time.time() - started) * 1000)}\n"})
-        emit({"type": "done", "exitCode": p.returncode})
+        emit({"type": "done", "exitCode": p.returncode, **({"truncated": True} if (t1 or t2) else {})})
+        self._record(jobdir, frames)
+
+    @staticmethod
+    def _record(jobdir: Path, frames: list[dict]) -> None:
+        """Persist the terminal result atomically so a retry of the same request replays it."""
+        tmp = jobdir / "result.ndjson.tmp"
+        tmp.write_text("".join(json.dumps(f) + "\n" for f in frames))
+        os.replace(tmp, jobdir / "result.ndjson")
 
 
 def make_server(root: Path, token: str, host: str = "127.0.0.1", port: int = 8787) -> ThreadingHTTPServer:

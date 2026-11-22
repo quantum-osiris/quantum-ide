@@ -127,7 +127,7 @@ export async function POST(req: Request) {
     return jsonNoStore({ error: "Invalid CLI request", details: parsed.error.flatten() }, 400)
   }
 
-  const { orgId, workspaceId, projectId, taskId, command, approvedByHuman, approvalToken } = parsed.data
+  const { orgId, workspaceId, projectId, taskId, command, approvedByHuman, approvalToken, expectedInputSha256 } = parsed.data
   const runId = parsed.data.runId ?? crypto.randomUUID()
   const tier = COMMAND_TIERS[command.cmd]
   const requestedShots = commandShots(command)
@@ -157,6 +157,26 @@ export async function POST(req: Request) {
     const frozen = freezeProjectInput(projectRow, { orgId, workspaceId, file: command.file })
     if (!frozen.ok) {
       return jsonNoStore({ error: frozen.error, error_code: frozen.errorCode, status: "REFUSED", runId }, frozen.status)
+    }
+    // The browser names the revision it saved; a stale tab (or another tab's save) must not silently run something else.
+    if (!expectedInputSha256) {
+      return jsonNoStore(
+        { error: "expectedInputSha256 is required when running a saved project: say which saved revision you mean.", error_code: "INPUT_HASH_REQUIRED", status: "REFUSED", runId },
+        422,
+      )
+    }
+    if (expectedInputSha256 !== frozen.input.sha256) {
+      return jsonNoStore(
+        {
+          error: "The saved project changed since this editor last saved or loaded it. Reload the project (or save again) and re-run.",
+          error_code: "INPUT_REVISION_MISMATCH",
+          status: "REFUSED",
+          runId,
+          expectedInputSha256,
+          savedInputSha256: frozen.input.sha256,
+        },
+        409,
+      )
     }
     inputs = [frozen.input]
   }
@@ -404,6 +424,11 @@ export async function POST(req: Request) {
         hardware,
         verificationStatus: "UNVERIFIED_CLI_OUTPUT",
         projectId: projectId ?? null,
+        // completed: a terminal result exists. not_delivered: the request provably never reached the worker.
+        // unknown: it may have run; check this runId before retrying (the worker replays the same runId+payload).
+        executionStatus: result.ok || result.exitCode >= 0
+          ? "completed"
+          : result.errorCode === "WORKER_ERROR" ? "not_delivered" : result.errorCode === "WORKER_STATUS_UNKNOWN" || result.errorCode === "TIMEOUT" || result.errorCode === "WORKER_PROTOCOL" ? "unknown" : "refused",
         ...result,
       },
       result.ok ? 200 : 422,

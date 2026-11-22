@@ -456,6 +456,10 @@ export function IdeWorkbench() {
     }
     setWorkerRunning(true)
     const started = performance.now()
+    // The hash of the revision this editor saved or loaded; the server refuses if the stored project differs.
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(savedSource))
+    const expectedInputSha256 = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("")
+    const runId = crypto.randomUUID()
     setTerminalChunks([{ stream: "stdout", text: `\x1b[36m[submit] ${filename} (saved revision of project ${activeCloudProjectId}) → osiris-cli worker\x1b[0m\n`, seq: 1 }])
     try {
       const res = await fetch("/api/osiris/cli", {
@@ -466,6 +470,8 @@ export function IdeWorkbench() {
           orgId,
           workspaceId,
           projectId: activeCloudProjectId,
+          runId,
+          expectedInputSha256,
           command: { cmd: "sim", file: filename, shots, noiseModel: WORKER_NOISE[noiseKey], seed: 20261121 },
         }),
       })
@@ -478,6 +484,8 @@ export function IdeWorkbench() {
         artifactSha256?: string
         inputSha256?: string
         evidenceClass?: string
+        executionStatus?: string
+        savedInputSha256?: string
         error?: string
         error_code?: string
       } | null
@@ -489,7 +497,7 @@ export function IdeWorkbench() {
       }
       chunks.push({
         stream: "stdout",
-        text: `[run] ${body?.runId ?? "not recorded"} · evidence=${body?.evidenceClass ?? "none"} · input sha256=${body?.inputSha256 ?? "n/a"}\n`,
+        text: `[run] ${body?.runId ?? runId} · status=${body?.executionStatus ?? (res.ok ? "completed" : "refused")} · evidence=${body?.evidenceClass ?? "none"} · input sha256=${body?.inputSha256 ?? "n/a"} (expected ${expectedInputSha256.slice(0, 12)}…)\n`,
         seq: 4,
       })
       setTerminalChunks(chunks)
@@ -499,7 +507,7 @@ export function IdeWorkbench() {
         artifactSha256: body?.artifactSha256 ?? "",
       })
     } catch (err) {
-      setTerminalChunks([{ stream: "stderr", text: `Could not reach the IDE server: ${err instanceof Error ? err.message : "network error"}\n`, seq: 1 }])
+      setTerminalChunks([{ stream: "stderr", text: `Lost contact with the IDE server (${err instanceof Error ? err.message : "network error"}). Execution status unknown: check run ${runId} in run history before retrying.\n`, seq: 1 }])
       setTerminalCompletion(null)
     } finally {
       setWorkerRunning(false)

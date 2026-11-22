@@ -156,6 +156,8 @@ async function dispatchWorkerCliInner(opts: DispatchWorkerOptions): Promise<CliR
     await opts.onChunk?.({ stream, text, seq })
   }
 
+  // Once the request may have reached the worker, a failure cannot be reported as "nothing ran".
+  let delivered = false
   try {
     const response = await fetchImpl(endpoint, {
       method: "POST",
@@ -172,6 +174,7 @@ async function dispatchWorkerCliInner(opts: DispatchWorkerOptions): Promise<CliR
         inputs,
       }),
     })
+    delivered = true
 
     if (response.status === 401 || response.status === 403) {
       const msg = `OSIRIS CLI worker rejected the IDE's token (HTTP ${response.status}). Nothing was executed.`
@@ -266,7 +269,7 @@ async function dispatchWorkerCliInner(opts: DispatchWorkerOptions): Promise<CliR
     }
 
     if (!sawDone) {
-      const msg = "OSIRIS CLI worker closed the stream without reporting an exit code; the run is not counted as complete."
+      const msg = `OSIRIS CLI worker closed the stream without reporting an exit code; the run is not counted as complete. Execution status unknown: check run ${opts.runId} before retrying.`
       return {
         ok: false,
         exitCode: -1,
@@ -293,10 +296,15 @@ async function dispatchWorkerCliInner(opts: DispatchWorkerOptions): Promise<CliR
     }
   } catch (err) {
     const isTimeout = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")
+    // Only a failure to open the connection proves the request never arrived.
+    const notDelivered = !delivered && !isTimeout && isConnectFailure(err)
     const message = isTimeout
-      ? `Command timed out after ${timeoutMs}ms`
-      : `Could not reach the OSIRIS CLI worker (${err instanceof Error ? err.message : "network error"}). ` +
-        "Check that the worker is running and that OSIRIS_CLI_WORKER_URL points at it. Nothing was executed."
+      ? `Timed out after ${timeoutMs}ms. Execution status unknown: check run ${opts.runId} before retrying.`
+      : notDelivered
+        ? `Could not reach the OSIRIS CLI worker (${networkCode(err) ?? "connection failed"}). The request was not delivered, so nothing ran. ` +
+          "Check that the worker is running and that OSIRIS_CLI_WORKER_URL points at it."
+        : `The connection to the OSIRIS CLI worker failed${delivered ? " after it started answering" : ""} (${networkCode(err) ?? (err instanceof Error ? err.message : "network error")}). ` +
+          `Execution status unknown: check run ${opts.runId} before retrying.`
     return {
       ok: false,
       exitCode: -1,
@@ -306,8 +314,29 @@ async function dispatchWorkerCliInner(opts: DispatchWorkerOptions): Promise<CliR
       artifactSha256: computeArtifactDigest(argv, stdout, stderr || message),
       truncated,
       timedOut: isTimeout,
-      errorCode: isTimeout ? "TIMEOUT" : "WORKER_ERROR",
+      errorCode: isTimeout ? "TIMEOUT" : notDelivered ? "WORKER_ERROR" : "WORKER_STATUS_UNKNOWN",
       error: message,
     }
   }
+}
+
+/** Errors raised while opening the TCP connection: the worker cannot have received the request. */
+const CONNECT_FAILURE_CODES = new Set([
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "UND_ERR_CONNECT_TIMEOUT",
+])
+
+function networkCode(err: unknown): string | null {
+  const e = err as { code?: unknown; cause?: { code?: unknown } } | null
+  const code = typeof e?.cause?.code === "string" ? e.cause.code : typeof e?.code === "string" ? e.code : null
+  return code
+}
+
+function isConnectFailure(err: unknown): boolean {
+  const code = networkCode(err)
+  return code !== null && CONNECT_FAILURE_CODES.has(code)
 }
