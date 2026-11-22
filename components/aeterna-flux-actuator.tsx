@@ -136,7 +136,7 @@ export function AeternaFluxActuator() {
                 <p className="text-emerald-500/70 text-sm">v4.0 OMEGA-STATE RUNTIME</p>
               </div>
               <div className="bg-emerald-500/20 px-3 py-1 rounded border border-emerald-500/40 text-[10px] text-emerald-400">
-                Sovereign ID: ADS-9HUP5
+                CAGE: 9HUP5
               </div>
             </div>
 

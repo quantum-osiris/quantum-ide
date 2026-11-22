@@ -153,3 +153,12 @@ test("XTOP-005 is in the evidence ledger with its preregistration and job", () =
   assert.match(x.summary, /24425416/)
   assert.match(x.backend, /dc0uhdts2omc7389tmt0/)
 })
+
+test("the CAGE code is labelled as a CAGE code, never as a signature or sovereign ID", () => {
+  const bridge = readFileSync(new URL("../app/osiris-bridge/page.tsx", import.meta.url), "utf8")
+  const flux = readFileSync(new URL("../components/aeterna-flux-actuator.tsx", import.meta.url), "utf8")
+  for (const src of [bridge, flux]) {
+    assert.doesNotMatch(src, /SIGNATURE:\s*9HUP5|Signature 9HUP5|Sovereign ID:\s*ADS-9HUP5/)
+    assert.match(src, /CAGE:? 9HUP5/)
+  }
+})
