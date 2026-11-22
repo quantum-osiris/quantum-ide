@@ -79,7 +79,7 @@ check("validation refuses while those rows exist (nothing is rewritten automatic
 // ── 2. Effective privileges ─────────────────────────────────────────────────────────────────────
 const fnPriv = async (role, fn) => (await db.query(`select has_function_privilege($1, $2, 'execute') p`, [role, fn])).rows[0].p
 const tblPriv = async (role, tbl, p) => (await db.query(`select has_table_privilege($1, $2, $3) p`, [role, tbl, p])).rows[0].p
-const fns = ["private.reserve_cli_run(jsonb)", "private.transition_cli_run(jsonb)"]
+const fns = ["private.reserve_cli_run(jsonb)", "private.transition_cli_run(jsonb)", "public.reserve_cli_run(jsonb)", "public.transition_cli_run(jsonb)"]
 const fnMatrix = {}
 for (const fn of fns) for (const role of ["public", "anon", "authenticated", "service_role"]) fnMatrix[`${role}:${fn.split("(")[0]}`] = await fnPriv(role, fn)
 check("functions: EXECUTE only for service_role (PUBLIC, anon, authenticated: none)",
@@ -90,10 +90,14 @@ check("tables: authenticated may only SELECT; anon nothing", Object.entries(tblM
 check("members cannot insert run records directly", !(await as("authenticated", UA, () => legacyInsert(ORG_A, WA, PA, UA))).ok)
 const viaRpc = await as("authenticated", UA, () => attempt("select * from private.reserve_cli_run($1::jsonb)", [JSON.stringify({ org_id: ORG_A })]))
 check("members cannot call the backend functions", !viaRpc.ok, viaRpc.error ?? "")
+const viaWrapper = await as("authenticated", UA, () => attempt("select * from public.reserve_cli_run($1::jsonb)", [JSON.stringify({ org_id: ORG_A })]))
+check("members cannot call the API wrappers either (what PostgREST would expose)", !viaWrapper.ok, viaWrapper.error ?? "")
+const anonWrapper = await as("anon", "", () => attempt("select public.transition_cli_run($1::jsonb)", [JSON.stringify({})]))
+check("anon cannot call the API wrappers", !anonWrapper.ok, anonWrapper.error ?? "")
 
 // ── 3. Reserve before dispatch ──────────────────────────────────────────────────────────────────
-const reserve = (r) => as("service_role", "", () => attempt("select * from private.reserve_cli_run($1::jsonb)", [JSON.stringify(r)]))
-const transition = (t) => as("service_role", "", () => attempt("select private.transition_cli_run($1::jsonb) s", [JSON.stringify(t)]))
+const reserve = (r) => as("service_role", "", () => attempt("select * from public.reserve_cli_run($1::jsonb)", [JSON.stringify(r)]))  // the path the app uses
+const transition = (t) => as("service_role", "", () => attempt("select public.transition_cli_run($1::jsonb) s", [JSON.stringify(t)]))
 const base = { org_id: ORG_A, workspace_id: WA, project_id: PA, actor_id: UA, command: "sim", args: ["sim", "pa.dna"], governance_tier: 1,
   file: "pa.dna", expected_input_sha256: sha(SRC_A), request_sha256: "a".repeat(64), idempotency_key: "submit-0001" }
 const r1 = await reserve(base)
@@ -169,6 +173,15 @@ check("every move is an ordered event", JSON.stringify(events.map((e) => `${e.fr
   JSON.stringify(["->queued", "queued>not_dispatched", "not_dispatched>dispatched", "dispatched>unknown", "unknown>succeeded"]), JSON.stringify(events.map((e) => e.to_status)))
 check("members cannot write events or alter runs", !(await as("authenticated", UA, () => attempt("insert into public.cli_run_events (run_id, org_id, to_status) values ($1, $2, 'succeeded')", [R, ORG_A]))).ok &&
   !(await as("authenticated", UA, () => attempt("update public.cli_runs set evidence_class = 'HARDWARE_SUBMITTED' where id = $1", [R]))).ok)
+// The route marks a run dispatched just before calling the worker; a refused connection proves nothing was delivered.
+const r2 = (await reserve({ ...base, expected_input_sha256: sha(SRC_B), idempotency_key: "submit-edge-dispatch", request_sha256: "d".repeat(64) })).rows[0]
+const R2 = r2.run_id, REQ2 = "d".repeat(64)
+const path2 = []
+for (const to of ["dispatched", "not_dispatched", "dispatched"]) { const t = await transition({ run_id: R2, request_sha256: REQ2, to, error_code: to === "not_dispatched" ? "WORKER_ERROR" : undefined }); path2.push(t.ok ? true : t.error) }
+path2.push((await transition({ run_id: R2, request_sha256: REQ2, to: "succeeded", evidence_class: "SIMULATED", exit_code: 0, shots_used: 1024 })).ok)
+check("dispatched → not_dispatched (connection refused) → dispatched → succeeded", r2.reserved && path2.every((x) => x === true), JSON.stringify(path2))
+check("running → not_dispatched stays refused (the worker had the request)",
+  !(await transition({ run_id: run1.run_id, request_sha256: REQ, to: "not_dispatched" })).ok)
 check("'UNKNOWN' is not an evidence class", !(await attempt("update public.cli_runs set evidence_class = 'UNKNOWN' where id = $1", [R])).ok)
 
 // ── 5. Validate after a reviewed fix of the legacy rows (disposable database only), then roll back ────────────

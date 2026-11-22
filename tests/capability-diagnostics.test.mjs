@@ -424,3 +424,82 @@ test("run history shows run id, file, input hash, and never turns a missing exit
   assert.match(page, /recordedInputHashes\(/)
   assert.match(page, /"input sha256 not recorded"/)
 })
+
+// ── run ledger (migration v2): reserve before dispatch, outcomes through allowed transitions ──────
+import { actionForExisting, ledgerEnabled, outcomeOf, requestSha256, reserveErrorResponse } from "../lib/osiris/run-ledger.ts"
+
+test("the ledger is used only when explicitly enabled and a server secret is present", () => {
+  assert.equal(ledgerEnabled({}), false)
+  assert.equal(ledgerEnabled({ OSIRIS_RUN_LEDGER: "v2" }), false)
+  assert.equal(ledgerEnabled({ SUPABASE_SECRET_KEY: "x" }), false)
+  assert.equal(ledgerEnabled({ OSIRIS_RUN_LEDGER: "v2", SUPABASE_SECRET_KEY: "x" }), true)
+})
+
+test("request hash is canonical and covers tenant, project, command, argv and expected input", () => {
+  const r = { orgId: ORG_A, workspaceId: WS, projectId: "p1", command: "sim", argv: ["sim", "a.dna"], expectedInputSha256: "e".repeat(64) }
+  assert.equal(requestSha256(r), requestSha256({ ...r }))
+  for (const change of [{ orgId: "other" }, { workspaceId: "w2" }, { projectId: null }, { argv: ["sim", "b.dna"] }, { expectedInputSha256: "f".repeat(64) }]) {
+    assert.notEqual(requestSha256({ ...r, ...change }), requestSha256(r))
+  }
+})
+
+test("an existing reservation: different request → conflict; terminal → replay; otherwise re-send", () => {
+  const sha = "a".repeat(64)
+  assert.deepEqual(actionForExisting({ request_sha256: "b".repeat(64), execution_status: "succeeded" }, sha), { kind: "conflict" })
+  for (const s of ["succeeded", "failed", "rejected", "cancelled"]) assert.equal(actionForExisting({ request_sha256: sha, execution_status: s }, sha).kind, "replay")
+  for (const s of ["queued", "not_dispatched", "unknown"]) assert.deepEqual(actionForExisting({ request_sha256: sha, execution_status: s }, sha), { kind: "dispatch", transitionFirst: true })
+  for (const s of ["dispatched", "running"]) assert.deepEqual(actionForExisting({ request_sha256: sha, execution_status: s }, sha), { kind: "dispatch", transitionFirst: false })
+})
+
+test("outcomes: evidence only for success; not delivered, unknown and refusals are never labelled as results", () => {
+  const ok = { ok: true, exitCode: 0, stdout: "", stderr: "", durationMs: 1, artifactSha256: "", truncated: false, timedOut: false }
+  assert.deepEqual(outcomeOf(ok, false), { to: "succeeded", evidenceClass: "SIMULATED", errorCode: null })
+  assert.equal(outcomeOf(ok, true).evidenceClass, "HARDWARE_SUBMITTED")
+  assert.deepEqual(outcomeOf({ ...ok, ok: false, exitCode: 2 }, false), { to: "failed", evidenceClass: "NONE", errorCode: "EXIT_2" })
+  assert.equal(outcomeOf({ ...ok, ok: false, exitCode: -1, errorCode: "WORKER_ERROR" }, false).to, "not_dispatched")
+  assert.equal(outcomeOf({ ...ok, ok: false, exitCode: -1, errorCode: "WORKER_STATUS_UNKNOWN" }, false).to, "unknown")
+  assert.equal(outcomeOf({ ...ok, ok: false, exitCode: -1, errorCode: "TIMEOUT" }, false).to, "unknown")
+  assert.equal(outcomeOf({ ...ok, workerStatus: "in_progress", ok: false, exitCode: 75 }, false).to, "running")
+  assert.equal(outcomeOf({ ...ok, workerStatus: "replayed" }, false).to, "succeeded")
+  assert.deepEqual(outcomeOf({ ...ok, workerStatus: "interrupted", ok: false, exitCode: 70 }, false), { to: "failed", evidenceClass: "NONE", errorCode: "RUN_INTERRUPTED" })
+  for (const r of [{ ...ok, ok: false, exitCode: -1, errorCode: "WORKER_ERROR" }, { ...ok, ok: false, exitCode: 3 }]) assert.equal(outcomeOf(r, false).evidenceClass, "NONE")
+})
+
+test("database refusals map to the same responses as before, and none claims something ran", () => {
+  assert.equal(reserveErrorResponse('INPUT_REVISION_MISMATCH').status, 409)
+  assert.equal(reserveErrorResponse('ACTOR_NOT_MEMBER').status, 403)
+  assert.equal(reserveErrorResponse('INPUT_NOT_FOUND').status, 404)
+  assert.equal(reserveErrorResponse('something else').errorCode, "RESERVATION_FAILED")
+  for (const m of ["INPUT_REVISION_MISMATCH", "ACTOR_NOT_MEMBER", "INPUT_NOT_FOUND", "INPUT_HASH_REQUIRED", "x"]) assert.match(reserveErrorResponse(m).error, /nothing was (run|dispatched)/i)
+})
+
+test("route in ledger mode: lookup by (org, key), reserve and mark dispatched before the worker call, no direct insert", () => {
+  const route = read("app/api/osiris/cli/route.ts")
+  assert.match(route, /\.eq\("org_id", orgId\)\.eq\("idempotency_key", submissionKey\)/)
+  const reserveAt = route.indexOf('ledger.rpc("reserve_cli_run"')
+  const dispatchedAt = route.indexOf('await transition("dispatched")')
+  const workerAt = route.indexOf("await executeOsirisCli(")
+  assert.ok(reserveAt > 0 && dispatchedAt > reserveAt && workerAt > dispatchedAt, "reserve → dispatched → worker")
+  assert.match(route, /from\("cli_run_inputs"\)\.select\("path, sha256, content"\)\.eq\("run_id", ledgerRunId\)/)
+  assert.match(route, /if \(ledger\) return await finishWithLedger\(\)/)
+  // the direct insert is reached only when the ledger is off
+  assert.ok(route.indexOf("if (ledger) return await finishWithLedger()") < route.indexOf('.from("cli_runs")\n      .insert('))
+})
+
+// ── production finding 2026-11-22 (run e962de55): no worker → the saved project was looked up by name and not found ──
+test("without a worker, the in-process engine runs the frozen saved revision, never a name lookup", () => {
+  const runner = read("lib/osiris/cli-runner.ts")
+  assert.match(runner, /return runInProcessTier1\(\{[\s\S]*?inputs: opts\.inputs,[\s\S]*?\}\)/)
+  assert.match(runner, /const delivered = opts\.inputs\.find\(\(i\) => i\.path === cmd\.file\)/)
+  assert.match(runner, /recomputed !== delivered\.sha256/)
+  assert.match(runner, /\(recomputed by in-process engine\)/)
+  // the name lookup is only the no-input path
+  assert.ok(runner.indexOf("const delivered = opts.inputs.find") < runner.indexOf("source = await resolveWorkspaceFileSource("))
+})
+
+test("history and replay read the input hash recorded by either engine", () => {
+  const h = "c".repeat(64)
+  assert.deepEqual(recordedInputHashes(`[executor] x\n[input] a.dna sha256=${h} (recomputed by in-process engine)\n`), [h])
+  assert.deepEqual(recordedInputHashes(`[input] a.dna sha256=${h} (recomputed by worker)\n`), [h])
+  assert.deepEqual(recordedInputHashes(`[input] a.dna sha256=${h} (claimed by client)\n`), [])
+})

@@ -22,6 +22,16 @@ import {
   type StoredRun,
 } from "@/lib/osiris/run-identity"
 import { FILE_INPUT_COMMANDS, type WorkerInput } from "@/lib/osiris/cli-contracts"
+import { createClient, type SupabaseClient } from "@supabase/supabase-js"
+import { workspaceConfig } from "@/lib/osiris-hosted-workspace/config"
+import {
+  actionForExisting,
+  ledgerEnabled,
+  outcomeOf,
+  requestSha256,
+  reserveErrorResponse,
+  type LedgerStatus,
+} from "@/lib/osiris/run-ledger"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -47,10 +57,11 @@ type StoredRunRow = StoredRun & {
 }
 
 /** The response for a run id that already has a stored result: that result, marked as a replay. */
-function storedRunResponse(row: StoredRunRow) {
+function storedRunResponse(row: StoredRunRow, ledgerStatus?: string | null, submissionKey?: string) {
   return jsonNoStore(
     {
       runId: row.id,
+      ...(ledgerStatus ? { ledgerStatus, submissionKey } : {}),
       createdAt: row.created_at,
       replayed: true,
       executionStatus: "completed",
@@ -75,6 +86,20 @@ const RUN_ID_CONFLICT = {
   error_code: "RUN_ID_CONFLICT",
   status: "REFUSED",
 }
+
+/**
+ * Server-only client for the run ledger (migration v2). Same project as the signed-in session client; it can only
+ * call reserve_cli_run / transition_cli_run and read the frozen inputs. Null unless OSIRIS_RUN_LEDGER=v2.
+ */
+function ledgerClient(): SupabaseClient | null {
+  if (!ledgerEnabled(process.env)) return null
+  const config = workspaceConfig()
+  const key = process.env.SUPABASE_SECRET_KEY?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+  if (!config || !key) return null
+  return createClient(config.url, key, { auth: { persistSession: false, autoRefreshToken: false } })
+}
+
+const LEDGER_ROW_COLUMNS = `${STORED_RUN_COLUMNS}, execution_status, request_sha256, error_code, idempotency_key, input_manifest_sha256`
 
 export async function GET(req: Request) {
   const supabase = await workspaceClient({ writable: false })
@@ -179,7 +204,7 @@ export async function POST(req: Request) {
   }
 
   const { orgId, workspaceId, projectId, taskId, command, approvedByHuman, approvalToken, expectedInputSha256 } = parsed.data
-  const runId = parsed.data.runId ?? crypto.randomUUID()
+  let runId = parsed.data.runId ?? crypto.randomUUID()
   const tier = COMMAND_TIERS[command.cmd]
   const requestedShots = commandShots(command)
   const hardware = isHardwareCommand(command)
@@ -205,7 +230,27 @@ export async function POST(req: Request) {
     argv: buildCliArgv(command),
     inputSha256: projectId && FILE_INPUT_COMMANDS.has(command.cmd) ? expectedInputSha256 ?? null : null,
   }
-  if (parsed.data.runId) {
+  // Ledger mode: the client's run id is a per-tenant submission key; the database issues the run id.
+  const ledger = ledgerClient()
+  const submissionKey = runId
+  const reqSha = ledger
+    ? requestSha256({ orgId, workspaceId, projectId: projectId ?? null, command: command.cmd, argv: identity.argv, expectedInputSha256: identity.inputSha256 })
+    : ""
+  let ledgerRunId: string | null = null
+  let ledgerStatus: LedgerStatus | null = null
+  if (ledger) {
+    const { data: existing, error: lookupErr } = await supabase
+      .from("cli_runs").select(LEDGER_ROW_COLUMNS).eq("org_id", orgId).eq("idempotency_key", submissionKey).maybeSingle()
+    if (lookupErr) return jsonNoStore({ error: "Could not check this submission. Nothing was run.", error_code: "LEDGER_UNAVAILABLE", runId }, 503)
+    if (existing) {
+      const row = existing as unknown as StoredRunRow & { execution_status: LedgerStatus; request_sha256: string }
+      const act = actionForExisting(row, reqSha)
+      if (act.kind === "conflict") return jsonNoStore({ ...RUN_ID_CONFLICT, runId: row.id, submissionKey }, 409)
+      if (act.kind === "replay") return storedRunResponse(row, row.execution_status, submissionKey)
+      ledgerRunId = row.id
+      ledgerStatus = row.execution_status
+    }
+  } else if (parsed.data.runId) {
     const { data: existing } = await supabase.from("cli_runs").select(STORED_RUN_COLUMNS).eq("id", runId).maybeSingle()
     if (existing) {
       const row = existing as unknown as StoredRunRow
@@ -217,7 +262,8 @@ export async function POST(req: Request) {
   // Input identity: a file command bound to a saved project runs exactly that project's source as read now,
   // under RLS. Later edits cannot change this run; a missing project is an error, never a fallback.
   let inputs: WorkerInput[] | undefined
-  if (projectId && FILE_INPUT_COMMANDS.has(command.cmd) && "file" in command) {
+  const retryingReserved = ledgerRunId !== null
+  if (!retryingReserved && projectId && FILE_INPUT_COMMANDS.has(command.cmd) && "file" in command) {
     const { data: projectRow } = await supabase
       .from("projects")
       .select("id, org_id, workspace_id, source_code, archived, language")
@@ -252,7 +298,7 @@ export async function POST(req: Request) {
   }
 
   // Atomic S2-05 quota check via Postgres RPC when available; fallback to monthly cli_runs sum.
-  if (requestedShots > 0) {
+  if (!retryingReserved && requestedShots > 0) {
     const { data: quotaRows, error: rpcErr } = await supabase.rpc("consume_org_quota", {
       target_org_id: orgId,
       add_shots: requestedShots,
@@ -311,7 +357,7 @@ export async function POST(req: Request) {
   const argsHash = hashCommandArgs(command)
   let tokenVerified = false
 
-  if (tier >= 2) {
+  if (!retryingReserved && tier >= 2) {
     if (approvalToken) {
       if (!hmacSecret) {
         return jsonNoStore(
@@ -363,7 +409,7 @@ export async function POST(req: Request) {
   const effectiveApproved = approvedByHuman || tokenVerified
 
   // Tier 3 additionally requires owner, admin, or operator role.
-  if (tier === 3) {
+  if (!retryingReserved && tier === 3) {
     const { data: membership } = await supabase
       .from("organization_members")
       .select("role")
@@ -380,6 +426,64 @@ export async function POST(req: Request) {
         403,
       )
     }
+  }
+
+  // Reserve before dispatch: the submission, its request hash and the exact input bytes are durable before the
+  // worker is contacted. The database re-checks membership, project ownership and the expected hash.
+  let transitionFirst = true
+  if (ledger && !retryingReserved) {
+    const { data: reservedRows, error: reserveErr } = await ledger.rpc("reserve_cli_run", {
+      r: {
+        org_id: orgId, workspace_id: workspaceId, project_id: projectId ?? null, actor_id: user.id,
+        command: command.cmd, args: identity.argv, governance_tier: tier, approved_by: effectiveApproved ? user.id : null,
+        file: inputs?.[0]?.path ?? null, expected_input_sha256: identity.inputSha256,
+        request_sha256: reqSha, idempotency_key: submissionKey,
+      },
+    })
+    if (reserveErr) {
+      const r = reserveErrorResponse(reserveErr.message)
+      return jsonNoStore({ error: r.error, error_code: r.errorCode, status: "REFUSED", runId, submissionKey }, r.status)
+    }
+    const reservation = (Array.isArray(reservedRows) ? reservedRows[0] : reservedRows) as
+      | { run_id: string; reserved: boolean; conflict: boolean; execution_status: LedgerStatus }
+      | undefined
+    if (!reservation) return jsonNoStore({ error: "The run could not be reserved. Nothing was run.", error_code: "RESERVATION_FAILED", runId }, 500)
+    if (reservation.conflict) return jsonNoStore({ ...RUN_ID_CONFLICT, runId: reservation.run_id, submissionKey }, 409)
+    ledgerRunId = reservation.run_id
+    ledgerStatus = reservation.execution_status
+    if (!reservation.reserved) {
+      // A concurrent identical submission reserved it first.
+      const act = actionForExisting({ request_sha256: reqSha, execution_status: ledgerStatus }, reqSha)
+      if (act.kind === "replay") {
+        const { data: row } = await supabase.from("cli_runs").select(LEDGER_ROW_COLUMNS).eq("id", ledgerRunId).maybeSingle()
+        if (row) return storedRunResponse(row as unknown as StoredRunRow, ledgerStatus, submissionKey)
+      }
+    }
+  }
+  if (ledger && ledgerRunId) {
+    transitionFirst = actionForExisting({ request_sha256: reqSha, execution_status: ledgerStatus }, reqSha).kind === "dispatch" &&
+      (ledgerStatus === "queued" || ledgerStatus === "not_dispatched" || ledgerStatus === "unknown")
+    // The worker gets the frozen snapshot, never a fresh read: a retry sends exactly what was reserved.
+    const { data: snapshot, error: snapErr } = await ledger
+      .from("cli_run_inputs").select("path, sha256, content").eq("run_id", ledgerRunId).eq("org_id", orgId)
+    if (snapErr) return jsonNoStore({ error: "The reserved input could not be read. Nothing was dispatched.", error_code: "LEDGER_UNAVAILABLE", runId: ledgerRunId }, 503)
+    inputs = snapshot && snapshot.length > 0 ? (snapshot as WorkerInput[]) : projectId && FILE_INPUT_COMMANDS.has(command.cmd) ? [] : undefined
+    if (inputs && inputs.length === 0) {
+      return jsonNoStore({ error: "This run has no reserved input. Nothing was dispatched.", error_code: "INPUT_NOT_FOUND", runId: ledgerRunId }, 409)
+    }
+    runId = ledgerRunId
+  }
+
+  const transition = async (to: LedgerStatus, extra: Record<string, unknown> = {}) => {
+    if (!ledger || !ledgerRunId) return null
+    const { error } = await ledger.rpc("transition_cli_run", { t: { run_id: ledgerRunId, request_sha256: reqSha, to, ...extra } })
+    if (!error) ledgerStatus = to
+    return error
+  }
+
+  if (ledger && transitionFirst) {
+    const err = await transition("dispatched")
+    if (err) return jsonNoStore({ error: "The run could not be marked as dispatched, so it was not sent. Retry with the same run id.", error_code: "LEDGER_UNAVAILABLE", details: err.message, runId, submissionKey }, 503)
   }
 
   // Private org-scoped Realtime broadcast channel for live terminal streaming.
@@ -415,6 +519,74 @@ export async function POST(req: Request) {
         })
       },
     })
+
+    if (ledger) return await finishWithLedger()
+
+    async function finishWithLedger() {
+      const outcome =
+        result.errorCode === "BACKEND_REQUIRED"
+          ? { to: "not_dispatched" as const, evidenceClass: "NONE" as const, errorCode: "BACKEND_REQUIRED" }
+          : result.errorCode === "INPUT_REQUIRED"
+            ? { to: "rejected" as const, evidenceClass: "NONE" as const, errorCode: "INPUT_REQUIRED" }
+            : outcomeOf(result, hardware)
+      const executionStatus = executionStatusOf(result)
+      const terminal = ["succeeded", "failed", "rejected", "cancelled"].includes(outcome.to)
+      const already = outcome.to === "running" && ledgerStatus === "running"
+      const err = already
+        ? null
+        : await transition(
+            outcome.to,
+            terminal
+              ? {
+                  error_code: outcome.errorCode,
+                  exit_code: result.exitCode,
+                  stdout_excerpt: result.stdout.slice(0, 8192),
+                  stderr_excerpt: result.stderr.slice(0, 4096),
+                  artifact_sha256: result.artifactSha256,
+                  evidence_class: outcome.evidenceClass,
+                  hardware,
+                  shots_used: outcome.to === "succeeded" ? requestedShots : 0,
+                  duration_ms: result.durationMs,
+                }
+              : { error_code: outcome.errorCode },
+          )
+      const base = { runId, submissionKey, ledgerStatus: err ? "dispatched" : outcome.to, executionStatus, recorded: !err }
+      if (err) {
+        return jsonNoStore(
+          { ...base, error: "The worker answered but the outcome could not be recorded. Retry with the same run id: the worker returns its recorded result without running again.", error_code: "LEDGER_WRITE_FAILED", details: err.message },
+          500,
+        )
+      }
+      if (outcome.to === "running") {
+        return jsonNoStore({ ...base, error: "This run is still executing. Check it again with the same run id; nothing new was started.", error_code: "RUN_IN_PROGRESS" }, 409)
+      }
+      if (outcome.to === "not_dispatched") {
+        return jsonNoStore({ ...result, ...base, retry: "Nothing ran. Retry with the same run id once the worker is reachable." }, 503)
+      }
+      if (outcome.to === "unknown") {
+        return jsonNoStore({ ...result, ...base, retry: "Retry with the same run id: if the run finished, the worker returns its recorded result instead of running it again." }, 502)
+      }
+      if (channelReady) {
+        await channel.send({
+          type: "broadcast",
+          event: "cli_complete",
+          payload: { runId, exitCode: result.exitCode, durationMs: result.durationMs, artifactSha256: result.artifactSha256, evidenceClass: outcome.evidenceClass, hardware },
+        })
+      }
+      return jsonNoStore(
+        {
+          ...result,
+          ...base,
+          evidenceClass: outcome.evidenceClass,
+          errorCode: outcome.errorCode ?? result.errorCode,
+          hardware,
+          verificationStatus: "UNVERIFIED_CLI_OUTPUT",
+          projectId: projectId ?? null,
+          replayed: result.workerStatus === "replayed",
+        },
+        outcome.to === "succeeded" ? 200 : outcome.to === "rejected" && outcome.errorCode === "RUN_ID_CONFLICT" ? 409 : 422,
+      )
+    }
 
     if (result.errorCode === "INPUT_REQUIRED") {
       return jsonNoStore({ error: result.error, error_code: "INPUT_REQUIRED", status: "REFUSED", runId }, 422)

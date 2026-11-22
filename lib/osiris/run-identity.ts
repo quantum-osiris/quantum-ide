@@ -35,7 +35,7 @@ export interface RunRequestIdentity {
   inputSha256: string | null
 }
 
-const INPUT_LINE_RE = /^\[input\] \S+ sha256=([0-9a-f]{64}) \(recomputed by worker\)$/gm
+const INPUT_LINE_RE = /^\[input\] \S+ sha256=([0-9a-f]{64}) \(recomputed by (?:worker|in-process engine)\)$/gm
 
 /** Input hashes the worker itself recorded in its output header. */
 export function recordedInputHashes(stdout: string): string[] {
