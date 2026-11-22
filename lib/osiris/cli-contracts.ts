@@ -111,6 +111,8 @@ export const CliRequestSchema = z.object({
   orgId: z.string().uuid(),
   workspaceId: z.string().uuid(),
   projectId: z.string().uuid().optional(),
+  /** SHA-256 of the saved source the browser believes it is running; required with projectId for file commands. */
+  expectedInputSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   taskId: z.string().uuid().optional(),
   command: OsirisCliCommandSchema,
   approvedByHuman: z.boolean().default(false),
@@ -134,9 +136,37 @@ export interface CliRunResult {
   artifactSha256: string
   truncated: boolean
   timedOut: boolean
-  errorCode?: "BACKEND_REQUIRED" | "WORKER_ERROR" | "TIMEOUT" | "INVALID_WORKSPACE"
+  errorCode?:
+    | "BACKEND_REQUIRED"
+    | "WORKER_ERROR"
+    | "WORKER_AUTH"
+    | "WORKER_PROTOCOL"
+    | "WORKER_STATUS_UNKNOWN"
+    | "TIMEOUT"
+    | "INVALID_WORKSPACE"
+    | "INPUT_REQUIRED"
   error?: string
+  /** SHA-256 of the exact source bytes delivered to the worker for this run (input identity, not output). */
+  inputSha256?: string
+  /**
+   * Set by the worker when its answer is about the run id rather than a fresh execution:
+   *   replayed     the same request already finished; these are its recorded frames, nothing re-ran
+   *   in_progress  the same request is still running; nothing new was started
+   *   conflict     the run id was used for a different request; nothing ran
+   *   interrupted  an earlier attempt was cut off by a worker restart; outcome unknown, never re-run
+   */
+  workerStatus?: "replayed" | "in_progress" | "conflict" | "interrupted"
 }
+
+/** One immutable input file, frozen when the run is submitted. The worker recomputes sha256 before use. */
+export interface WorkerInput {
+  path: string
+  sha256: string
+  content: string
+}
+
+/** Commands whose argv names a source file the worker must receive. */
+export const FILE_INPUT_COMMANDS = new Set<OsirisCliCommand["cmd"]>(["compile", "sim", "inspect"])
 
 /** Build a strictly tokenized argv vector (never a shell string). */
 export function buildCliArgv(command: OsirisCliCommand): string[] {

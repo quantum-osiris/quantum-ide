@@ -15,6 +15,8 @@ import {
   type CliRunResult,
   type CliStreamChunk,
   type OsirisCliCommand,
+  type WorkerInput,
+  FILE_INPUT_COMMANDS,
 } from "./cli-contracts.ts"
 
 export const DEFAULT_WORKSPACE_ROOT = "/var/lib/osiris/workspaces"
@@ -33,6 +35,8 @@ export interface DispatchWorkerOptions {
   maxOutputBytes?: number
   onChunk?: (event: CliStreamChunk) => void | Promise<void>
   fetchImpl?: typeof fetch
+  /** Exact source bytes for this run. Required for file commands: the worker never falls back to its own copies. */
+  inputs?: WorkerInput[]
 }
 
 export function computeArtifactDigest(argv: readonly string[], stdout: string, stderr: string): string {
@@ -40,6 +44,13 @@ export function computeArtifactDigest(argv: readonly string[], stdout: string, s
 }
 
 export async function dispatchWorkerCli(opts: DispatchWorkerOptions): Promise<CliRunResult> {
+  const result = await dispatchWorkerCliInner(opts)
+  const fileArg = "file" in opts.command ? opts.command.file : null
+  const input = fileArg ? opts.inputs?.find((i) => i.path === fileArg) : undefined
+  return input ? { ...result, inputSha256: input.sha256 } : result
+}
+
+async function dispatchWorkerCliInner(opts: DispatchWorkerOptions): Promise<CliRunResult> {
   const startedAt = Date.now()
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const maxOutputBytes = opts.maxOutputBytes ?? MAX_OUTPUT_BYTES
@@ -84,6 +95,26 @@ export async function dispatchWorkerCli(opts: DispatchWorkerOptions): Promise<Cl
     }
   }
 
+  const fileCmd = FILE_INPUT_COMMANDS.has(opts.command.cmd)
+  const inputs = opts.inputs ?? []
+  const fileArg = "file" in opts.command ? opts.command.file : null
+  const input = fileArg ? inputs.find((i) => i.path === fileArg) : undefined
+  if (fileCmd && !input) {
+    const msg = `No saved revision of ${fileArg ?? "the input file"} was delivered with this run. Save the circuit and run it from its project; the worker does not use files it already has.`
+    return {
+      ok: false,
+      exitCode: -1,
+      stdout: "",
+      stderr: msg,
+      durationMs: Date.now() - startedAt,
+      artifactSha256: computeArtifactDigest(argv, "", msg),
+      truncated: false,
+      timedOut: false,
+      errorCode: "INPUT_REQUIRED",
+      error: msg,
+    }
+  }
+
   const fetchImpl = opts.fetchImpl ?? fetch
   const endpoint = `${workerUrl.replace(/\/$/, "")}/v1/cli/run`
   const headers: Record<string, string> = {
@@ -100,6 +131,12 @@ export async function dispatchWorkerCli(opts: DispatchWorkerOptions): Promise<Cl
   let totalBytes = 0
   let truncated = false
   let exitCode = -1
+  let workerStatus: CliRunResult["workerStatus"]
+  const readStatus = (evt: Record<string, unknown>) => {
+    if (evt.replayed === true) workerStatus = "replayed"
+    if (evt.status === "in_progress" || evt.status === "conflict" || evt.status === "interrupted") workerStatus = evt.status
+  }
+  let sawDone = false
   let seq = 0
 
   const appendChunk = async (stream: "stdout" | "stderr", text: string) => {
@@ -124,6 +161,8 @@ export async function dispatchWorkerCli(opts: DispatchWorkerOptions): Promise<Cl
     await opts.onChunk?.({ stream, text, seq })
   }
 
+  // Once the request may have reached the worker, a failure cannot be reported as "nothing ran".
+  let delivered = false
   try {
     const response = await fetchImpl(endpoint, {
       method: "POST",
@@ -137,8 +176,26 @@ export async function dispatchWorkerCli(opts: DispatchWorkerOptions): Promise<Cl
         workspaceDir: tenantDir,
         argv,
         timeoutMs,
+        inputs,
       }),
     })
+    delivered = true
+
+    if (response.status === 401 || response.status === 403) {
+      const msg = `OSIRIS CLI worker rejected the IDE's token (HTTP ${response.status}). Nothing was executed.`
+      return {
+        ok: false,
+        exitCode: -1,
+        stdout: "",
+        stderr: msg,
+        durationMs: Date.now() - startedAt,
+        artifactSha256: computeArtifactDigest(argv, "", msg),
+        truncated: false,
+        timedOut: false,
+        errorCode: "WORKER_AUTH",
+        error: msg,
+      }
+    }
 
     if (!response.ok) {
       const errBody = await response.text().catch(() => "")
@@ -183,6 +240,8 @@ export async function dispatchWorkerCli(opts: DispatchWorkerOptions): Promise<Cl
             await appendChunk(evt.stream, evt.text)
           } else if (evt.type === "done" && typeof evt.exitCode === "number") {
             exitCode = evt.exitCode
+            sawDone = true
+            readStatus(evt)
             if (evt.truncated === true) truncated = true
           }
         }
@@ -195,6 +254,8 @@ export async function dispatchWorkerCli(opts: DispatchWorkerOptions): Promise<Cl
             await appendChunk(evt.stream, evt.text)
           } else if (evt.type === "done" && typeof evt.exitCode === "number") {
             exitCode = evt.exitCode
+            sawDone = true
+            readStatus(evt)
           }
         } catch {
           /* ignore trailing incomplete frame */
@@ -210,12 +271,30 @@ export async function dispatchWorkerCli(opts: DispatchWorkerOptions): Promise<Cl
       if (typeof data.stdout === "string" && data.stdout) await appendChunk("stdout", data.stdout)
       if (typeof data.stderr === "string" && data.stderr) await appendChunk("stderr", data.stderr)
       exitCode = typeof data.exitCode === "number" ? data.exitCode : -1
+      sawDone = typeof data.exitCode === "number"
       if (data.truncated === true) truncated = true
+    }
+
+    if (!sawDone) {
+      const msg = `OSIRIS CLI worker closed the stream without reporting an exit code; the run is not counted as complete. Execution status unknown: check run ${opts.runId} before retrying.`
+      return {
+        ok: false,
+        exitCode: -1,
+        stdout,
+        stderr: stderr ? `${stderr}\n${msg}` : msg,
+        durationMs: Date.now() - startedAt,
+        artifactSha256: computeArtifactDigest(argv, stdout, stderr || msg),
+        truncated,
+        timedOut: false,
+        errorCode: "WORKER_PROTOCOL",
+        error: msg,
+      }
     }
 
     return {
       ok: exitCode === 0,
       exitCode,
+      ...(workerStatus ? { workerStatus } : {}),
       stdout,
       stderr,
       durationMs: Date.now() - startedAt,
@@ -225,11 +304,15 @@ export async function dispatchWorkerCli(opts: DispatchWorkerOptions): Promise<Cl
     }
   } catch (err) {
     const isTimeout = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")
+    // Only a failure to open the connection proves the request never arrived.
+    const notDelivered = !delivered && !isTimeout && isConnectFailure(err)
     const message = isTimeout
-      ? `Command timed out after ${timeoutMs}ms`
-      : err instanceof Error
-        ? err.message
-        : "Failed to contact OSIRIS CLI worker"
+      ? `Timed out after ${timeoutMs}ms. Execution status unknown: check run ${opts.runId} before retrying.`
+      : notDelivered
+        ? `Could not reach the OSIRIS CLI worker (${networkCode(err) ?? "connection failed"}). The request was not delivered, so nothing ran. ` +
+          "Check that the worker is running and that OSIRIS_CLI_WORKER_URL points at it."
+        : `The connection to the OSIRIS CLI worker failed${delivered ? " after it started answering" : ""} (${networkCode(err) ?? (err instanceof Error ? err.message : "network error")}). ` +
+          `Execution status unknown: check run ${opts.runId} before retrying.`
     return {
       ok: false,
       exitCode: -1,
@@ -239,8 +322,29 @@ export async function dispatchWorkerCli(opts: DispatchWorkerOptions): Promise<Cl
       artifactSha256: computeArtifactDigest(argv, stdout, stderr || message),
       truncated,
       timedOut: isTimeout,
-      errorCode: isTimeout ? "TIMEOUT" : "WORKER_ERROR",
+      errorCode: isTimeout ? "TIMEOUT" : notDelivered ? "WORKER_ERROR" : "WORKER_STATUS_UNKNOWN",
       error: message,
     }
   }
+}
+
+/** Errors raised while opening the TCP connection: the worker cannot have received the request. */
+const CONNECT_FAILURE_CODES = new Set([
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "UND_ERR_CONNECT_TIMEOUT",
+])
+
+function networkCode(err: unknown): string | null {
+  const e = err as { code?: unknown; cause?: { code?: unknown } } | null
+  const code = typeof e?.cause?.code === "string" ? e.cause.code : typeof e?.code === "string" ? e.code : null
+  return code
+}
+
+function isConnectFailure(err: unknown): boolean {
+  const code = networkCode(err)
+  return code !== null && CONNECT_FAILURE_CODES.has(code)
 }

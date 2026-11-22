@@ -12,6 +12,16 @@ import {
   isHardwareCommand,
 } from "@/lib/osiris/cli-contracts"
 import { executeOsirisCli } from "@/lib/osiris/cli-runner"
+import { freezeProjectInput } from "@/lib/osiris/run-inputs"
+import {
+  executionStatusOf,
+  matchStoredRun,
+  recordedInputHashes,
+  shouldPersist,
+  type RunRequestIdentity,
+  type StoredRun,
+} from "@/lib/osiris/run-identity"
+import { FILE_INPUT_COMMANDS, type WorkerInput } from "@/lib/osiris/cli-contracts"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -21,6 +31,49 @@ const NO_STORE_HEADERS = { "Cache-Control": "no-store" }
 
 function jsonNoStore(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: NO_STORE_HEADERS })
+}
+
+const STORED_RUN_COLUMNS =
+  "id, org_id, workspace_id, project_id, command, args, exit_code, stdout_excerpt, stderr_excerpt, artifact_sha256, evidence_class, hardware, duration_ms, created_at"
+
+type StoredRunRow = StoredRun & {
+  exit_code: number | null
+  stderr_excerpt: string
+  artifact_sha256: string | null
+  evidence_class: string
+  hardware: boolean
+  duration_ms: number | null
+  created_at: string
+}
+
+/** The response for a run id that already has a stored result: that result, marked as a replay. */
+function storedRunResponse(row: StoredRunRow) {
+  return jsonNoStore(
+    {
+      runId: row.id,
+      createdAt: row.created_at,
+      replayed: true,
+      executionStatus: "completed",
+      evidenceClass: row.evidence_class,
+      hardware: row.hardware,
+      verificationStatus: "UNVERIFIED_CLI_OUTPUT",
+      projectId: row.project_id,
+      ok: row.exit_code === 0,
+      exitCode: row.exit_code,
+      stdout: row.stdout_excerpt,
+      stderr: row.stderr_excerpt,
+      durationMs: row.duration_ms,
+      artifactSha256: row.artifact_sha256,
+      inputSha256: recordedInputHashes(row.stdout_excerpt)[0],
+    },
+    row.exit_code === 0 ? 200 : 422,
+  )
+}
+
+const RUN_ID_CONFLICT = {
+  error: "This run id was already used for a different request. Submit a new run id; the original run is unchanged.",
+  error_code: "RUN_ID_CONFLICT",
+  status: "REFUSED",
 }
 
 export async function GET(req: Request) {
@@ -125,7 +178,7 @@ export async function POST(req: Request) {
     return jsonNoStore({ error: "Invalid CLI request", details: parsed.error.flatten() }, 400)
   }
 
-  const { orgId, workspaceId, projectId, taskId, command, approvedByHuman, approvalToken } = parsed.data
+  const { orgId, workspaceId, projectId, taskId, command, approvedByHuman, approvalToken, expectedInputSha256 } = parsed.data
   const runId = parsed.data.runId ?? crypto.randomUUID()
   const tier = COMMAND_TIERS[command.cmd]
   const requestedShots = commandShots(command)
@@ -140,6 +193,62 @@ export async function POST(req: Request) {
 
   if (orgErr || !org) {
     return jsonNoStore({ error: "Forbidden: Not a member of this organization" }, 403)
+  }
+
+  // Idempotency: a client-chosen run id that already has a stored result returns that result; nothing re-runs.
+  // RLS limits the lookup to the caller's organizations, so another tenant's run is never visible here.
+  const identity: RunRequestIdentity = {
+    orgId,
+    workspaceId,
+    projectId: projectId ?? null,
+    command: command.cmd,
+    argv: buildCliArgv(command),
+    inputSha256: projectId && FILE_INPUT_COMMANDS.has(command.cmd) ? expectedInputSha256 ?? null : null,
+  }
+  if (parsed.data.runId) {
+    const { data: existing } = await supabase.from("cli_runs").select(STORED_RUN_COLUMNS).eq("id", runId).maybeSingle()
+    if (existing) {
+      const row = existing as unknown as StoredRunRow
+      if (matchStoredRun(row, identity) === "same") return storedRunResponse(row)
+      return jsonNoStore({ ...RUN_ID_CONFLICT, runId }, 409)
+    }
+  }
+
+  // Input identity: a file command bound to a saved project runs exactly that project's source as read now,
+  // under RLS. Later edits cannot change this run; a missing project is an error, never a fallback.
+  let inputs: WorkerInput[] | undefined
+  if (projectId && FILE_INPUT_COMMANDS.has(command.cmd) && "file" in command) {
+    const { data: projectRow } = await supabase
+      .from("projects")
+      .select("id, org_id, workspace_id, source_code, archived, language")
+      .eq("id", projectId)
+      .eq("org_id", orgId)
+      .maybeSingle()
+    const frozen = freezeProjectInput(projectRow, { orgId, workspaceId, file: command.file })
+    if (!frozen.ok) {
+      return jsonNoStore({ error: frozen.error, error_code: frozen.errorCode, status: "REFUSED", runId }, frozen.status)
+    }
+    // The browser names the revision it saved; a stale tab (or another tab's save) must not silently run something else.
+    if (!expectedInputSha256) {
+      return jsonNoStore(
+        { error: "expectedInputSha256 is required when running a saved project: say which saved revision you mean.", error_code: "INPUT_HASH_REQUIRED", status: "REFUSED", runId },
+        422,
+      )
+    }
+    if (expectedInputSha256 !== frozen.input.sha256) {
+      return jsonNoStore(
+        {
+          error: "The saved project changed since this editor last saved or loaded it. Reload the project (or save again) and re-run.",
+          error_code: "INPUT_REVISION_MISMATCH",
+          status: "REFUSED",
+          runId,
+          expectedInputSha256,
+          savedInputSha256: frozen.input.sha256,
+        },
+        409,
+      )
+    }
+    inputs = [frozen.input]
   }
 
   // Atomic S2-05 quota check via Postgres RPC when available; fallback to monthly cli_runs sum.
@@ -296,6 +405,7 @@ export async function POST(req: Request) {
       runId,
       command,
       supabase,
+      inputs,
       onChunk: async (chunk) => {
         if (!channelReady) return
         await channel.send({
@@ -305,6 +415,10 @@ export async function POST(req: Request) {
         })
       },
     })
+
+    if (result.errorCode === "INPUT_REQUIRED") {
+      return jsonNoStore({ error: result.error, error_code: "INPUT_REQUIRED", status: "REFUSED", runId }, 422)
+    }
 
     if (result.errorCode === "BACKEND_REQUIRED") {
       return jsonNoStore(
@@ -318,8 +432,36 @@ export async function POST(req: Request) {
       )
     }
 
+    const executionStatus = executionStatusOf(result)
+    if (result.workerStatus === "in_progress") {
+      return jsonNoStore(
+        { error: "This run is still executing. Check it again with the same run id; nothing new was started.", error_code: "RUN_IN_PROGRESS", executionStatus, runId },
+        409,
+      )
+    }
+    if (result.workerStatus === "conflict") return jsonNoStore({ ...RUN_ID_CONFLICT, executionStatus, runId }, 409)
+    if (result.workerStatus === "interrupted") {
+      return jsonNoStore({ error: result.stderr.trim(), error_code: "RUN_INTERRUPTED", executionStatus, runId }, 409)
+    }
+    if (!shouldPersist(result)) {
+      // Not evidence of a run, and recording it would block the retry that can recover the real outcome.
+      return jsonNoStore(
+        {
+          ...result,
+          runId,
+          executionStatus,
+          recorded: false,
+          retry:
+            executionStatus === "not_delivered"
+              ? "Nothing ran. Retry with the same run id once the worker is reachable."
+              : "Retry with the same run id: if the run finished, the worker returns its recorded result instead of running it again.",
+        },
+        executionStatus === "not_delivered" ? 503 : 502,
+      )
+    }
+
     const evidenceClass = result.ok ? (hardware ? "HARDWARE_SUBMITTED" : "SIMULATED") : "REFUSED"
-    const argv = buildCliArgv(command)
+    const argv = identity.argv
 
     const { data: runRow, error: insertErr } = await supabase
       .from("cli_runs")
@@ -346,10 +488,23 @@ export async function POST(req: Request) {
       .select("id, created_at")
       .single()
 
+    if (insertErr?.code === "23505") {
+      // The id is taken: either a concurrent identical request recorded it first, or it belongs to another
+      // tenant. Only a row visible under the caller's RLS and matching this request is returned.
+      const { data: winner } = await supabase.from("cli_runs").select(STORED_RUN_COLUMNS).eq("id", runId).maybeSingle()
+      if (winner && matchStoredRun(winner as unknown as StoredRunRow, identity) === "same") {
+        return storedRunResponse(winner as unknown as StoredRunRow)
+      }
+      return jsonNoStore(
+        { error: "This run id is not available. Submit a new run id.", error_code: "RUN_ID_UNAVAILABLE", status: "REFUSED", runId },
+        409,
+      )
+    }
+
     if (insertErr) {
       return jsonNoStore(
         {
-          error: "CLI run completed but immutable audit persistence failed.",
+          error: "CLI run completed but its record could not be saved. Retry with the same run id: the worker returns the recorded result without running again.",
           details: insertErr.message,
           runId,
         },
@@ -379,6 +534,11 @@ export async function POST(req: Request) {
         evidenceClass,
         hardware,
         verificationStatus: "UNVERIFIED_CLI_OUTPUT",
+        projectId: projectId ?? null,
+        // completed: a terminal result exists. not_delivered: the request provably never reached the worker.
+        // unknown: it may have run; check this runId before retrying (the worker replays the same runId+payload).
+        executionStatus,
+        replayed: result.workerStatus === "replayed",
         ...result,
       },
       result.ok ? 200 : 422,

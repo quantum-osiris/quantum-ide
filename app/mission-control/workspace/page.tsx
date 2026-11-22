@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { recordedInputHashes } from "@/lib/osiris/run-identity"
 import { redirect } from "next/navigation"
 import {
   ArrowRight,
@@ -66,7 +67,7 @@ export default async function WorkspacePage() {
           .limit(20),
         client
           .from("cli_runs")
-          .select("id, command, exit_code, evidence_class, shots_used, artifact_sha256, created_at")
+          .select("id, command, args, exit_code, evidence_class, shots_used, artifact_sha256, stdout_excerpt, created_at")
           .eq("org_id", orgId)
           .order("created_at", { ascending: false })
           .limit(10),
@@ -268,20 +269,36 @@ export default async function WorkspacePage() {
               </p>
             ) : (
               <ul className="space-y-2 text-xs">
-                {runs.map((r) => (
+                {runs.map((r) => {
+                  const inputHash = recordedInputHashes(typeof r.stdout_excerpt === "string" ? r.stdout_excerpt : "")[0]
+                  const file = Array.isArray(r.args) && typeof r.args[1] === "string" ? r.args[1] : null
+                  return (
                   <li
                     key={r.id}
+                    data-run-id={r.id}
                     className="rounded-lg border border-[#182234] bg-[#0e1422] px-3 py-2 flex items-center justify-between gap-2 font-mono"
                   >
-                    <div className="truncate">
-                      <span className="text-cyan-300">osiris {r.command}</span>
-                      <span className="text-slate-500 ml-2">exit={r.exit_code ?? 0}</span>
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="truncate">
+                        <span className="text-cyan-300">osiris {r.command}</span>
+                        {file && <span className="text-slate-400 ml-2">{file}</span>}
+                        <span className="text-slate-500 ml-2" data-exit>
+                          {typeof r.exit_code === "number" ? `exit=${r.exit_code}` : "exit=not reported"}
+                        </span>
+                      </div>
+                      <div className="truncate text-[10px] text-slate-500">
+                        <span title={r.id}>run {r.id}</span>
+                        <span className="ml-2" title={inputHash ?? undefined} data-input-sha256={inputHash ?? ""}>
+                          {inputHash ? `input sha256 ${inputHash}` : "input sha256 not recorded"}
+                        </span>
+                      </div>
                     </div>
                     <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-300 shrink-0">
                       {r.evidence_class}
                     </span>
                   </li>
-                ))}
+                  )
+                })}
               </ul>
             )}
           </div>
