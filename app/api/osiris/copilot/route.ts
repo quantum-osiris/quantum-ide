@@ -24,6 +24,7 @@ import {
   type OsirisCliCommand,
 } from "@/lib/osiris/cli-contracts"
 import { executeOsirisCli } from "@/lib/osiris/cli-runner"
+import { copilotSourceHeader, describeProviderError } from "@/lib/osiris/capabilities"
 import { resolveTenantProviderToken } from "@/lib/osiris/oauth-providers"
 import { ensureUserWorkspaceProvisioned } from "@/lib/osiris/onboarding-server"
 import { fetchGitHubRepos, fetchZenodoRecords } from "@/lib/osiris/research-radar"
@@ -91,7 +92,7 @@ function extractLastUserPrompt(messages: unknown[]): string {
   return "Analyze active circuit"
 }
 
-function streamStaticAssistantReply(text: string) {
+function streamStaticAssistantReply(text: string, source: string) {
   const partId = `txt-${crypto.randomUUID()}`
   const stream = createUIMessageStream({
     execute: ({ writer }) => {
@@ -100,7 +101,7 @@ function streamStaticAssistantReply(text: string) {
       writer.write({ type: "text-end", id: partId })
     },
   })
-  return createUIMessageStreamResponse({ stream, headers: NO_STORE })
+  return createUIMessageStreamResponse({ stream, headers: { ...NO_STORE, "X-OSIRIS-Copilot-Source": source } })
 }
 
 export async function POST(request: NextRequest) {
@@ -212,6 +213,7 @@ export async function POST(request: NextRequest) {
   if (!resolvedModel) {
     return streamStaticAssistantReply(
       buildDeterministicCopilotFallback({ prompt: lastPrompt, activeFile, activeSource }),
+      copilotSourceHeader(null),
     )
   }
 
@@ -470,10 +472,15 @@ export async function POST(request: NextRequest) {
       },
     })
 
-    return result.toUIMessageStreamResponse({ headers: NO_STORE })
-  } catch {
+    // Provider failures surface mid-stream; show them as errors, never as a model answer.
+    return result.toUIMessageStreamResponse({
+      headers: { ...NO_STORE, "X-OSIRIS-Copilot-Source": copilotSourceHeader(resolvedModel) },
+      onError: (err) => describeProviderError(err, resolvedModel.provider),
+    })
+  } catch (err) {
     return streamStaticAssistantReply(
-      buildDeterministicCopilotFallback({ prompt: lastPrompt, activeFile, activeSource }),
+      describeProviderError(err, resolvedModel.provider),
+      copilotSourceHeader(resolvedModel, "provider_error"),
     )
   }
 }

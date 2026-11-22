@@ -100,6 +100,7 @@ export async function dispatchWorkerCli(opts: DispatchWorkerOptions): Promise<Cl
   let totalBytes = 0
   let truncated = false
   let exitCode = -1
+  let sawDone = false
   let seq = 0
 
   const appendChunk = async (stream: "stdout" | "stderr", text: string) => {
@@ -139,6 +140,22 @@ export async function dispatchWorkerCli(opts: DispatchWorkerOptions): Promise<Cl
         timeoutMs,
       }),
     })
+
+    if (response.status === 401 || response.status === 403) {
+      const msg = `OSIRIS CLI worker rejected the IDE's token (HTTP ${response.status}). Nothing was executed.`
+      return {
+        ok: false,
+        exitCode: -1,
+        stdout: "",
+        stderr: msg,
+        durationMs: Date.now() - startedAt,
+        artifactSha256: computeArtifactDigest(argv, "", msg),
+        truncated: false,
+        timedOut: false,
+        errorCode: "WORKER_AUTH",
+        error: msg,
+      }
+    }
 
     if (!response.ok) {
       const errBody = await response.text().catch(() => "")
@@ -183,6 +200,7 @@ export async function dispatchWorkerCli(opts: DispatchWorkerOptions): Promise<Cl
             await appendChunk(evt.stream, evt.text)
           } else if (evt.type === "done" && typeof evt.exitCode === "number") {
             exitCode = evt.exitCode
+            sawDone = true
             if (evt.truncated === true) truncated = true
           }
         }
@@ -195,6 +213,7 @@ export async function dispatchWorkerCli(opts: DispatchWorkerOptions): Promise<Cl
             await appendChunk(evt.stream, evt.text)
           } else if (evt.type === "done" && typeof evt.exitCode === "number") {
             exitCode = evt.exitCode
+            sawDone = true
           }
         } catch {
           /* ignore trailing incomplete frame */
@@ -210,7 +229,24 @@ export async function dispatchWorkerCli(opts: DispatchWorkerOptions): Promise<Cl
       if (typeof data.stdout === "string" && data.stdout) await appendChunk("stdout", data.stdout)
       if (typeof data.stderr === "string" && data.stderr) await appendChunk("stderr", data.stderr)
       exitCode = typeof data.exitCode === "number" ? data.exitCode : -1
+      sawDone = typeof data.exitCode === "number"
       if (data.truncated === true) truncated = true
+    }
+
+    if (!sawDone) {
+      const msg = "OSIRIS CLI worker closed the stream without reporting an exit code; the run is not counted as complete."
+      return {
+        ok: false,
+        exitCode: -1,
+        stdout,
+        stderr: stderr ? `${stderr}\n${msg}` : msg,
+        durationMs: Date.now() - startedAt,
+        artifactSha256: computeArtifactDigest(argv, stdout, stderr || msg),
+        truncated,
+        timedOut: false,
+        errorCode: "WORKER_PROTOCOL",
+        error: msg,
+      }
     }
 
     return {

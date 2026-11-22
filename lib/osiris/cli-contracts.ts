@@ -134,7 +134,7 @@ export interface CliRunResult {
   artifactSha256: string
   truncated: boolean
   timedOut: boolean
-  errorCode?: "BACKEND_REQUIRED" | "WORKER_ERROR" | "TIMEOUT" | "INVALID_WORKSPACE"
+  errorCode?: "BACKEND_REQUIRED" | "WORKER_ERROR" | "WORKER_AUTH" | "WORKER_PROTOCOL" | "TIMEOUT" | "INVALID_WORKSPACE"
   error?: string
 }
 

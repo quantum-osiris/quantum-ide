@@ -108,10 +108,14 @@ export async function resolveCopilotModel(
 }
 
 /**
- * Deterministic, compiler-verified fallback response used ONLY if an upstream
- * LLM provider is temporarily rate-limited or unconfigured, so signed-in users
- * still receive accurate circuit analysis grounded in `lib/quantum/engine.ts`.
+ * Deterministic reply used ONLY when no language model is configured for the
+ * workspace. It opens with FALLBACK_BANNER so it is never mistaken for a model
+ * answer; provider errors are reported as errors instead (describeProviderError).
  */
+/** First line of every fallback reply, so it can never be mistaken for a model answer. */
+export const FALLBACK_BANNER =
+  "> **No language model answered this turn.** None is configured for this workspace, so this reply was produced by the deterministic in-browser engine. Add an Anthropic or OpenAI key in **Integrations** to enable Copilot."
+
 export function buildDeterministicCopilotFallback(opts: {
   prompt: string
   activeFile?: string
@@ -121,9 +125,7 @@ export function buildDeterministicCopilotFallback(opts: {
   const src = (opts.activeSource ?? "").trim()
   if (!src) {
     return [
-      "**[OSIRIS Local Quantum Engine — Model Gateway Fallback]**",
-      "",
-      "The cloud language model gateway is temporarily rate-limited or not configured for this organization (you can add an OpenAI or Anthropic BYOK key in **GitHub & Zenodo → Integrations**).",
+      FALLBACK_BANNER,
       "",
       "Open a DNA-Lang or OpenQASM 3.0 circuit in the editor to run deterministic compilation, gate-depth analysis, and statevector/noise simulation.",
     ].join("\n")
@@ -133,6 +135,8 @@ export function buildDeterministicCopilotFallback(opts: {
   if (!compiled.ok) {
     const errs = compiled.diagnostics.map((d) => `- Line ${d.line}: ${d.message}`).join("\n")
     return [
+      FALLBACK_BANNER,
+      "",
       `**[OSIRIS Local Compiler Analysis · \`${fileLabel}\`]**`,
       "",
       "Compilation reported the following syntax diagnostics:",
@@ -156,7 +160,9 @@ export function buildDeterministicCopilotFallback(opts: {
     .join("\n")
 
   return [
-    `**[OSIRIS Verified Circuit Analysis · \`${fileLabel}\` · SIMULATED (\`hardware=false\`)]**`,
+    FALLBACK_BANNER,
+    "",
+    `**[OSIRIS Local Circuit Analysis · \`${fileLabel}\` · SIMULATED (\`hardware=false\`)]**`,
     "",
     `- **Qubits:** ${compiled.numQubits} · **Circuit Depth:** ${compiled.metrics.depth} · **2Q Gates:** ${compiled.metrics.twoQubitGates} · **Total Ops:** ${compiled.gates.length}`,
     `- **Source SHA-256:** \`${compiled.sourceSha256.slice(0, 24)}…\``,

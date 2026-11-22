@@ -1,0 +1,189 @@
+// Capability diagnostics and fail-closed paths for workspace -> Copilot -> CLI worker.
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import path from "node:path"
+import {
+  copilotSourceHeader,
+  describeCapabilities,
+  describeProviderError,
+  platformCopilotProvider,
+  probeWorker,
+} from "../lib/osiris/capabilities.ts"
+import { dispatchWorkerCli } from "../lib/osiris/cli-worker-client.ts"
+
+const ROOT = path.resolve(import.meta.dirname, "..")
+const read = (rel) => readFileSync(path.join(ROOT, rel), "utf8")
+
+const ORG_A = "11111111-1111-4111-8111-111111111111"
+const ORG_B = "44444444-4444-4444-8444-444444444444"
+const WS = "22222222-2222-4222-8222-222222222222"
+const RUN = "33333333-3333-4333-8333-333333333333"
+const SIM = { cmd: "sim", file: "bell.dna", shots: 64, noiseModel: "ideal", seed: 7 }
+const WORKER = "http://worker.invalid"
+
+const ndjson = (lines, status = 200) =>
+  new Response(lines.map((l) => JSON.stringify(l)).join("\n") + "\n", {
+    status,
+    headers: { "content-type": "application/x-ndjson" },
+  })
+
+// ── missing provider ────────────────────────────────────────────────────────────────────────────
+test("missing provider: report says deterministic_fallback and the reply is labelled, not passed off as a model", () => {
+  const r = describeCapabilities({})
+  assert.equal(r.copilot.configured, false)
+  assert.equal(r.copilot.expectedSource, "deterministic_fallback")
+  assert.equal(r.workspaceStore.configured, false)
+  assert.equal(r.cliExecutor.executor, "in_process_typescript_engine")
+  assert.ok(r.actions.some((a) => /No language model is configured/.test(a)))
+  assert.equal(copilotSourceHeader(null), "deterministic_fallback; reason=no_model_configured")
+
+  const resolver = read("lib/osiris/ai-model-resolver.ts")
+  const fallback = resolver.slice(resolver.indexOf("export function buildDeterministicCopilotFallback"))
+  // every return branch of the fallback opens with the banner
+  assert.equal((fallback.match(/return \[\s*FALLBACK_BANNER,/g) ?? []).length, 3)
+  assert.doesNotMatch(resolver, /temporarily rate-limited/)
+  assert.doesNotMatch(resolver, /Verified Circuit Analysis/)
+})
+
+test("provider precedence matches the resolver and reports presence only", () => {
+  assert.equal(platformCopilotProvider({ MISTRAL_API_KEY: "x", AI_GATEWAY_API_KEY: "y" }), "mistral")
+  assert.equal(platformCopilotProvider({ ANTHROPIC_API_KEY: "a", MISTRAL_API_KEY: "x" }), "anthropic")
+  assert.equal(platformCopilotProvider({ MISTRAL_API_KEY: "   " }), null)
+  const secret = "sk-ant-THIS-MUST-NOT-APPEAR"
+  const r = describeCapabilities({ ANTHROPIC_API_KEY: secret, OSIRIS_CLI_WORKER_TOKEN: "tok-THIS-MUST-NOT-APPEAR" })
+  const text = JSON.stringify(r)
+  assert.doesNotMatch(text, /MUST-NOT-APPEAR/)
+  assert.equal(r.copilot.expectedSource, "platform_env")
+  assert.equal(describeCapabilities({ MISTRAL_API_KEY: "x" }, { tenantByok: { anthropic: true, openai: false } }).copilot.expectedSource, "tenant_byok")
+})
+
+test("workspace store needs both settings and an sb_publishable_ key", () => {
+  assert.equal(describeCapabilities({ OSIRIS_WORKSPACE_SUPABASE_URL: "https://x.supabase.co" }).workspaceStore.configured, false)
+  assert.equal(describeCapabilities({ OSIRIS_WORKSPACE_SUPABASE_URL: "https://x.supabase.co", OSIRIS_WORKSPACE_SUPABASE_PUBLISHABLE_KEY: "eyJold" }).workspaceStore.configured, false)
+  assert.equal(describeCapabilities({ OSIRIS_WORKSPACE_SUPABASE_URL: "https://x.supabase.co", OSIRIS_WORKSPACE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_abc" }).workspaceStore.configured, true)
+})
+
+// ── provider rejection ──────────────────────────────────────────────────────────────────────────
+test("provider rejection is shown as an error, never as an answer, and never echoes the provider body", () => {
+  const leaked = "sk-live-SHOULD-NOT-LEAK"
+  const m401 = describeProviderError({ statusCode: 401, message: `Invalid API key ${leaked}` }, "mistral")
+  assert.match(m401, /Model provider error \(mistral, HTTP 401\): the API key was rejected/)
+  assert.match(m401, /No model answer was produced/)
+  assert.doesNotMatch(m401, /SHOULD-NOT-LEAK/)
+  assert.match(describeProviderError({ statusCode: 403, message: "AI Gateway requires a valid credit card" }, "gateway"), /billing or permissions/)
+  assert.match(describeProviderError({ statusCode: 429 }, "openai"), /rate-limited/)
+  assert.match(describeProviderError(new Error("socket hang up"), "anthropic"), /the request failed/)
+  assert.equal(copilotSourceHeader({ provider: "mistral", modelId: "codestral-latest", source: "platform_env" }), "live; provider=mistral; model=codestral-latest; key=platform_env")
+  assert.match(copilotSourceHeader({ provider: "mistral", modelId: "m", source: "platform_env" }, "provider_error"), /^deterministic_fallback; reason=provider_error/)
+})
+
+test("copilot route wires the source header and the stream onError classifier", () => {
+  const route = read("app/api/osiris/copilot/route.ts")
+  assert.match(route, /"X-OSIRIS-Copilot-Source": copilotSourceHeader\(resolvedModel\)/)
+  assert.match(route, /onError: \(err\) => describeProviderError\(err, resolvedModel\.provider\)/)
+  // a thrown provider error no longer turns into the deterministic circuit analysis
+  const tail = route.slice(route.lastIndexOf("} catch (err) {"))
+  assert.doesNotMatch(tail, /buildDeterministicCopilotFallback/)
+})
+
+// ── unavailable worker ──────────────────────────────────────────────────────────────────────────
+test("unavailable worker: dispatch fails closed with WORKER_ERROR and probe says unreachable", async () => {
+  const refused = async () => {
+    throw Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:8787"), { name: "TypeError" })
+  }
+  const r = await dispatchWorkerCli({ orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, workerUrl: WORKER, workerToken: "t", fetchImpl: refused })
+  assert.equal(r.ok, false)
+  assert.equal(r.errorCode, "WORKER_ERROR")
+  assert.equal(r.stdout, "")
+  const p = await probeWorker({ workerUrl: WORKER, workerToken: "t", fetchImpl: refused })
+  assert.deepEqual([p.reachable, p.authAccepted], [false, null])
+  const rep = describeCapabilities({ OSIRIS_CLI_WORKER_URL: WORKER }, { worker: p })
+  assert.equal(rep.cliExecutor.executor, "osiris_cli_worker")
+  assert.ok(rep.actions.some((a) => /configured but unreachable/.test(a)))
+})
+
+test("no worker URL: dispatch refuses with BACKEND_REQUIRED and executes nothing", async () => {
+  let called = false
+  const r = await dispatchWorkerCli({ orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, workerUrl: "", fetchImpl: async () => { called = true } })
+  assert.equal(r.errorCode, "BACKEND_REQUIRED")
+  assert.equal(called, false)
+})
+
+test("worker stream without a done frame is not counted as a completed run", async () => {
+  const r = await dispatchWorkerCli({
+    orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, workerUrl: WORKER, workerToken: "t",
+    fetchImpl: async () => ndjson([{ stream: "stdout", text: "partial\n" }]),
+  })
+  assert.equal(r.ok, false)
+  assert.equal(r.errorCode, "WORKER_PROTOCOL")
+  assert.equal(r.stdout, "partial\n")
+})
+
+// ── invalid worker authentication ───────────────────────────────────────────────────────────────
+test("invalid worker token: 401/403 map to WORKER_AUTH; probe reports the rejection", async () => {
+  for (const status of [401, 403]) {
+    const r = await dispatchWorkerCli({
+      orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, workerUrl: WORKER, workerToken: "wrong",
+      fetchImpl: async () => new Response(JSON.stringify({ error: "unauthorized" }), { status }),
+    })
+    assert.equal(r.ok, false)
+    assert.equal(r.errorCode, "WORKER_AUTH")
+    assert.match(r.stderr, /rejected the IDE's token/)
+    assert.doesNotMatch(r.stderr, /wrong/)
+  }
+  const p = await probeWorker({ workerUrl: WORKER, workerToken: "wrong", fetchImpl: async () => new Response("", { status: 401 }) })
+  assert.deepEqual([p.reachable, p.authAccepted, p.httpStatus], [true, false, 401])
+  assert.ok(describeCapabilities({ OSIRIS_CLI_WORKER_URL: WORKER }, { worker: p }).actions.some((a) => /rejected OSIRIS_CLI_WORKER_TOKEN/.test(a)))
+})
+
+test("successful worker run: exit code and output are the worker's own", async () => {
+  let sent
+  const r = await dispatchWorkerCli({
+    orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, workerUrl: WORKER, workerToken: "t",
+    workspaceRoot: "/srv/ws",
+    fetchImpl: async (url, init) => {
+      sent = { url, headers: init.headers, body: JSON.parse(init.body) }
+      return ndjson([{ stream: "stdout", text: '{"00": 33, "11": 31}\n' }, { type: "done", exitCode: 0 }])
+    },
+  })
+  assert.equal(r.ok, true)
+  assert.equal(r.exitCode, 0)
+  assert.equal(sent.url, `${WORKER}/v1/cli/run`)
+  assert.equal(sent.headers.Authorization, "Bearer t")
+  assert.deepEqual(sent.body.argv, ["sim", "bell.dna", "--shots", "64", "--noise", "ideal", "--seed", "7"])
+  assert.equal(sent.body.workspaceDir, `/srv/ws/${ORG_A}/${WS}`)
+})
+
+// ── cross-tenant access ─────────────────────────────────────────────────────────────────────────
+test("cross-tenant: non-UUID or traversal tenant ids are refused before any request", async () => {
+  let called = false
+  const fetchImpl = async () => { called = true; return ndjson([{ type: "done", exitCode: 0 }]) }
+  for (const orgId of [`../${ORG_B}`, `${ORG_A}/../${ORG_B}`, "", "not-a-uuid"]) {
+    const r = await dispatchWorkerCli({ orgId, workspaceId: WS, runId: RUN, command: SIM, workerUrl: WORKER, workerToken: "t", fetchImpl })
+    assert.equal(r.errorCode, "INVALID_WORKSPACE", orgId)
+  }
+  assert.equal(called, false)
+  // tenant A's request names only tenant A's directory
+  let body
+  await dispatchWorkerCli({ orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, workerUrl: WORKER, workerToken: "t", workspaceRoot: "/srv/ws",
+    fetchImpl: async (_u, init) => { body = JSON.parse(init.body); return ndjson([{ type: "done", exitCode: 0 }]) } })
+  assert.ok(!body.workspaceDir.includes(ORG_B))
+})
+
+test("capabilities route requires a signed-in user and reads secrets by provider name only", () => {
+  const route = read("app/api/osiris/capabilities/route.ts")
+  assert.match(route, /if \(!user\) return NextResponse\.json\(\{ error: "Unauthorized" \}, \{ status: 401/)
+  assert.match(route, /\.select\("provider"\)/)
+  assert.doesNotMatch(route, /encrypted_access_token|resolveTenantProviderToken/)
+})
+
+// ── in-process executor honesty ─────────────────────────────────────────────────────────────────
+test("in-process runner labels its executor, refuses qec-decode, and never substitutes another file", () => {
+  const runner = read("lib/osiris/cli-runner.ts")
+  assert.match(runner, /osiris-cli did not run/)
+  assert.doesNotMatch(runner, /inferred_data_flip/)          // the fixed qec-decode answer is gone
+  assert.doesNotMatch(runner, /lower\.includes\("ghz"\)/)    // no fuzzy template substitution
+  assert.doesNotMatch(runner, /\?\? projects\.find/)          // no "any saved project" fallback
+  assert.doesNotMatch(runner, /`\$ \$\{argv\.join\(" "\)\}`/) // no shell-prompt line implying osiris ran
+})

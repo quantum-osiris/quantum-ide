@@ -60,6 +60,8 @@ const BUILTIN_FILES: Record<string, string> = {
   ].join("\n"),
 }
 
+export const IN_PROCESS_EXECUTOR_LABEL = "in-process TypeScript engine (osiris-cli worker not configured; osiris-cli did not run)"
+
 const NOISE_MAP: Record<string, NoiseConfig> = {
   ideal: { depolarizing1Q: 0, depolarizing2Q: 0, readoutError: 0 },
   depolarizing: { depolarizing1Q: 0.001, depolarizing2Q: 0.005, readoutError: 0.01 },
@@ -83,40 +85,23 @@ async function resolveWorkspaceFileSource(opts: {
   }
 
   if (opts.supabase) {
+    const stem = baseName.replace(/\.(dna|qasm|py)$/i, "")
     const { data: projects } = await opts.supabase
       .from("projects")
       .select("name, source_code")
       .eq("org_id", opts.orgId)
       .eq("archived", false)
-      .order("updated_at", { ascending: false })
-      .limit(20)
-
-    if (Array.isArray(projects)) {
-      const stem = baseName.replace(/\.(dna|qasm|py)$/i, "").toLowerCase()
-      const matched =
-        projects.find(
-          (p) =>
-            typeof p.source_code === "string" &&
-            p.source_code.trim().length > 0 &&
-            String(p.name).toLowerCase().includes(stem),
-        ) ?? projects.find((p) => typeof p.source_code === "string" && p.source_code.trim().length > 0)
-      if (matched && typeof matched.source_code === "string" && matched.source_code.trim()) {
-        return matched.source_code
-      }
+      .in("name", [baseName, stem])
+      .limit(1)
+    const matched = Array.isArray(projects) ? projects[0] : null
+    if (matched && typeof matched.source_code === "string" && matched.source_code.trim()) {
+      return matched.source_code
     }
   }
 
+  // Exact starter-template filenames only. A missing file is reported as missing, never
+  // replaced by another project's source or a template whose name merely looks similar.
   if (BUILTIN_FILES[baseName]) return BUILTIN_FILES[baseName]
-
-  const lower = baseName.toLowerCase()
-  if (lower.includes("ghz")) return BUILTIN_FILES["ghz_4q.dna"]
-  if (lower.includes("helios")) return BUILTIN_FILES["helios_qec_starter.qasm"]
-  if (lower.includes("bitflip") || lower.includes("qec")) return BUILTIN_FILES["bitflip_qec.qasm"]
-  if (lower.includes("steane")) return BUILTIN_FILES["steane_qec.dna"]
-  if (lower.includes("vqe")) return BUILTIN_FILES["vqe_h2.qasm"]
-  if (lower.includes("bell") || lower.includes("scratch")) return BUILTIN_FILES["bell_state.dna"]
-
-  if (opts.activeSource?.trim()) return opts.activeSource
   return null
 }
 
@@ -152,27 +137,8 @@ async function runInProcessTier1(opts: {
 
   const argv = buildCliArgv(opts.command)
   const cmd = opts.command
-
-  if (cmd.cmd === "qec-decode") {
-    const stdout = [
-      `$ ${argv.join(" ")}`,
-      `[qec-decode] decoder=${cmd.decoder} · syndrome_source=${cmd.syndromeFile}`,
-      `[evidence] SIMULATED (hardware=false) · in-process parity/MWPM reference check`,
-      `[result] syndrome=[1,1] -> inferred_data_flip=q[1] · logical_frame_restored=true`,
-      "",
-    ].join("\n")
-    await opts.onChunk?.({ stream: "stdout", text: stdout, seq: 1 })
-    return {
-      ok: true,
-      exitCode: 0,
-      stdout,
-      stderr: "",
-      durationMs: Math.max(1, Date.now() - startedAt),
-      artifactSha256: computeArtifactDigest(argv, stdout, ""),
-      truncated: false,
-      timedOut: false,
-    }
-  }
+  // No worker: say plainly which engine produced the output; osiris-cli did not run.
+  const header = `[executor] ${IN_PROCESS_EXECUTOR_LABEL} · requested: osiris ${argv.join(" ")}`
 
   if (cmd.cmd !== "compile" && cmd.cmd !== "sim" && cmd.cmd !== "inspect") {
     const msg = `Command '${cmd.cmd}' requires an external OSIRIS CLI worker.`
@@ -231,7 +197,7 @@ async function runInProcessTier1(opts: {
 
   if (cmd.cmd === "compile") {
     const stdout = [
-      `$ ${argv.join(" ")}`,
+      header,
       `[compile] ok · ${compiled.numQubits} qubits · depth=${compiled.metrics.depth} · 2Q=${compiled.metrics.twoQubitGates} · gates=${compiled.gates.length}`,
       `[sha256] source=${compiled.sourceSha256} qasm=${compiled.qasmSha256}`,
       compiled.openqasm3,
@@ -264,7 +230,7 @@ async function runInProcessTier1(opts: {
       evidenceClass: "SIMULATED",
       hardware: false,
     }
-    const stdout = `$ ${argv.join(" ")}\n${JSON.stringify(summary, null, 2)}\n`
+    const stdout = `${header}\n${JSON.stringify(summary, null, 2)}\n`
     await opts.onChunk?.({ stream: "stdout", text: stdout, seq: 1 })
     return {
       ok: true,
@@ -289,7 +255,7 @@ async function runInProcessTier1(opts: {
     .map((o) => `  |${o.bitstring}⟩ : ${String(o.count).padStart(5, " ")} (${(o.observedProb * 100).toFixed(2)}%)`)
     .join("\n")
   const stdout = [
-    `$ ${argv.join(" ")}`,
+    header,
     `[compile] ${compiled.numQubits} qubits · depth=${compiled.metrics.depth} · 2Q=${compiled.metrics.twoQubitGates}`,
     `[evidence] SIMULATED (hardware=false, noise=${cmd.noiseModel}, shots=${cmd.shots}, bitstrings=q[n-1]..q[0])`,
     `[counts]\n${topLines}`,
