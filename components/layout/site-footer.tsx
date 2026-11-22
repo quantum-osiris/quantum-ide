@@ -1,0 +1,53 @@
+import Link from "next/link"
+
+import { DEFAULT_BRAND_CONFIG } from "@/lib/brand/config"
+
+/** Legal entity shown on every page (business-verification and compliance reviewers look for it). */
+export const LEGAL_ENTITY = {
+  name: DEFAULT_BRAND_CONFIG.organization,
+  street: "861 Corporate Dr.",
+  locality: "Lexington, KY 40503, USA",
+  cage: "9HUP5",
+  email: "devin@quantumosiris.com",
+} as const
+
+export function SiteFooter() {
+  const year = new Date().getFullYear()
+  return (
+    <footer className="border-t border-slate-800 bg-[#07090e] px-4 py-6 text-xs text-slate-400">
+      <div className="mx-auto flex max-w-7xl flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <address className="not-italic leading-relaxed">
+          <span className="font-semibold text-slate-200">
+            {DEFAULT_BRAND_CONFIG.productName} is operated by {LEGAL_ENTITY.name}
+          </span>
+          <br />
+          {LEGAL_ENTITY.street}, {LEGAL_ENTITY.locality} · CAGE {LEGAL_ENTITY.cage} ·{" "}
+          <a href={`mailto:${LEGAL_ENTITY.email}`} className="text-cyan-400 hover:underline">
+            {LEGAL_ENTITY.email}
+          </a>
+        </address>
+        <nav aria-label="Legal" className="flex flex-wrap gap-4">
+          <Link href="/about" className="hover:text-slate-200 hover:underline">
+            About
+          </Link>
+          <Link href="/verify" className="hover:text-slate-200 hover:underline">
+            Evidence ledger
+          </Link>
+          <Link href="/privacy" className="hover:text-slate-200 hover:underline">
+            Privacy
+          </Link>
+          <Link href="/terms" className="hover:text-slate-200 hover:underline">
+            Terms
+          </Link>
+          <a href="https://github.com/quantum-osiris" className="hover:text-slate-200 hover:underline">
+            GitHub
+          </a>
+        </nav>
+      </div>
+      <p className="mx-auto mt-3 max-w-7xl text-slate-500">
+        © {year} {LEGAL_ENTITY.name}. Independent engineering work; not affiliated with or endorsed by Quantinuum, IBM,
+        IonQ, or AWS. All trademarks belong to their respective owners.
+      </p>
+    </footer>
+  )
+}

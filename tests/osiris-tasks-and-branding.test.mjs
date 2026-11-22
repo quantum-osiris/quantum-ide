@@ -45,8 +45,8 @@ test("opportunities: NSF 26-506 PESOSE replaces archived 24-606, with verified d
 
 test("KPI summary is computed from the evidence ledger, not hardcoded", () => {
   const kpi = summarizeEvidenceKpi(VERIFIED_EVIDENCE_LEDGER)
-  assert.equal(kpi.hardwareQpuShots, 585728 + 393216 + 20000) // HP-004 + QEC-001 + ibm_kingston null errata
-  assert.equal(kpi.hardwareDoiCount, 3)
+  assert.equal(kpi.hardwareQpuShots, 585728 + 393216 + 216000 + 20000) // HP-004 + QEC-001 + XTOP-005 + ibm_kingston null errata
+  assert.equal(kpi.hardwareDoiCount, 4)
   assert.ok(kpi.simulatedShots >= 25600)
   assert.ok(kpi.quarantinedCount >= 1)
   assert.ok(!read("components/workbench/quantum-workspace.tsx").includes("978,944"), "stale hardcoded KPI removed")

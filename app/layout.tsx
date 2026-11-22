@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next"
 import { IBM_Plex_Sans, IBM_Plex_Mono } from "next/font/google"
 import "./globals.css"
 import { TopNav } from "@/components/layout/osiris-top-nav"
+import { SiteFooter } from "@/components/layout/site-footer"
 import { SkipLink } from "@/components/ui/skip-link"
 import { ToastProvider } from "@/components/ui/toast-provider"
 import { DEFAULT_BRAND_CONFIG } from "@/lib/brand/config"
@@ -69,6 +70,7 @@ export default function RootLayout({
           <main id="main-content" tabIndex={-1} className="focus:outline-none">
             {children}
           </main>
+          <SiteFooter />
         </ToastProvider>
       </body>
     </html>
