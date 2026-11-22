@@ -485,6 +485,7 @@ export function IdeWorkbench() {
         inputSha256?: string
         evidenceClass?: string
         executionStatus?: string
+        replayed?: boolean
         savedInputSha256?: string
         error?: string
         error_code?: string
@@ -497,7 +498,7 @@ export function IdeWorkbench() {
       }
       chunks.push({
         stream: "stdout",
-        text: `[run] ${body?.runId ?? runId} · status=${body?.executionStatus ?? (res.ok ? "completed" : "refused")} · evidence=${body?.evidenceClass ?? "none"} · input sha256=${body?.inputSha256 ?? "n/a"} (expected ${expectedInputSha256.slice(0, 12)}…)\n`,
+        text: `[run] ${body?.runId ?? runId} · status=${body?.executionStatus ?? (res.ok ? "completed" : "refused")}${body?.replayed ? " (stored result, not re-run)" : ""} · evidence=${body?.evidenceClass ?? "none"} · input sha256=${body?.inputSha256 ?? "n/a"} (expected ${expectedInputSha256.slice(0, 12)}…)\n`,
         seq: 4,
       })
       setTerminalChunks(chunks)

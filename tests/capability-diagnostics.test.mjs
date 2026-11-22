@@ -313,3 +313,63 @@ test("saved-project runs must name the revision the browser saved; a mismatch is
   assert.match(wb, /expectedInputSha256,/)
   assert.match(wb, /Execution status unknown: check run \$\{runId\}/)
 })
+
+// ── run-id idempotency (server side) ────────────────────────────────────────────────────────────
+import { matchStoredRun, recordedInputHashes, shouldPersist, executionStatusOf } from "../lib/osiris/run-identity.ts"
+
+test("a stored run matches only the same tenant, project, command, argv and worker-verified input hash", () => {
+  const h = sha256Utf8(BELL_SRC)
+  const argv = ["sim", "bell.dna", "--shots", "64", "--noise", "ideal", "--seed", "7"]
+  const row = { id: RUN, org_id: ORG_A, workspace_id: WS, project_id: "p1", command: "sim", args: argv,
+    stdout_excerpt: `[executor] x\n[input] bell.dna sha256=${h} (recomputed by worker)\n{"00": 30, "11": 34}\n` }
+  const req = { orgId: ORG_A, workspaceId: WS, projectId: "p1", command: "sim", argv, inputSha256: h }
+  assert.deepEqual(recordedInputHashes(row.stdout_excerpt), [h])
+  assert.equal(matchStoredRun(row, req), "same")
+  assert.equal(matchStoredRun(row, { ...req, inputSha256: sha256Utf8("other") }), "conflict")
+  assert.equal(matchStoredRun(row, { ...req, argv: [...argv.slice(0, 3), "65", ...argv.slice(4)] }), "conflict")
+  assert.equal(matchStoredRun(row, { ...req, orgId: ORG_B }), "conflict")
+  assert.equal(matchStoredRun(row, { ...req, projectId: "p2" }), "conflict")
+  // a stored row that never recorded which bytes it ran cannot stand in for a request that names an input
+  assert.equal(matchStoredRun({ ...row, stdout_excerpt: "" }, req), "conflict")
+  // a hash merely quoted in program output does not count: only the worker's exact header line
+  assert.deepEqual(recordedInputHashes(`echo sha256=${h}`), [])
+})
+
+test("only terminal results are recorded; uncertain outcomes and run-id answers are not", () => {
+  const base = { ok: false, stdout: "", stderr: "", durationMs: 1, artifactSha256: "0".repeat(64), truncated: false, timedOut: false }
+  const cases = [
+    [{ ...base, ok: true, exitCode: 0 }, "completed", true],
+    [{ ...base, exitCode: 2 }, "completed", true],
+    [{ ...base, exitCode: 0, ok: true, workerStatus: "replayed" }, "completed", true],
+    [{ ...base, exitCode: 75, workerStatus: "in_progress" }, "running", false],
+    [{ ...base, exitCode: 2, workerStatus: "conflict" }, "refused", false],
+    [{ ...base, exitCode: 70, workerStatus: "interrupted" }, "unknown", false],
+    [{ ...base, exitCode: -1, errorCode: "WORKER_ERROR" }, "not_delivered", false],
+    [{ ...base, exitCode: -1, errorCode: "WORKER_STATUS_UNKNOWN" }, "unknown", false],
+    [{ ...base, exitCode: -1, errorCode: "TIMEOUT" }, "unknown", false],
+    [{ ...base, exitCode: -1, errorCode: "WORKER_PROTOCOL" }, "unknown", false],
+    [{ ...base, exitCode: -1, errorCode: "INVALID_WORKSPACE" }, "refused", true],
+  ]
+  for (const [r, status, persist] of cases) {
+    assert.equal(executionStatusOf(r), status, JSON.stringify(r))
+    assert.equal(shouldPersist(r), persist, JSON.stringify(r))
+  }
+})
+
+test("worker run-id status is read from the done frame", async () => {
+  for (const [frame, want] of [[{ type: "done", exitCode: 0, replayed: true }, "replayed"], [{ type: "done", exitCode: 75, status: "in_progress" }, "in_progress"],
+    [{ type: "done", exitCode: 70, status: "interrupted" }, "interrupted"], [{ type: "done", exitCode: 2, status: "conflict" }, "conflict"], [{ type: "done", exitCode: 0 }, undefined]]) {
+    const r = await dispatchWorkerCli({ orgId: ORG_A, workspaceId: WS, runId: RUN, command: SIM, inputs: INPUTS, workerUrl: WORKER, workerToken: "t", fetchImpl: async () => ndjson([frame]) })
+    assert.equal(r.workerStatus, want)
+  }
+})
+
+test("CLI route: stored run looked up under RLS before freezing; no row for uncertain outcomes; duplicate insert re-reads", () => {
+  const route = read("app/api/osiris/cli/route.ts")
+  const lookup = route.indexOf('.from("cli_runs").select(STORED_RUN_COLUMNS).eq("id", runId)')
+  assert.ok(lookup > 0 && lookup < route.indexOf("freezeProjectInput(projectRow"))
+  assert.ok(route.indexOf("if (!shouldPersist(result))") < route.indexOf('.from("cli_runs")\n      .insert('))
+  assert.match(route, /insertErr\?\.code === "23505"/)
+  assert.match(route, /"RUN_ID_UNAVAILABLE"/)
+  assert.doesNotMatch(route.slice(route.indexOf('"RUN_ID_UNAVAILABLE"') - 400, route.indexOf('"RUN_ID_UNAVAILABLE"')), /stdout|org_id:/)
+})

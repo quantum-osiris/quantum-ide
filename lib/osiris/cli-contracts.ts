@@ -148,6 +148,14 @@ export interface CliRunResult {
   error?: string
   /** SHA-256 of the exact source bytes delivered to the worker for this run (input identity, not output). */
   inputSha256?: string
+  /**
+   * Set by the worker when its answer is about the run id rather than a fresh execution:
+   *   replayed     the same request already finished; these are its recorded frames, nothing re-ran
+   *   in_progress  the same request is still running; nothing new was started
+   *   conflict     the run id was used for a different request; nothing ran
+   *   interrupted  an earlier attempt was cut off by a worker restart; outcome unknown, never re-run
+   */
+  workerStatus?: "replayed" | "in_progress" | "conflict" | "interrupted"
 }
 
 /** One immutable input file, frozen when the run is submitted. The worker recomputes sha256 before use. */

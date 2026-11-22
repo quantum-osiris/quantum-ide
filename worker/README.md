@@ -31,7 +31,13 @@ Before any hosted or multi-tenant deployment, all of the following are required:
 | IDE `executionStatus` | Meaning | Safe to retry? |
 |---|---|---|
 | `completed` | The worker sent a terminal frame (exit code ≥ 0, including worker refusals) | n/a |
+| `running` | The same run id is still executing (HTTP 409 `RUN_IN_PROGRESS`); nothing new was started | Check again with the same `runId` |
 | `not_delivered` | The TCP connection never opened (ECONNREFUSED, DNS, unreachable) | yes |
-| `unknown` | The connection failed after the request may have arrived, it timed out, or the stream ended with no exit code | Retry with the **same `runId`**. The worker replays a finished run and refuses a conflicting one. |
+| `unknown` | The connection failed after the request may have arrived, it timed out, or the stream ended with no exit code | Retry with the **same `runId`**. The worker replays a finished run (even after a restart), refuses a conflicting one, and reports an attempt cut off by a restart as `interrupted`; it never re-runs it. |
 
-Known gap: `cli_runs.evidence_class` only allows `SIMULATED`, `HARDWARE_SUBMITTED` or `REFUSED`, so failed launches and unknown outcomes are stored as `REFUSED` with an explanatory stderr. `proposals/cli_runs_input_identity.sql` is a draft migration (not applied) that adds `input_sha256` and an `UNKNOWN` status.
+Persistence: the IDE writes a `cli_runs` row only for a terminal result. It does not write one for "in progress", conflict, interrupted, not-delivered or unknown outcomes, so a retry under the same `runId` can still recover the real result. Same-tenant retries of a stored run return that row without contacting the worker.
+
+Known gaps until `proposals/cli_runs_execution_identity.sql` is approved and applied:
+- Input identity and request identity live in the worker's `[input]` stdout line, not in columns.
+- Any org member can insert a run row directly through the REST API.
+- A run id is global, so a collision with another tenant's id gets a generic 409 after the run has executed.

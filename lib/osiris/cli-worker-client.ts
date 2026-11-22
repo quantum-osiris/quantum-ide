@@ -131,6 +131,11 @@ async function dispatchWorkerCliInner(opts: DispatchWorkerOptions): Promise<CliR
   let totalBytes = 0
   let truncated = false
   let exitCode = -1
+  let workerStatus: CliRunResult["workerStatus"]
+  const readStatus = (evt: Record<string, unknown>) => {
+    if (evt.replayed === true) workerStatus = "replayed"
+    if (evt.status === "in_progress" || evt.status === "conflict" || evt.status === "interrupted") workerStatus = evt.status
+  }
   let sawDone = false
   let seq = 0
 
@@ -236,6 +241,7 @@ async function dispatchWorkerCliInner(opts: DispatchWorkerOptions): Promise<CliR
           } else if (evt.type === "done" && typeof evt.exitCode === "number") {
             exitCode = evt.exitCode
             sawDone = true
+            readStatus(evt)
             if (evt.truncated === true) truncated = true
           }
         }
@@ -249,6 +255,7 @@ async function dispatchWorkerCliInner(opts: DispatchWorkerOptions): Promise<CliR
           } else if (evt.type === "done" && typeof evt.exitCode === "number") {
             exitCode = evt.exitCode
             sawDone = true
+            readStatus(evt)
           }
         } catch {
           /* ignore trailing incomplete frame */
@@ -287,6 +294,7 @@ async function dispatchWorkerCliInner(opts: DispatchWorkerOptions): Promise<CliR
     return {
       ok: exitCode === 0,
       exitCode,
+      ...(workerStatus ? { workerStatus } : {}),
       stdout,
       stderr,
       durationMs: Date.now() - startedAt,

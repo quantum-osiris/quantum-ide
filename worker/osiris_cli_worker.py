@@ -59,15 +59,19 @@ MAX_BODY = MAX_INPUTS * MAX_INPUT_BYTES * 6 + 64 * 1024
 MAX_OUTPUT_BYTES = 1024 * 1024       # per stream, from the simulator
 EXIT_REFUSED = 2
 EXIT_IN_PROGRESS = 75                # EX_TEMPFAIL: a duplicate of a run that has not finished
+EXIT_INTERRUPTED = 70                # an earlier attempt was cut off by a worker restart
 _JOB_LOCK = threading.Lock()
+# Identifies this worker process. A job claimed under another boot id and never finished was interrupted.
+BOOT_ID = os.urandom(16).hex()
 
 
 class Refusal(Exception):
     """A request the worker will not execute; reported as exit code 2 (or `code`) with this message."""
 
-    def __init__(self, msg: str, code: int = EXIT_REFUSED):
+    def __init__(self, msg: str, code: int = EXIT_REFUSED, status: str | None = None):
         super().__init__(msg)
         self.code = code
+        self.status = status   # in_progress | conflict | interrupted: an answer about the run id, not a run
 
 
 def is_uuid(v) -> bool:
@@ -119,11 +123,14 @@ def request_digest(org_id: str, workspace_id: str, argv: list[str], verified: li
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def claim_job(workdir: Path, run_id, digest: str):
+def claim_job(workdir: Path, run_id, digest: str, boot_id: str = BOOT_ID):
     """Create jobs/<runId>/ for a new run, or describe the existing run with that id.
 
-    Returns ("new", jobdir) or ("replay", frames). Raises Refusal for conflicts, in-progress duplicates
-    and symlinked job paths.
+    Returns ("new", jobdir) or ("replay", frames). Raises Refusal for conflicts, in-progress duplicates,
+    attempts interrupted by a restart, and symlinked job paths.
+
+    State lives on disk, so replay survives a worker restart. Claiming relies on mkdir being atomic, which
+    holds for several worker processes sharing one local filesystem (not guaranteed on network filesystems).
     """
     if not is_uuid(run_id):
         raise Refusal("runId must be a UUID")
@@ -141,13 +148,20 @@ def claim_job(workdir: Path, run_id, digest: str):
         except FileExistsError:
             recorded = jobdir / "request.sha256"
             if not recorded.is_file():
-                raise Refusal(f"run {run_id} is already in progress", EXIT_IN_PROGRESS) from None
+                raise Refusal(f"run {run_id} is already in progress", EXIT_IN_PROGRESS, "in_progress") from None
             if not hmac.compare_digest(recorded.read_text().strip(), digest):
-                raise Refusal(f"run id {run_id} was already used for a different request; refusing to run a conflicting payload") from None
+                raise Refusal(f"run id {run_id} was already used for a different request; refusing to run a conflicting payload", status="conflict") from None
             result = jobdir / "result.ndjson"
-            if not result.is_file():
-                raise Refusal(f"run {run_id} is already in progress", EXIT_IN_PROGRESS) from None
-            return "replay", [json.loads(line) for line in result.read_text().splitlines() if line.strip()]
+            if result.is_file():
+                return "replay", [json.loads(line) for line in result.read_text().splitlines() if line.strip()]
+            boot = jobdir / "attempt.boot"
+            if boot.is_file() and boot.read_text().strip() != boot_id:
+                raise Refusal(
+                    f"the attempt for run {run_id} was interrupted by a worker restart before it recorded a result; "
+                    "its outcome is unknown and it will not be re-run under this id. Submit a new run.",
+                    EXIT_INTERRUPTED, "interrupted") from None
+            raise Refusal(f"run {run_id} is already in progress", EXIT_IN_PROGRESS, "in_progress") from None
+        (jobdir / "attempt.boot").write_text(boot_id + "\n")
         (jobdir / "request.sha256").write_text(digest + "\n")
     return "new", jobdir.resolve()
 
@@ -298,18 +312,18 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refusal("workspaceDir does not match orgId/workspaceId under this worker's root")
             verified = validate_inputs(req.get("inputs"))
             plan = parse_sim(argv, None)   # argv checks only; the file is resolved inside the job below
-            state, value = claim_job(workdir, run_id, request_digest(org_id, workspace_id, argv, verified))
+            state, value = claim_job(workdir, run_id, request_digest(org_id, workspace_id, argv, verified), self.server.boot_id)
             if state == "replay":
                 emit({"stream": "stderr", "text": f"[worker] run {run_id} already completed; returning its recorded result, not running again\n"}, record=False)
                 for f in value:
-                    emit(f, record=False)
+                    emit({**f, "replayed": True} if f.get("type") == "done" else f, record=False)
                 return
             jobdir = value
             indir = write_inputs(jobdir, verified)
             plan = parse_sim(argv, indir)
         except Refusal as e:
             emit({"stream": "stderr", "text": f"[worker] refused: {e}\n"}, record=jobdir is not None)
-            emit({"type": "done", "exitCode": e.code}, record=jobdir is not None)
+            emit({"type": "done", "exitCode": e.code, **({"status": e.status} if e.status else {})}, record=jobdir is not None)
             if jobdir is not None:
                 self._record(jobdir, frames)
             return
@@ -362,6 +376,7 @@ def make_server(root: Path, token: str, host: str = "127.0.0.1", port: int = 878
         raise SystemExit(f"{provenance()['dnalang']['error']}: install dnalang-core into this interpreter")
     srv = ThreadingHTTPServer((host, port), Handler)
     srv.root = root.resolve()
+    srv.boot_id = os.urandom(16).hex()
     srv.token = token
     return srv
 

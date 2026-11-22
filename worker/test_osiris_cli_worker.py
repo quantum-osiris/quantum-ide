@@ -89,6 +89,7 @@ class WorkerTest(unittest.TestCase):
             body["inputs"] = inputs
         status, text = self.call("POST", "/v1/cli/run", body)
         self.assertEqual(status, 200, text)
+        self.last_raw = text
         frames = [json.loads(line) for line in text.splitlines() if line.strip()]
         done = [f for f in frames if f.get("type") == "done"]
         self.assertEqual(len(done), 1)
@@ -219,6 +220,50 @@ class WorkerTest(unittest.TestCase):
         _, text = self.call("POST", "/v1/cli/run", body)
         self.assertIn("symlink", text)
         self.assertEqual(list(target.iterdir()), [])  # nothing was written through either link
+
+    def restart_worker(self):
+        """Stop this worker and start a new process-equivalent (new boot id) on the same root."""
+        cls = type(self)
+        cls.srv.shutdown(); cls.srv.server_close()
+        cls.srv = w.make_server(cls.root, TOKEN, port=0)
+        cls.url = f"http://127.0.0.1:{cls.srv.server_address[1]}"
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    def test_replay_survives_a_worker_restart(self):
+        rid = str(uuid.uuid4())
+        argv = ["sim", "bell.dna", "--shots", "16", "--noise", "ideal", "--seed", "3"]
+        first = self.run_cli(argv, run_id=rid)
+        self.restart_worker()
+        again = self.run_cli(argv, run_id=rid)
+        self.assertEqual(first[1], again[1])
+        self.assertIn("not running again", again[2])
+        self.assertIn('"replayed": true', self.last_raw)
+
+    def test_attempt_cut_off_by_a_restart_is_interrupted_not_rerun(self):
+        rid = str(uuid.uuid4())
+        argv = ["sim", "bell.dna", "--shots", "8", "--noise", "ideal"]
+        digest = w.request_digest(ORG_A, WS, argv, w.validate_inputs([inp("bell.dna", BELL)]))
+        workdir = self.root / ORG_A / WS
+        w.claim_job(workdir, rid, digest, boot_id="previous-boot")   # claimed, then the process died
+        code, out, err = self.run_cli(argv, run_id=rid)
+        self.assertEqual(code, w.EXIT_INTERRUPTED)
+        self.assertIn("interrupted by a worker restart", err)
+        self.assertIn('"status": "interrupted"', self.last_raw)
+        self.assertEqual(out, "")
+        self.assertFalse((workdir / "jobs" / rid / "inputs").exists())   # nothing was staged or run
+
+    def test_conflict_and_in_progress_are_tagged(self):
+        rid = str(uuid.uuid4())
+        argv = ["sim", "bell.dna", "--shots", "8", "--noise", "ideal"]
+        self.run_cli(argv, run_id=rid)
+        self.run_cli(argv, run_id=rid, inputs=[inp("bell.dna", GHZ3)])
+        self.assertIn('"status": "conflict"', self.last_raw)
+        digest = w.request_digest(ORG_A, WS, argv, w.validate_inputs([inp("bell.dna", BELL)]))
+        rid2 = str(uuid.uuid4())
+        w.claim_job(self.root / ORG_A / WS, rid2, digest, boot_id=self.srv.boot_id)   # running in this process
+        code, _, _ = self.run_cli(argv, run_id=rid2)
+        self.assertEqual(code, w.EXIT_IN_PROGRESS)
+        self.assertIn('"status": "in_progress"', self.last_raw)
 
     def test_duplicate_input_paths_are_refused(self):
         code, _, err = self.run_cli(["sim", "bell.dna"], inputs=[inp("bell.dna", BELL), inp("bell.dna", GHZ3)])
