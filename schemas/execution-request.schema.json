@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantumagentlab.com/schemas/execution-request.schema.json",
+  "title": "OSIRIS ExecutionRequest v1",
+  "description": "Canonical request contract for executing a DNA-Lang / OpenQASM 3.0 quantum circuit across browser, local CLI, or managed worker planes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "request_id",
+    "source",
+    "source_sha256",
+    "qasm",
+    "qasm_sha256",
+    "shots",
+    "seed",
+    "noise",
+    "target",
+    "hardware",
+    "compiler_passes",
+    "requested_capabilities",
+    "resource_limits"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "osiris.execution-request.v1"
+    },
+    "request_id": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 128
+    },
+    "template_id": {
+      "type": ["string", "null"]
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 65536
+    },
+    "source_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "qasm": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 131072
+    },
+    "qasm_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "shots": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100000
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "noise": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["depolarizing", "dephasing", "readout"],
+      "properties": {
+        "depolarizing": { "type": "number", "minimum": 0, "maximum": 0.25 },
+        "dephasing": { "type": "number", "minimum": 0, "maximum": 0.25 },
+        "readout": { "type": "number", "minimum": 0, "maximum": 0.25 }
+      }
+    },
+    "target": {
+      "type": "string",
+      "enum": [
+        "browser-statevector-ts",
+        "osiris-cli-local",
+        "qiskit-aer-local",
+        "ibm-heron-r2-modeled",
+        "qccd-trapped-ion-modeled"
+      ]
+    },
+    "hardware": {
+      "type": "boolean"
+    },
+    "compiler_passes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "order", "input_sha256", "output_sha256", "equivalence_status"],
+        "properties": {
+          "name": { "type": "string" },
+          "order": { "type": "integer", "minimum": 0 },
+          "input_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "output_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "equivalence_status": {
+            "type": "string",
+            "enum": [
+              "IDENTITY",
+              "UNITARY_EQUIVALENT",
+              "STATE-SPECIFIC AGREEMENT",
+              "UNVERIFIED-EQUIVALENCE"
+            ]
+          }
+        }
+      }
+    },
+    "requested_capabilities": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["sim:statevector", "sim:noise", "qec:decode", "cli:local-sim", "hardware:submit"]
+      }
+    },
+    "resource_limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_qubits", "max_shots", "timeout_ms", "max_memory_mb"],
+      "properties": {
+        "max_qubits": { "type": "integer", "minimum": 1, "maximum": 64 },
+        "max_shots": { "type": "integer", "minimum": 1, "maximum": 100000 },
+        "timeout_ms": { "type": "integer", "minimum": 100, "maximum": 300000 },
+        "max_memory_mb": { "type": "integer", "minimum": 16, "maximum": 16384 }
+      }
+    }
+  }
+}

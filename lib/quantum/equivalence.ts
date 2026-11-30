@@ -18,9 +18,15 @@ export const MAX_STATE_QUBITS = 12
 export const DEFAULT_TOLERANCE = 1e-7
 
 export type EquivalenceStatus = "EQUIVALENT" | "NOT_EQUIVALENT" | "UNVERIFIED"
+export type EquivalenceClassification =
+  | "UNITARY_EQUIVALENT"
+  | "STATE-SPECIFIC AGREEMENT"
+  | "UNVERIFIED-EQUIVALENCE"
+  | "NOT_EQUIVALENT"
 
 export interface EquivalenceVerdict {
   status: EquivalenceStatus
+  classification: EquivalenceClassification
   method: "unitary (all basis states)" | "statevector from |0…0⟩" | "none"
   maxDeviation: number | null
   reason: string
@@ -112,26 +118,50 @@ export function checkEquivalence(
   const maxU = options.maxUnitaryQubits ?? MAX_UNITARY_QUBITS
   const maxS = options.maxStateQubits ?? MAX_STATE_QUBITS
   if (numQubits > maxS) {
-    return { status: "UNVERIFIED", method: "none", maxDeviation: null, reason: `${numQubits} qubits exceeds the ${maxS}-qubit check limit` }
+    return {
+      status: "UNVERIFIED",
+      classification: "UNVERIFIED-EQUIVALENCE",
+      method: "none",
+      maxDeviation: null,
+      reason: `${numQubits} qubits exceeds the ${maxS}-qubit check limit`,
+    }
   }
   const sa = splitTerminal(a)
   const sb = splitTerminal(b)
   if (!sa.ok || !sb.ok) {
-    return { status: "UNVERIFIED", method: "none", maxDeviation: null, reason: `not checked: ${!sa.ok ? sa.reason : (sb as { reason: string }).reason}` }
+    return {
+      status: "UNVERIFIED",
+      classification: "UNVERIFIED-EQUIVALENCE",
+      method: "none",
+      maxDeviation: null,
+      reason: `not checked: ${!sa.ok ? sa.reason : (sb as { reason: string }).reason}`,
+    }
   }
   if (sa.measured.join(",") !== sb.measured.join(",")) {
-    return { status: "NOT_EQUIVALENT", method: "none", maxDeviation: null, reason: "the circuits measure different qubits" }
+    return {
+      status: "NOT_EQUIVALENT",
+      classification: "NOT_EQUIVALENT",
+      method: "none",
+      maxDeviation: null,
+      reason: "the circuits measure different qubits",
+    }
   }
   const unitary = numQubits <= maxU
   const dev = compareColumns(sa.unitary, sb.unitary, numQubits, unitary ? 1 << numQubits : 1)
   const method = unitary ? "unitary (all basis states)" : "statevector from |0…0⟩"
   const ok = dev < tol
+  const classification: EquivalenceClassification = !ok
+    ? "NOT_EQUIVALENT"
+    : unitary
+      ? "UNITARY_EQUIVALENT"
+      : "STATE-SPECIFIC AGREEMENT"
   return {
     status: ok ? "EQUIVALENT" : "NOT_EQUIVALENT",
+    classification,
     method,
     maxDeviation: dev,
     reason: ok
-      ? `max |ΔU| = ${dev.toExponential(2)} < ${tol} after removing one global phase`
+      ? `max |ΔU| = ${dev.toExponential(2)} < ${tol} after removing one global phase (${classification})`
       : `max deviation ${Number.isFinite(dev) ? dev.toExponential(2) : "∞"} ≥ ${tol}`,
   }
 }

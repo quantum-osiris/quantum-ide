@@ -1,0 +1,491 @@
+"use client"
+
+import { useMemo, useState } from "react"
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
+  ExternalLink,
+  FileCheck2,
+  GitPullRequest,
+  Lock,
+  ShieldCheck,
+  Upload,
+} from "lucide-react"
+import {
+  type EvidenceReceiptBundleV2,
+  type ReceiptVerificationReport,
+  getReceiptV2CanonicalPreimageJson,
+  verifyEvidenceReceiptBundle,
+} from "@/lib/quantum/evidence-receipt"
+import { EvidenceLedger, verifyLedgerChain } from "@/lib/osiris/evidence-ledger"
+
+export interface EvidenceReceiptTabProps {
+  bundle: EvidenceReceiptBundleV2
+  isStale: boolean
+  sessionLedger: EvidenceLedger
+  onIncludeInLedger: () => void
+}
+
+function dimensionBadgeClass(value: string): string {
+  if (
+    value === "INTEGRITY_VERIFIED" ||
+    value === "SIGNATURE_VALID" ||
+    value === "SIGNER_TRUSTED" ||
+    value === "INCLUDED_VERIFIED" ||
+    value === "HARDWARE_ATTESTED"
+  ) {
+    return "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+  }
+  if (
+    value === "DIGEST_MISMATCH" ||
+    value === "MALFORMED_PAYLOAD" ||
+    value === "SIGNATURE_INVALID" ||
+    value === "INCLUSION_MISMATCH" ||
+    value === "HARDWARE_UNVERIFIED"
+  ) {
+    return "border-rose-500/40 bg-rose-500/10 text-rose-300"
+  }
+  return "border-cyan-500/30 bg-cyan-500/10 text-cyan-200"
+}
+
+export function EvidenceReceiptTab({
+  bundle,
+  isStale,
+  sessionLedger,
+  onIncludeInLedger,
+}: EvidenceReceiptTabProps) {
+  const [copiedField, setCopiedField] = useState<string | null>(null)
+  const [importJsonText, setImportJsonText] = useState("")
+  const [showImporter, setShowImporter] = useState(false)
+  const [importedReport, setImportedReport] = useState<ReceiptVerificationReport | null>(null)
+  const [externalGateModal, setExternalGateModal] = useState<"zenodo" | "github" | null>(null)
+
+  const liveReport = useMemo(
+    () =>
+      verifyEvidenceReceiptBundle(bundle, {
+        verifyLedgerProof: (proof, rcptSha) => sessionLedger.verifyReceiptInclusion(proof, rcptSha),
+      }),
+    [bundle, sessionLedger],
+  )
+
+  const canonicalPreimage = useMemo(
+    () => getReceiptV2CanonicalPreimageJson(bundle.receipt),
+    [bundle.receipt],
+  )
+
+  const ledgerCheck = useMemo(
+    () => verifyLedgerChain(sessionLedger.getEntries()),
+    [sessionLedger, bundle.receipt.ledger_proof],
+  )
+
+  const copyText = (key: string, text: string) => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      void navigator.clipboard.writeText(text)
+    }
+    setCopiedField(key)
+    setTimeout(() => setCopiedField((prev) => (prev === key ? null : prev)), 1800)
+  }
+
+  const handleDownloadBundle = () => {
+    const json = JSON.stringify(bundle, null, 2)
+    const blob = new Blob([json], { type: "application/json;charset=utf-8" })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement("a")
+    a.href = url
+    a.download = `${bundle.receipt.receipt_id}.bundle.json`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const handleVerifyImportedJson = () => {
+    if (!importJsonText.trim()) return
+    const report = verifyEvidenceReceiptBundle(importJsonText, {
+      verifyLedgerProof: (proof, rcptSha) => sessionLedger.verifyReceiptInclusion(proof, rcptSha),
+    })
+    setImportedReport(report)
+  }
+
+  const rcpt = bundle.receipt
+
+  return (
+    <div className="space-y-3 text-xs" data-testid="evidence-receipt-tab-panel">
+      {/* Stale warning if editor source or parameters changed since last run */}
+      {isStale && (
+        <div
+          role="alert"
+          data-testid="receipt-stale-warning"
+          className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-[11px] text-amber-200"
+        >
+          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+          <span>
+            <strong>STALE RECEIPT:</strong> Editor code or simulation parameters changed after this receipt was
+            minted. Click <strong>Run in browser</strong> to generate a fresh receipt for the current buffer.
+          </span>
+        </div>
+      )}
+
+      {/* Header & Primary Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/60 p-3">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-xs font-semibold text-slate-100">
+              Evidence Receipt · RFC 8785 (JCS)
+            </span>
+            <span
+              data-testid="receipt-schema-version"
+              className="rounded border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200"
+            >
+              {rcpt.schema_version}
+            </span>
+            <span
+              data-testid="receipt-integrity-badge"
+              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${dimensionBadgeClass(
+                liveReport.dimensions.payload_integrity,
+              )}`}
+            >
+              <CheckCircle2 className="h-3 w-3" />
+              {liveReport.dimensions.payload_integrity}
+            </span>
+          </div>
+          <p className="mt-1 text-[11px] text-slate-400">
+            Deterministic SHA-256 over RFC 8785 UTF-16 canonical preimage · PRNG{" "}
+            <code className="text-slate-200">{rcpt.executor.prng}</code> · seed{" "}
+            <code className="text-slate-200">{rcpt.execution_parameters.seed}</code> · shots{" "}
+            <code className="text-slate-200">{rcpt.execution_parameters.shots}</code>
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            data-testid="download-receipt-bundle-btn"
+            onClick={handleDownloadBundle}
+            className="inline-flex items-center gap-1.5 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-cyan-100 hover:bg-cyan-500/25"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Download Receipt Bundle
+          </button>
+
+          {rcpt.ledger_proof.status === "NOT_IN_LEDGER" && (
+            <button
+              type="button"
+              data-testid="include-in-ledger-btn"
+              onClick={onIncludeInLedger}
+              className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Append to Session Ledger
+            </button>
+          )}
+
+          <button
+            type="button"
+            data-testid="toggle-receipt-importer-btn"
+            onClick={() => setShowImporter((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-[11px] text-slate-200 hover:border-slate-500"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            {showImporter ? "Hide Verifier" : "Verify External Receipt"}
+          </button>
+        </div>
+      </div>
+
+      {/* 6 Independent Verification Dimensions */}
+      <div
+        className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6"
+        data-testid="receipt-verification-dimensions"
+      >
+        {(
+          [
+            ["Payload Integrity", liveReport.dimensions.payload_integrity, "dim-payload-integrity"],
+            ["Signature Validity", liveReport.dimensions.signature_validity, "dim-signature-validity"],
+            ["Signer Trust", liveReport.dimensions.signer_trust, "dim-signer-trust"],
+            ["Ledger Inclusion", liveReport.dimensions.ledger_inclusion, "dim-ledger-inclusion"],
+            ["Execution Class", liveReport.dimensions.execution_provenance, "dim-execution-provenance"],
+            ["Hardware Attestation", liveReport.dimensions.hardware_provenance, "dim-hardware-provenance"],
+          ] as const
+        ).map(([label, val, testId]) => (
+          <div
+            key={label}
+            data-testid={testId}
+            className="rounded-lg border border-slate-800 bg-slate-950/70 p-2"
+          >
+            <div className="text-[10px] uppercase tracking-wider text-slate-400">{label}</div>
+            <div
+              className={`mt-1 inline-block rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${dimensionBadgeClass(
+                val,
+              )}`}
+            >
+              {val}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Cryptographic Digests Table */}
+      <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+            Cryptographic SHA-256 Digest Chain
+          </span>
+          <span className="font-mono text-[10px] text-slate-400">Receipt ID: {rcpt.receipt_id}</span>
+        </div>
+        <div className="space-y-1.5 font-mono text-[11px]">
+          {(
+            [
+              ["receipt_sha256 (RFC 8785 JCS)", rcpt.receipt_sha256, "digest-receipt-sha256"],
+              ["source_sha256 (UTF-8)", rcpt.source_sha256, "digest-source-sha256"],
+              ["qasm_sha256 (OpenQASM 3.0)", rcpt.qasm_sha256, "digest-qasm-sha256"],
+              ["output_sha256 (RFC 8785 JCS)", rcpt.output_sha256, "digest-output-sha256"],
+              ["legacy_v1_output_sha256", rcpt.legacy_v1_output_sha256, "digest-legacy-v1-output-sha256"],
+              ["legacy_v1_receipt_sha256", rcpt.legacy_v1_receipt_sha256, "digest-legacy-v1-receipt-sha256"],
+            ] as const
+          ).map(([label, digest, testId]) => (
+            <div
+              key={label}
+              className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800/80 bg-slate-900/50 px-2.5 py-1.5"
+            >
+              <span className="text-slate-400">{label}</span>
+              <div className="flex items-center gap-2">
+                <code data-testid={testId} className="break-all text-cyan-200">
+                  {digest}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => copyText(label, digest)}
+                  aria-label={`Copy ${label}`}
+                  className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+                >
+                  {copiedField === label ? (
+                    <Check className="h-3 w-3 text-emerald-400" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Compiler Pass Lineage & Execution Parameters */}
+      <div className="grid gap-3 md:grid-cols-2">
+        <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+          <div className="mb-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+            Compiler Pass Provenance ({rcpt.compiler_passes.length})
+          </div>
+          <div className="space-y-1.5 font-mono text-[11px]">
+            {rcpt.compiler_passes.map((pass) => (
+              <div
+                key={`${pass.order}-${pass.name}`}
+                className="rounded border border-slate-800 bg-slate-900/50 p-2"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-200">
+                    #{pass.order} · {pass.name}
+                  </span>
+                  <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                    {pass.equivalence_status}
+                  </span>
+                </div>
+                <div className="mt-1 text-[10px] text-slate-400">
+                  in: <code>{pass.input_sha256.slice(0, 16)}…</code> → out:{" "}
+                  <code>{pass.output_sha256.slice(0, 16)}…</code>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+          <div className="mb-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+            Session Evidence Ledger Hash Chain
+          </div>
+          <div className="space-y-1 font-mono text-[11px] text-slate-300">
+            <div>
+              Ledger ID: <code className="text-cyan-200">{sessionLedger.ledgerId}</code>
+            </div>
+            <div>
+              Chain Status:{" "}
+              <span className={ledgerCheck.ok ? "text-emerald-400" : "text-rose-400"}>
+                {ledgerCheck.ok ? `VERIFIED (${ledgerCheck.entry_count} entries)` : ledgerCheck.error}
+              </span>
+            </div>
+            <div>
+              Receipt Proof Status:{" "}
+              <code className="text-cyan-200" data-testid="receipt-ledger-proof-status">
+                {rcpt.ledger_proof.status}
+              </code>
+            </div>
+            {rcpt.ledger_proof.entry_sha256 && (
+              <div className="text-[10px] text-slate-400">
+                Entry #{rcpt.ledger_proof.sequence}:{" "}
+                <code>{rcpt.ledger_proof.entry_sha256.slice(0, 24)}…</code>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Canonical RFC 8785 (JCS) Preimage Payload */}
+      <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+            Canonical RFC 8785 (JCS) Preimage JSON ({canonicalPreimage.length} UTF-8 bytes)
+          </span>
+          <button
+            type="button"
+            onClick={() => copyText("jcs-preimage", canonicalPreimage)}
+            className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-[10px] text-slate-200 hover:border-slate-500"
+          >
+            {copiedField === "jcs-preimage" ? (
+              <>
+                <Check className="h-3 w-3 text-emerald-400" />
+                Copied JCS
+              </>
+            ) : (
+              <>
+                <Copy className="h-3 w-3" />
+                Copy Canonical JSON
+              </>
+            )}
+          </button>
+        </div>
+        <pre
+          data-testid="receipt-canonical-jcs-json"
+          className="max-h-36 overflow-auto rounded border border-slate-900 bg-slate-950 p-2 font-mono text-[10px] leading-relaxed text-slate-300"
+        >
+          {canonicalPreimage}
+        </pre>
+      </div>
+
+      {/* Interactive In-Browser Receipt Bundle Importer / Tamper Verifier */}
+      {showImporter && (
+        <div
+          className="space-y-2 rounded-lg border border-cyan-500/30 bg-slate-950/90 p-3"
+          data-testid="receipt-importer-panel"
+        >
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-[11px] font-semibold text-cyan-200">
+              Independent In-Browser RFC 8785 Receipt Verifier
+            </span>
+            <button
+              type="button"
+              onClick={() => setImportJsonText(JSON.stringify(bundle, null, 2))}
+              className="rounded border border-slate-700 px-2 py-0.5 font-mono text-[10px] text-slate-300 hover:border-slate-500"
+            >
+              Load Current Bundle
+            </button>
+          </div>
+          <textarea
+            value={importJsonText}
+            onChange={(e) => setImportJsonText(e.target.value)}
+            rows={6}
+            placeholder="Paste an EvidenceReceiptBundleV2 JSON payload here to verify RFC 8785 JCS integrity and test tamper detection..."
+            aria-label="Receipt JSON to verify"
+            data-testid="receipt-verify-textarea"
+            className="w-full rounded border border-slate-800 bg-slate-900 p-2 font-mono text-[11px] text-slate-100 focus:border-cyan-500/50 focus:outline-none"
+          />
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="verify-imported-receipt-btn"
+              onClick={handleVerifyImportedJson}
+              className="inline-flex items-center gap-1.5 rounded bg-cyan-500 px-3 py-1.5 font-mono text-[11px] font-semibold text-slate-950 hover:bg-cyan-400"
+            >
+              <FileCheck2 className="h-3.5 w-3.5" />
+              Verify Receipt JSON
+            </button>
+          </div>
+          {importedReport && (
+            <div
+              data-testid="imported-receipt-report"
+              className={`rounded border p-2.5 font-mono text-[11px] ${
+                importedReport.ok
+                  ? "border-emerald-500/40 bg-emerald-950/20 text-emerald-200"
+                  : "border-rose-500/40 bg-rose-950/25 text-rose-200"
+              }`}
+            >
+              <div className="font-semibold">
+                Verdict: {importedReport.ok ? "VERIFIED (OK)" : "VERIFICATION FAILED"} ·{" "}
+                {importedReport.dimensions.payload_integrity}
+              </div>
+              {importedReport.errors.length > 0 && (
+                <ul className="mt-1 list-disc pl-4 text-rose-300">
+                  {importedReport.errors.map((err, i) => (
+                    <li key={i}>{err}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Governed External Publishing Actions (Zenodo DOI & GitHub PR — Disabled / Confirmation-Gated by Default) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/40 p-3">
+        <div className="text-[11px] text-slate-400">
+          <span className="font-semibold text-slate-200">External Archival &amp; PR Controls:</span> Gated by
+          authenticated Tier 3 human approval. Offline verifier CLI:{" "}
+          <code className="text-cyan-300">python3 worker/osiris_receipt_verifier.py &lt;bundle.json&gt;</code>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-testid="mint-zenodo-doi-btn"
+            onClick={() => setExternalGateModal("zenodo")}
+            className="inline-flex items-center gap-1.5 rounded border border-slate-700 bg-slate-900/80 px-2.5 py-1.5 font-mono text-[11px] text-slate-300 hover:border-amber-500/50"
+          >
+            <Lock className="h-3 w-3 text-amber-400" />
+            Mint Zenodo DOI (Sandbox Gated)
+          </button>
+          <button
+            type="button"
+            data-testid="open-github-pr-btn"
+            onClick={() => setExternalGateModal("github")}
+            className="inline-flex items-center gap-1.5 rounded border border-slate-700 bg-slate-900/80 px-2.5 py-1.5 font-mono text-[11px] text-slate-300 hover:border-amber-500/50"
+          >
+            <GitPullRequest className="h-3 w-3 text-amber-400" />
+            Open GitHub PR (Auth Gated)
+          </button>
+        </div>
+      </div>
+
+      {externalGateModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-testid="external-publishing-gate-modal"
+          className="rounded-lg border border-amber-500/40 bg-slate-950 p-3 text-xs text-slate-200"
+        >
+          <div className="flex items-center justify-between">
+            <span className="font-mono font-semibold text-amber-300">
+              {externalGateModal === "zenodo"
+                ? "Tier 3 Gate: Zenodo Sandbox Deposit"
+                : "Tier 3 Gate: Evidence-Backed GitHub Pull Request"}
+            </span>
+            <button
+              type="button"
+              onClick={() => setExternalGateModal(null)}
+              className="rounded px-2 py-0.5 text-slate-400 hover:bg-slate-800"
+            >
+              Close
+            </button>
+          </div>
+          <p className="mt-1.5 text-[11px] text-slate-300">
+            {externalGateModal === "zenodo"
+              ? "External Zenodo archival is disabled in anonymous/offline workbench mode to prevent unapproved network side effects. When signed in with a connected Zenodo OAuth token, deposits target https://sandbox.zenodo.org by default and require an explicit Tier 3 approval token."
+              : "Automated GitHub Pull Request creation is disabled in anonymous/offline workbench mode. Connect a scoped GitHub installation at /ide-platform/integrations or export the receipt bundle JSON above to attach to your commit manually."}
+          </p>
+          <div className="mt-2 flex items-center gap-2 font-mono text-[10px] text-slate-400">
+            <ExternalLink className="h-3 w-3" />
+            <span>Bound Receipt SHA-256: {rcpt.receipt_sha256}</span>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

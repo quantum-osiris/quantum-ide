@@ -34,6 +34,11 @@ import {
   buildEvidencePrBody,
   listRepoBranches,
 } from "@/lib/osiris/github-sync"
+import {
+  toolInspectExecutionPolicy,
+  toolOptimizeCircuit,
+  toolVerifyEquivalence,
+} from "@/lib/osiris/copilot-tools"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -320,6 +325,38 @@ export async function POST(request: NextRequest) {
           description: "Inspect qubit count, circuit depth, and gate counts",
           inputSchema: z.object({ file: SafePath }),
           execute: async ({ file }) => runTier1({ cmd: "inspect", file }),
+        }),
+
+        optimize_circuit: tool({
+          description: "Run deterministic pass-ordering search (cancel-inverses, fuse-rotations, commute-schedule) and verify unitary/statevector equivalence",
+          inputSchema: z.object({
+            file: SafePath.optional(),
+            seed: z.number().int().min(0).max(2_147_483_647).default(20261130),
+          }),
+          execute: async ({ file, seed }) =>
+            toolOptimizeCircuit(activeSource ?? "", {
+              filePath: file ?? activeFile ?? "circuit.qasm",
+              seed,
+            }),
+        }),
+
+        verify_equivalence: tool({
+          description: "Verify unitary (<=8Q) or statevector (9..12Q) equivalence between active source and candidate circuit",
+          inputSchema: z.object({
+            candidateSource: z.string().min(1).max(65_536),
+          }),
+          execute: async ({ candidateSource }) =>
+            toolVerifyEquivalence(activeSource ?? "", candidateSource),
+        }),
+
+        inspect_execution_policy: tool({
+          description: "Check whether circuit fits within the 12-qubit browser simulation limit or requires osiris-cli capsule handoff",
+          inputSchema: z.object({
+            hardware: z.boolean().default(false),
+            deepQec: z.boolean().default(false),
+          }),
+          execute: async ({ hardware, deepQec }) =>
+            toolInspectExecutionPolicy(activeSource ?? "", { hardware, deepQec }),
         }),
 
         search_zenodo_research: tool({

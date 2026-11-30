@@ -132,3 +132,301 @@ export function runAdaptiveQecDemo(shots = 1024, seed = 42): AdaptiveQecDemo {
   }
   return { ok: true, seed, arms: [injected, control] }
 }
+
+// ── Phase 2 Comprehensive Scientific & Negative-Control Validation Suite ──────
+
+export interface AdaptiveQecCaseResult {
+  id: string
+  category:
+    | "no-error-control"
+    | "single-x-correctable"
+    | "logical-state-preservation"
+    | "weight-2-x-negative-control"
+    | "phase-z-negative-control"
+    | "noisy-regime"
+  description: string
+  thetaExpr: string
+  injectedOp: "none" | "x" | "z"
+  injectedQubits: number[]
+  expectedSyndrome: string
+  observedSyndrome: string
+  expectedRecoveryBehavior: "RECOVERED" | "LOGICAL_FAILURE_EXPECTED" | "NOISY_DEGRADED"
+  dataRecoveredShare: number
+  passedValidation: boolean
+  shots: number
+  seed: number
+  receiptSha256: string | null
+}
+
+export interface AdaptiveQecValidationSuiteReport {
+  ok: boolean
+  codeParameters: {
+    name: string
+    dataQubits: number
+    ancillaQubits: number
+    totalQubits: number
+    bitFlipDistance: number
+    phaseFlipDistance: number
+    correctsSingleBitFlip: boolean
+    correctsPhaseFlip: boolean
+    decodingMechanism: string
+  }
+  cases: AdaptiveQecCaseResult[]
+}
+
+/**
+ * Build a parameterized DNA-Lang Adaptive QEC organism with configurable initial angle `thetaExpr`
+ * and optional injected X or Z errors on specified data qubits `0..2`.
+ */
+export function buildAdaptiveQecVariant(params: {
+  thetaExpr?: string
+  errorOp?: "none" | "x" | "z"
+  errorQubits?: number[]
+}): string {
+  const theta = params.thetaExpr ?? "pi/3"
+  const op = params.errorOp ?? "x"
+  const targets = params.errorQubits ?? []
+  const dnaGate = op === "z" ? "zflip" : "flip"
+  const errorCalls =
+    op === "none" || targets.length === 0
+      ? ""
+      : targets.map((q) => `    inject_error() @ [${q}];\n`).join("")
+
+  return `organism AdaptiveQECVariant {
+  gene prepare(theta) on d {
+    fold(theta) d;
+  }
+  gene encode() on d0, d1, d2 {
+    bond d0, d1;
+    bond d0, d2;
+  }
+  gene inject_error() on d {
+    ${dnaGate} d;
+  }
+  gene zcheck() on d, a {
+    helix a;
+    cz d, a;
+    helix a;
+  }
+  gene correct_middle() on a0, a1, t {
+    toffoli a0, a1, t;
+  }
+  gene correct_edge() on s, n, t {
+    flip n;
+    toffoli s, n, t;
+    flip n;
+  }
+  gene decode(theta) on d0, d1, d2 {
+    bond d0, d2;
+    bond d0, d1;
+    fold(-theta) d0;
+  }
+  gene readout() on d0, d1, d2, a0, a1 {
+    cleave d0 -> m0;
+    cleave d1 -> m1;
+    cleave d2 -> m2;
+    cleave a0 -> s0;
+    cleave a1 -> s1;
+  }
+  genome {
+    prepare(${theta}) @ [0];
+    encode() @ [0, 1, 2];
+${errorCalls}    zcheck() @ [0, 3];
+    zcheck() @ [1, 3];
+    zcheck() @ [1, 4];
+    zcheck() @ [2, 4];
+    correct_middle() @ [3, 4, 1];
+    correct_edge() @ [3, 4, 0];
+    correct_edge() @ [4, 3, 2];
+    decode(${theta}) @ [0, 1, 2];
+    readout() @ [0, 1, 2, 3, 4];
+  }
+}
+`
+}
+
+export function runAdaptiveQecValidationSuite(
+  shots = 512,
+  seed = 42,
+): AdaptiveQecValidationSuiteReport {
+  const cases: AdaptiveQecCaseResult[] = []
+
+  function evaluateCase(spec: {
+    id: string
+    category: AdaptiveQecCaseResult["category"]
+    description: string
+    thetaExpr: string
+    injectedOp: "none" | "x" | "z"
+    injectedQubits: number[]
+    expectedSyndrome: string
+    expectedRecoveryBehavior: AdaptiveQecCaseResult["expectedRecoveryBehavior"]
+    noise?: { depolarizing1Q: number; depolarizing2Q: number; readoutError: number }
+    predicate: (recoveredShare: number, dominantSyndrome: string) => boolean
+  }): void {
+    const src = buildAdaptiveQecVariant({
+      thetaExpr: spec.thetaExpr,
+      errorOp: spec.injectedOp,
+      errorQubits: spec.injectedQubits,
+    })
+    const sim = simulateSource(src, {
+      shots,
+      seed,
+      noise: spec.noise ?? { depolarizing1Q: 0, depolarizing2Q: 0, readoutError: 0 },
+    })
+    let recovered = 0
+    const syndromes: Record<string, number> = {}
+    for (const [bits, count] of Object.entries(sim.counts)) {
+      if (bits.slice(2) === "000") recovered += count
+      const s = bits.slice(0, 2)
+      syndromes[s] = (syndromes[s] ?? 0) + count
+    }
+    const dominantSyndrome =
+      Object.entries(syndromes).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? "??"
+    const recoveredShare = Number((recovered / sim.shots).toFixed(6))
+    const passed = sim.ok && spec.predicate(recoveredShare, dominantSyndrome)
+
+    cases.push({
+      id: spec.id,
+      category: spec.category,
+      description: spec.description,
+      thetaExpr: spec.thetaExpr,
+      injectedOp: spec.injectedOp,
+      injectedQubits: spec.injectedQubits,
+      expectedSyndrome: spec.expectedSyndrome,
+      observedSyndrome: dominantSyndrome,
+      expectedRecoveryBehavior: spec.expectedRecoveryBehavior,
+      dataRecoveredShare: recoveredShare,
+      passedValidation: passed,
+      shots: sim.shots,
+      seed,
+      receiptSha256: sim.receipt?.receipt_sha256 ?? null,
+    })
+  }
+
+  // 1. No-error control
+  evaluateCase({
+    id: "control-no-error",
+    category: "no-error-control",
+    description: "No injected error on arbitrary superposition (theta=pi/3): syndrome 00, 100% recovery",
+    thetaExpr: "pi/3",
+    injectedOp: "none",
+    injectedQubits: [],
+    expectedSyndrome: "00",
+    expectedRecoveryBehavior: "RECOVERED",
+    predicate: (rec, syn) => rec === 1 && syn === "00",
+  })
+
+  // 2. All 3 single-qubit X-error locations (q0, q1, q2)
+  for (const [q, expectedSyn] of [
+    [0, "01"],
+    [1, "11"],
+    [2, "10"],
+  ] as const) {
+    evaluateCase({
+      id: `single-x-q${q}`,
+      category: "single-x-correctable",
+      description: `Single bit-flip X error on q${q} triggers unique syndrome ${expectedSyn} and recovers 100%`,
+      thetaExpr: "pi/3",
+      injectedOp: "x",
+      injectedQubits: [q],
+      expectedSyndrome: expectedSyn,
+      expectedRecoveryBehavior: "RECOVERED",
+      predicate: (rec, syn) => rec === 1 && syn === expectedSyn,
+    })
+  }
+
+  // 3. Logical state preservation across |0_L⟩ (0), |1_L⟩ (pi), |+_L⟩ (pi/2), |-_L⟩ (-pi/2) with X error on q1
+  for (const [label, theta] of [
+    ["logical-0", "0"],
+    ["logical-1", "pi"],
+    ["logical-plus", "pi/2"],
+    ["logical-minus", "-pi/2"],
+  ] as const) {
+    evaluateCase({
+      id: `state-${label}-x-q1`,
+      category: "logical-state-preservation",
+      description: `Logical state ${label} (theta=${theta}) with X error on q1 recovers to |000⟩ after un-encoding`,
+      thetaExpr: theta,
+      injectedOp: "x",
+      injectedQubits: [1],
+      expectedSyndrome: "11",
+      expectedRecoveryBehavior: "RECOVERED",
+      predicate: (rec, syn) => rec === 1 && syn === "11",
+    })
+  }
+
+  // 4. Negative controls: weight-2 bit-flip errors exceed d_X=3 correction radius (t=1) and cause logical failure
+  for (const [pair, aliasedSyndrome] of [
+    [[0, 1], "10"],
+    [[1, 2], "01"],
+    [[0, 2], "11"],
+  ] as const) {
+    evaluateCase({
+      id: `neg-weight2-x-q${pair[0]}q${pair[1]}`,
+      category: "weight-2-x-negative-control",
+      description: `Weight-2 X error on (q${pair[0]}, q${pair[1]}) aliases to syndrome ${aliasedSyndrome} and causes logical bit-flip failure (0% recovery on |0_L⟩)`,
+      thetaExpr: "0",
+      injectedOp: "x",
+      injectedQubits: [...pair],
+      expectedSyndrome: aliasedSyndrome,
+      expectedRecoveryBehavior: "LOGICAL_FAILURE_EXPECTED",
+      predicate: (rec, syn) => rec === 0 && syn === aliasedSyndrome,
+    })
+  }
+
+  // 5. Negative control: single phase-flip (Z) error on |+_L⟩ (theta=pi/2) is invisible to Z-parity checks (syndrome 00) and flips |+_L⟩ -> |-_L⟩
+  evaluateCase({
+    id: "neg-phase-z-q1",
+    category: "phase-z-negative-control",
+    description: "Single Z phase error on q1 for |+_L⟩ produces trivial syndrome 00 and 0% recovery (proving 3Q bit-flip code does not protect against Z errors)",
+    thetaExpr: "pi/2",
+    injectedOp: "z",
+    injectedQubits: [1],
+    expectedSyndrome: "00",
+    expectedRecoveryBehavior: "LOGICAL_FAILURE_EXPECTED",
+    predicate: (rec, syn) => rec === 0 && syn === "00",
+  })
+
+  // 6. Noisy regimes (QCCD vs Heavy-Hex)
+  evaluateCase({
+    id: "noisy-qccd-x-q1",
+    category: "noisy-regime",
+    description: "QCCD Trapped-Ion noise regime (p1=1e-4, p2=1.5e-3, ro=2e-3) with X error on q1",
+    thetaExpr: "pi/3",
+    injectedOp: "x",
+    injectedQubits: [1],
+    expectedSyndrome: "11",
+    expectedRecoveryBehavior: "NOISY_DEGRADED",
+    noise: { depolarizing1Q: 0.0001, depolarizing2Q: 0.0015, readoutError: 0.002 },
+    predicate: (rec, syn) => rec > 0.85 && rec < 1.0 && syn === "11",
+  })
+
+  evaluateCase({
+    id: "noisy-heron-x-q1",
+    category: "noisy-regime",
+    description: "Heavy-Hex superconducting noise regime (p1=5e-4, p2=6e-3, ro=1.2e-2) with X error on q1",
+    thetaExpr: "pi/3",
+    injectedOp: "x",
+    injectedQubits: [1],
+    expectedSyndrome: "11",
+    expectedRecoveryBehavior: "NOISY_DEGRADED",
+    noise: { depolarizing1Q: 0.0005, depolarizing2Q: 0.006, readoutError: 0.012 },
+    predicate: (rec, syn) => rec > 0.65 && rec < 1.0 && syn === "11",
+  })
+
+  return {
+    ok: cases.every((c) => c.passedValidation),
+    codeParameters: {
+      name: "[[3, 1, d_X=3 / d_Z=1]] Coherent Bit-Flip Repetition Code",
+      dataQubits: 3,
+      ancillaQubits: 2,
+      totalQubits: 5,
+      bitFlipDistance: 3,
+      phaseFlipDistance: 1,
+      correctsSingleBitFlip: true,
+      correctsPhaseFlip: false,
+      decodingMechanism: "Coherent ancilla-controlled Toffoli feedback (no mid-circuit measurement feed-forward)",
+    },
+    cases,
+  }
+}

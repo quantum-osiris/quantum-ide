@@ -1,16 +1,18 @@
 "use client"
 
 import { projectFilename } from "@/lib/osiris/language-files"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import {
   Activity,
+  AlertTriangle,
   ArrowLeftRight,
   BarChart3,
   BookOpen,
   Check,
   Code2,
   Download,
+  FileCheck2,
   FileCode2,
   FolderOpen,
   LogIn,
@@ -27,6 +29,7 @@ import {
 import { BACKEND_ASSUMPTIONS } from "@/lib/config/backend-assumptions"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import { BUILTIN_MARKETPLACE_PACKAGES } from "@/lib/osiris/marketplace"
+import { EvidenceLedger } from "@/lib/osiris/evidence-ledger"
 import {
   ADAPTIVE_QEC_FILENAME,
   ADAPTIVE_QEC_ID,
@@ -35,12 +38,18 @@ import {
 } from "@/lib/quantum/adaptive-qec"
 import {
   compileSource,
+  MAX_QUBITS,
   QUANTUM_TEMPLATES,
+  sha256Hex,
   type NoiseConfig,
   type SimulationResult,
 } from "@/lib/quantum/engine"
+import {
+  buildEvidenceReceiptV2,
+  type EvidenceReceiptBundleV2,
+} from "@/lib/quantum/evidence-receipt"
 import { runSimulationJob, warmSimWorker } from "@/lib/quantum/sim-client"
-import { EXECUTOR_UI_THREAD, type SimExecutor } from "@/lib/quantum/sim-protocol"
+import { EXECUTOR_UI_THREAD, EXECUTOR_WORKER, type SimExecutor } from "@/lib/quantum/sim-protocol"
 import {
   readDrawerState,
   shouldAutoCollapse,
@@ -48,6 +57,8 @@ import {
   type DrawerState,
 } from "@/lib/workbench/how-it-works-storage"
 import type { LiveChunk } from "@/hooks/use-osiris-cli-stream"
+import { EvidenceReceiptTab } from "@/components/workbench/evidence-receipt-tab"
+import { RunInCliModal } from "@/components/workbench/run-in-cli-modal"
 import { BenchmarkMatrix } from "./benchmark-matrix"
 import { CircuitDiagram } from "./circuit-diagram"
 import { DnaQasmDiffView } from "./dna-qasm-diff-view"
@@ -226,15 +237,28 @@ export function IdeWorkbench() {
   const [activeCircuit, setActiveCircuit] = useState<StarterCircuitFile>(STARTER_CIRCUITS[0])
   const [source, setSource] = useState<string>(STARTER_CIRCUITS[0].source)
   const [shots, setShots] = useState<number>(1024)
+  const [seed, setSeed] = useState<number>(42)
   const [noiseKey, setNoiseKey] = useState<"ideal" | "heron" | "qccd">("ideal")
+  const [cliModalOpen, setCliModalOpen] = useState(false)
+  const [hardwareRequested, setHardwareRequested] = useState(false)
+  const [deepQecRequested, setDeepQecRequested] = useState(false)
 
-  const [centerTab, setCenterTab] = useState<"visualizer" | "terminal" | "benchmarks">("visualizer")
+  const [centerTab, setCenterTab] = useState<"visualizer" | "terminal" | "benchmarks" | "receipt">("visualizer")
   const [rightTab, setRightTab] = useState<"copilot" | "radar">("copilot")
   const [copilotOpen, setCopilotOpen] = useState(true)
   const [mobilePane, setMobilePane] = useState<"files" | "editor" | "copilot">("editor")
 
   const [externalPrompt, setExternalPrompt] = useState<string | null>(null)
   const [simResult, setSimResult] = useState<SimulationResult | null>(null)
+  const [receiptBundle, setReceiptBundle] = useState<EvidenceReceiptBundleV2 | null>(null)
+  const [lastRunSnapshot, setLastRunSnapshot] = useState<{
+    source: string
+    shots: number
+    seed: number
+    noiseKey: "ideal" | "heron" | "qccd"
+  } | null>(null)
+  const sessionLedgerRef = useRef<EvidenceLedger>(new EvidenceLedger("osiris-browser-session-ledger-v1"))
+  const [, setLedgerVersion] = useState(0)
   const [terminalChunks, setTerminalChunks] = useState<LiveChunk[]>([])
   const [terminalCompletion, setTerminalCompletion] = useState<{
     exitCode: number
@@ -253,13 +277,22 @@ export function IdeWorkbench() {
   }, [drawerState, autoCollapsed])
 
   const runSimulation = useCallback(
-    (codeToRun: string, filename: string, shotCount: number, preset: "ideal" | "heron" | "qccd", note?: string) => {
+    (
+      codeToRun: string,
+      filename: string,
+      shotCount: number,
+      preset: "ideal" | "heron" | "qccd",
+      note?: string,
+      seedToRun = 42,
+      templateId: string | null = null,
+    ) => {
       const reqId = ++simReqIdRef.current
       const started = performance.now()
       const compiled = compileSource(codeToRun)
       if (!compiled.ok) {
         const diagText = compiled.diagnostics.map((d) => `Line ${d.line}: ${d.message}`).join("\n")
         setSimResult(null)
+        setReceiptBundle(null)
         setTerminalLabel(`osiris compile ${filename}`)
         setTerminalChunks([
           { stream: "stdout", text: `\x1b[36m${BROWSER_ENGINE_LABEL} · compile ${filename}\x1b[0m\n`, seq: 1 },
@@ -273,20 +306,87 @@ export function IdeWorkbench() {
         return
       }
 
+      // Circuits > 12 qubits automatically route to the osiris-cli Execution Capsule modal
+      if (compiled.numQubits > MAX_QUBITS) {
+        setCliModalOpen(true)
+        setTerminalLabel(`osiris capsule ${filename}`)
+        setTerminalChunks([
+          {
+            stream: "stdout",
+            text: `\x1b[33m[capsule-handoff]\x1b[0m ${filename} declares ${compiled.numQubits} qubits (> ${MAX_QUBITS}-qubit browser statevector limit). Opened Run in osiris-cli capsule modal.\n`,
+            seq: 1,
+          },
+        ])
+        return
+      }
+
+      const ledger = sessionLedgerRef.current
+      const reqKey = `browser-run-${reqId}-${compiled.sourceSha256.slice(0, 12)}-${shotCount}-${seedToRun}-${preset}`
+      const reqSha = sha256Hex(`${compiled.sourceSha256}:${compiled.qasmSha256}:${shotCount}:${seedToRun}:${preset}`)
+      ledger.recordExecutionIntent({
+        requestId: reqKey,
+        idempotencyKey: reqKey,
+        requestSha256: reqSha,
+        sourceSha256: compiled.sourceSha256,
+        qasmSha256: compiled.qasmSha256,
+        target: "browser-statevector-ts",
+        hardware: false,
+      })
+      ledger.recordAuthDisposition({
+        requestId: reqKey,
+        idempotencyKey: reqKey,
+        allowed: true,
+        scope: "local:sim-only",
+        signerStatus: "UNSIGNED",
+        reason: `Browser statevector simulation (${compiled.numQubits}Q <= ${MAX_QUBITS}Q limit).`,
+      })
+
       void runSimulationJob({
         kind: "simulate",
         source: codeToRun,
         shots: shotCount,
-        seed: 42,
+        seed: seedToRun,
         noise: NOISE_OPTIONS[preset].config,
       }).then((run) => {
         if (reqId !== simReqIdRef.current) return
         const sim = run.result
         const durationMs = Math.max(1, Math.round(run.wallMs))
+        const execMode = run.executor === EXECUTOR_WORKER ? "web-worker-ts" : "ui-thread-ts"
+        ledger.recordExecutionStart({
+          requestId: reqKey,
+          idempotencyKey: reqKey,
+          executor: "dna-lang-ts-statevector",
+          executionMode: execMode,
+        })
+
+        const v2Bundle = sim.ok
+          ? buildEvidenceReceiptV2(sim, {
+              source: codeToRun,
+              templateId,
+              executionMode: execMode,
+            })
+          : null
+
+        ledger.recordTerminalOutcome({
+          requestId: reqKey,
+          idempotencyKey: reqKey,
+          status: sim.ok ? "COMPLETED" : "FAILED",
+          outputSha256: v2Bundle?.receipt.output_sha256 ?? null,
+          errorCode: sim.ok ? null : "SIM_REJECTED",
+        })
+        setLedgerVersion((v) => v + 1)
+
         setSimResult(sim)
+        setReceiptBundle(v2Bundle)
+        setLastRunSnapshot({
+          source: codeToRun,
+          shots: shotCount,
+          seed: seedToRun,
+          noiseKey: preset,
+        })
         setSimExecutor(run.executor)
         setSimComputeMs(run.computeMs)
-        setTerminalLabel(`osiris sim ${filename} --shots ${shotCount} --noise ${preset}`)
+        setTerminalLabel(`osiris sim ${filename} --shots ${shotCount} --seed ${seedToRun} --noise ${preset}`)
 
         const topLines = sim.topOutcomes
           .slice(0, 6)
@@ -294,12 +394,12 @@ export function IdeWorkbench() {
           .join("\n")
 
         const stdout = [
-          `\x1b[36m${BROWSER_ENGINE_LABEL} · ${run.executor} · sim ${filename} --shots ${shotCount} --noise ${preset}\x1b[0m`,
+          `\x1b[36m${BROWSER_ENGINE_LABEL} · ${run.executor} · sim ${filename} --shots ${shotCount} --seed ${seedToRun} --noise ${preset}\x1b[0m`,
           note ? `\x1b[33m[patch] ${note}\x1b[0m` : null,
           `\x1b[32m[compile]\x1b[0m ${compiled.numQubits} qubits · depth=${compiled.metrics.depth} · 2Q=${compiled.metrics.twoQubitGates} · gates=${compiled.gates.length}`,
           `\x1b[32m[evidence]\x1b[0m SIMULATED (hardware=false, PREVIEW_COMPLETE — not a hardware QPU run)`,
           `[counts]\n${topLines}`,
-          `[sha256] source=${compiled.sourceSha256.slice(0, 24)}… receipt=${sim.receipt?.receipt_sha256.slice(0, 24) ?? "n/a"}…`,
+          `[sha256] source=${compiled.sourceSha256.slice(0, 24)}… receipt_v2=${v2Bundle?.receipt.receipt_sha256.slice(0, 24) ?? "n/a"}…`,
           "",
         ]
           .filter(Boolean)
@@ -309,7 +409,7 @@ export function IdeWorkbench() {
         setTerminalCompletion({
           exitCode: sim.ok ? 0 : 1,
           durationMs,
-          artifactSha256: sim.receipt?.receipt_sha256 ?? compiled.sourceSha256,
+          artifactSha256: v2Bundle?.receipt.receipt_sha256 ?? sim.receipt?.receipt_sha256 ?? compiled.sourceSha256,
         })
         if (sim.ok && typeof window !== "undefined") {
           window.dispatchEvent(new CustomEvent("osiris:onboarding-step", { detail: { step: "ranSimulation" } }))
@@ -710,11 +810,38 @@ export function IdeWorkbench() {
     setSavedSource(null)
     setActiveCircuit(item)
     setSource(item.source)
-    runSimulation(item.source, item.filename, shots, noiseKey)
+    runSimulation(item.source, item.filename, shots, noiseKey, undefined, seed, item.id)
     setMobilePane("editor")
   }
 
-  const compiledPreview = simResult?.compile ?? compileSource(source)
+  const compiledPreview = useMemo(() => compileSource(source), [source])
+  const isResultStale =
+    !lastRunSnapshot ||
+    lastRunSnapshot.source !== source ||
+    lastRunSnapshot.shots !== shots ||
+    lastRunSnapshot.seed !== seed ||
+    lastRunSnapshot.noiseKey !== noiseKey
+
+  const handleIncludeCurrentReceiptInLedger = useCallback(() => {
+    if (!receiptBundle) return
+    const ledger = sessionLedgerRef.current
+    const { proof } = ledger.includeReceipt(receiptBundle.receipt, {
+      requestId: receiptBundle.receipt.receipt_id,
+      idempotencyKey: `include-${receiptBundle.receipt.receipt_sha256}`,
+    })
+    setReceiptBundle((prev) =>
+      prev
+        ? {
+            ...prev,
+            receipt: {
+              ...prev.receipt,
+              ledger_proof: proof,
+            },
+          }
+        : null,
+    )
+    setLedgerVersion((v) => v + 1)
+  }, [receiptBundle])
 
   return (
     <div className="mx-auto max-w-[1600px] px-3 py-2 sm:px-5 sm:py-2.5 space-y-2">
@@ -968,14 +1095,31 @@ export function IdeWorkbench() {
                 </button>
                 <button
                   type="button"
+                  data-testid="run-in-browser-btn"
                   onClick={() => {
                     collapseOnFirstInteraction()
-                    runSimulation(source, activeCircuit.filename, shots, noiseKey)
+                    if (hardwareRequested || deepQecRequested || (compiledPreview.ok && compiledPreview.numQubits > MAX_QUBITS)) {
+                      setCliModalOpen(true)
+                      return
+                    }
+                    runSimulation(source, activeCircuit.filename, shots, noiseKey, undefined, seed, activeCircuit.id)
                   }}
                   className="inline-flex items-center gap-1 rounded-md bg-cyan-500 px-3 py-1 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
                 >
                   <Play className="h-3.5 w-3.5" aria-hidden="true" />
                   Run in browser
+                </button>
+                <button
+                  type="button"
+                  data-testid="open-cli-modal-btn"
+                  onClick={() => {
+                    collapseOnFirstInteraction()
+                    setCliModalOpen(true)
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25"
+                >
+                  <Terminal className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+                  Run in osiris-cli
                 </button>
                 {isSignedIn && activeCloudProjectId && (
                   <button
@@ -1045,13 +1189,70 @@ export function IdeWorkbench() {
                   <option value={4096}>4,096</option>
                 </select>
               </label>
+              <label className="flex items-center gap-1.5">
+                <span>Seed:</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={4294967295}
+                  value={seed}
+                  data-testid="sim-seed-input"
+                  onChange={(e) => {
+                    const v = Number(e.target.value)
+                    setSeed(Number.isFinite(v) && v >= 0 ? Math.floor(v) : 42)
+                  }}
+                  className="w-20 rounded border border-[#223049] bg-[#070a10] px-1.5 py-0.5 text-[11px] text-slate-200"
+                />
+              </label>
+              <label className="flex items-center gap-1 text-[10px] text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={deepQecRequested}
+                  data-testid="toggle-deep-qec-checkbox"
+                  onChange={(e) => {
+                    setDeepQecRequested(e.target.checked)
+                    if (e.target.checked) setCliModalOpen(true)
+                  }}
+                />
+                <span>Deep QEC (CLI)</span>
+              </label>
+              <label className="flex items-center gap-1 text-[10px] text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={hardwareRequested}
+                  data-testid="toggle-hardware-checkbox"
+                  onChange={(e) => {
+                    setHardwareRequested(e.target.checked)
+                    if (e.target.checked) setCliModalOpen(true)
+                  }}
+                />
+                <span>hardware=true (CLI)</span>
+              </label>
+              {isResultStale && (
+                <span
+                  data-testid="sim-stale-badge"
+                  className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300"
+                >
+                  <AlertTriangle className="h-3 w-3" />
+                  STALE · Run to refresh
+                </span>
+              )}
               {compiledPreview.ok && (
                 <span className="ml-auto flex items-center gap-1.5 text-slate-300">
                   <span>
                     {compiledPreview.numQubits}q · depth {compiledPreview.metrics.depth} · 2Q{" "}
                     {compiledPreview.metrics.twoQubitGates}
                   </span>
-                  <EvidenceBadge label="MEASURED" />
+                  {compiledPreview.numQubits > MAX_QUBITS ? (
+                    <span
+                      data-testid="exceeds-browser-limit-badge"
+                      className="rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-200"
+                    >
+                      &gt;{MAX_QUBITS}Q · Requires osiris-cli
+                    </span>
+                  ) : (
+                    <EvidenceBadge label="MEASURED" />
+                  )}
                 </span>
               )}
             </div>
@@ -1111,6 +1312,19 @@ export function IdeWorkbench() {
               >
                 <BarChart3 className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
                 Decision Matrix · Backend comparison (simulated + cost estimates)
+              </button>
+              <button
+                type="button"
+                data-testid="tab-evidence-receipt"
+                onClick={() => setCenterTab("receipt")}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  centerTab === "receipt"
+                    ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
+                    : "text-slate-400 hover:text-slate-100"
+                }`}
+              >
+                <FileCheck2 className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+                Evidence Receipt (RFC 8785)
               </button>
             </div>
 
@@ -1178,7 +1392,7 @@ export function IdeWorkbench() {
                   fallbackCompletion={terminalCompletion}
                 />
               </div>
-            ) : (
+            ) : centerTab === "benchmarks" ? (
               <div className="p-3">
                 <BenchmarkMatrix
                   key={activeCircuit.id}
@@ -1187,9 +1401,42 @@ export function IdeWorkbench() {
                   workspaceId={workspaceId || undefined}
                 />
               </div>
+            ) : (
+              <div className="p-3">
+                {receiptBundle ? (
+                  <EvidenceReceiptTab
+                    bundle={receiptBundle}
+                    isStale={isResultStale}
+                    sessionLedger={sessionLedgerRef.current}
+                    onIncludeInLedger={handleIncludeCurrentReceiptInLedger}
+                  />
+                ) : (
+                  <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-4 font-mono text-xs text-slate-400">
+                    No active simulation receipt. Click <strong>Run in browser</strong> to execute the circuit and
+                    mint an RFC 8785 Evidence Receipt.
+                  </div>
+                )}
+              </div>
             )}
           </div>
         </section>
+
+        <RunInCliModal
+          open={cliModalOpen}
+          onClose={() => setCliModalOpen(false)}
+          source={source}
+          qasm={compiledPreview.ok ? compiledPreview.openqasm3 : undefined}
+          templateId={activeCircuit.id}
+          shots={shots}
+          seed={seed}
+          noise={{
+            depolarizing: NOISE_OPTIONS[noiseKey].config.depolarizing1Q,
+            dephasing: NOISE_OPTIONS[noiseKey].config.depolarizing2Q,
+            readout: NOISE_OPTIONS[noiseKey].config.readoutError,
+          }}
+          hardwareRequested={hardwareRequested}
+          deepQecRequested={deepQecRequested}
+        />
 
         {/* RIGHT PANE: Docked OSIRIS AI Copilot + Research Radar (OPEN BY DEFAULT) */}
         {copilotOpen && (
@@ -1237,7 +1484,7 @@ export function IdeWorkbench() {
                   onClearExternalPrompt={() => setExternalPrompt(null)}
                   onApplyPatch={(updatedContent, summary) => {
                     setSource(updatedContent)
-                    runSimulation(updatedContent, activeCircuit.filename, shots, noiseKey, summary)
+                    runSimulation(updatedContent, activeCircuit.filename, shots, noiseKey, summary, seed, activeCircuit.id)
                   }}
                 />
               ) : (

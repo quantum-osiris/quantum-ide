@@ -26,7 +26,14 @@ export interface SimRun<J extends SimJob> {
   fallbackReason?: string
 }
 
+export interface RunSimJobOptions {
+  timeoutMs?: number
+  signal?: AbortSignal
+  allowUiThreadFallback?: boolean
+}
+
 const JOB_TIMEOUT_MS = 120_000
+export const MAX_JOB_SOURCE_BYTES = 65_536
 
 let worker: Worker | null = null
 let workerBroken: string | null = null
@@ -76,8 +83,31 @@ export function warmSimWorker(): void {
   getWorker()
 }
 
-export function simWorkerStatus(): { available: boolean; reason: string | null } {
-  return { available: !workerBroken && typeof Worker !== "undefined", reason: workerBroken }
+/**
+ * Deterministically cancel any in-flight worker jobs, terminate the worker, and clear the broken
+ * flag so the next `runSimulationJob` call spawns a clean replacement worker.
+ */
+export function cancelSimulationJobs(reason = "Simulation cancelled by user"): void {
+  for (const [id, p] of pending) {
+    clearTimeout(p.timer)
+    p.reject(new Error(reason))
+    pending.delete(id)
+  }
+  try {
+    worker?.terminate()
+  } catch {
+    /* already terminated */
+  }
+  worker = null
+  workerBroken = null
+}
+
+export function simWorkerStatus(): { available: boolean; reason: string | null; pendingJobs: number } {
+  return {
+    available: !workerBroken && typeof Worker !== "undefined",
+    reason: workerBroken,
+    pendingJobs: pending.size,
+  }
 }
 
 function runOnUiThread<J extends SimJob>(job: J, started: number, reason: string): SimRun<J> {
@@ -87,19 +117,52 @@ function runOnUiThread<J extends SimJob>(job: J, started: number, reason: string
   return { result, executor: EXECUTOR_UI_THREAD, computeMs: t1 - t0, wallMs: t1 - started, fallbackReason: reason }
 }
 
-export async function runSimulationJob<J extends SimJob>(job: J): Promise<SimRun<J>> {
+export async function runSimulationJob<J extends SimJob>(
+  job: J,
+  options: RunSimJobOptions = {},
+): Promise<SimRun<J>> {
   const started = performance.now()
+  if (typeof job.source === "string" && job.source.length > MAX_JOB_SOURCE_BYTES) {
+    throw new RangeError(`Circuit source exceeds ${MAX_JOB_SOURCE_BYTES} byte limit.`)
+  }
+  if (options.signal?.aborted) {
+    throw new Error("Simulation aborted before dispatch.")
+  }
+  // If a previous crash or timeout set workerBroken, attempt automatic recovery on a new job
+  if (workerBroken && pending.size === 0) {
+    workerBroken = null
+  }
   const w = getWorker()
   if (!w) return runOnUiThread(job, started, workerBroken ?? "Web Workers are not available in this browser")
   const id = nextId++
+  const timeoutMs = options.timeoutMs ?? JOB_TIMEOUT_MS
   try {
     const response = await new Promise<SimResponse>((resolve, reject) => {
       const timer = setTimeout(() => {
         pending.delete(id)
-        failAll(`Worker did not answer within ${JOB_TIMEOUT_MS / 1000}s`)
-        reject(new Error(`Worker did not answer within ${JOB_TIMEOUT_MS / 1000}s`))
-      }, JOB_TIMEOUT_MS)
-      pending.set(id, { resolve, reject, timer })
+        failAll(`Worker did not answer within ${timeoutMs / 1000}s`)
+        reject(new Error(`Worker did not answer within ${timeoutMs / 1000}s`))
+      }, timeoutMs)
+
+      const onAbort = () => {
+        clearTimeout(timer)
+        pending.delete(id)
+        cancelSimulationJobs("Simulation aborted by signal")
+        reject(new Error("Simulation aborted by signal"))
+      }
+      options.signal?.addEventListener("abort", onAbort, { once: true })
+
+      pending.set(id, {
+        resolve: (res) => {
+          options.signal?.removeEventListener("abort", onAbort)
+          resolve(res)
+        },
+        reject: (err) => {
+          options.signal?.removeEventListener("abort", onAbort)
+          reject(err)
+        },
+        timer,
+      })
       w.postMessage({ id, job } satisfies SimRequest)
     })
     if (!response.ok) return runOnUiThread(job, started, `Worker error: ${response.error}`)
@@ -110,6 +173,9 @@ export async function runSimulationJob<J extends SimJob>(job: J): Promise<SimRun
       wallMs: performance.now() - started,
     }
   } catch (err) {
+    if (options.allowUiThreadFallback === false || options.signal?.aborted) {
+      throw err
+    }
     return runOnUiThread(job, started, err instanceof Error ? err.message : "Worker failed")
   }
 }
