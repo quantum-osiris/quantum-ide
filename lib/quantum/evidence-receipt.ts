@@ -49,6 +49,10 @@ export interface ReceiptExecutorMetadata {
 
 export interface ReceiptExecutionParameters {
   num_qubits: number
+  /** Optional physical carrier count (ions/atoms/qudits) for polyqubit substrates (Vazquez-Brennan 2026) */
+  physical_carrier_count?: number
+  /** Optional flag verifying QEC syndrome ancillas reside on dedicated monoqubit carriers */
+  ancilla_carrier_isolation_verified?: boolean
   shots: number
   seed: number
   noise: {
@@ -709,6 +713,39 @@ export function verifyEvidenceReceiptBundle(
         )
       }
     }
+  }
+
+  // 2b. Polyqubit Carrier & QEC Ancilla Provenance check (Vazquez-Brennan 2026)
+  const physCarriers = typedReceipt.execution_parameters.physical_carrier_count
+  const logicalQubits = typedReceipt.execution_parameters.num_qubits
+  if (physCarriers !== undefined) {
+    const validCarriers =
+      typeof physCarriers === "number" &&
+      Number.isInteger(physCarriers) &&
+      physCarriers >= 1 &&
+      physCarriers <= logicalQubits
+    checks.push({
+      field: "execution_parameters.physical_carrier_count",
+      expected: `1..${logicalQubits}`,
+      computed: String(physCarriers),
+      match: validCarriers,
+    })
+    if (!validCarriers) {
+      errors.push(
+        `Invalid physical_carrier_count (${String(physCarriers)}) for logical num_qubits (${logicalQubits}).`,
+      )
+    }
+  }
+  if (typedReceipt.execution_parameters.ancilla_carrier_isolation_verified === false) {
+    checks.push({
+      field: "execution_parameters.ancilla_carrier_isolation_verified",
+      expected: "true",
+      computed: "false",
+      match: false,
+    })
+    errors.push(
+      "Polyqubit QEC provenance violation: syndrome ancillas must reside on dedicated monoqubit carriers to prevent sequential fluorescence readout collapse.",
+    )
   }
 
   // 3. Output digest JCS SHA-256 check + shot count sum check

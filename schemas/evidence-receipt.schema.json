@@ -39,7 +39,12 @@
     },
     "evidence_class": {
       "type": "string",
-      "enum": ["SIMULATED", "MODELED", "ESTIMATED", "HARDWARE_VERIFIED"]
+      "enum": [
+        "SIMULATED",
+        "MODELED",
+        "ESTIMATED",
+        "HARDWARE_VERIFIED"
+      ]
     },
     "scientific_validity": {
       "const": "NOT_ESTABLISHED_BY_RECEIPT"
@@ -50,13 +55,29 @@
     "executor": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["engine", "version", "execution_mode", "hardware", "prng"],
+      "required": [
+        "engine",
+        "version",
+        "execution_mode",
+        "hardware",
+        "prng"
+      ],
       "properties": {
-        "engine": { "type": "string" },
-        "version": { "type": "string" },
-        "execution_mode": { "type": "string" },
-        "hardware": { "type": "boolean" },
-        "prng": { "type": "string" }
+        "engine": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "execution_mode": {
+          "type": "string"
+        },
+        "hardware": {
+          "type": "boolean"
+        },
+        "prng": {
+          "type": "string"
+        }
       }
     },
     "source_sha256": {
@@ -72,51 +93,126 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["name", "order", "input_sha256", "output_sha256", "equivalence_status"],
+        "required": [
+          "name",
+          "order",
+          "input_sha256",
+          "output_sha256",
+          "equivalence_status"
+        ],
         "properties": {
-          "name": { "type": "string" },
-          "order": { "type": "integer", "minimum": 0 },
-          "input_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-          "output_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-          "equivalence_status": { "type": "string" }
+          "name": {
+            "type": "string"
+          },
+          "order": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "input_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "output_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "equivalence_status": {
+            "type": "string"
+          }
         }
       }
     },
     "execution_parameters": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["num_qubits", "shots", "seed", "noise"],
+      "required": [
+        "num_qubits",
+        "shots",
+        "seed",
+        "noise"
+      ],
       "properties": {
-        "num_qubits": { "type": "integer", "minimum": 1 },
-        "shots": { "type": "integer", "minimum": 1 },
-        "seed": { "type": "integer", "minimum": 0 },
+        "num_qubits": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "shots": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0
+        },
         "noise": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["depolarizing", "dephasing", "readout"],
+          "required": [
+            "depolarizing",
+            "dephasing",
+            "readout"
+          ],
           "properties": {
-            "depolarizing": { "type": "number", "minimum": 0, "maximum": 0.25 },
-            "dephasing": { "type": "number", "minimum": 0, "maximum": 0.25 },
-            "readout": { "type": "number", "minimum": 0, "maximum": 0.25 }
+            "depolarizing": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.25
+            },
+            "dephasing": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.25
+            },
+            "readout": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.25
+            }
           }
+        },
+        "physical_carrier_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "ancilla_carrier_isolation_verified": {
+          "type": "boolean"
         }
       }
     },
     "output_digest": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["counts", "probabilities", "entropy_bits", "parity_expectation"],
+      "required": [
+        "counts",
+        "probabilities",
+        "entropy_bits",
+        "parity_expectation"
+      ],
       "properties": {
         "counts": {
           "type": "object",
-          "additionalProperties": { "type": "integer", "minimum": 0 }
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
         },
         "probabilities": {
           "type": "object",
-          "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
         },
-        "entropy_bits": { "type": "number", "minimum": 0 },
-        "parity_expectation": { "type": "number", "minimum": -1, "maximum": 1 }
+        "entropy_bits": {
+          "type": "number",
+          "minimum": 0
+        },
+        "parity_expectation": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        }
       }
     },
     "output_sha256": {
@@ -138,40 +234,94 @@
     "signature": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["status", "algorithm", "key_id", "public_key_pem", "signature_hex"],
+      "required": [
+        "status",
+        "algorithm",
+        "key_id",
+        "public_key_pem",
+        "signature_hex"
+      ],
       "properties": {
         "status": {
           "type": "string",
-          "enum": ["UNSIGNED", "SIGNED"]
+          "enum": [
+            "UNSIGNED",
+            "SIGNED"
+          ]
         },
         "algorithm": {
-          "type": ["string", "null"],
-          "enum": ["Ed25519", null]
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "Ed25519",
+            null
+          ]
         },
         "key_id": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "public_key_pem": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "signature_hex": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         }
       }
     },
     "ledger_proof": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["status", "ledger_id", "sequence", "entry_sha256", "previous_entry_sha256"],
+      "required": [
+        "status",
+        "ledger_id",
+        "sequence",
+        "entry_sha256",
+        "previous_entry_sha256"
+      ],
       "properties": {
         "status": {
           "type": "string",
-          "enum": ["NOT_IN_LEDGER", "LOCAL_LEDGER_INCLUDED", "REMOTE_LEDGER_INCLUDED"]
+          "enum": [
+            "NOT_IN_LEDGER",
+            "LOCAL_LEDGER_INCLUDED",
+            "REMOTE_LEDGER_INCLUDED"
+          ]
         },
-        "ledger_id": { "type": ["string", "null"] },
-        "sequence": { "type": ["integer", "null"] },
-        "entry_sha256": { "type": ["string", "null"] },
-        "previous_entry_sha256": { "type": ["string", "null"] }
+        "ledger_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sequence": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "entry_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "previous_entry_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
       }
     }
   }

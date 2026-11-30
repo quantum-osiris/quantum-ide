@@ -11,6 +11,12 @@ import {
   verifyEvidenceReceiptBundle,
 } from "../lib/quantum/evidence-receipt.ts"
 import {
+  cancelCyclicLoopLightShiftDrift,
+  evaluatePolyqubitProvenance,
+  polyqubitCarrierPack,
+  synthesizeSleepyMultiqubitGate,
+} from "../lib/osiris/polyqubit.ts"
+import {
   buildExecutionCapsule,
   getCapsuleCanonicalPreimageJson,
   verifyExecutionCapsule,
@@ -384,6 +390,15 @@ test("MANDATORY-17-STEP-E2E-ACCEPTANCE: Full dual-substrate authentication, pair
     issuedAt: "2026-11-30T00:00:00.000Z",
     ttlSeconds: 86400 * 365 * 5,
   })
+  bellCapsule.request.compiler_passes = [
+    {
+      name: "lower-to-openqasm3",
+      order: 0,
+      input_sha256: bellCapsule.request.source_sha256,
+      output_sha256: bellCapsule.request.qasm_sha256,
+      equivalence_status: "IDENTITY",
+    },
+  ]
   const capPreimage = getCapsuleCanonicalPreimageJson(bellCapsule)
   bellCapsule.signature = {
     status: "SIGNED",
@@ -452,7 +467,7 @@ test("MANDATORY-17-STEP-E2E-ACCEPTANCE: Full dual-substrate authentication, pair
       "--created-at",
       execOnline.receiptBundle.receipt.created_at,
     ],
-    { cwd: ROOT, encoding: "utf8", env: { ...process.env, OSIRIS_HOME: tmpDir } },
+    { cwd: ROOT, encoding: "utf8", env: { ...process.env, OSIRIS_HOME: tmpDir, OSIRIS_RECEIPT_CREATED_AT: "2026-11-30T00:00:00.000Z" } },
   )
   const pyBundle = JSON.parse(readFileSync(pyBundlePath, "utf8"))
   assert.equal(pyBundle.receipt.source_sha256, execOnline.receiptBundle.receipt.source_sha256)
@@ -468,7 +483,7 @@ test("MANDATORY-17-STEP-E2E-ACCEPTANCE: Full dual-substrate authentication, pair
   const pyVerifyJson = execFileSync(
     verifyCmd,
     [...verifyPrefix, pyBundlePath],
-    { cwd: ROOT, encoding: "utf8", env: { ...process.env, OSIRIS_HOME: tmpDir } },
+    { cwd: ROOT, encoding: "utf8", env: { ...process.env, OSIRIS_HOME: tmpDir, OSIRIS_RECEIPT_CREATED_AT: "2026-11-30T00:00:00.000Z" } },
   )
   const pyVerifyReport = JSON.parse(pyVerifyJson)
   assert.equal(pyVerifyReport.ok, true)
@@ -777,7 +792,7 @@ test("STAGE-7-PARITY: Python and TypeScript 6-dimension receipt verifiers match 
     try {
       const stdout = execFileSync(pyBin, [verifierPy, ...args], {
         encoding: "utf8",
-        env: { ...process.env, OSIRIS_HOME: tmpDir },
+        env: { ...process.env, OSIRIS_HOME: tmpDir, OSIRIS_RECEIPT_CREATED_AT: "2026-11-30T00:00:00.000Z" },
       })
       return JSON.parse(stdout)
     } catch (err) {
@@ -793,7 +808,7 @@ test("STAGE-7-PARITY: Python and TypeScript 6-dimension receipt verifiers match 
     try {
       const stdout = execFileSync("/home/osiris/.venvs/osiris/bin/osiris", ["verify-receipt", ...args], {
         encoding: "utf8",
-        env: { ...process.env, OSIRIS_HOME: tmpDir },
+        env: { ...process.env, OSIRIS_HOME: tmpDir, OSIRIS_RECEIPT_CREATED_AT: "2026-11-30T00:00:00.000Z" },
       })
       return JSON.parse(stdout)
     } catch (err) {
@@ -893,3 +908,66 @@ test("STAGE-7-PARITY: Python and TypeScript 6-dimension receipt verifiers match 
   assert.equal(tsTruncated.ok, false)
   assert.equal(tsTruncated.dimensions.ledger_inclusion, "INCLUSION_MISMATCH")
 })
+
+test("VAZQUEZ-BRENNAN-2026-POLYQUBIT-SYNTHESIS: 137Ba+ 2-polyqubit carrier packing, 0-pulse virtual CZ, Sleepy R_ZZZZ/CCCZ, cyclic loop drift cancellation, and carrier-locality receipt provenance", () => {
+  // 1. polyqubitCarrierPack: pairs high-CX/CZ data qubits onto 2-polyqubit carriers and isolates QEC syndrome ancillas
+  const pack = polyqubitCarrierPack({
+    numLogicalQubits: 6,
+    ancillaQubits: [4, 5],
+    heraldedSpamExtraDetections: 3,
+    operations: [
+      { op: "cz", qubits: [0, 1] },
+      { op: "cz", qubits: [0, 1] },
+      { op: "cx", qubits: [0, 1] },
+      { op: "cz", qubits: [2, 3] },
+      { op: "cx", qubits: [0, 4] },
+      { op: "cx", qubits: [1, 4] },
+      { op: "cx", qubits: [2, 5] },
+    ],
+  })
+  assert.equal(pack.logicalQubitCount, 6)
+  assert.equal(pack.physicalCarrierCount, 4)
+  assert.equal(pack.zeroPulseVirtualCzCount, 3)
+  assert.equal(pack.singlePulseIntraCarrierCnotCount, 1)
+  assert.equal(pack.interCarrierTwoIonGateCount, 3)
+  assert.equal(pack.ancillaCarrierIsolationVerified, true)
+
+  // 2. Sleepy multi-qubit gates (R_ZZZZ and {3,1}-shift 1-pulse CCCZ)
+  const sleepyRzzzz = synthesizeSleepyMultiqubitGate("R_ZZZZ")
+  assert.equal(sleepyRzzzz.logicalQubits, 4)
+  assert.equal(sleepyRzzzz.physicalIonsRequired, 2)
+  assert.equal(sleepyRzzzz.fiveThirtyTwoNmLightShiftPulses, 1)
+  assert.equal(sleepyRzzzz.intraIonPerimeterTsrPulses, 4)
+
+  const sleepyCccz = synthesizeSleepyMultiqubitGate("CCCZ")
+  assert.equal(sleepyCccz.fiveThirtyTwoNmLightShiftPulses, 1)
+  assert.equal(sleepyCccz.intraIonPerimeterTsrPulses, 0)
+  assert.equal(sleepyCccz.geometricPhaseRelativeToMolmerSorensen, 0.5)
+
+  // 3. Cyclic 4-level loop-interferometer drift cancellation (Eqs. 5.15, 5.17)
+  const loopCancel = cancelCyclicLoopLightShiftDrift([0.04, 0, 0, 0], [
+    { transitionIndex: 0, durationUs: 10, initialPhaseRad: 0.5, orientationSign: 1 },
+    { transitionIndex: 1, durationUs: 20, initialPhaseRad: 1.0, orientationSign: 1 },
+    { transitionIndex: 2, durationUs: 15, initialPhaseRad: 0.0, orientationSign: -1 },
+  ])
+  assert.equal(loopCancel.loopInterferometerResidualRadPerUs, 0.01)
+  assert.equal(loopCancel.nonMarkovianLoopDriftPresent, true)
+  assert.equal(loopCancel.pulses[1].startTimeUs, 10)
+  assert.equal(loopCancel.pulses[1].virtualZCorrectionRad, -0.1)
+  assert.equal(loopCancel.pulses[2].startTimeUs, 30)
+  assert.equal(loopCancel.pulses[2].virtualZCorrectionRad, 0.3)
+
+  // 4. Polyqubit GHZ carrier-locality provenance (4Q GHZ across two 2-polyqubits == 2-body carrier entanglement)
+  const prov4Q2Ions = evaluatePolyqubitProvenance({
+    logicalQubitCount: 4,
+    physicalCarrierCount: 2,
+    carriers: [
+      { carrierId: 0, carrierKind: "DATA_2POLYQUBIT", logicalQubits: [0, 1], hilbertDimension: 4 },
+      { carrierId: 1, carrierKind: "DATA_2POLYQUBIT", logicalQubits: [2, 3], hilbertDimension: 4 },
+    ],
+  })
+  assert.equal(prov4Q2Ions.ok, true)
+  assert.equal(prov4Q2Ions.spatialEntanglementClass, "K_BODY_CARRIER_ENTANGLEMENT")
+  assert.equal(prov4Q2Ions.isGenuineNBodySpatialNonLocality, false)
+})
+
