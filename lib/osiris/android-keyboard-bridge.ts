@@ -93,6 +93,9 @@ export function mustBypassKeyboardCapture(
   if (metadata.autofillHints?.some((h) => SENSITIVE_AUTOFILL_HINTS.has(h))) {
     return { bypass: true, reason: "sensitive_autofill_hint" }
   }
+  // NOTE: Android InputMethodService (EditorInfo) does NOT receive a foreign host window's
+  // WindowManager.LayoutParams.FLAG_SECURE bit from the OS. `windowFlags` is only populated
+  // when an in-process OSIRIS Activity explicitly passes its own Window.attributes.flags.
   if (((metadata.windowFlags ?? 0) & FLAG_SECURE) !== 0) {
     return { bypass: true, reason: "flag_secure" }
   }

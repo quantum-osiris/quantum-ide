@@ -558,8 +558,15 @@ def verify_evidence_receipt_bundle(
         sig_hex = sig.get("signature_hex")
         pub_pem = sig.get("public_key_pem")
         key_id = sig.get("key_id")
-        if alg == "Ed25519" and isinstance(sig_hex, str) and isinstance(pub_pem, str) and verify_ed25519_fn:
-            valid = verify_ed25519_fn(canonical_preimage_json, sig_hex, pub_pem)
+        active_verify_fn = verify_ed25519_fn
+        if active_verify_fn is None:
+            try:
+                from osiris_capsule_handler import verify_ed25519_pem_signature as _default_ed25519_verify
+                active_verify_fn = _default_ed25519_verify
+            except ImportError:
+                active_verify_fn = None
+        if alg == "Ed25519" and isinstance(sig_hex, str) and isinstance(pub_pem, str) and active_verify_fn:
+            valid = active_verify_fn(canonical_preimage_json, sig_hex, pub_pem)
             signature_validity = "SIGNATURE_VALID" if valid else "SIGNATURE_INVALID"
             if not valid:
                 errors.append("Ed25519 signature verification failed over canonical JCS preimage.")
