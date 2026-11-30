@@ -63,6 +63,7 @@ const BUILTIN_FILES: Record<string, string> = {
 }
 
 export const IN_PROCESS_EXECUTOR_LABEL = "in-process TypeScript engine (osiris-cli worker not configured; osiris-cli did not run)"
+export const IN_PROCESS_FALLBACK_EXECUTOR_LABEL = "in-process TypeScript engine (osiris-cli worker capability fallback; osiris-cli did not run)"
 
 const NOISE_MAP: Record<string, NoiseConfig> = {
   ideal: { depolarizing1Q: 0, depolarizing2Q: 0, readoutError: 0 },
@@ -71,7 +72,7 @@ const NOISE_MAP: Record<string, NoiseConfig> = {
   qccd: { depolarizing1Q: 0.0003, depolarizing2Q: 0.0015, readoutError: 0.003 },
 }
 
-async function resolveWorkspaceFileSource(opts: {
+export async function resolveWorkspaceFileSource(opts: {
   file: string
   activeFile?: string
   activeSource?: string
@@ -107,7 +108,7 @@ async function resolveWorkspaceFileSource(opts: {
   return null
 }
 
-async function runInProcessTier1(opts: {
+export async function runInProcessTier1(opts: {
   orgId: string
   workspaceId: string
   command: OsirisCliCommand
@@ -141,8 +142,11 @@ async function runInProcessTier1(opts: {
 
   const argv = buildCliArgv(opts.command)
   const cmd = opts.command
-  // No worker: say plainly which engine produced the output; osiris-cli did not run.
-  let header = `[executor] ${IN_PROCESS_EXECUTOR_LABEL} · requested: osiris ${argv.join(" ")}`
+  // Say plainly which engine produced the output; osiris-cli did not run.
+  const executorLabel = process.env.OSIRIS_CLI_WORKER_URL?.trim()
+    ? IN_PROCESS_FALLBACK_EXECUTOR_LABEL
+    : IN_PROCESS_EXECUTOR_LABEL
+  let header = `[executor] ${executorLabel} · requested: osiris ${argv.join(" ")}`
 
   if (cmd.cmd !== "compile" && cmd.cmd !== "sim" && cmd.cmd !== "inspect") {
     const msg = `Command '${cmd.cmd}' requires an external OSIRIS CLI worker.`
@@ -205,6 +209,7 @@ async function runInProcessTier1(opts: {
     }
   }
 
+  inputSha256 ??= createHash("sha256").update(source, "utf8").digest("hex")
   const compiled = compileSource(source)
   if (!compiled.ok) {
     const stderr = `${compiled.diagnostics.map((d) => `Line ${d.line}: ${d.message}`).join("\n")}\n`
@@ -218,6 +223,7 @@ async function runInProcessTier1(opts: {
       artifactSha256: computeArtifactDigest(argv, "", stderr),
       truncated: false,
       timedOut: false,
+      inputSha256,
     }
   }
 
@@ -239,6 +245,7 @@ async function runInProcessTier1(opts: {
       artifactSha256: computeArtifactDigest(argv, stdout, ""),
       truncated: false,
       timedOut: false,
+      inputSha256,
     }
   }
 
@@ -267,6 +274,7 @@ async function runInProcessTier1(opts: {
       artifactSha256: computeArtifactDigest(argv, stdout, ""),
       truncated: false,
       timedOut: false,
+      inputSha256,
     }
   }
 
@@ -276,6 +284,7 @@ async function runInProcessTier1(opts: {
     seed: cmd.seed ?? 20261121,
     noise: NOISE_MAP[cmd.noiseModel] ?? NOISE_MAP.ideal,
   })
+  const effectiveNoise = NOISE_MAP[cmd.noiseModel] ?? NOISE_MAP.ideal
   const topLines = sim.topOutcomes
     .slice(0, 8)
     .map((o) => `  |${o.bitstring}⟩ : ${String(o.count).padStart(5, " ")} (${(o.observedProb * 100).toFixed(2)}%)`)
@@ -284,6 +293,7 @@ async function runInProcessTier1(opts: {
     header,
     `[compile] ${compiled.numQubits} qubits · depth=${compiled.metrics.depth} · 2Q=${compiled.metrics.twoQubitGates}`,
     `[evidence] SIMULATED (hardware=false, noise=${cmd.noiseModel}, shots=${cmd.shots}, bitstrings=q[n-1]..q[0])`,
+    `[noise] requested=${cmd.noiseModel} effective=depolarizing1Q:${effectiveNoise.depolarizing1Q},depolarizing2Q:${effectiveNoise.depolarizing2Q},readoutError:${effectiveNoise.readoutError}`,
     `[counts]\n${topLines}`,
     `[receipt] sha256=${sim.receipt?.receipt_sha256 ?? compiled.sourceSha256}`,
     "",
@@ -298,6 +308,7 @@ async function runInProcessTier1(opts: {
     artifactSha256: computeArtifactDigest(argv, stdout, ""),
     truncated: false,
     timedOut: false,
+    inputSha256,
   }
 }
 

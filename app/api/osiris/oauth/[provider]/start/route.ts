@@ -13,6 +13,14 @@ export const dynamic = "force-dynamic"
 
 const NO_STORE = { "Cache-Control": "no-store" }
 
+function redirectToConfigurationError(request: NextRequest, provider: "github" | "zenodo") {
+  const target = new URL("/ide-platform/integrations", request.url)
+  target.searchParams.set("error", `${provider}_unconfigured`)
+  const response = NextResponse.redirect(target)
+  response.headers.set("Cache-Control", "no-store")
+  return response
+}
+
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ provider: string }> },
@@ -61,12 +69,8 @@ export async function GET(
 
   const cfg = OAUTH_PROVIDERS[provider]
   const clientId = process.env[cfg.clientIdEnv]?.trim()
-  if (!clientId) {
-    return NextResponse.json(
-      { error: `OAuth provider '${provider}' is not configured (${cfg.clientIdEnv} missing).` },
-      { status: 503, headers: NO_STORE },
-    )
-  }
+  const clientSecret = process.env[cfg.clientSecretEnv]?.trim()
+  if (!clientId || !clientSecret) return redirectToConfigurationError(request, provider)
 
   const state = randomBytes(24).toString("hex")
   const redirectUri = `${url.origin}/api/osiris/oauth/${provider}/callback`

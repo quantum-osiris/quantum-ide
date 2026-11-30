@@ -1,10 +1,28 @@
 import { NextResponse } from "next/server"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
-import { describeCapabilities, probeWorker } from "@/lib/osiris/capabilities"
+import { cloudModelsDisabled, describeCapabilities, isLocalOllamaUrl, probeOsirisIdeApi, probeWorker } from "@/lib/osiris/capabilities"
+import {
+  classifyModelFamily,
+  getOllamaBaseUrl,
+  ollamaModelSupportsTools,
+  probeOllamaModels,
+  type DiscoveredCopilotModel,
+} from "@/lib/osiris/ai-model-resolver"
 
 export const dynamic = "force-dynamic"
 
 const NO_STORE = { "Cache-Control": "no-store" }
+
+function formatOllamaLabel(modelId: string): string {
+  const lower = modelId.toLowerCase()
+  if (lower === "gemma4:e4b") return "Gemma 4 E4B (Local Ollama · Tools)"
+  if (lower === "gemma3:4b") return "Gemma 3 4B (Local Ollama)"
+  if (lower === "qwen2.5-coder:7b") return "Qwen 2.5 Coder 7B (Local Ollama)"
+  if (lower === "qwen3.5:9b") return "Qwen 3.5 9B (Local Ollama · Tools)"
+  if (lower === "qwen3.5:4b") return "Qwen 3.5 4B (Local Ollama · Tools)"
+  if (lower === "qwen3:8b") return "Qwen 3 8B (Local Ollama)"
+  return `${modelId} (Local Ollama)`
+}
 
 /**
  * Signed-in capability report: what the workflow can actually do for the caller's organization.
@@ -25,25 +43,130 @@ export async function GET() {
 
   // RLS limits both reads to organizations the caller belongs to.
   const { data: org } = await supabase.from("organizations").select("id").limit(1).maybeSingle()
-  let tenantByok: { anthropic: boolean; openai: boolean } | null = null
-  if (org?.id) {
+  let tenantByok: { anthropic: boolean; openai: boolean; mistral?: boolean } | null = null
+  const noCloud = cloudModelsDisabled(process.env)
+  if (org?.id && !noCloud) {
     const { data: rows } = await supabase
       .from("tenant_provider_secrets")
       .select("provider")
       .eq("org_id", org.id)
       .is("revoked_at", null)
-      .in("provider", ["anthropic", "openai"])
+      .in("provider", ["anthropic", "openai", "mistral"])
     const providers = new Set((rows ?? []).map((r: { provider: string }) => r.provider))
-    tenantByok = { anthropic: providers.has("anthropic"), openai: providers.has("openai") }
+    tenantByok = {
+      anthropic: providers.has("anthropic"),
+      openai: providers.has("openai"),
+      mistral: providers.has("mistral"),
+    }
   }
 
   const workerUrl = process.env.OSIRIS_CLI_WORKER_URL?.trim()
-  const worker = workerUrl
-    ? await probeWorker({ workerUrl, workerToken: process.env.OSIRIS_CLI_WORKER_TOKEN })
-    : null
+  const [worker, ollama, osirisIdeApi] = await Promise.all([
+    workerUrl
+      ? probeWorker({ workerUrl, workerToken: process.env.OSIRIS_CLI_WORKER_TOKEN })
+      : Promise.resolve(null),
+    probeOllamaModels(getOllamaBaseUrl(process.env)),
+    probeOsirisIdeApi(process.env),
+  ])
+
+  const report = describeCapabilities(process.env, { tenantByok, worker })
+  const availableModels: DiscoveredCopilotModel[] = []
+  const hasMistral = !noCloud && Boolean(process.env.MISTRAL_API_KEY?.trim() || tenantByok?.mistral)
+  const mistralModelId = process.env.OSIRIS_MISTRAL_MODEL?.trim() || "codestral-latest"
+
+  if (hasMistral) {
+    availableModels.push({
+      id: `mistral:${mistralModelId}`,
+      provider: "mistral",
+      modelId: mistralModelId,
+      label: `Mistral (${mistralModelId})`,
+      family: "mistral",
+      supportsTools: true,
+      source: tenantByok?.mistral ? "tenant_byok" : "platform_env",
+      verified: true,
+    })
+  }
+
+  if (ollama.reachable && (!noCloud || isLocalOllamaUrl(ollama.baseUrl))) {
+    const priorityOrder = [
+      "gemma4:e4b",
+      "qwen3.5:4b",
+      "qwen3.5:9b",
+      "qwen2.5-coder:7b",
+      "qwen3:8b",
+      "gemma3:4b",
+    ]
+    const sortedOllama = [...ollama.models].sort((a, b) => {
+      const ia = priorityOrder.indexOf(a)
+      const ib = priorityOrder.indexOf(b)
+      if (ia !== -1 && ib !== -1) return ia - ib
+      if (ia !== -1) return -1
+      if (ib !== -1) return 1
+      return a.localeCompare(b)
+    })
+
+    for (const modelId of sortedOllama) {
+      availableModels.push({
+        id: `ollama:${modelId}`,
+        provider: "ollama",
+        modelId,
+        label: formatOllamaLabel(modelId),
+        family: classifyModelFamily(modelId, "ollama"),
+        supportsTools: ollamaModelSupportsTools(modelId),
+        source: "local_ollama",
+        verified: true,
+      })
+    }
+  }
+
+  if (!noCloud && Boolean(process.env.ANTHROPIC_API_KEY?.trim() || tenantByok?.anthropic)) {
+    const modelId = process.env.OSIRIS_ANTHROPIC_MODEL?.trim() || "claude-sonnet-4-5"
+    availableModels.push({
+      id: `anthropic:${modelId}`,
+      provider: "anthropic",
+      modelId,
+      label: `Anthropic (${modelId})`,
+      family: "claude",
+      supportsTools: true,
+      source: tenantByok?.anthropic ? "tenant_byok" : "platform_env",
+      verified: true,
+    })
+  }
+
+  if (!noCloud && Boolean(process.env.OPENAI_API_KEY?.trim() || tenantByok?.openai)) {
+    const modelId = process.env.OSIRIS_OPENAI_MODEL?.trim() || "gpt-4o"
+    availableModels.push({
+      id: `openai:${modelId}`,
+      provider: "openai",
+      modelId,
+      label: `OpenAI (${modelId})`,
+      family: "openai",
+      supportsTools: true,
+      source: tenantByok?.openai ? "tenant_byok" : "platform_env",
+      verified: true,
+    })
+  }
 
   return NextResponse.json(
-    { orgId: org?.id ?? null, ...describeCapabilities(process.env, { tenantByok, worker }) },
+    {
+      orgId: org?.id ?? null,
+      ...report,
+      copilot: {
+        ...report.copilot,
+        configured: report.copilot.configured || availableModels.length > 0,
+        verified: availableModels.length > 0,
+        availableModels,
+      },
+      ollama,
+      osirisCli: {
+        ideApiReachable: osirisIdeApi.reachable,
+        ideApiBaseUrl: osirisIdeApi.baseUrl,
+        ideApiVersion: osirisIdeApi.version,
+        ideApiAuthenticated: osirisIdeApi.authenticated,
+        workerReachable: worker?.reachable === true,
+        workerAuthValid: worker?.authAccepted !== false,
+      },
+    },
     { headers: NO_STORE },
   )
 }

@@ -969,5 +969,12 @@ test("VAZQUEZ-BRENNAN-2026-POLYQUBIT-SYNTHESIS: 137Ba+ 2-polyqubit carrier packi
   assert.equal(prov4Q2Ions.ok, true)
   assert.equal(prov4Q2Ions.spatialEntanglementClass, "K_BODY_CARRIER_ENTANGLEMENT")
   assert.equal(prov4Q2Ions.isGenuineNBodySpatialNonLocality, false)
+
+  // 5. 4-Pillar Substrate Dispatch API route (/api/osiris/substrate/dispatch) contract
+  const dispatchRoute = readFileSync(path.join(ROOT, "app/api/osiris/substrate/dispatch/route.ts"), "utf8")
+  assert.match(dispatchRoute, /preregistration_rfc8785_sha256:\s*"79664b7e629265bd7b046e629c00d34ba3cade00afe02baa817ec075170ae6d3"/)
+  assert.match(dispatchRoute, /mustBypassKeyboardCapture/)
+  assert.match(dispatchRoute, /polyqubitCarrierPack/)
+  assert.match(dispatchRoute, /verifyEvidenceReceiptBundle/)
 })
 

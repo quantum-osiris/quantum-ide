@@ -12,6 +12,7 @@ import { Slider } from "@/components/ui/slider"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { OsirisWebhooksAndPlugins } from "@/components/workbench/osiris-webhooks-and-plugins"
+import { ThemeModeToggle } from "@/components/theme-mode-toggle"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import {
   ChevronRight,
@@ -25,9 +26,6 @@ import {
   Save,
   Key,
   Globe,
-  Moon,
-  Sun,
-  Monitor,
   HardDrive,
   GitBranch,
   BookOpen,
@@ -459,17 +457,7 @@ function SettingsContent() {
               <div className="space-y-4">
                 <div>
                   <label className="text-sm text-muted-foreground mb-2 block">Theme</label>
-                  <div className="flex gap-2">
-                    <Button variant="outline" className="gap-2 bg-transparent">
-                      <Sun className="h-4 w-4" /> Light
-                    </Button>
-                    <Button variant="default" className="gap-2">
-                      <Moon className="h-4 w-4" /> Dark
-                    </Button>
-                    <Button variant="outline" className="gap-2 bg-transparent">
-                      <Monitor className="h-4 w-4" /> System
-                    </Button>
-                  </div>
+                  <ThemeModeToggle />
                 </div>
                 <div>
                   <label htmlFor="settings-language" className="text-sm text-muted-foreground mb-2 block">Language</label>

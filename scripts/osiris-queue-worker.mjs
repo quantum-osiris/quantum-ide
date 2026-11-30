@@ -1,18 +1,35 @@
 #!/usr/bin/env node
 /**
- * Distributed OSIRIS CLI Queue Consumer Worker (Sprint 5 / S5-04).
+ * Distributed OSIRIS CLI Queue Consumer Worker (Sprint 5 / S5-04; Gate C hardening M3).
  *
  * Claims jobs atomically via `public.claim_next_cli_job(p_worker_id, p_max_org_concurrency)`
  * using Supabase service credentials, dispatches each command to the isolated sandbox
- * worker (`OSIRIS_CLI_WORKER_URL`), handles automatic retry / `dead_letter` transitions
- * on timeout or OOM failures, and records immutable audit rows in `public.cli_runs`.
+ * worker (`OSIRIS_CLI_WORKER_URL`), and records immutable audit rows in `public.cli_runs`.
+ *
+ * Gate C (crash-safe recovery) semantics:
+ * - Leases: a claimed job's `started_at` is its lease. A live consumer refreshes
+ *   (`heartbeats`) it every OSIRIS_HEARTBEAT_MS. A job whose lease is stale is treated as
+ *   abandoned by its consumer and reconciled, never assumed dead-or-alive blindly.
+ * - Reconciliation re-POSTs the *identical* request (same runId + frozen args + input digest)
+ *   to the sandbox worker, which arbitrates by run id, request digest, and boot id:
+ *     done{replayed:true}  → the original execution completed: persist its recorded result.
+ *     status:"in_progress" → a live attempt still owns the run: skip, never double-execute.
+ *     status:"interrupted" → outcome UNKNOWN (boot changed, no recorded result): terminal
+ *                            dead_letter with UNKNOWN_OUTCOME; never automatically re-run.
+ *     status:"conflict"    → the run id was already used for a different payload: terminal.
+ * - A dispatch whose outcome cannot be reconciled (sandbox unreachable) is never silently
+ *   retried past a bounded number of reconciliation attempts; it is marked UNKNOWN_OUTCOME.
+ * - Undeliverable dispatches (connection refused before any execution) may requeue within
+ *   max_attempts as WORKER_UNAVAILABLE; nothing was executed, so a retry is safe.
  *
  * Usage:
- *   node scripts/osiris-queue-worker.mjs            # continuous polling loop
- *   node scripts/osiris-queue-worker.mjs --once     # process at most one job and exit
+ *   node scripts/osiris-queue-worker.mjs                # continuous polling loop
+ *   node scripts/osiris-queue-worker.mjs --once         # process at most one job and exit
+ *   node scripts/osiris-queue-worker.mjs --reconcile-once  # one reconciliation pass and exit
  */
 import crypto from "node:crypto"
 import os from "node:os"
+import { pathToFileURL } from "node:url"
 
 const SUPABASE_URL = (process.env.SUPABASE_URL ?? process.env.OSIRIS_WORKSPACE_SUPABASE_URL ?? "").trim().replace(/\/$/, "")
 const SERVICE_KEY = (process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? "").trim()
@@ -22,16 +39,70 @@ const WORKER_ID = process.env.OSIRIS_QUEUE_WORKER_ID?.trim() || `queue-worker-${
 const MAX_ORG_CONCURRENCY = Math.min(16, Math.max(1, Number(process.env.OSIRIS_MAX_ORG_CONCURRENCY ?? 4)))
 const POLL_MS = Math.max(1000, Number(process.env.OSIRIS_QUEUE_POLL_MS ?? 3000))
 const RUN_ONCE = process.argv.includes("--once")
-
-if (!SUPABASE_URL || !SERVICE_KEY) {
-  console.error("[osiris-queue-worker] SUPABASE_URL and SUPABASE_SECRET_KEY are required.")
-  process.exit(1)
-}
+const RECONCILE_ONCE = process.argv.includes("--reconcile-once")
+/** Lease floor keeps prod safe; a live consumer's heartbeat keeps its lease fresh, and the
+ * sandbox worker's own arbitration (replay/in-progress/conflict) fences any racing reconcile. */
+const LEASE_SECONDS = Math.max(5, Number(process.env.OSIRIS_LEASE_SECONDS ?? 300))
+const HEARTBEAT_MS = Math.max(0, Number(process.env.OSIRIS_HEARTBEAT_MS ?? 30_000))
+const RECONCILE_MAX = Math.max(1, Number(process.env.OSIRIS_RECONCILE_MAX ?? 3))
 
 const sbHeaders = {
   apikey: SERVICE_KEY,
   Authorization: `Bearer ${SERVICE_KEY}`,
   "Content-Type": "application/json",
+}
+
+// File commands that must arrive with delivered inputs (mirrors lib/osiris/cli-contracts.ts).
+// The sandbox worker refuses any file command whose file is not among the delivered inputs.
+export const FILE_INPUT_COMMANDS = new Set(["compile", "sim", "inspect"])
+export const NODE_BETA_ENGINE = "OSIRIS_NODE_BETA"
+
+/**
+ * Parse the claimed job's args into { argv, input }.
+ * Frozen shape: { argv, input: { path, sha256, content } } — enqueued by the queue route
+ * after server-side hashing. Legacy shape: a plain argv array (no input was freezeable at
+ * enqueue time; file commands will be refused by the sandbox worker rather than guessed).
+ */
+export function parseJobArgs(args, command) {
+  if (Array.isArray(args)) {
+    if (!args.every((a) => typeof a === "string")) return null
+    return { argv: args, input: null }
+  }
+  if (args && typeof args === "object") {
+    const { argv, input } = args
+    if (!Array.isArray(argv) || !argv.every((a) => typeof a === "string" && a.length <= 4096) || argv.length === 0) {
+      return null
+    }
+    if (input === undefined || input === null) return { argv, input: null }
+    if (!input || typeof input !== "object") return null
+    const { path, sha256, content } = input
+    if (
+      typeof path !== "string" || !path || path.length > 240 || path.startsWith("/") || path.includes("..") ||
+      typeof sha256 !== "string" || !/^[0-9a-f]{64}$/.test(sha256) ||
+      typeof content !== "string" || Buffer.byteLength(content, "utf8") > 64 * 1024
+    ) {
+      return null
+    }
+    return { argv, input: { path, sha256, content } }
+  }
+  return null
+}
+
+/**
+ * Classify the sandbox worker's NDJSON frames into a recovery decision.
+ * Kinds: completed (fresh exit 0) | replayed (recorded result returned, no execution),
+ * in_progress (a live attempt owns the run), interrupted (outcome UNKNOWN), conflict
+ * (run id reused for a different payload), refused (deterministic refusal), no_done.
+ */
+export function classifyFrames(frames) {
+  const done = frames.find((f) => f && f.type === "done")
+  if (!done) return { kind: "no_done", exitCode: -1 }
+  const exitCode = typeof done.exitCode === "number" ? done.exitCode : -1
+  if (done.replayed === true) return { kind: "replayed", exitCode }
+  if (done.status === "in_progress") return { kind: "in_progress", exitCode }
+  if (done.status === "interrupted") return { kind: "interrupted", exitCode }
+  if (done.status === "conflict") return { kind: "conflict", exitCode }
+  return { kind: exitCode === 0 ? "completed" : "refused", exitCode }
 }
 
 async function claimNextJob() {
@@ -63,26 +134,105 @@ async function updateJob(jobId, patch) {
   }
 }
 
+async function readJob(jobId) {
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/cli_job_queue?id=eq.${encodeURIComponent(jobId)}&select=*`,
+    { headers: sbHeaders, signal: AbortSignal.timeout(10_000) },
+  )
+  if (!res.ok) return null
+  const rows = await res.json()
+  return Array.isArray(rows) && rows.length > 0 ? rows[0] : null
+}
+
+async function recordCliRun(job, out) {
+  await fetch(`${SUPABASE_URL}/rest/v1/cli_runs`, {
+    method: "POST",
+    headers: { ...sbHeaders, Prefer: "return=minimal" },
+    body: JSON.stringify({
+      id: job.id,
+      org_id: job.org_id,
+      workspace_id: job.workspace_id,
+      project_id: job.project_id ?? null,
+      actor_id: job.requested_by,
+      command: job.command,
+      // Content-stripped, engine-labeled evidence: which argv ran, on which engine, against
+      // which input digest. Raw source bytes stay in the frozen job row / projects table.
+      args: {
+        argv: out.argv,
+        input_sha256: out.inputSha256,
+        // Deterministic scientific-result digest (worker-recomputed when available):
+        // stable across separate executions of the same decided input. Semantically
+        // separate from the execution receipt digest `artifact_sha256`.
+        result_sha256: out.resultSha256,
+        engine: NODE_BETA_ENGINE,
+      },
+      governance_tier: job.governance_tier ?? 1,
+      exit_code: out.exitCode,
+      stdout_excerpt: out.stdout.slice(0, 8192),
+      stderr_excerpt: out.stderr.slice(0, 4096),
+      artifact_sha256: out.artifactSha256,
+      evidence_class: "SIMULATED",
+      // Authoritative engine identity, written by trusted execution infrastructure only.
+      // The engine label inside args.jsonb stays evidence text; this column is the fact.
+      engine_id: NODE_BETA_ENGINE,
+      hardware: false,
+      shots_used: 0,
+      duration_ms: out.durationMs,
+    }),
+    signal: AbortSignal.timeout(10_000),
+  })
+}
+
+async function markTerminal(job, status, extra) {
+  await updateJob(job.id, {
+    status,
+    completed_at: new Date().toISOString(),
+    ...extra,
+  })
+}
+
+/** Dispatch the job's frozen request to the sandbox worker (identical bytes every time). */
 async function runJobOnSandbox(job) {
   if (!CLI_WORKER_TOKEN) {
     throw new Error("OSIRIS_CLI_WORKER_TOKEN is not configured")
   }
+  const parsed = parseJobArgs(job.args, job.command)
+  if (!parsed) {
+    throw new Error(`job ${job.id} has unparseable args (${typeof job.args}); refusing to execute guessed inputs`)
+  }
+  const fileCommand = FILE_INPUT_COMMANDS.has(job.command)
+  if (fileCommand && !parsed.input) {
+    throw new Error(`file command '${job.command}' was enqueued without a frozen input snapshot; the queue executes saved revisions only`)
+  }
   const started = Date.now()
-  const res = await fetch(`${CLI_WORKER_URL}/v1/cli/run`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${CLI_WORKER_TOKEN}`,
-    },
-    body: JSON.stringify({
-      orgId: job.org_id,
-      workspaceId: job.workspace_id,
-      runId: job.id,
-      argv: Array.isArray(job.args) ? job.args : [job.command],
-      timeoutMs: 120_000,
-    }),
-    signal: AbortSignal.timeout(125_000),
-  })
+  // While this dispatch is in flight, refresh the lease so no other consumer reconciles it
+  // (fencing is additionally enforced by the sandbox worker's run-id arbitration).
+  const heartbeat = HEARTBEAT_MS > 0
+    ? setInterval(() => {
+        updateJob(job.id, { started_at: new Date().toISOString() }).catch(() => {})
+      }, HEARTBEAT_MS)
+    : null
+  let res
+  try {
+    res = await fetch(`${CLI_WORKER_URL}/v1/cli/run`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${CLI_WORKER_TOKEN}`,
+      },
+      body: JSON.stringify({
+        orgId: job.org_id,
+        workspaceId: job.workspace_id,
+        runId: job.id,
+        argv: parsed.argv,
+        timeoutMs: 120_000,
+        inputs: parsed.input ? [parsed.input] : [],
+      }),
+      signal: AbortSignal.timeout(125_000),
+    })
+  } finally {
+    if (heartbeat) clearInterval(heartbeat)
+  }
 
   if (!res.ok) {
     throw new Error(`CLI worker HTTP ${res.status}: ${await res.text()}`)
@@ -92,6 +242,7 @@ async function runJobOnSandbox(job) {
   let stdout = ""
   let stderr = ""
   let exitCode = -1
+  let doneFlags = {}
 
   for (const line of rawNdjson.split("\n")) {
     if (!line.trim()) continue
@@ -99,19 +250,160 @@ async function runJobOnSandbox(job) {
       const frame = JSON.parse(line)
       if (frame.stream === "stdout") stdout += frame.text ?? ""
       else if (frame.stream === "stderr") stderr += frame.text ?? ""
-      else if (frame.type === "done") exitCode = typeof frame.exitCode === "number" ? frame.exitCode : -1
+      else if (frame.type === "done") {
+        exitCode = typeof frame.exitCode === "number" ? frame.exitCode : -1
+        doneFlags = frame
+      }
     } catch {
       // Ignore partial frame lines
     }
   }
 
   const durationMs = Date.now() - started
+  const inputSha256 = parsed.input?.sha256 ?? null
+  // Deterministic scientific-result digest: prefer the sandbox worker's own authoritative
+  // `metrics_sha256` (hashes command + verified inputs + exit code + program output only);
+  // fall back to an equivalent client-side canonicalization for older workers. Volatile
+  // execution fields (wall-clock duration, run identity) are excluded from THIS digest on
+  // purpose — they belong to the execution receipt (artifact_sha256), which intentionally
+  // differs between two separate executions of the same decided input.
+  const resultSha256 =
+    doneFlags?.metrics_sha256 ?? deterministicResultDigest(parsed.argv, inputSha256, exitCode, stdout, stderr)
   const artifactSha256 = crypto
     .createHash("sha256")
-    .update(JSON.stringify({ jobId: job.id, exitCode, stdout, stderr }))
+    .update(JSON.stringify({ jobId: job.id, orgId: job.org_id, argv: parsed.argv, inputSha256, exitCode, stdout, stderr }))
     .digest("hex")
 
-  return { exitCode, stdout, stderr, durationMs, artifactSha256 }
+  return { exitCode, stdout, stderr, durationMs, artifactSha256, resultSha256, argv: parsed.argv, inputSha256, doneFlags }
+}
+
+/**
+ * Client-side fallback for the deterministic scientific-result digest when the sandbox
+ * worker's done frame lacks `metrics_sha256` (pre-Gate-D workers). Strips volatile
+ * worker status lines (`[worker] exit=... duration_ms=...`) before hashing. This digest
+ * is stable across separate executions of the same decided input; it is a different
+ * value from the worker's own authoritative `metrics_sha256` (different canonical shape),
+ * and both are semantically separate from the execution receipt `artifact_sha256`.
+ */
+export function deterministicResultDigest(argv, inputSha256, exitCode, stdout, stderr) {
+  const cleanText = (t) =>
+    (t ?? "")
+      .split("\n")
+      .filter((l) => !/^\[worker\] exit=.*duration_ms=/.test(l))
+      .join("\n")
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify({ argv, inputSha256, exitCode, stdout: cleanText(stdout), stderr: cleanText(stderr) }))
+    .digest("hex")
+}
+
+/** Reconciliation bookkeeping: durable attempt counter carried in error_message. */
+async function bumpReconcileAttempts(job, reason) {
+  const prior = Number(/^RECONCILE_PENDING attempts=(\d+)/.exec(job.error_message ?? "")?.[1] ?? 0) + 1
+  const msg = `RECONCILE_PENDING attempts=${prior} last=${reason}`.slice(0, 1000)
+  if (prior >= RECONCILE_MAX) {
+    console.error(`[osiris-queue-worker] job=${job.id} UNRECOVERABLE after ${prior} reconciliation attempts; marking UNKNOWN_OUTCOME (no re-execution)`)
+    await markTerminal(job, "dead_letter", {
+      error_message: `UNKNOWN_OUTCOME: ${msg}; the prior execution could not be reconciled and will not be re-run automatically`,
+    })
+    return true
+  }
+  await updateJob(job.id, { error_message: msg })
+  console.error(`[osiris-queue-worker] job=${job.id} reconcile attempt ${prior}/${RECONCILE_MAX}: ${reason}`)
+  return false
+}
+
+/**
+ * Reconcile one stale/running job by re-delivering the identical request to the sandbox
+ * worker and acting only on the worker's arbitration. Returns true if a terminal transition
+ * was applied.
+ */
+async function reconcileJob(job) {
+  console.log(`[osiris-queue-worker] reconciling job=${job.id} cmd=${job.command} attempt=${job.attempt_count}/${job.max_attempts}`)
+  let out
+  try {
+    out = await runJobOnSandbox(job)
+  } catch (err) {
+    // Could not re-deliver: the outcome is unknown; bounded bookkeeping, no silent retry.
+    return bumpReconcileAttempts(job, err instanceof Error ? err.message : String(err))
+  }
+  // classifyFrames expects full frames; rebuild a minimal frame set from the parsed run.
+  const frames = []
+  if (out.stdout) frames.push({ stream: "stdout", text: out.stdout })
+  if (out.stderr) frames.push({ stream: "stderr", text: out.stderr })
+  frames.push(out.doneFlags.type === "done" ? out.doneFlags : { type: "done", exitCode: out.exitCode })
+  if (out.doneFlags.type !== "done") {
+    // A 200 response with no done frame is a protocol failure, not an answer about the run:
+    // bounded durable bookkeeping, no terminal claim, no silent re-execution.
+    return bumpReconcileAttempts(job, `no done frame from sandbox worker (protocol failure)`)
+  }
+  const decision = classifyFrames(frames)
+  if (decision.kind === "completed" || decision.kind === "replayed") {
+    await markTerminal(job, "completed", {
+      exit_code: out.exitCode,
+      stdout_excerpt: out.stdout.slice(0, 8192),
+      stderr_excerpt: out.stderr.slice(0, 4096),
+      artifact_sha256: out.artifactSha256,
+      error_message: decision.kind === "replayed" ? "RECONCILED_FROM_RECORDED_RESULT" : null,
+    })
+    await recordCliRun(job, out)
+    if (decision.kind === "replayed") {
+      console.log(`[osiris-queue-worker] job=${job.id} reconciled from the recorded result; the run was NOT executed again`)
+    } else {
+      console.log(`[osiris-queue-worker] job=${job.id} completed during reconciliation`)
+    }
+    return true
+  }
+  if (decision.kind === "in_progress") {
+    console.log(`[osiris-queue-worker] job=${job.id} is still owned by a live attempt; leaving it running`)
+    return false
+  }
+  if (decision.kind === "interrupted") {
+    console.error(`[osiris-queue-worker] job=${job.id} outcome UNKNOWN (interrupted by a sandbox restart); marking dead_letter, no re-execution`)
+    await markTerminal(job, "dead_letter", {
+      exit_code: out.exitCode,
+      error_message: `UNKNOWN_OUTCOME: ${out.stderr.slice(0, 900) || "sandbox worker restart interrupted the run with no recorded result"}`,
+    })
+    return true
+  }
+  // conflict / refused / no_done: deterministically not runnable under this id.
+  console.error(`[osiris-queue-worker] job=${job.id} refused by sandbox worker (kind=${decision.kind}, exit=${out.exitCode})`)
+  await markTerminal(job, "dead_letter", {
+    exit_code: out.exitCode,
+    stdout_excerpt: out.stdout.slice(0, 8192),
+    stderr_excerpt: out.stderr.slice(0, 4096),
+    error_message: out.stderr.slice(0, 1000) || `refused by sandbox worker (${decision.kind})`,
+  })
+  return true
+}
+
+/** One reconciliation pass over jobs whose lease has expired. */
+async function reconcileStale() {
+  const cutoff = new Date(Date.now() - LEASE_SECONDS * 1000).toISOString()
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/cli_job_queue?status=eq.running&started_at=lt.${encodeURIComponent(cutoff)}&select=*&order=started_at.asc&limit=50`,
+    { headers: sbHeaders, signal: AbortSignal.timeout(10_000) },
+  )
+  if (!res.ok) {
+    throw new Error(`reconcile query failed (${res.status}): ${await res.text()}`)
+  }
+  const jobs = await res.json()
+  let resolved = 0
+  for (const job of Array.isArray(jobs) ? jobs : []) {
+    const handled = await reconcileJob(job)
+    if (handled) resolved += 1
+  }
+  return { candidates: Array.isArray(jobs) ? jobs.length : 0, resolved }
+}
+
+async function failUndelivered(job, msg) {
+  const exhausted = (job.attempt_count ?? 1) >= (job.max_attempts ?? 3)
+  await updateJob(job.id, {
+    status: exhausted ? "dead_letter" : "queued",
+    error_message: `WORKER_UNAVAILABLE: nothing was executed (${msg.slice(0, 900)})`,
+    completed_at: exhausted ? new Date().toISOString() : null,
+  })
+  console.error(`[osiris-queue-worker] job=${job.id} dispatch undelivered (exhausted=${exhausted}): ${msg}`)
 }
 
 async function processOnce() {
@@ -132,54 +424,49 @@ async function processOnce() {
     })
 
     if (ok) {
-      await fetch(`${SUPABASE_URL}/rest/v1/cli_runs`, {
-        method: "POST",
-        headers: { ...sbHeaders, Prefer: "return=minimal" },
-        body: JSON.stringify({
-          id: job.id,
-          org_id: job.org_id,
-          workspace_id: job.workspace_id,
-          project_id: job.project_id ?? null,
-          actor_id: job.requested_by,
-          command: job.command,
-          args: job.args ?? [],
-          governance_tier: job.governance_tier ?? 1,
-          exit_code: out.exitCode,
-          stdout_excerpt: out.stdout.slice(0, 8192),
-          stderr_excerpt: out.stderr.slice(0, 4096),
-          artifact_sha256: out.artifactSha256,
-          evidence_class: "SIMULATED",
-          hardware: false,
-          shots_used: 0,
-          duration_ms: out.durationMs,
-        }),
-        signal: AbortSignal.timeout(10_000),
-      })
+      await recordCliRun(job, out)
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
-    const exhausted = (job.attempt_count ?? 1) >= (job.max_attempts ?? 3)
-    await updateJob(job.id, {
-      status: exhausted ? "dead_letter" : "queued",
-      error_message: msg.slice(0, 1000),
-      completed_at: exhausted ? new Date().toISOString() : null,
-    })
-    console.error(`[osiris-queue-worker] job=${job.id} error (exhausted=${exhausted}): ${msg}`)
+    // A request that was never delivered could not have executed anything; a bounded requeue
+    // is safe. Anything else (timeout, mid-response failure) leaves the outcome UNKNOWN:
+    // reconcile through the worker's own arbitration instead of blindly re-running.
+    const undelivered = /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|fetch failed/.test(msg)
+    if (undelivered) {
+      await failUndelivered(job, msg)
+    } else {
+      const handled = await reconcileJob(await readJob(job.id) ?? job)
+      if (!handled) {
+        // Reconciliation could not close it out: bounded durable bookkeeping on the running job.
+        await bumpReconcileAttempts(await readJob(job.id) ?? job, msg)
+      }
+    }
   }
   return true
 }
 
 async function main() {
+  if (!SUPABASE_URL || !SERVICE_KEY) {
+    console.error("[osiris-queue-worker] SUPABASE_URL and SUPABASE_SECRET_KEY are required.")
+    process.exit(1)
+  }
+  if (RECONCILE_ONCE) {
+    const { candidates, resolved } = await reconcileStale()
+    console.log(`[osiris-queue-worker] --reconcile-once complete (candidates=${candidates}, resolved=${resolved})`)
+    return
+  }
   if (RUN_ONCE) {
     const processed = await processOnce()
     console.log(`[osiris-queue-worker] --once complete (processed=${processed})`)
     return
   }
-  console.log(`[osiris-queue-worker] started workerId=${WORKER_ID} maxOrgConcurrency=${MAX_ORG_CONCURRENCY}`)
+  console.log(`[osiris-queue-worker] started workerId=${WORKER_ID} maxOrgConcurrency=${MAX_ORG_CONCURRENCY} leaseSeconds=${LEASE_SECONDS} heartbeatMs=${HEARTBEAT_MS}`)
   for (;;) {
     try {
       const processed = await processOnce()
       if (!processed) {
+        // Idle poll: also sweep for abandoned leases so interrupted consumers recover.
+        await reconcileStale()
         await new Promise((r) => setTimeout(r, POLL_MS))
       }
     } catch (err) {
@@ -189,7 +476,17 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error("[osiris-queue-worker] fatal:", err)
-  process.exit(1)
-})
+const INVOKED_AS_MAIN = (() => {
+  try {
+    return Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href
+  } catch {
+    return false
+  }
+})()
+
+if (INVOKED_AS_MAIN) {
+  main().catch((err) => {
+    console.error("[osiris-queue-worker] fatal:", err)
+    process.exit(1)
+  })
+}

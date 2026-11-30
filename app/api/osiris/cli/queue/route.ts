@@ -4,11 +4,14 @@ import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { hashCommandArgs, verifyApprovalToken } from "@/lib/osiris/approval-token"
 import {
   COMMAND_TIERS,
+  FILE_INPUT_COMMANDS,
   OsirisCliCommandSchema,
   UUID_RE,
   buildCliArgv,
   cliStreamChannel,
 } from "@/lib/osiris/cli-contracts"
+import { freezeProjectInput } from "@/lib/osiris/run-inputs"
+import { buildQueueJobArgs } from "@/lib/osiris/queue-inputs"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -193,6 +196,41 @@ export async function POST(request: NextRequest) {
   const argv = buildCliArgv(command)
   if (pluginSlug) argv.push("--plugin", pluginSlug)
 
+  // Freeze the exact saved revision at enqueue time (Milestone 3 P2): file commands execute the
+  // saved project source as read under this requester's RLS right now, server-side hashed. The
+  // frozen bytes travel inside the job row, so later project edits cannot change a queued run,
+  // and the sandbox worker independently recomputes the digest before executing.
+  let jobArgs: string[] | { argv: string[]; input: { path: string; sha256: string; content: string } }
+  let inputSha256: string | null = null
+  if (FILE_INPUT_COMMANDS.has(command.cmd) && "file" in command) {
+    if (!projectId) {
+      return jsonNoStore(
+        {
+          error: `File command '${command.cmd}' requires projectId: the queue executes a saved project revision, never a loose file. Nothing was enqueued.`,
+          error_code: "INPUT_HASH_REQUIRED",
+        },
+        422,
+      )
+    }
+    const { data: projectRow } = await supabase
+      .from("projects")
+      .select("id, org_id, workspace_id, source_code, archived, language")
+      .eq("id", projectId)
+      .eq("org_id", orgId)
+      .maybeSingle()
+    const frozen = freezeProjectInput(projectRow, { orgId, workspaceId, file: command.file })
+    if (!frozen.ok) {
+      return jsonNoStore(
+        { error: frozen.error, error_code: frozen.errorCode },
+        frozen.status,
+      )
+    }
+    jobArgs = buildQueueJobArgs(argv, frozen.input)
+    inputSha256 = frozen.input.sha256
+  } else {
+    jobArgs = argv
+  }
+
   const { data: job, error: insertErr } = await supabase
     .from("cli_job_queue")
     .insert({
@@ -200,7 +238,7 @@ export async function POST(request: NextRequest) {
       workspace_id: workspaceId,
       project_id: projectId ?? null,
       command: command.cmd,
-      args: argv,
+      args: jobArgs,
       governance_tier: tier,
       plugin_slug: pluginSlug ?? null,
       status: "queued",
@@ -218,6 +256,7 @@ export async function POST(request: NextRequest) {
     {
       ok: true,
       job,
+      inputSha256,
       streamChannel: cliStreamChannel(orgId, job.id),
     },
     202,
@@ -243,6 +282,22 @@ export async function DELETE(request: NextRequest) {
     return jsonNoStore({ error: "Valid orgId and jobId query parameters are required" }, 400)
   }
 
+  // Trusted cancellation (proposals/close_untrusted_execution_writes.sql): the SECURITY DEFINER
+  // RPC re-checks the caller's org membership server-side and only ever touches QUEUED jobs, so
+  // the browser never needs (and no longer has) table-wide UPDATE rights on the queue.
+  const { data: cancelled, error: cancelErr } = await supabase.rpc("cancel_queued_cli_job", { p_job_id: jobId })
+  if (!cancelErr) {
+    if (cancelled === false) {
+      return jsonNoStore({ error: "Queued job not found or already running" }, 404)
+    }
+    return jsonNoStore({ ok: true, job: { id: jobId, status: "cancelled" } })
+  }
+  const rpcMissing = /function public\.cancel_queued_cli_job/.test(cancelErr.message)
+  if (!rpcMissing) {
+    return jsonNoStore({ error: "Failed to cancel queued job", detail: cancelErr.message }, 403)
+  }
+
+  // Fallback for deployments awaiting the hardening migration (exact legacy behavior).
   const { data, error } = await supabase
     .from("cli_job_queue")
     .update({ status: "cancelled", completed_at: new Date().toISOString() })

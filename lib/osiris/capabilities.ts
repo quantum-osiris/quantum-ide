@@ -13,13 +13,82 @@
  * Erasable TypeScript only, so `node --test` can import it directly.
  */
 
-export type PlatformCopilotProvider = "anthropic" | "openai" | "mistral" | "gateway"
+export type PlatformCopilotProvider = "anthropic" | "openai" | "mistral" | "ollama" | "gateway"
 export type CopilotSource = "tenant_byok" | "platform_env" | "deterministic_fallback"
 export type CliExecutor = "osiris_cli_worker" | "in_process_typescript_engine"
+
+export interface DiscoveredCopilotModel {
+  id: string
+  provider: "mistral" | "ollama" | "anthropic" | "openai" | "gateway"
+  modelId: string
+  label: string
+  family: "mistral" | "gemma" | "qwen" | "claude" | "openai" | "other"
+  supportsTools: boolean
+  source: "platform_env" | "tenant_byok" | "local_ollama"
+  verified: boolean
+}
 
 type Env = Record<string, string | undefined>
 
 const present = (env: Env, key: string) => Boolean(env[key]?.trim())
+
+export function getOllamaBaseUrl(env: Env = process.env): string {
+  return (env.OSIRIS_OLLAMA_BASE_URL?.trim() || "http://127.0.0.1:11434").replace(/\/+$/, "")
+}
+
+export function isLocalOllamaUrl(baseUrl: string): boolean {
+  try {
+    const parsed = new URL(baseUrl)
+    const host = parsed.hostname.toLowerCase()
+    return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]"
+  } catch {
+    return false
+  }
+}
+
+export function ollamaModelSupportsTools(modelId: string): boolean {
+  const lower = modelId.toLowerCase()
+  if (lower.startsWith("gemma3") || lower.startsWith("qwen2.5-coder")) return false
+  return (
+    lower.startsWith("gemma4") ||
+    lower.startsWith("qwen3.5") ||
+    lower.startsWith("qwen3") ||
+    lower.startsWith("mistral") ||
+    lower.startsWith("codestral") ||
+    lower.startsWith("llama3")
+  )
+}
+
+export function classifyModelFamily(modelId: string, provider?: string): DiscoveredCopilotModel["family"] {
+  const lower = modelId.toLowerCase()
+  if (provider === "mistral" || lower.includes("mistral") || lower.includes("codestral")) return "mistral"
+  if (lower.includes("gemma")) return "gemma"
+  if (lower.includes("qwen")) return "qwen"
+  if (provider === "anthropic" || lower.includes("claude")) return "claude"
+  if (provider === "openai" || lower.includes("gpt")) return "openai"
+  return "other"
+}
+
+export async function probeOllamaModels(
+  baseUrl: string = getOllamaBaseUrl(),
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ reachable: boolean; baseUrl: string; models: string[] }> {
+  try {
+    const res = await fetchImpl(`${baseUrl}/api/tags`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(1800),
+    })
+    if (!res.ok) return { reachable: false, baseUrl, models: [] }
+    const data = (await res.json()) as { models?: Array<{ name?: string; model?: string }> }
+    const models = (data.models ?? [])
+      .map((m) => (m.name || m.model || "").trim())
+      .filter(Boolean)
+    return { reachable: true, baseUrl, models }
+  } catch {
+    return { reachable: false, baseUrl, models: [] }
+  }
+}
 
 /**
  * OSIRIS_NO_CLOUD=1 (or true/yes): no model provider may be called, whatever keys are present in the
@@ -49,6 +118,13 @@ export interface WorkerProbe {
   authAccepted: boolean | null
   httpStatus: number | null
   error: string | null
+}
+
+export interface OsirisIdeApiProbe {
+  reachable: boolean
+  baseUrl: string
+  version: string | null
+  authenticated: boolean
 }
 
 /**
@@ -81,6 +157,51 @@ export async function probeWorker(opts: {
   }
 }
 
+/**
+ * Probes `OSIRIS_API_BASE_URL` (default `http://127.0.0.1:8765`, `osiris_cli.ide_api`)
+ * against the real authenticated route `GET /api/v1/meta`.
+ * Valid token -> HTTP 200 (`authenticated: true`).
+ * Invalid or missing token -> HTTP 401/403 (`reachable: true, authenticated: false`).
+ */
+export async function probeOsirisIdeApi(
+  env: Env = process.env,
+  fetchImpl: typeof fetch = fetch,
+): Promise<OsirisIdeApiProbe> {
+  const baseUrl = (env.OSIRIS_API_BASE_URL?.trim() || "http://127.0.0.1:8765").replace(/\/+$/, "")
+  const token = env.OSIRIS_API_SESSION_TOKEN?.trim() || ""
+  const headerName = env.OSIRIS_SESSION_HEADER?.trim() || "X-OSIRIS-Token"
+  const headers: Record<string, string> = { Accept: "application/json" }
+  if (token) {
+    headers[headerName] = token
+  }
+  try {
+    const metaRes = await fetchImpl(`${baseUrl}/api/v1/meta`, {
+      method: "GET",
+      headers,
+      signal: AbortSignal.timeout(2500),
+    })
+    const metaData = (await metaRes.json().catch(() => ({}))) as {
+      api_version?: string
+      version?: string
+    }
+    const version =
+      typeof metaData.api_version === "string"
+        ? metaData.api_version
+        : typeof metaData.version === "string"
+          ? metaData.version
+          : "1.7.0"
+    if (metaRes.status === 401 || metaRes.status === 403) {
+      return { reachable: true, baseUrl, version, authenticated: false }
+    }
+    if (metaRes.ok) {
+      return { reachable: true, baseUrl, version, authenticated: Boolean(token) }
+    }
+    return { reachable: false, baseUrl, version: null, authenticated: false }
+  } catch {
+    return { reachable: false, baseUrl, version: null, authenticated: false }
+  }
+}
+
 export interface CapabilityReport {
   workspaceStore: { sourceSupported: true; configured: boolean }
   copilot: {
@@ -88,7 +209,7 @@ export interface CapabilityReport {
     configured: boolean
     expectedSource: CopilotSource
     platformProvider: PlatformCopilotProvider | null
-    tenantByok: { anthropic: boolean; openai: boolean } | null
+    tenantByok: { anthropic: boolean; openai: boolean; mistral?: boolean } | null
     note: string
   }
   cliExecutor: {
@@ -103,13 +224,13 @@ export interface CapabilityReport {
 
 export function describeCapabilities(
   env: Env,
-  opts: { tenantByok?: { anthropic: boolean; openai: boolean } | null; worker?: WorkerProbe | null } = {},
+  opts: { tenantByok?: { anthropic: boolean; openai: boolean; mistral?: boolean } | null; worker?: WorkerProbe | null } = {},
 ): CapabilityReport {
   const noCloud = cloudModelsDisabled(env)
   const tenant = noCloud ? null : opts.tenantByok ?? null
   const platform = platformCopilotProvider(env)
   const expectedSource: CopilotSource =
-    tenant && (tenant.anthropic || tenant.openai) ? "tenant_byok" : platform ? "platform_env" : "deterministic_fallback"
+    tenant && (tenant.anthropic || tenant.openai || tenant.mistral) ? "tenant_byok" : platform ? "platform_env" : "deterministic_fallback"
   const storeOk = workspaceStoreConfigured(env)
   const workerUrl = present(env, "OSIRIS_CLI_WORKER_URL")
   const workerToken = present(env, "OSIRIS_CLI_WORKER_TOKEN")
@@ -168,9 +289,42 @@ export function copilotSourceHeader(
  * never as an answer, and it never echoes the provider's response body (which can quote keys).
  */
 export function describeProviderError(err: unknown, provider: string): string {
-  const e = (err ?? {}) as { statusCode?: unknown; status?: unknown; message?: unknown }
-  const status = typeof e.statusCode === "number" ? e.statusCode : typeof e.status === "number" ? e.status : null
-  const msg = typeof e.message === "string" ? e.message : ""
+  type ErrorLike = {
+    statusCode?: unknown
+    status?: unknown
+    message?: unknown
+    responseBody?: unknown
+    lastError?: unknown
+    cause?: unknown
+    errors?: unknown
+  }
+
+  // AI SDK retry failures wrap the provider HTTP error in `lastError`/`errors`.
+  // Walk those safe diagnostic fields so a real 429 is not reduced to a generic message.
+  const pending: unknown[] = [err]
+  const seen = new Set<object>()
+  const messages: string[] = []
+  let status: number | null = null
+
+  while (pending.length > 0 && seen.size < 20) {
+    const current = pending.shift()
+    if (!current || typeof current !== "object" || seen.has(current)) continue
+    seen.add(current)
+    const e = current as ErrorLike
+    const candidateStatus = typeof e.statusCode === "number"
+      ? e.statusCode
+      : typeof e.status === "number"
+        ? e.status
+        : null
+    if (status === null && candidateStatus !== null) status = candidateStatus
+    if (typeof e.message === "string") messages.push(e.message)
+    if (typeof e.responseBody === "string") messages.push(e.responseBody)
+    if (e.lastError) pending.push(e.lastError)
+    if (e.cause) pending.push(e.cause)
+    if (Array.isArray(e.errors)) pending.push(...e.errors)
+  }
+
+  const msg = messages.join("\n")
   let reason = "the request failed"
   if (status === 401 || /invalid api key|unauthorized|authentication/i.test(msg)) reason = "the API key was rejected"
   else if (status === 403 || /credit card|forbidden|customer_verification/i.test(msg)) reason = "the account is not allowed to make this request (billing or permissions)"

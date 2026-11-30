@@ -131,6 +131,16 @@ const PROVIDER_CATALOG: ProviderCardSpec[] = [
     placeholder: "sk-ant-...",
   },
   {
+    id: "mistral",
+    name: "Mistral AI (Codestral)",
+    description: "Tenant BYOK key for OSIRIS Quantum Copilot tool-calling and OpenQASM 3.0 / DNA-Lang synthesis (codestral-latest).",
+    category: "AI Models",
+    authKind: "api_key",
+    icon: Sparkles,
+    color: "text-orange-400",
+    placeholder: "Mistral API key",
+  },
+  {
     id: "openai",
     name: "OpenAI",
     description: "Optional tenant BYOK key for Copilot tool orchestration and synthesis.",

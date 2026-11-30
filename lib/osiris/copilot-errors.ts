@@ -26,7 +26,8 @@ export function classifyCopilotError(err: Error | { message?: string } | null | 
     return {
       code: "QUOTA",
       title: "Organization quota reached",
-      detail: "Monthly shot or token limit exceeded. Review or upgrade quotas in Settings.",
+      detail:
+        "Your OSIRIS workspace hit its monthly token/shot quota. This is the platform quota for your organization, separate from your AI provider plan (e.g. Mistral/OpenAI/Anthropic). Raise the org quota or reset usage in Settings.",
       retryable: false,
     }
   }

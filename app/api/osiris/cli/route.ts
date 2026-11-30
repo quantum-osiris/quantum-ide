@@ -11,7 +11,9 @@ import {
   commandShots,
   isHardwareCommand,
 } from "@/lib/osiris/cli-contracts"
-import { executeOsirisCli } from "@/lib/osiris/cli-runner"
+import { executeOsirisCli, runInProcessTier1, type CliStreamChunk } from "@/lib/osiris/cli-runner"
+import { executeTier1WithCapabilityFallback } from "@/lib/osiris/cli-fallback-policy"
+import { computeArtifactDigest } from "@/lib/osiris/cli-worker-client"
 import { freezeProjectInput } from "@/lib/osiris/run-inputs"
 import {
   executionStatusOf,
@@ -93,6 +95,19 @@ const RUN_ID_CONFLICT = {
  */
 function ledgerClient(): SupabaseClient | null {
   if (!ledgerEnabled(process.env)) return null
+  const config = workspaceConfig()
+  const key = process.env.SUPABASE_SECRET_KEY?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+  if (!config || !key) return null
+  return createClient(config.url, key, { auth: { persistSession: false, autoRefreshToken: false } })
+}
+
+/**
+ * Server-only writer for the runs ledger, independent of the v2 ledger flag: once
+ * proposals/close_untrusted_execution_writes.sql is applied, cli_runs INSERT is revoked from
+ * authenticated, so the runs record must be written through the service role. Kept null
+ * when no secret key is configured (legacy deployments keep the user-scoped write).
+ */
+function runWriterClient(): SupabaseClient | null {
   const config = workspaceConfig()
   const key = process.env.SUPABASE_SECRET_KEY?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
   if (!config || !key) return null
@@ -431,6 +446,17 @@ export async function POST(req: Request) {
   // Reserve before dispatch: the submission, its request hash and the exact input bytes are durable before the
   // worker is contacted. The database re-checks membership, project ownership and the expected hash.
   let transitionFirst = true
+  // Engine identity is decided by trusted server configuration only — never by client arguments.
+  // A worker-configured deployment runs OSIRIS_NODE_BETA; tier-1 commands without a configured
+  // worker run the in-process TypeScript engine (BUILTIN_SERVER_SIMULATOR); anything else is
+  // attributed later, if and when it is actually dispatched. Computed for every request (also
+  // retries of reserved runs) so every trusted write can carry one-time attribution.
+  const workerConfigured = Boolean(process.env.OSIRIS_CLI_WORKER_URL?.trim())
+  const engineId = workerConfigured
+    ? "OSIRIS_NODE_BETA"
+    : tier === 1
+      ? "BUILTIN_SERVER_SIMULATOR"
+      : null
   if (ledger && !retryingReserved) {
     const { data: reservedRows, error: reserveErr } = await ledger.rpc("reserve_cli_run", {
       r: {
@@ -438,6 +464,7 @@ export async function POST(req: Request) {
         command: command.cmd, args: identity.argv, governance_tier: tier, approved_by: effectiveApproved ? user.id : null,
         file: inputs?.[0]?.path ?? null, expected_input_sha256: identity.inputSha256,
         request_sha256: reqSha, idempotency_key: submissionKey,
+        engine_id: engineId,
       },
     })
     if (reserveErr) {
@@ -476,7 +503,9 @@ export async function POST(req: Request) {
 
   const transition = async (to: LedgerStatus, extra: Record<string, unknown> = {}) => {
     if (!ledger || !ledgerRunId) return null
-    const { error } = await ledger.rpc("transition_cli_run", { t: { run_id: ledgerRunId, request_sha256: reqSha, to, ...extra } })
+    // One-time engine attribution travels with the transition: the trusted writer may set
+    // engine_id exactly once, while the stored value is still NULL. Never rewritten after.
+    const { error } = await ledger.rpc("transition_cli_run", { t: { run_id: ledgerRunId, request_sha256: reqSha, to, engine_id: engineId ?? undefined, ...extra } })
     if (!error) ledgerStatus = to
     return error
   }
@@ -503,22 +532,51 @@ export async function POST(req: Request) {
       })
     })
 
-    const result = await executeOsirisCli({
-      orgId,
-      workspaceId,
-      runId,
+    const sendChunk = async (chunk: CliStreamChunk) => {
+      if (!channelReady) return
+      await channel.send({
+        type: "broadcast",
+        event: "cli_chunk",
+        payload: { runId, ...chunk },
+      })
+    }
+
+    const execution = await executeTier1WithCapabilityFallback({
       command,
-      supabase,
-      inputs,
-      onChunk: async (chunk) => {
-        if (!channelReady) return
-        await channel.send({
-          type: "broadcast",
-          event: "cli_chunk",
-          payload: { runId, ...chunk },
-        })
-      },
+      execute: async () =>
+        await executeOsirisCli({
+          orgId,
+          workspaceId,
+          runId,
+          command,
+          supabase,
+          inputs,
+          onChunk: sendChunk,
+        }),
+      fallback: () =>
+        runInProcessTier1({
+          orgId,
+          workspaceId,
+          command,
+          supabase,
+          inputs,
+          onChunk: sendChunk,
+        }),
     })
+    const result =
+      execution.fallbackReason !== null
+        ? (() => {
+            const fallbackNote =
+              `[fallback] requested=osiris-cli-worker actual=in-process TypeScript engine; ` +
+              `errorCode=UNSUPPORTED_CAPABILITY; reason=${execution.fallbackReason}\n`
+            const stdout = `${fallbackNote}${execution.result.stdout}`
+            return {
+              ...execution.result,
+              stdout,
+              artifactSha256: computeArtifactDigest(identity.argv, stdout, execution.result.stderr),
+            }
+          })()
+        : execution.result
 
     if (ledger) return await finishWithLedger()
 
@@ -635,7 +693,10 @@ export async function POST(req: Request) {
     const evidenceClass = result.ok ? (hardware ? "HARDWARE_SUBMITTED" : "SIMULATED") : "REFUSED"
     const argv = identity.argv
 
-    const { data: runRow, error: insertErr } = await supabase
+    // The runs ledger is append-only evidence: the server writes it with its own
+    // authority, never with the requesting user's privileges.
+    const writer = runWriterClient()
+    const { data: runRow, error: insertErr } = await (writer ?? supabase)
       .from("cli_runs")
       .insert({
         id: runId,

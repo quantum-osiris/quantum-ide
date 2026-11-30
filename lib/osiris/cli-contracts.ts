@@ -145,6 +145,8 @@ export interface CliRunResult {
     | "TIMEOUT"
     | "INVALID_WORKSPACE"
     | "INPUT_REQUIRED"
+    | "UNSUPPORTED_CAPABILITY"
+    | "SANDBOX_UNAVAILABLE"
   error?: string
   /** SHA-256 of the exact source bytes delivered to the worker for this run (input identity, not output). */
   inputSha256?: string

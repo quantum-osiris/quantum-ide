@@ -1,23 +1,46 @@
 import "server-only"
-import { cloudModelsDisabled } from "@/lib/osiris/capabilities"
+import {
+  classifyModelFamily,
+  cloudModelsDisabled,
+  getOllamaBaseUrl,
+  isLocalOllamaUrl,
+  ollamaModelSupportsTools,
+  probeOllamaModels,
+  type DiscoveredCopilotModel,
+} from "./capabilities.ts"
 
 import { createAnthropic } from "@ai-sdk/anthropic"
 import { createOpenAI } from "@ai-sdk/openai"
 import type { LanguageModel } from "ai"
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { compileSource, simulateSource } from "@/lib/quantum/engine"
-import { resolveTenantProviderToken } from "./oauth-providers"
+import { compileSource, simulateSource } from "../quantum/engine.ts"
+import { resolveTenantProviderToken } from "./oauth-providers.ts"
+
+export {
+  classifyModelFamily,
+  getOllamaBaseUrl,
+  isLocalOllamaUrl,
+  ollamaModelSupportsTools,
+  probeOllamaModels,
+  type DiscoveredCopilotModel,
+}
 
 export interface ResolvedCopilotModel {
   model: LanguageModel
-  provider: "anthropic" | "openai" | "mistral" | "gateway"
+  provider: "anthropic" | "openai" | "mistral" | "ollama" | "gateway"
   modelId: string
   source: "tenant_byok" | "platform_env"
 }
 
+export interface CopilotModelSelection {
+  provider?: "anthropic" | "openai" | "mistral" | "ollama" | "gateway"
+  modelId?: string
+}
+
 /**
  * Resolves the live AI SDK v6 model for an organization:
- *  1. Tenant BYOK Anthropic / OpenAI secret from `tenant_provider_secrets`
+ *  0. Local loopback Ollama selection (gemma4:e4b, gemma3:4b, qwen2.5-coder:7b, qwen3.5:9b, qwen3.5:4b, qwen3:8b) — permitted even when OSIRIS_NO_CLOUD=1 provided baseURL is loopback
+ *  1. Tenant BYOK Anthropic / OpenAI / Mistral secret from `tenant_provider_secrets`
  *  2. Server `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`
  *  3. Server `MISTRAL_API_KEY` (`codestral-latest` via OpenAI-compatible chat API)
  *  4. Server `AI_GATEWAY_API_KEY`
@@ -25,18 +48,49 @@ export interface ResolvedCopilotModel {
 export async function resolveCopilotModel(
   supabase: SupabaseClient | null,
   orgId?: string | null,
+  selection?: CopilotModelSelection,
 ): Promise<ResolvedCopilotModel | null> {
-  // Checked first, before any tenant key is decrypted or any provider client is built.
+  const requestedProvider = selection?.provider
+  const requestedModelId = selection?.modelId?.trim()
+  const noCloud = cloudModelsDisabled(process.env)
+
+  if (
+    requestedProvider === "ollama" ||
+    (requestedModelId && /^(gemma|qwen)/i.test(requestedModelId)) ||
+    (noCloud && !requestedProvider && Boolean(process.env.OSIRIS_OLLAMA_MODEL?.trim()))
+  ) {
+    const ollamaBase = getOllamaBaseUrl(process.env)
+    if (!noCloud || isLocalOllamaUrl(ollamaBase)) {
+      const modelId = requestedModelId || process.env.OSIRIS_OLLAMA_MODEL?.trim() || "gemma4:e4b"
+      const ollama = createOpenAI({
+        baseURL: `${ollamaBase}/v1`,
+        apiKey: "ollama",
+      })
+      return {
+        model: ollama.chat(modelId),
+        provider: "ollama",
+        modelId,
+        source: "platform_env",
+      }
+    }
+  }
+
+  // Checked before any tenant key is decrypted or any cloud provider client is built.
   if (cloudModelsDisabled(process.env)) return null
+
   if (supabase && orgId) {
-    const [tenantAnthropic, tenantOpenAi] = await Promise.all([
+    const [tenantAnthropic, tenantOpenAi, tenantMistral] = await Promise.all([
       resolveTenantProviderToken(supabase, orgId, "anthropic"),
       resolveTenantProviderToken(supabase, orgId, "openai"),
+      resolveTenantProviderToken(supabase, orgId, "mistral"),
     ])
 
-    if (tenantAnthropic) {
+    if (tenantAnthropic && (!requestedProvider || requestedProvider === "anthropic")) {
       const anthropic = createAnthropic({ apiKey: tenantAnthropic })
-      const modelId = process.env.OSIRIS_ANTHROPIC_MODEL?.trim() || "claude-sonnet-4-5"
+      const modelId =
+        (requestedProvider === "anthropic" && requestedModelId) ||
+        process.env.OSIRIS_ANTHROPIC_MODEL?.trim() ||
+        "claude-sonnet-4-5"
       return {
         model: anthropic(modelId),
         provider: "anthropic",
@@ -45,9 +99,12 @@ export async function resolveCopilotModel(
       }
     }
 
-    if (tenantOpenAi) {
+    if (tenantOpenAi && (!requestedProvider || requestedProvider === "openai")) {
       const openai = createOpenAI({ apiKey: tenantOpenAi })
-      const modelId = process.env.OSIRIS_OPENAI_MODEL?.trim() || "gpt-4o"
+      const modelId =
+        (requestedProvider === "openai" && requestedModelId) ||
+        process.env.OSIRIS_OPENAI_MODEL?.trim() ||
+        "gpt-4o"
       return {
         model: openai.chat(modelId),
         provider: "openai",
@@ -55,12 +112,32 @@ export async function resolveCopilotModel(
         source: "tenant_byok",
       }
     }
+
+    if (tenantMistral && (!requestedProvider || requestedProvider === "mistral")) {
+      const mistral = createOpenAI({
+        baseURL: "https://api.mistral.ai/v1",
+        apiKey: tenantMistral,
+      })
+      const modelId =
+        (requestedProvider === "mistral" && requestedModelId) ||
+        process.env.OSIRIS_MISTRAL_MODEL?.trim() ||
+        "codestral-latest"
+      return {
+        model: mistral.chat(modelId),
+        provider: "mistral",
+        modelId,
+        source: "tenant_byok",
+      }
+    }
   }
 
   const envAnthropic = process.env.ANTHROPIC_API_KEY?.trim()
-  if (envAnthropic) {
+  if (envAnthropic && (!requestedProvider || requestedProvider === "anthropic")) {
     const anthropic = createAnthropic({ apiKey: envAnthropic })
-    const modelId = process.env.OSIRIS_ANTHROPIC_MODEL?.trim() || "claude-sonnet-4-5"
+    const modelId =
+      (requestedProvider === "anthropic" && requestedModelId) ||
+      process.env.OSIRIS_ANTHROPIC_MODEL?.trim() ||
+      "claude-sonnet-4-5"
     return {
       model: anthropic(modelId),
       provider: "anthropic",
@@ -70,9 +147,12 @@ export async function resolveCopilotModel(
   }
 
   const envOpenAi = process.env.OPENAI_API_KEY?.trim()
-  if (envOpenAi) {
+  if (envOpenAi && (!requestedProvider || requestedProvider === "openai")) {
     const openai = createOpenAI({ apiKey: envOpenAi })
-    const modelId = process.env.OSIRIS_OPENAI_MODEL?.trim() || "gpt-4o"
+    const modelId =
+      (requestedProvider === "openai" && requestedModelId) ||
+      process.env.OSIRIS_OPENAI_MODEL?.trim() ||
+      "gpt-4o"
     return {
       model: openai.chat(modelId),
       provider: "openai",
@@ -82,12 +162,15 @@ export async function resolveCopilotModel(
   }
 
   const envMistral = process.env.MISTRAL_API_KEY?.trim()
-  if (envMistral) {
+  if (envMistral && (!requestedProvider || requestedProvider === "mistral")) {
     const mistral = createOpenAI({
       baseURL: "https://api.mistral.ai/v1",
       apiKey: envMistral,
     })
-    const modelId = process.env.OSIRIS_MISTRAL_MODEL?.trim() || "codestral-latest"
+    const modelId =
+      (requestedProvider === "mistral" && requestedModelId) ||
+      process.env.OSIRIS_MISTRAL_MODEL?.trim() ||
+      "codestral-latest"
     return {
       model: mistral.chat(modelId),
       provider: "mistral",
@@ -97,7 +180,7 @@ export async function resolveCopilotModel(
   }
 
   const envGateway = process.env.AI_GATEWAY_API_KEY?.trim()
-  if (envGateway) {
+  if (envGateway && (!requestedProvider || requestedProvider === "gateway")) {
     const modelId = process.env.OSIRIS_COPILOT_MODEL?.trim() || "anthropic/claude-sonnet-4.5"
     return {
       model: modelId as unknown as LanguageModel,

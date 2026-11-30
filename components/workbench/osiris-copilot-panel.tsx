@@ -12,18 +12,102 @@ import {
   ShieldAlert,
   Sparkles,
   Square,
+  Terminal,
   Wrench,
   X,
 } from "lucide-react"
 import { useOsirisCopilot } from "@/hooks/use-osiris-copilot"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import { lineDiff } from "@/lib/osiris/editor-model"
+import type { DiscoveredCopilotModel } from "@/lib/osiris/capabilities"
 import {
   type GovernedCopilotPatch,
   type LocalCopilotTurnResult,
   runDeterministicCopilotTurn,
   validatePatchApplication,
 } from "@/lib/osiris/copilot-tools"
+
+interface OsirisCliStatus {
+  ideApiReachable: boolean
+  ideApiBaseUrl: string
+  ideApiVersion: string | null
+  ideApiAuthenticated: boolean
+  workerReachable: boolean
+  workerAuthValid: boolean
+}
+
+const DEFAULT_MODEL_CATALOG: DiscoveredCopilotModel[] = [
+  {
+    id: "mistral:codestral-latest",
+    provider: "mistral",
+    modelId: "codestral-latest",
+    label: "Mistral (codestral-latest)",
+    family: "mistral",
+    supportsTools: true,
+    source: "platform_env",
+    verified: true,
+  },
+  {
+    id: "ollama:gemma4:e4b",
+    provider: "ollama",
+    modelId: "gemma4:e4b",
+    label: "Gemma 4 E4B (Local Ollama · Tools)",
+    family: "gemma",
+    supportsTools: true,
+    source: "local_ollama",
+    verified: true,
+  },
+  {
+    id: "ollama:qwen3.5:4b",
+    provider: "ollama",
+    modelId: "qwen3.5:4b",
+    label: "Qwen 3.5 4B (Local Ollama · Tools)",
+    family: "qwen",
+    supportsTools: true,
+    source: "local_ollama",
+    verified: true,
+  },
+  {
+    id: "ollama:qwen3.5:9b",
+    provider: "ollama",
+    modelId: "qwen3.5:9b",
+    label: "Qwen 3.5 9B (Local Ollama · Tools)",
+    family: "qwen",
+    supportsTools: true,
+    source: "local_ollama",
+    verified: true,
+  },
+  {
+    id: "ollama:qwen2.5-coder:7b",
+    provider: "ollama",
+    modelId: "qwen2.5-coder:7b",
+    label: "Qwen 2.5 Coder 7B (Local Ollama)",
+    family: "qwen",
+    supportsTools: true,
+    source: "local_ollama",
+    verified: true,
+  },
+  {
+    id: "ollama:qwen3:8b",
+    provider: "ollama",
+    modelId: "qwen3:8b",
+    label: "Qwen 3 8B (Local Ollama)",
+    family: "qwen",
+    supportsTools: true,
+    source: "local_ollama",
+    verified: true,
+  },
+  {
+    id: "ollama:gemma3:4b",
+    provider: "ollama",
+    modelId: "gemma3:4b",
+    label: "Gemma 3 4B (Local Ollama)",
+    family: "gemma",
+    supportsTools: false,
+    source: "local_ollama",
+    verified: true,
+  },
+]
 
 interface PatchOutput {
   status: "AWAITING_USER_APPROVAL"
@@ -92,8 +176,16 @@ export function OsirisCopilotPanel({
   const [orgId, setOrgId] = useState(initialOrgId)
   const [workspaceId, setWorkspaceId] = useState(initialWorkspaceId)
   const [input, setInput] = useState("")
+  const [availableModels, setAvailableModels] = useState<DiscoveredCopilotModel[]>(DEFAULT_MODEL_CATALOG)
+  const [selectedModelId, setSelectedModelId] = useState<string>("mistral:codestral-latest")
+  const [osirisCliStatus, setOsirisCliStatus] = useState<OsirisCliStatus | null>(null)
   // What the server reports it would use for a reply; "configured" is not "verified" (a provider can still refuse).
-  const [modelStatus, setModelStatus] = useState<{ source: string; provider: string | null } | null>(null)
+  const [modelStatus, setModelStatus] = useState<{
+    source: string
+    provider: string | null
+    modelId?: string | null
+    verified?: boolean
+  } | null>(null)
   const [appliedKeys, setAppliedKeys] = useState<Record<string, "applied" | "rejected">>({})
   const [localTurns, setLocalTurns] = useState<Array<{ id: string; turn: LocalCopilotTurnResult }>>([])
   const [nonUnitaryConfirmed, setNonUnitaryConfirmed] = useState<Record<string, boolean>>({})
@@ -112,11 +204,41 @@ export function OsirisCopilotPanel({
     let cancelled = false
     fetch("/api/osiris/capabilities", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
-      .then((cap: { copilot?: { expectedSource?: string; platformProvider?: string | null } } | null) => {
-        if (!cancelled && cap?.copilot?.expectedSource) {
-          setModelStatus({ source: cap.copilot.expectedSource, provider: cap.copilot.platformProvider ?? null })
-        }
-      })
+      .then(
+        (
+          cap: {
+            copilot?: {
+              expectedSource?: string
+              platformProvider?: string | null
+              verified?: boolean
+              availableModels?: DiscoveredCopilotModel[]
+            }
+            osirisCli?: OsirisCliStatus
+          } | null,
+        ) => {
+          if (cancelled || !cap?.copilot) return
+          const models =
+            Array.isArray(cap.copilot.availableModels) && cap.copilot.availableModels.length > 0
+              ? cap.copilot.availableModels
+              : DEFAULT_MODEL_CATALOG
+          setAvailableModels(models)
+          if (cap.osirisCli) {
+            setOsirisCliStatus(cap.osirisCli)
+          }
+          const primary = models[0]
+          if (primary) {
+            setSelectedModelId(primary.id)
+          }
+          if (cap.copilot.expectedSource || primary) {
+            setModelStatus({
+              source: cap.copilot.expectedSource ?? (primary ? "platform_env" : "deterministic_fallback"),
+              provider: primary?.provider ?? cap.copilot.platformProvider ?? null,
+              modelId: primary?.modelId ?? null,
+              verified: false,
+            })
+          }
+        },
+      )
       .catch(() => undefined)
     return () => {
       cancelled = true
@@ -186,12 +308,33 @@ export function OsirisCopilotPanel({
   const isAuthenticated = authStatus === "authenticated"
   const effectiveOrgId = orgId.trim() || initialOrgId.trim()
   const effectiveWorkspaceId = workspaceId.trim() || initialWorkspaceId.trim()
+  const activeModelOption =
+    availableModels.find((m) => m.id === selectedModelId) ?? availableModels[0] ?? null
+  const cliConnected = Boolean(
+    osirisCliStatus?.ideApiReachable || osirisCliStatus?.workerReachable,
+  )
+
+  const handleModelChange = (newId: string) => {
+    setSelectedModelId(newId)
+    const found = availableModels.find((m) => m.id === newId)
+    if (found) {
+      setModelStatus({
+        source: found.source === "tenant_byok" ? "tenant_byok" : "platform_env",
+        provider: found.provider,
+        modelId: found.modelId,
+        verified: false,
+      })
+    }
+  }
 
   const copilot = useOsirisCopilot({
     orgId: effectiveOrgId,
     workspaceId: effectiveWorkspaceId,
     activeFile,
     activeSource,
+    selectedModel: activeModelOption
+      ? { provider: activeModelOption.provider, modelId: activeModelOption.modelId }
+      : null,
   })
 
   const effectiveInput = externalPrompt ? `${externalPrompt}\n${input}`.trim() : input
@@ -343,26 +486,61 @@ export function OsirisCopilotPanel({
             compilation &amp; simulation work immediately without an account.
           </p>
         ) : isAuthenticated ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-            {modelStatus === null ? (
-              <span className="inline-flex items-center gap-1.5 text-slate-400">
-                <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
-                Checking model configuration…
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+              {modelStatus === null ? (
+                <span className="inline-flex items-center gap-1.5 text-slate-400">
+                  <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
+                  Checking model configuration…
+                </span>
+              ) : modelStatus.source === "deterministic_fallback" ? (
+                <span className="inline-flex items-center gap-1.5 text-amber-300" data-copilot-model="fallback">
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+                  No language model: replies are the labelled local fallback
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 text-emerald-300" data-copilot-model="configured">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  Model configured ({modelStatus.source === "tenant_byok" ? "your key" : modelStatus.provider ?? "server key"}), not yet verified
+                </span>
+              )}
+              <Link href="/ide-platform/integrations" className="text-[10px] font-mono text-cyan-400 hover:underline">
+                BYOK Models
+              </Link>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+              <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                <Cpu className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+                <select
+                  aria-label="Select Copilot AI Model"
+                  data-testid="copilot-model-selector"
+                  value={selectedModelId}
+                  onChange={(e) => handleModelChange(e.target.value)}
+                  className="min-w-0 flex-1 truncate rounded border border-border bg-background px-2 py-1 text-[11px] text-foreground focus:border-cyan-400 focus:outline-none"
+                >
+                  {availableModels.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <span
+                data-testid="osiris-cli-connection-badge"
+                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] ${
+                  cliConnected
+                    ? "border-emerald-500/40 bg-emerald-950/40 text-emerald-300"
+                    : "border-border bg-muted/40 text-muted-foreground"
+                }`}
+              >
+                <Terminal className="h-2.5 w-2.5" />
+                {osirisCliStatus?.ideApiReachable && osirisCliStatus.ideApiAuthenticated
+                  ? `osiris-cli v${osirisCliStatus.ideApiVersion ?? "1.7.0"}`
+                  : osirisCliStatus?.workerReachable
+                    ? "osiris-cli worker"
+                    : "osiris-cli Tier 1"}
               </span>
-            ) : modelStatus.source === "deterministic_fallback" ? (
-              <span className="inline-flex items-center gap-1.5 text-amber-300" data-copilot-model="fallback">
-                <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-                No language model: replies are the labelled local fallback
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 text-emerald-300" data-copilot-model="configured">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                Model configured ({modelStatus.source === "tenant_byok" ? "your key" : modelStatus.provider ?? "server key"}), not yet verified
-              </span>
-            )}
-            <Link href="/ide-platform/integrations" className="text-[10px] font-mono text-cyan-400 hover:underline">
-              BYOK Models
-            </Link>
+            </div>
           </div>
         ) : null}
       </div>

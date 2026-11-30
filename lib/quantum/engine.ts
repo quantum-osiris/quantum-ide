@@ -831,6 +831,16 @@ function compileOpenQasm(cleaned: string, sourceSha256: string): CompileResult {
       continue
     }
 
+    if (/^if\s*\(/i.test(t)) {
+      diagnostics.push({
+        line: stmt.line,
+        column: 1,
+        severity: "error",
+        message: `Classical feed-forward conditional '${t}' is not supported by the Tier 1 statevector compiler/simulator.`,
+      })
+      continue
+    }
+
     const gMatch = /^([A-Za-z_][A-Za-z0-9_]*)(?:\s*\(([^)]*)\))?\s+(.+)$/.exec(t)
     if (!gMatch) {
       diagnostics.push({

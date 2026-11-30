@@ -1,11 +1,16 @@
 "use client"
 
-import { useCallback, useMemo } from "react"
+import { useCallback, useMemo, useRef } from "react"
 import { useChat } from "@ai-sdk/react"
 import { DefaultChatTransport } from "ai"
 import { classifyCopilotError, type CopilotErrorInfo } from "@/lib/osiris/copilot-errors"
 
 export type { CopilotErrorInfo }
+
+export interface CopilotModelSelectionInput {
+  provider?: "anthropic" | "openai" | "mistral" | "ollama" | "gateway"
+  modelId?: string
+}
 
 export interface UseOsirisCopilotOptions {
   orgId: string
@@ -13,14 +18,27 @@ export interface UseOsirisCopilotOptions {
   projectId?: string
   activeFile?: string
   activeSource?: string
+  selectedModel?: CopilotModelSelectionInput | null
+  onSourceHeader?: (header: string | null) => void
 }
 
-const copilotTransport = new DefaultChatTransport({
-  api: "/api/osiris/copilot",
-})
-
 export function useOsirisCopilot(opts: UseOsirisCopilotOptions) {
-  const { orgId, workspaceId, projectId, activeFile, activeSource } = opts
+  const { orgId, workspaceId, projectId, activeFile, activeSource, selectedModel, onSourceHeader } = opts
+  const onSourceHeaderRef = useRef(onSourceHeader)
+  onSourceHeaderRef.current = onSourceHeader
+
+  const transport = useMemo(
+    () =>
+      new DefaultChatTransport({
+        api: "/api/osiris/copilot",
+        fetch: async (input, init) => {
+          const res = await globalThis.fetch(input, init)
+          onSourceHeaderRef.current?.(res.headers.get("X-OSIRIS-Copilot-Source"))
+          return res
+        },
+      }),
+    [],
+  )
 
   const {
     messages,
@@ -32,7 +50,7 @@ export function useOsirisCopilot(opts: UseOsirisCopilotOptions) {
     error,
     setMessages,
   } = useChat({
-    transport: copilotTransport,
+    transport,
   })
 
   const buildRequestBody = useCallback(
@@ -42,8 +60,10 @@ export function useOsirisCopilot(opts: UseOsirisCopilotOptions) {
       ...(projectId ? { projectId } : {}),
       ...(activeFile ? { activeFile } : {}),
       ...(activeSource ? { activeSource } : {}),
+      ...(selectedModel?.provider ? { provider: selectedModel.provider } : {}),
+      ...(selectedModel?.modelId ? { modelId: selectedModel.modelId } : {}),
     }),
-    [orgId, workspaceId, projectId, activeFile, activeSource],
+    [orgId, workspaceId, projectId, activeFile, activeSource, selectedModel],
   )
 
   const sendMessage = useCallback(

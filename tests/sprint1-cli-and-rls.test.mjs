@@ -17,6 +17,7 @@ import {
 } from "../lib/osiris/cli-contracts.ts"
 import { dispatchWorkerCli } from "../lib/osiris/cli-worker-client.ts"
 import { parseAnsi, stripAnsi } from "../lib/osiris/ansi-parser.ts"
+import { isProtectedWorkspacePath } from "../lib/osiris-hosted-workspace/config.ts"
 
 const ROOT = path.resolve(import.meta.dirname, "..")
 const read = (rel) => readFileSync(path.join(ROOT, rel), "utf8")
@@ -57,6 +58,30 @@ test("S1-01: apikey.json is untracked, hardcoded Supabase ref is removed, and pr
   ]) {
     assert.ok(proxy.includes(route), `proxy.ts matcher missing ${route}`)
   }
+
+  for (const route of [
+    "/mission-control/workspace",
+    "/mission-control/workspace/projects/123",
+    "/mission-control/developer",
+    "/ide-platform/editor",
+    "/workspace/project/123",
+  ]) {
+    assert.equal(isProtectedWorkspacePath(route), true, `${route} must require authentication`)
+  }
+  for (const route of [
+    "/auth",
+    "/mission-control/workspace/sign-in",
+    "/mission-control",
+    "/api/osiris/auth/providers",
+  ]) {
+    assert.equal(isProtectedWorkspacePath(route), false, `${route} must remain public at the page gate`)
+  }
+
+  const proxyImplementation = read("lib/osiris-hosted-workspace/proxy.ts")
+  assert.match(proxyImplementation, /client\.auth\.getClaims\(\)/)
+  assert.match(proxyImplementation, /isProtectedWorkspacePath/)
+  assert.match(proxyImplementation, /NextResponse\.redirect/)
+  assert.match(proxyImplementation, /Cache-Control", "private, no-store"/)
 })
 
 test("S1-01: Supabase multi-tenant RLS migration secures all 8 tables, immutable ledgers, and private Realtime channels", () => {

@@ -132,9 +132,27 @@ async function dispatchWorkerCliInner(opts: DispatchWorkerOptions): Promise<CliR
   let truncated = false
   let exitCode = -1
   let workerStatus: CliRunResult["workerStatus"]
+  let errorCode: CliRunResult["errorCode"]
   const readStatus = (evt: Record<string, unknown>) => {
+    if (evt.type !== "done" || typeof evt.exitCode !== "number") return
     if (evt.replayed === true) workerStatus = "replayed"
-    if (evt.status === "in_progress" || evt.status === "conflict" || evt.status === "interrupted") workerStatus = evt.status
+    if (evt.status === "in_progress" || evt.status === "conflict" || evt.status === "interrupted") {
+      workerStatus = evt.status
+      errorCode = undefined
+      return
+    }
+    if (evt.errorCode === "SANDBOX_UNAVAILABLE" && evt.exitCode === 2) {
+      errorCode = "SANDBOX_UNAVAILABLE"
+    } else if (
+      evt.errorCode === "UNSUPPORTED_CAPABILITY" &&
+      evt.exitCode === 2 &&
+      evt.truncated !== true &&
+      !workerStatus
+    ) {
+      errorCode = "UNSUPPORTED_CAPABILITY"
+    } else {
+      errorCode = undefined
+    }
   }
   let sawDone = false
   let seq = 0
@@ -267,12 +285,17 @@ async function dispatchWorkerCliInner(opts: DispatchWorkerOptions): Promise<CliR
         stdout?: unknown
         stderr?: unknown
         truncated?: unknown
+        errorCode?: unknown
       }
       if (typeof data.stdout === "string" && data.stdout) await appendChunk("stdout", data.stdout)
       if (typeof data.stderr === "string" && data.stderr) await appendChunk("stderr", data.stderr)
       exitCode = typeof data.exitCode === "number" ? data.exitCode : -1
       sawDone = typeof data.exitCode === "number"
       if (data.truncated === true) truncated = true
+      if (sawDone && exitCode === 2 && !truncated && !workerStatus) {
+        if (data.errorCode === "SANDBOX_UNAVAILABLE") errorCode = "SANDBOX_UNAVAILABLE"
+        else if (data.errorCode === "UNSUPPORTED_CAPABILITY") errorCode = "UNSUPPORTED_CAPABILITY"
+      }
     }
 
     if (!sawDone) {
@@ -295,6 +318,7 @@ async function dispatchWorkerCliInner(opts: DispatchWorkerOptions): Promise<CliR
       ok: exitCode === 0,
       exitCode,
       ...(workerStatus ? { workerStatus } : {}),
+      ...(errorCode ? { errorCode } : {}),
       stdout,
       stderr,
       durationMs: Date.now() - startedAt,

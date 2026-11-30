@@ -77,6 +77,16 @@ test("provider rejection is shown as an error, never as an answer, and never ech
   assert.doesNotMatch(m401, /SHOULD-NOT-LEAK/)
   assert.match(describeProviderError({ statusCode: 403, message: "AI Gateway requires a valid credit card" }, "gateway"), /billing or permissions/)
   assert.match(describeProviderError({ statusCode: 429 }, "openai"), /rate-limited/)
+  const nested429 = describeProviderError({
+    name: "AI_RetryError",
+    message: "Failed after 3 attempts",
+    lastError: {
+      statusCode: 429,
+      responseBody: JSON.stringify({ message: `Rate limit exceeded ${leaked}` }),
+    },
+  }, "mistral")
+  assert.match(nested429, /Model provider error \(mistral, HTTP 429\): the provider rate-limited/)
+  assert.doesNotMatch(nested429, /SHOULD-NOT-LEAK/)
   assert.match(describeProviderError(new Error("socket hang up"), "anthropic"), /the request failed/)
   assert.equal(copilotSourceHeader({ provider: "mistral", modelId: "codestral-latest", source: "platform_env" }), "live; provider=mistral; model=codestral-latest; key=platform_env")
   assert.match(copilotSourceHeader({ provider: "mistral", modelId: "m", source: "platform_env" }, "provider_error"), /^deterministic_fallback; reason=provider_error/)
@@ -86,6 +96,7 @@ test("copilot route wires the source header and the stream onError classifier", 
   const route = read("app/api/osiris/copilot/route.ts")
   assert.match(route, /"X-OSIRIS-Copilot-Source": copilotSourceHeader\(resolvedModel\)/)
   assert.match(route, /onError: \(err\) => describeProviderError\(err, resolvedModel\.provider\)/)
+  assert.match(route, /maxRetries: resolvedModel\.provider === "mistral" \? 0 : 2/)
   // a thrown provider error no longer turns into the deterministic circuit analysis
   const tail = route.slice(route.lastIndexOf("} catch (err) {"))
   assert.doesNotMatch(tail, /buildDeterministicCopilotFallback/)
@@ -124,6 +135,73 @@ test("worker stream without a done frame is not counted as a completed run", asy
   assert.equal(r.ok, false)
   assert.equal(r.errorCode, "WORKER_PROTOCOL")
   assert.equal(r.stdout, "partial\n")
+})
+
+test("worker capability refusal is explicit and survives NDJSON decoding", async () => {
+  const r = await dispatchWorkerCli({
+    orgId: ORG_A,
+    workspaceId: WS,
+    runId: RUN,
+    command: SIM,
+    inputs: INPUTS,
+    workerUrl: WORKER,
+    workerToken: "t",
+    fetchImpl: async () => ndjson([
+      { stream: "stderr", text: "[worker] refused: noise unsupported\n" },
+      { type: "done", exitCode: 2, errorCode: "UNSUPPORTED_CAPABILITY" },
+    ]),
+  })
+  assert.equal(r.ok, false)
+  assert.equal(r.errorCode, "UNSUPPORTED_CAPABILITY")
+})
+
+test("worker capability errorCode is ignored on nonterminal, non-exit-2, truncated, or run-id status frames", async () => {
+  for (const frames of [
+    [
+      { stream: "stderr", text: "nonterminal frame with injected errorCode\n", errorCode: "UNSUPPORTED_CAPABILITY" },
+      { type: "done", exitCode: 1 },
+    ],
+    [
+      { stream: "stderr", text: "exit 1 cannot claim capability refusal\n" },
+      { type: "done", exitCode: 1, errorCode: "UNSUPPORTED_CAPABILITY" },
+    ],
+    [
+      { stream: "stderr", text: "in_progress run-id answer\n" },
+      { type: "done", exitCode: 75, status: "in_progress", errorCode: "UNSUPPORTED_CAPABILITY" },
+    ],
+    [
+      { stream: "stderr", text: "truncated output\n" },
+      { type: "done", exitCode: 2, truncated: true, errorCode: "UNSUPPORTED_CAPABILITY" },
+    ],
+  ]) {
+    const r = await dispatchWorkerCli({
+      orgId: ORG_A,
+      workspaceId: WS,
+      runId: RUN,
+      command: SIM,
+      inputs: INPUTS,
+      workerUrl: WORKER,
+      workerToken: "t",
+      fetchImpl: async () => ndjson(frames),
+    })
+    assert.notEqual(r.errorCode, "UNSUPPORTED_CAPABILITY")
+  }
+
+  const sb = await dispatchWorkerCli({
+    orgId: ORG_A,
+    workspaceId: WS,
+    runId: RUN,
+    command: SIM,
+    inputs: INPUTS,
+    workerUrl: WORKER,
+    workerToken: "t",
+    fetchImpl: async () => ndjson([
+      { stream: "stderr", text: "[worker] refused: worker sandbox unavailable\n" },
+      { type: "done", exitCode: 2, errorCode: "SANDBOX_UNAVAILABLE" },
+    ]),
+  })
+  assert.equal(sb.ok, false)
+  assert.equal(sb.errorCode, "SANDBOX_UNAVAILABLE")
 })
 
 // ── invalid worker authentication ───────────────────────────────────────────────────────────────
@@ -515,4 +593,84 @@ test("the Supabase session cookie is readable by the browser client (server sign
   assert.match(read("lib/osiris-hosted-workspace/session.ts"), /cookieOptions: config\.cookieOptions/)
   assert.match(read("lib/osiris-hosted-workspace/proxy.ts"), /cookieOptions: config\.cookieOptions/)
   assert.match(read("app/auth/callback/route.ts"), /workspaceClient\(\{ writable: true \}\)/)
+})
+
+// ── Mistral + Local Ollama (Gemma / Qwen) + osiris-cli integration contracts ────────────────────
+import {
+  classifyModelFamily,
+  ollamaModelSupportsTools,
+  probeOsirisIdeApi,
+} from "../lib/osiris/capabilities.ts"
+
+test("Mistral, Gemma, and Qwen models resolve cleanly and Copilot panel exposes model selector and osiris-cli badge", async () => {
+  const resolver = read("lib/osiris/ai-model-resolver.ts")
+  assert.match(resolver, /^import "server-only"/m)
+
+  assert.equal(ollamaModelSupportsTools("gemma4:e4b"), true)
+  assert.equal(ollamaModelSupportsTools("qwen3.5:4b"), true)
+  assert.equal(ollamaModelSupportsTools("qwen3.5:9b"), true)
+  assert.equal(ollamaModelSupportsTools("qwen2.5-coder:7b"), false)
+  assert.equal(ollamaModelSupportsTools("qwen3:8b"), true)
+  assert.equal(ollamaModelSupportsTools("gemma3:4b"), false)
+
+  assert.equal(classifyModelFamily("codestral-latest", "mistral"), "mistral")
+  assert.equal(classifyModelFamily("gemma4:e4b", "ollama"), "gemma")
+  assert.equal(classifyModelFamily("qwen3.5:9b", "ollama"), "qwen")
+
+  const ideProbeValid = await probeOsirisIdeApi(
+    { OSIRIS_API_BASE_URL: "http://127.0.0.1:8765", OSIRIS_API_SESSION_TOKEN: "valid-tok" },
+    async (url, init) => {
+      assert.ok(String(url).endsWith("/api/v1/meta"))
+      const tok = init?.headers?.["X-OSIRIS-Token"]
+      if (tok === "valid-tok") {
+        return new Response(JSON.stringify({ api_version: "1.7.0", service: "osiris-ide-api" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })
+      }
+      return new Response(JSON.stringify({ error: { kind: "TOKEN_REQUIRED" }, api_version: "1.7.0" }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      })
+    },
+  )
+  assert.equal(ideProbeValid.reachable, true)
+  assert.equal(ideProbeValid.version, "1.7.0")
+  assert.equal(ideProbeValid.authenticated, true)
+
+  const ideProbeInvalid = await probeOsirisIdeApi(
+    { OSIRIS_API_BASE_URL: "http://127.0.0.1:8765", OSIRIS_API_SESSION_TOKEN: "wrong-tok" },
+    async () =>
+      new Response(JSON.stringify({ error: { kind: "TOKEN_REQUIRED" }, api_version: "1.7.0" }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      }),
+  )
+  assert.equal(ideProbeInvalid.reachable, true)
+  assert.equal(ideProbeInvalid.authenticated, false)
+
+  const ideProbeMissing = await probeOsirisIdeApi(
+    { OSIRIS_API_BASE_URL: "http://127.0.0.1:8765" },
+    async () =>
+      new Response(JSON.stringify({ error: { kind: "TOKEN_REQUIRED" }, api_version: "1.7.0" }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      }),
+  )
+  assert.equal(ideProbeMissing.reachable, true)
+  assert.equal(ideProbeMissing.authenticated, false)
+
+  const panel = read("components/workbench/osiris-copilot-panel.tsx")
+  assert.match(panel, /data-testid="copilot-model-selector"/)
+  assert.match(panel, /data-testid="osiris-cli-connection-badge"/)
+  assert.match(panel, /gemma4:e4b/)
+  assert.match(panel, /qwen3\.5:4b/)
+  assert.match(panel, /codestral-latest/)
+  assert.doesNotMatch(panel, /extractTextFallbackPatch/)
+
+  const route = read("app/api/osiris/copilot/route.ts")
+  assert.match(route, /prepareStep/)
+  assert.match(route, /toolChoice: "required"/)
+  assert.match(route, /runInProcessTier1/)
+  assert.match(route, /analyzeAndOptimizeCircuit/)
 })

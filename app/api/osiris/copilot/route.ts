@@ -9,10 +9,13 @@ import {
   type UIMessage,
 } from "ai"
 import { NextResponse, type NextRequest } from "next/server"
+import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 import { z } from "zod"
+import { workspaceConfig } from "@/lib/osiris-hosted-workspace/config"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import {
   buildDeterministicCopilotFallback,
+  ollamaModelSupportsTools,
   resolveCopilotModel,
 } from "@/lib/osiris/ai-model-resolver"
 import {
@@ -23,8 +26,21 @@ import {
   commandShots,
   type OsirisCliCommand,
 } from "@/lib/osiris/cli-contracts"
-import { executeOsirisCli } from "@/lib/osiris/cli-runner"
+import { executeOsirisCli, resolveWorkspaceFileSource, runInProcessTier1 } from "@/lib/osiris/cli-runner"
+import { executeTier1WithCapabilityFallback, resolveTier1CommandSource } from "@/lib/osiris/cli-fallback-policy"
+import {
+  analyzeAndOptimizeCircuit,
+  compareProposalWithBaseline,
+  validateCircuitProposal,
+} from "@/lib/osiris/copilot-circuit"
+import {
+  toolInspectExecutionPolicy,
+  toolOptimizeCircuit,
+  toolVerifyEquivalence,
+} from "@/lib/osiris/copilot-tools"
+import { computeArtifactDigest } from "@/lib/osiris/cli-worker-client"
 import { cloudModelsDisabled, copilotSourceHeader, describeProviderError } from "@/lib/osiris/capabilities"
+import { sha256Utf8 } from "@/lib/osiris/run-inputs"
 import { resolveTenantProviderToken } from "@/lib/osiris/oauth-providers"
 import { ensureUserWorkspaceProvisioned } from "@/lib/osiris/onboarding-server"
 import { fetchGitHubRepos, fetchZenodoRecords } from "@/lib/osiris/research-radar"
@@ -34,11 +50,6 @@ import {
   buildEvidencePrBody,
   listRepoBranches,
 } from "@/lib/osiris/github-sync"
-import {
-  toolInspectExecutionPolicy,
-  toolOptimizeCircuit,
-  toolVerifyEquivalence,
-} from "@/lib/osiris/copilot-tools"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -62,19 +73,30 @@ const CopilotRequestSchema = z.object({
   projectId: OptionalUuidOrEmpty,
   activeFile: z.string().max(256).optional(),
   activeSource: z.string().max(50_000).optional(),
+  provider: z.enum(["anthropic", "openai", "mistral", "ollama", "gateway"]).optional(),
+  modelId: z.string().max(120).optional(),
   messages: z.array(z.unknown()).min(1).max(60),
 })
 
 const SYSTEM_PROMPT = `You are the OSIRIS Quantum Copilot inside Quantum Agent Lab (DNA-Lang v0.4 & OpenQASM 3.0).
 Rules:
-1. Always verify circuits with Tier 1 osiris-cli tools (compile_circuit, inspect_circuit, simulate_circuit, decode_qec_syndrome) before claiming correctness. Pass the active file name when inspecting or simulating the open buffer.
-2. Never fabricate measurement counts, fidelities, or QEC thresholds; report exact tool outputs and label simulations SIMULATED (hardware=false). Bitstrings use little-endian ordering q[n-1]...q[0].
-3. When asked to refactor, optimize, or add QEC, call propose_patch with the complete valid DNA-Lang v0.4 or OpenQASM 3.0 source so the user can review and apply the diff in 1 click.
-4. To submit to real QPU hardware, call request_qpu_submission using active backends only; never assume hardware execution is approved.
-5. Use search_zenodo_research and search_github_context to ground scientific recommendations in real citations.`
+1. For supported unitary + terminal-measurement circuits, use the bound Tier 1 osiris-cli tools (compile_circuit, inspect_circuit, simulate_circuit with ideal/depolarizing/heron_r2/qccd noise, decode_qec_syndrome when the sandboxed worker is configured, and propose_patch) whenever tool calling is enabled for the active model. Only claim capabilities that are actually available and verified by tool output or the pre-inspection receipt.
+2. Always verify circuits with Tier 1 osiris-cli tools (compile_circuit, inspect_circuit, simulate_circuit, decode_qec_syndrome, propose_patch) before claiming correctness. Pass the active file name when inspecting or simulating the open buffer.
+3. Never fabricate measurement counts, fidelities, depth reductions, or QEC thresholds; report exact tool outputs and label simulations SIMULATED (hardware=false). Bitstrings use little-endian ordering q[n-1]...q[0].
+4. When asked to explain and optimize a circuit (e.g. "Explain this circuit and optimize its gate depth") or add QEC, call propose_patch with the complete valid DNA-Lang v0.4 or OpenQASM 3.0 source (using the deterministic verified optimization candidate provided in context when available) so the user can review the before/after depth, 2Q gate count, syndrome equivalence, and diff in 1 click.
+5. Never strip reset, classical feed-forward conditionals (if (...)), or measurements to force a circuit to compile; if a requested operation is unsupported by the Tier 1 statevector compiler, state the explicit compiler diagnostic.
+6. To submit to real QPU hardware, call request_qpu_submission using active backends only; never assume hardware execution is approved.
+7. Use search_zenodo_research and search_github_context to ground scientific recommendations in real citations.`
 
 function jsonNoStore(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: NO_STORE })
+}
+
+function runWriterClient(): SupabaseClient | null {
+  const config = workspaceConfig()
+  const key = process.env.SUPABASE_SECRET_KEY?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+  if (!config || !key) return null
+  return createClient(config.url, key, { auth: { persistSession: false, autoRefreshToken: false } })
 }
 
 function extractLastUserPrompt(messages: unknown[]): string {
@@ -95,6 +117,14 @@ function extractLastUserPrompt(messages: unknown[]): string {
     }
   }
   return "Analyze active circuit"
+}
+
+function inferRequestedNoiseModel(promptText: string): "ideal" | "depolarizing" | "heron_r2" | "qccd" {
+  const lower = promptText.toLowerCase()
+  if (lower.includes("depolariz")) return "depolarizing"
+  if (lower.includes("heron")) return "heron_r2"
+  if (lower.includes("qccd") || lower.includes("helios")) return "qccd"
+  return "ideal"
 }
 
 function streamStaticAssistantReply(text: string, source: string) {
@@ -139,7 +169,7 @@ export async function POST(request: NextRequest) {
   }
 
   let { orgId, workspaceId, projectId } = parsed.data
-  const { activeFile, activeSource, messages } = parsed.data
+  const { activeFile, activeSource, messages, provider, modelId } = parsed.data
 
   if (!orgId || !workspaceId) {
     try {
@@ -184,6 +214,7 @@ export async function POST(request: NextRequest) {
   }
 
   const lastPrompt = extractLastUserPrompt(messages)
+  const requestedNoiseModel = inferRequestedNoiseModel(lastPrompt)
   const resolvedOrgId = orgId
   const resolvedWorkspaceId = workspaceId
 
@@ -212,7 +243,7 @@ export async function POST(request: NextRequest) {
   const [zenodoToken, githubToken, resolvedModel] = await Promise.all([
     resolveTenantProviderToken(supabase, resolvedOrgId, "zenodo", process.env.ZENODO_ACCESS_TOKEN),
     resolveTenantProviderToken(supabase, resolvedOrgId, "github", process.env.GITHUB_ACCESS_TOKEN),
-    resolveCopilotModel(supabase, resolvedOrgId),
+    resolveCopilotModel(supabase, resolvedOrgId, { provider, modelId }),
   ])
 
   if (!resolvedModel) {
@@ -222,24 +253,101 @@ export async function POST(request: NextRequest) {
     )
   }
 
+  const proposedPatches = new Map<string, string>()
+
   // Tier 1 auto-approved CLI runner with immutable audit logging into Sprint 1 public.cli_runs schema.
-  async function runTier1(command: OsirisCliCommand) {
+  async function runTier1(command: OsirisCliCommand, sourceOverride?: string) {
     const runId = crypto.randomUUID()
-    const res = await executeOsirisCli({
-      orgId: resolvedOrgId,
-      workspaceId: resolvedWorkspaceId,
-      runId,
+    const resolvedInput = resolveTier1CommandSource({
       command,
       activeFile,
       activeSource,
-      supabase,
+      sourceOverride,
+      proposedPatches,
     })
+    const targetFile = resolvedInput.targetFile
+    let effectiveSource = resolvedInput.effectiveSource
+    if (effectiveSource === undefined && targetFile) {
+      effectiveSource =
+        (await resolveWorkspaceFileSource({
+          file: targetFile,
+          activeFile,
+          activeSource,
+          supabase,
+          orgId: resolvedOrgId,
+        })) ?? undefined
+    }
+    const inputPath =
+      "file" in command
+        ? command.file
+        : "syndromeFile" in command
+          ? command.syndromeFile
+          : undefined
+    const inputs =
+      inputPath !== undefined && effectiveSource !== undefined
+        ? [
+            {
+              path: inputPath,
+              sha256: sha256Utf8(effectiveSource),
+              content: effectiveSource,
+            },
+          ]
+        : undefined
+
+    const execution = await executeTier1WithCapabilityFallback({
+      command,
+      execute: () =>
+        executeOsirisCli({
+          orgId: resolvedOrgId,
+          workspaceId: resolvedWorkspaceId,
+          runId,
+          command,
+          activeFile: targetFile,
+          activeSource: effectiveSource,
+          inputs,
+          supabase,
+        }),
+      fallback: () =>
+        runInProcessTier1({
+          orgId: resolvedOrgId,
+          workspaceId: resolvedWorkspaceId,
+          command,
+          activeFile: targetFile,
+          activeSource: effectiveSource,
+          inputs,
+          supabase,
+        }),
+    })
+    let res = execution.result
+    const fallbackReason = execution.fallbackReason
+    if (fallbackReason !== null) {
+      const argv = buildCliArgv(command)
+      const fallbackNote =
+        `[fallback] requested=osiris-cli-worker actual=in-process TypeScript engine; ` +
+        `errorCode=UNSUPPORTED_CAPABILITY; reason=${fallbackReason}\n`
+      const stdout = `${fallbackNote}${res.stdout}`
+      res = {
+        ...res,
+        stdout,
+        artifactSha256: computeArtifactDigest(argv, stdout, res.stderr),
+      }
+    }
+
     const argv = buildCliArgv(command)
     const shotsUsed = res.ok ? commandShots(command) : 0
     const evidenceClass = res.ok ? "SIMULATED" : "REFUSED"
+    const sourceSha256 = effectiveSource !== undefined ? sha256Utf8(effectiveSource) : null
+    const actualBackend = res.stdout.match(/^\[executor\] ([^\r\n]+)/m)?.[1] ?? null
+    const workerVersions = actualBackend?.match(/^osiris-cli-worker ([^\s]+) -> dnalang-core ([^\s]+)/)
+    const implementationVersion = workerVersions
+      ? { worker: workerVersions[1], dnalangCore: workerVersions[2] }
+      : actualBackend?.startsWith("in-process TypeScript engine")
+        ? "not separately versioned"
+        : null
 
     if (res.errorCode !== "BACKEND_REQUIRED") {
-      await supabase!.from("cli_runs").insert({
+      const writer = runWriterClient()
+      await (writer ?? supabase!).from("cli_runs").insert({
         id: runId,
         org_id: resolvedOrgId,
         workspace_id: resolvedWorkspaceId,
@@ -261,7 +369,22 @@ export async function POST(request: NextRequest) {
 
     return {
       runId,
-      label: "SIMULATED" as const,
+      label:
+        command.cmd === "sim"
+          ? res.ok
+            ? "SIMULATED"
+            : "SIMULATION_REFUSED"
+          : command.cmd === "compile"
+            ? res.ok
+              ? "COMPILED"
+              : "COMPILE_REFUSED"
+            : command.cmd === "inspect"
+              ? res.ok
+                ? "INSPECTED"
+                : "INSPECTION_REFUSED"
+              : res.ok
+                ? "COMPLETED"
+                : "REFUSED",
       hardware: false as const,
       verificationStatus: "UNVERIFIED_CLI_OUTPUT" as const,
       ok: res.ok,
@@ -271,243 +394,356 @@ export async function POST(request: NextRequest) {
       durationMs: res.durationMs,
       artifactSha256: res.artifactSha256,
       errorCode: res.errorCode ?? null,
+      requestedBackend: process.env.OSIRIS_CLI_WORKER_URL?.trim()
+        ? "osiris-cli-worker"
+        : "in-process TypeScript engine",
+      actualBackend,
+      implementationVersion,
+      fallbackReason,
+      sourceSha256,
+      executedSourceSha256:
+        res.ok && sourceSha256 !== null && res.inputSha256 === sourceSha256 ? sourceSha256 : null,
+      inputSha256: res.inputSha256 ?? null,
+      requestedNoiseModel: command.cmd === "sim" ? command.noiseModel : null,
+      effectiveNoiseConfiguration:
+        command.cmd === "sim" ? res.stdout.match(/^\[noise\] (.+)$/m)?.[1] ?? null : null,
+    }
+  }
+
+  let precomputedSimSummary = ""
+  if (activeSource?.trim()) {
+    const analysis = analyzeAndOptimizeCircuit(activeSource, activeFile || "active_circuit.qasm", {
+      noiseModel: requestedNoiseModel,
+      shots: 1024,
+      seed: 1337,
+    })
+    if (analysis.ok) {
+      const top = analysis.baseline.topOutcomes
+        .map((o) => `|${o.bitstring}⟩:${o.count}`)
+        .join(", ")
+      const candidateBlock = analysis.candidate.found
+        ? [
+            `\n[Deterministic Verified Optimization Candidate (${analysis.filePath})]:`,
+            `  Summary: ${analysis.candidate.summary}`,
+            `  Explanation: ${analysis.candidate.explanation}`,
+            `  Before: depth=${analysis.baseline.metrics.depth}, 2Q=${analysis.baseline.metrics.twoQubitGates}, 1Q=${analysis.baseline.metrics.oneQubitGates}, totalOps=${analysis.baseline.metrics.totalOps}`,
+            `  After:  depth=${analysis.candidate.metrics?.depth}, 2Q=${analysis.candidate.metrics?.twoQubitGates}, 1Q=${analysis.candidate.metrics?.oneQubitGates}, totalOps=${analysis.candidate.metrics?.totalOps}`,
+            `  Semantics & Syndrome Equivalence Verified: ${analysis.candidate.semanticsPreserved} (receipt sha256=${analysis.candidate.receiptSha256?.slice(0, 16)})`,
+            `  Verified Candidate Source (pass this exact source to propose_patch when asked to optimize):`,
+            "```qasm",
+            analysis.candidate.source ?? "",
+            "```",
+          ].join("\n")
+        : `\n[Deterministic Optimization Check]: ${analysis.candidate.summary} (${analysis.candidate.explanation})`
+
+      precomputedSimSummary =
+        `\n[OSIRIS-CLI Tier 1 Pre-Inspection (${activeFile || "unnamed"}, noise=${analysis.baseline.noiseModel}, effectiveNoise=${analysis.baseline.effectiveNoise}, shots=${analysis.baseline.shots})]: ` +
+        `qubits=${analysis.baseline.metrics.numQubits}, depth=${analysis.baseline.metrics.depth}, ` +
+        `2Q=${analysis.baseline.metrics.twoQubitGates}, 1Q=${analysis.baseline.metrics.oneQubitGates}, ` +
+        `measurements=${analysis.baseline.metrics.measurements}, counts={${top}}, ` +
+        `sourceSha256=${analysis.baseline.sourceSha256.slice(0, 16)}, ` +
+        `receiptSha256=${(analysis.baseline.receiptSha256 ?? "").slice(0, 16)}` +
+        candidateBlock
+    } else {
+      const diagText = analysis.baseline.diagnostics.map((d) => `Line ${d.line}: ${d.message}`).join("; ")
+      precomputedSimSummary = `\n[OSIRIS-CLI Tier 1 Pre-Inspection (${activeFile || "unnamed"})]: COMPILE_REFUSED (${diagText})`
     }
   }
 
   // Send the circuit whenever there is one; a missing filename must not silently drop the source.
   const contextBlock = activeFile || activeSource?.trim()
-    ? `\n\nActive IDE file: ${activeFile || "(unnamed)"}\n\`\`\`\n${activeSource ?? ""}\n\`\`\``
+    ? `\n\nActive IDE file: ${activeFile || "(unnamed)"}\n\`\`\`\n${activeSource ?? ""}\n\`\`\`${precomputedSimSummary}`
     : ""
+
+  const supportsTools =
+    resolvedModel.provider !== "ollama" || ollamaModelSupportsTools(resolvedModel.modelId)
+
+  const shouldForceToolOnStep0 =
+    supportsTools &&
+    /\b(compile|simulat|inspect|qec|bit-flip|depolariz|patch|add|implement|refactor|optimize|explain|search|zenodo|github)\b/i.test(
+      lastPrompt,
+    )
 
   try {
     const modelMessages = await convertToModelMessages(messages as UIMessage[])
 
-    const result = streamText({
-      model: resolvedModel.model,
-      system: SYSTEM_PROMPT + contextBlock,
-      messages: modelMessages,
-      stopWhen: stepCountIs(6),
-      tools: {
-        // ── Tier 1: Auto-Run Sandboxed Quantum & Research Tools ────────
-        compile_circuit: tool({
-          description: "Compile a DNA-Lang or OpenQASM 3.0 file via sandboxed osiris-cli",
-          inputSchema: z.object({
-            file: SafePath,
-            target: z.enum(["openqasm3", "qiskit", "ir"]).default("openqasm3"),
-          }),
-          execute: async ({ file, target }) =>
-            runTier1({ cmd: "compile", file, target }),
-        }),
+    if (activeFile && modelMessages.length > 0) {
+      const lastIdx = modelMessages.length - 1
+      const lastMsg = modelMessages[lastIdx]
+      if (lastMsg.role === "user" && typeof lastMsg.content === "string" && !lastMsg.content.includes(activeFile)) {
+        modelMessages[lastIdx] = {
+          ...lastMsg,
+          content: `${lastMsg.content}\n(Active workspace file: ${activeFile})`,
+        }
+      }
+    }
 
-        simulate_circuit: tool({
-          description: "Run classical simulation via sandboxed osiris-cli (SIMULATED, hardware=false)",
-          inputSchema: z.object({
-            file: SafePath,
-            shots: z.number().int().min(1).max(100_000).default(1024),
-            noiseModel: z.enum(["ideal", "depolarizing", "heron_r2", "qccd"]).default("ideal"),
-            seed: z.number().int().min(0).max(2_147_483_647).optional(),
-          }),
-          execute: async ({ file, shots, noiseModel, seed }) =>
-            runTier1({ cmd: "sim", file, shots, noiseModel, seed }),
+    const tools = {
+      // ── Tier 1: Auto-Run Sandboxed Quantum & Research Tools ────────
+      compile_circuit: tool({
+        description: "Compile a DNA-Lang or OpenQASM 3.0 file via sandboxed osiris-cli",
+        inputSchema: z.object({
+          file: SafePath,
+          target: z.enum(["openqasm3", "qiskit", "ir"]).default("openqasm3"),
         }),
+        execute: async ({ file, target }) =>
+          runTier1({ cmd: "compile", file, target }),
+      }),
 
-        decode_qec_syndrome: tool({
-          description: "Decode QEC syndrome measurements using pymatching, mwpm, or tesseract",
-          inputSchema: z.object({
-            syndromeFile: SafePath,
-            decoder: z.enum(["pymatching", "mwpm", "tesseract"]).default("pymatching"),
-          }),
-          execute: async ({ syndromeFile, decoder }) =>
-            runTier1({ cmd: "qec-decode", syndromeFile, decoder }),
+      simulate_circuit: tool({
+        description: "Run classical simulation via sandboxed osiris-cli (SIMULATED, hardware=false)",
+        inputSchema: z.object({
+          file: SafePath,
+          shots: z.number().int().min(1).max(100_000).default(1024),
+          noiseModel: z.enum(["ideal", "depolarizing", "heron_r2", "qccd"]).default("ideal"),
+          seed: z.number().int().min(0).max(2_147_483_647).optional(),
         }),
+        execute: async ({ file, shots, noiseModel, seed }) =>
+          runTier1({ cmd: "sim", file, shots, noiseModel, seed }),
+      }),
 
-        inspect_circuit: tool({
-          description: "Inspect qubit count, circuit depth, and gate counts",
-          inputSchema: z.object({ file: SafePath }),
-          execute: async ({ file }) => runTier1({ cmd: "inspect", file }),
+      decode_qec_syndrome: tool({
+        description: "Decode QEC syndrome measurements using pymatching, mwpm, or tesseract",
+        inputSchema: z.object({
+          syndromeFile: SafePath,
+          decoder: z.enum(["pymatching", "mwpm", "tesseract"]).default("pymatching"),
         }),
+        execute: async ({ syndromeFile, decoder }) =>
+          runTier1({ cmd: "qec-decode", syndromeFile, decoder }),
+      }),
 
-        optimize_circuit: tool({
-          description: "Run deterministic pass-ordering search (cancel-inverses, fuse-rotations, commute-schedule) and verify unitary/statevector equivalence",
-          inputSchema: z.object({
-            file: SafePath.optional(),
-            seed: z.number().int().min(0).max(2_147_483_647).default(20261130),
-          }),
-          execute: async ({ file, seed }) =>
-            toolOptimizeCircuit(activeSource ?? "", {
-              filePath: file ?? activeFile ?? "circuit.qasm",
-              seed,
-            }),
+      inspect_circuit: tool({
+        description: "Inspect qubit count, circuit depth, and gate counts",
+        inputSchema: z.object({ file: SafePath }),
+        execute: async ({ file }) => runTier1({ cmd: "inspect", file }),
+      }),
+
+      optimize_circuit: tool({
+        description: "Run deterministic pass-ordering search (cancel-inverses, fuse-rotations, commute-schedule) and verify unitary/statevector equivalence",
+        inputSchema: z.object({
+          file: SafePath.optional(),
+          seed: z.number().int().min(0).max(2_147_483_647).default(20261130),
         }),
-
-        verify_equivalence: tool({
-          description: "Verify unitary (<=8Q) or statevector (9..12Q) equivalence between active source and candidate circuit",
-          inputSchema: z.object({
-            candidateSource: z.string().min(1).max(65_536),
+        execute: async ({ file, seed }) =>
+          toolOptimizeCircuit(activeSource ?? "", {
+            filePath: file ?? activeFile ?? "circuit.qasm",
+            seed,
           }),
-          execute: async ({ candidateSource }) =>
-            toolVerifyEquivalence(activeSource ?? "", candidateSource),
+      }),
+
+      verify_equivalence: tool({
+        description: "Verify unitary (<=8Q) or statevector (9..12Q) equivalence between active source and candidate circuit",
+        inputSchema: z.object({
+          candidateSource: z.string().min(1).max(65_536),
         }),
+        execute: async ({ candidateSource }) =>
+          toolVerifyEquivalence(activeSource ?? "", candidateSource),
+      }),
 
-        inspect_execution_policy: tool({
-          description: "Check whether circuit fits within the 12-qubit browser simulation limit or requires osiris-cli capsule handoff",
-          inputSchema: z.object({
-            hardware: z.boolean().default(false),
-            deepQec: z.boolean().default(false),
-          }),
-          execute: async ({ hardware, deepQec }) =>
-            toolInspectExecutionPolicy(activeSource ?? "", { hardware, deepQec }),
+      inspect_execution_policy: tool({
+        description: "Check whether circuit fits within the 12-qubit browser simulation limit or requires osiris-cli capsule handoff",
+        inputSchema: z.object({
+          hardware: z.boolean().default(false),
+          deepQec: z.boolean().default(false),
         }),
+        execute: async ({ hardware, deepQec }) =>
+          toolInspectExecutionPolicy(activeSource ?? "", { hardware, deepQec }),
+      }),
 
-        search_zenodo_research: tool({
-          description: "Search Zenodo for relevant quantum computing papers, datasets, and DOIs",
-          inputSchema: z.object({
-            query: z.string().min(2).max(240),
-            limit: z.number().int().min(1).max(10).default(5),
-          }),
-          execute: async ({ query, limit }) => ({
-            source: "zenodo",
-            items: await fetchZenodoRecords(query, limit, zenodoToken),
-          }),
+      search_zenodo_research: tool({
+        description: "Search Zenodo for relevant quantum computing papers, datasets, and DOIs",
+        inputSchema: z.object({
+          query: z.string().min(2).max(240),
+          limit: z.number().int().min(1).max(10).default(5),
         }),
-
-        search_github_context: tool({
-          description: "Search GitHub repositories for reference implementations and tooling",
-          inputSchema: z.object({
-            query: z.string().min(2).max(240),
-            limit: z.number().int().min(1).max(10).default(5),
-          }),
-          execute: async ({ query, limit }) => ({
-            source: "github",
-            items: await fetchGitHubRepos(query, limit, githubToken),
-          }),
+        execute: async ({ query, limit }) => ({
+          source: "zenodo",
+          items: await fetchZenodoRecords(query, limit, zenodoToken),
         }),
+      }),
 
-        search_workspace_memory: tool({
-          description: "Recall prior circuits, verified dispositions, and saved Zenodo notes from this organization's semantic memory",
-          inputSchema: z.object({
-            query: z.string().min(2).max(240),
-            limit: z.number().int().min(1).max(10).default(5),
-          }),
-          execute: async ({ query, limit }) => {
-            const safePattern = `%${query.replace(/[%_,()]/g, " ").trim().slice(0, 80)}%`
-            const { data } = await supabase
-              .from("workspace_embeddings")
-              .select("id, source_kind, source_ref, content_excerpt, metadata")
-              .eq("org_id", resolvedOrgId)
-              .ilike("content_excerpt", safePattern)
-              .limit(limit)
-            return {
-              source: "workspace_embeddings",
-              query,
-              matches: data ?? [],
-            }
-          },
+      search_github_context: tool({
+        description: "Search GitHub repositories for reference implementations and tooling",
+        inputSchema: z.object({
+          query: z.string().min(2).max(240),
+          limit: z.number().int().min(1).max(10).default(5),
         }),
+        execute: async ({ query, limit }) => ({
+          source: "github",
+          items: await fetchGitHubRepos(query, limit, githubToken),
+        }),
+      }),
 
-        // ── Tier 2: Human-Approved Workspace Patch & GitHub Sync ───────
-        propose_patch: tool({
-          description: "Propose a code edit for the user to review and apply in the IDE diff viewer",
-          inputSchema: z.object({
-            filePath: SafePath,
-            summary: z.string().min(4).max(400),
-            updatedContent: z.string().min(1).max(65_536),
-          }),
-          execute: async ({ filePath, summary, updatedContent }) => ({
-            status: "AWAITING_USER_APPROVAL",
+      search_workspace_memory: tool({
+        description:
+          "Search tenant-isolated workspace_embeddings memory for saved circuits, run diagnostics, and Zenodo notes",
+        inputSchema: z.object({
+          query: z.string().min(2).max(200),
+          limit: z.number().int().min(1).max(10).default(5),
+        }),
+        execute: async ({ query, limit }) => {
+          const safePattern = `%${query.replace(/[%_\\]/g, " ").trim().slice(0, 80)}%`
+          const { data } = await supabase
+            .from("workspace_embeddings")
+            .select("id, source_kind, source_ref, content_excerpt, metadata")
+            .eq("org_id", resolvedOrgId)
+            .ilike("content_excerpt", safePattern)
+            .limit(limit)
+          return {
+            source: "workspace_embeddings",
+            query,
+            matches: data ?? [],
+          }
+        },
+      }),
+
+      // ── Tier 2: Human-Approved Workspace Patch & GitHub Sync ───────
+      propose_patch: tool({
+        description:
+          "Propose a code edit for the user to review and apply in the IDE diff viewer. Also compiles and simulates the proposed circuit with the requested noise model.",
+        inputSchema: z.object({
+          filePath: SafePath,
+          summary: z.string().min(4).max(400),
+          updatedContent: z.string().min(1).max(65_536),
+        }),
+        execute: async ({ filePath, summary, updatedContent }) => {
+          const validation = await validateCircuitProposal({
+            rawSource: updatedContent,
+            filePath,
+            noiseModel: requestedNoiseModel,
+            run: (command, source) => runTier1(command, source),
+          })
+          const comparison = compareProposalWithBaseline(activeSource, validation.source)
+          if (validation.compile.ok) {
+            proposedPatches.set(filePath, validation.source)
+          }
+          return {
+            status: "AWAITING_USER_APPROVAL" as const,
             governanceTier: 2,
             filePath,
             summary,
-            updatedContent,
-          }),
-        }),
+            updatedContent: validation.source,
+            proposalSourceSha256: validation.sourceSha256,
+            noiseModel: requestedNoiseModel,
+            compile: validation.compile,
+            compileInputSha256: validation.compileInputSha256,
+            simulation: validation.simulation,
+            executedSourceSha256: validation.executedSourceSha256,
+            baselineMetrics: comparison.baselineMetrics,
+            candidateMetrics: comparison.candidateMetrics,
+            semanticsPreserved: comparison.semanticsPreserved,
+            receiptSha256: comparison.receiptSha256,
+            diagnostics: comparison.diagnostics,
+          }
+        },
+      }),
 
-        sync_github_repo: tool({
-          description: "Inspect a connected GitHub repository and propose a Tier 2 branch sync plan",
-          inputSchema: z.object({
-            repo: GitHubRepoSchema,
-            branch: GitHubBranchSchema.default("main"),
-            commitSummary: z.string().min(4).max(240),
-          }),
-          execute: async ({ repo, branch, commitSummary }) => {
-            const branches = githubToken ? await listRepoBranches(repo, githubToken) : null
-            return {
-              status: "AWAITING_USER_APPROVAL",
-              governanceTier: 2,
-              repo,
-              targetBranch: branch,
-              commitSummary,
-              githubConnected: Boolean(githubToken),
-              existingBranches: branches?.ok ? branches.branches : [],
-            }
-          },
+      sync_github_repo: tool({
+        description: "Inspect a connected GitHub repository and propose a Tier 2 branch sync plan",
+        inputSchema: z.object({
+          repo: GitHubRepoSchema,
+          branch: GitHubBranchSchema.default("main"),
+          commitSummary: z.string().min(4).max(240),
         }),
-
-        // ── Tier 3: Human-Approved QPU Submission, GitHub PR & Zenodo DOI
-        request_qpu_submission: tool({
-          description: "Request human approval + signed approvalToken to submit a circuit to an active QPU backend",
-          inputSchema: z.object({
-            file: SafePath,
-            backend: z.enum(ACTIVE_QPU_BACKENDS),
-            shots: z.number().int().min(1).max(20_000).default(1024),
-          }),
-          execute: async ({ file, backend, shots }) => ({
-            status: "AWAITING_APPROVAL_TOKEN",
-            governanceTier: 3,
-            command: "submit",
-            file,
-            backend,
-            shots,
-            dryRun: false,
-          }),
-        }),
-
-        create_github_pr: tool({
-          description: "Prepare a Tier 3 evidence-backed GitHub Pull Request requiring explicit human approval",
-          inputSchema: z.object({
-            repo: GitHubRepoSchema,
-            baseBranch: GitHubBranchSchema.default("main"),
-            headBranch: GitHubBranchSchema,
-            title: z.string().min(4).max(200),
-            summary: z.string().min(8).max(4000),
-            filesChanged: z.array(SafePath).min(1).max(25),
-            artifactSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
-          }),
-          execute: async ({ repo, baseBranch, headBranch, title, summary, filesChanged, artifactSha256 }) => ({
-            status: "AWAITING_APPROVAL_TOKEN",
-            governanceTier: 3,
+        execute: async ({ repo, branch, commitSummary }) => {
+          const branches = githubToken ? await listRepoBranches(repo, githubToken) : null
+          return {
+            status: "AWAITING_USER_APPROVAL",
+            governanceTier: 2,
             repo,
-            baseBranch,
-            headBranch,
-            title,
-            body: buildEvidencePrBody({
-              summary,
-              filesChanged,
-              artifactSha256,
-              verificationStatus: "PREVIEW_COMPLETE",
-              hardware: false,
-            }),
+            targetBranch: branch,
+            commitSummary,
             githubConnected: Boolean(githubToken),
-          }),
-        }),
+            existingBranches: branches?.ok ? branches.branches : [],
+          }
+        },
+      }),
 
-        create_zenodo_deposit: tool({
-          description: "Prepare a Tier 3 Zenodo draft deposit (defaults strictly to sandbox.zenodo.org)",
-          inputSchema: z.object({
-            title: z.string().min(4).max(240),
-            description: z.string().min(10).max(4000),
-            sandbox: z.boolean().default(true),
-          }),
-          execute: async ({ title, description, sandbox }) => ({
-            status: "AWAITING_APPROVAL_TOKEN",
-            governanceTier: 3,
-            targetHost: sandbox ? "https://sandbox.zenodo.org" : "https://zenodo.org",
-            title,
-            description,
-            sandbox,
-          }),
+      // ── Tier 3: Human-Approved QPU Submission, GitHub PR & Zenodo DOI
+      request_qpu_submission: tool({
+        description: "Request human approval + signed approvalToken to submit a circuit to an active QPU backend",
+        inputSchema: z.object({
+          file: SafePath,
+          backend: z.enum(ACTIVE_QPU_BACKENDS),
+          shots: z.number().int().min(1).max(20_000).default(1024),
         }),
-      },
+        execute: async ({ file, backend, shots }) => ({
+          status: "AWAITING_APPROVAL_TOKEN",
+          governanceTier: 3,
+          command: "submit",
+          file,
+          backend,
+          shots,
+          dryRun: false,
+        }),
+      }),
+
+      create_github_pr: tool({
+        description: "Prepare a Tier 3 evidence-backed GitHub Pull Request requiring explicit human approval",
+        inputSchema: z.object({
+          repo: GitHubRepoSchema,
+          baseBranch: GitHubBranchSchema.default("main"),
+          headBranch: GitHubBranchSchema,
+          title: z.string().min(4).max(200),
+          summary: z.string().min(8).max(4000),
+          filesChanged: z.array(SafePath).min(1).max(25),
+          artifactSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+        }),
+        execute: async ({ repo, baseBranch, headBranch, title, summary, filesChanged, artifactSha256 }) => ({
+          status: "AWAITING_APPROVAL_TOKEN",
+          governanceTier: 3,
+          repo,
+          baseBranch,
+          headBranch,
+          title,
+          body: buildEvidencePrBody({
+            summary,
+            filesChanged,
+            artifactSha256,
+            verificationStatus: "PREVIEW_COMPLETE",
+            hardware: false,
+          }),
+          githubConnected: Boolean(githubToken),
+        }),
+      }),
+
+      create_zenodo_deposit: tool({
+        description: "Prepare a Tier 3 Zenodo draft deposit (defaults strictly to sandbox.zenodo.org)",
+        inputSchema: z.object({
+          title: z.string().min(4).max(240),
+          description: z.string().min(10).max(4000),
+          sandbox: z.boolean().default(true),
+        }),
+        execute: async ({ title, description, sandbox }) => ({
+          status: "AWAITING_APPROVAL_TOKEN",
+          governanceTier: 3,
+          targetHost: sandbox ? "https://sandbox.zenodo.org" : "https://zenodo.org",
+          title,
+          description,
+          sandbox,
+        }),
+      }),
+    }
+
+    const result = streamText({
+      model: resolvedModel.model,
+      // Mistral's low request-per-minute tiers can turn the SDK default of two
+      // retries into a self-amplifying 429 burst. Report the first limit response.
+      maxRetries: resolvedModel.provider === "mistral" ? 0 : 2,
+      system: SYSTEM_PROMPT + contextBlock,
+      messages: modelMessages,
+      stopWhen: stepCountIs(6),
+      ...(supportsTools
+        ? {
+            tools,
+            prepareStep: ({ stepNumber }) => {
+              if (stepNumber === 0 && shouldForceToolOnStep0) {
+                return { toolChoice: "required" as const }
+              }
+              return { toolChoice: "auto" as const }
+            },
+          }
+        : {}),
     })
 
     // Provider failures surface mid-stream; show them as errors, never as a model answer.

@@ -1,6 +1,23 @@
 export const workspacePath = "/mission-control/workspace"
 export const signInPath = `${workspacePath}/sign-in`
 export const developerPath = "/mission-control/developer"
+export const authPath = "/auth"
+
+const protectedPagePrefixes = [
+  workspacePath,
+  developerPath,
+  "/ide-platform",
+  "/workspace",
+] as const
+
+export function isProtectedWorkspacePath(pathname: string) {
+  // Keep the legacy Mission Control form reachable while newer sign-in flows use /auth.
+  if (pathname === signInPath || pathname.startsWith(`${signInPath}/`)) return false
+
+  return protectedPagePrefixes.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  )
+}
 
 export function workspaceConfig() {
   const url = process.env.OSIRIS_WORKSPACE_SUPABASE_URL

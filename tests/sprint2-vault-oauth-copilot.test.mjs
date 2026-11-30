@@ -93,6 +93,8 @@ test("OAuth providers & callback routes normalize error parameters safely withou
 
   assert.equal(normalizeOAuthErrorCode("access_denied"), "access_denied")
   assert.equal(normalizeOAuthErrorCode("csrf_mismatch"), "csrf_mismatch")
+  assert.equal(normalizeOAuthErrorCode("github_unconfigured"), "github_unconfigured")
+  assert.equal(normalizeOAuthErrorCode("zenodo_unconfigured"), "zenodo_unconfigured")
   // Arbitrary or XSS-shaped provider error params must clamp to generic provider_error
   assert.equal(normalizeOAuthErrorCode("<script>alert(1)</script>"), "provider_error")
   assert.equal(normalizeOAuthErrorCode("unknown_code"), "provider_error")
@@ -109,6 +111,12 @@ test("OAuth providers & callback routes normalize error parameters safely withou
   assert.match(cb, /constantTimeEqualString/)
   assert.match(cb, /res\.cookies\.delete\(oauthCookieName\(provider\)\)/)
   assert.doesNotMatch(cb, /searchParams\.get\(["']error_description["']\)/)
+
+  // An incomplete server-side OAuth setup stays inside the app with safe setup guidance.
+  const start = read("app/api/osiris/oauth/[provider]/start/route.ts")
+  assert.match(start, /cfg\.clientSecretEnv/)
+  assert.match(start, /\/ide-platform\/integrations/)
+  assert.match(start, /redirectToConfigurationError\(request, provider\)/)
 })
 
 test("S2-01 tenant token resolution decrypts active tenant_provider_secrets and falls back cleanly", async () => {
