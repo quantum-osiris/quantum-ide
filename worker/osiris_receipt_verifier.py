@@ -687,7 +687,10 @@ def verify_evidence_receipt_bundle(
                 receipt["output_sha256"],
                 expected_ledger_checkpoint,
             ):
-                ledger_inclusion = "INCLUDED_VERIFIED"
+                # The chain binds this receipt, but the entries and any checkpoint were supplied by the
+                # caller and are unsigned, so inclusion is consistent yet not authenticated
+                # (same rule as osiris-cli verify-receipt).
+                ledger_inclusion = "INCLUSION_UNVERIFIED"
             else:
                 ledger_inclusion = "INCLUSION_MISMATCH"
                 errors.append("Ledger inclusion proof did not match the active Evidence Ledger hash chain.")

@@ -46,6 +46,9 @@ jobs:
       - name: Run Python planner regression tests
         run: pnpm test:planner
 
+      - name: Run Python receipt/capsule conformance tests (stdlib only)
+        run: pnpm test:worker
+
       - name: TypeScript type check
         run: pnpm exec tsc --noEmit
 

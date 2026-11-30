@@ -449,6 +449,8 @@ test("MANDATORY-17-STEP-E2E-ACCEPTANCE: Full dual-substrate authentication, pair
       betaPubPath,
       "--key-id",
       nodeBeta.keyId,
+      "--created-at",
+      execOnline.receiptBundle.receipt.created_at,
     ],
     { cwd: ROOT, encoding: "utf8", env: { ...process.env, OSIRIS_HOME: tmpDir } },
   )
@@ -817,7 +819,7 @@ test("STAGE-7-PARITY: Python and TypeScript 6-dimension receipt verifiers match 
   assert.equal(cliTrusted.ok, true)
   assert.equal(tsTrusted.ok, true)
   assert.equal(tsTrusted.dimensions.signer_trust, "SIGNER_TRUSTED")
-  assert.equal(tsTrusted.dimensions.ledger_inclusion, "INCLUDED_VERIFIED")
+  assert.equal(tsTrusted.dimensions.ledger_inclusion, "INCLUSION_UNVERIFIED")
 
   // 2. untrusted
   const tsUntrusted = verifyEvidenceReceiptBundle(bundle, {
@@ -831,7 +833,7 @@ test("STAGE-7-PARITY: Python and TypeScript 6-dimension receipt verifiers match 
   assert.deepEqual(pyUntrusted.dimensions, tsUntrusted.dimensions)
   assert.deepEqual(cliUntrusted.dimensions, tsUntrusted.dimensions)
   assert.equal(tsUntrusted.dimensions.signer_trust, "SIGNER_UNTRUSTED")
-  assert.equal(tsUntrusted.dimensions.ledger_inclusion, "INCLUDED_VERIFIED")
+  assert.equal(tsUntrusted.dimensions.ledger_inclusion, "INCLUSION_UNVERIFIED")
 
   // 3. revoked
   const tsRevoked = verifyEvidenceReceiptBundle(bundle, {
@@ -845,7 +847,7 @@ test("STAGE-7-PARITY: Python and TypeScript 6-dimension receipt verifiers match 
   assert.deepEqual(pyRevoked.dimensions, tsRevoked.dimensions)
   assert.deepEqual(cliRevoked.dimensions, tsRevoked.dimensions)
   assert.equal(tsRevoked.dimensions.signer_trust, "SIGNER_UNTRUSTED")
-  assert.equal(tsRevoked.dimensions.ledger_inclusion, "INCLUDED_VERIFIED")
+  assert.equal(tsRevoked.dimensions.ledger_inclusion, "INCLUSION_UNVERIFIED")
 
   // 4. missing-ledger
   const tsMissingLedger = verifyEvidenceReceiptBundle(bundle, {
