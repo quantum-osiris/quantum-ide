@@ -6,6 +6,7 @@
  * and interactive workspace. Uses strictly erasable TypeScript so Node 24
  * `node --test` can import it directly alongside Next.js 16.
  */
+import { COMPANY } from "../../content/company.ts"
 
 export interface AgentRoleIdentity {
   id: "architect" | "engineer" | "verifier" | "coordinator"
@@ -34,7 +35,7 @@ export const DEFAULT_BRAND_CONFIG: BrandConfig = {
   wordmark: "Quantum Agent Lab",
   productName: "Quantum Agent Lab",
   shortName: "QAL",
-  organization: "Agile Defense Systems LLC",
+  organization: COMPANY.legalName,
   domain: "quantumagentlab.com",
   compilerLabel: "DNA-Lang v0.4 · OpenQASM 3.0",
   tagline:

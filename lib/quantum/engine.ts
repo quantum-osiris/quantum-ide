@@ -1165,7 +1165,8 @@ function apply1QMatrix(
   }
 }
 
-function applyUnitaryGate(re: Float64Array, im: Float64Array, n: number, g: CompiledGate): void {
+/** Applies one unitary gate in place. Exported for the equivalence checker (lib/quantum/equivalence.ts). */
+export function applyUnitaryGate(re: Float64Array, im: Float64Array, n: number, g: CompiledGate): void {
   const dim = 1 << n
   switch (g.op) {
     case "h":
