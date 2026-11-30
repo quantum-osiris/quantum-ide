@@ -795,7 +795,7 @@ class CapsuleExecutionRuntime:
         req = capsule["request"]
         c_sha = capsule["capsule_sha256"]
         req_id = req["request_id"]
-        ts = created_at or now_iso or "2026-11-30T00:00:00.000Z"
+        ts = created_at or now_iso or datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
         self._emit_event(c_sha, req_id, "CAPSULE_ACCEPTED", {"capsule_sha256": c_sha}, ts)
         self._emit_event(
@@ -873,18 +873,7 @@ class CapsuleExecutionRuntime:
             },
             "source_sha256": req["source_sha256"],
             "qasm_sha256": req["qasm_sha256"],
-            "compiler_passes": req.get(
-                "compiler_passes",
-                [
-                    {
-                        "name": "lower-to-openqasm3",
-                        "order": 0,
-                        "input_sha256": req["source_sha256"],
-                        "output_sha256": req["qasm_sha256"],
-                        "equivalence_status": "IDENTITY",
-                    }
-                ],
-            ),
+            "compiler_passes": req.get("compiler_passes", []),
             "execution_parameters": {
                 "num_qubits": num_qubits,
                 "shots": shots,
@@ -1201,6 +1190,10 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--sign-key", help="Optional Ed25519 PKCS#8 private key PEM path")
     p_run.add_argument("--pub-key", help="Optional Ed25519 SPKI public key PEM path")
     p_run.add_argument("--key-id", default="osiris-cli-node-beta", help="Signer key ID")
+    p_run.add_argument(
+        "--created-at",
+        help="Optional UTC timestamp (YYYY-MM-DDTHH:MM:SS[.fff]Z) recorded as the receipt created_at; defaults to the current UTC time",
+    )
 
     p_ver = sub.add_parser("verify", help="Verify an OSIRIS execution capsule JSON file without executing")
     p_ver.add_argument("--capsule", required=True, help="Path to capsule JSON file")
@@ -1219,6 +1212,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if report["ok"] else 1
 
     if args.cmd == "run":
+        if args.created_at is not None and not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z", args.created_at
+        ):
+            parser.error("--created-at must be a UTC timestamp like 2026-11-30T00:00:00.000Z")
         raw = Path(args.capsule).read_text(encoding="utf-8")
         priv_pem = Path(args.sign_key).read_text(encoding="utf-8") if getattr(args, "sign_key", None) else None
         pub_pem = Path(args.pub_key).read_text(encoding="utf-8") if getattr(args, "pub_key", None) else None
@@ -1228,6 +1225,7 @@ def main(argv: list[str] | None = None) -> int:
             sign_private_key_pem=priv_pem,
             sign_public_key_pem=pub_pem,
             sign_key_id=getattr(args, "key_id", None),
+            created_at=args.created_at,
         )
         if args.out and outcome["ok"] and outcome["receipt_bundle"]:
             Path(args.out).write_text(json.dumps(outcome["receipt_bundle"], indent=2), encoding="utf-8")

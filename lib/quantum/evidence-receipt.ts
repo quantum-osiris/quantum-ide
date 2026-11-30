@@ -8,7 +8,7 @@
  *   1. `payload_integrity`: `INTEGRITY_VERIFIED` | `DIGEST_MISMATCH` | `MALFORMED_PAYLOAD`
  *   2. `signature_validity`: `UNSIGNED` | `SIGNATURE_VALID` | `SIGNATURE_INVALID`
  *   3. `signer_trust`: `NO_SIGNATURE` | `SIGNER_TRUSTED` | `SIGNER_UNTRUSTED`
- *   4. `ledger_inclusion`: `NOT_IN_LEDGER` | `INCLUDED_VERIFIED` | `INCLUSION_MISMATCH`
+ *   4. `ledger_inclusion`: `NOT_IN_LEDGER` | `INCLUDED_VERIFIED` | `INCLUSION_UNVERIFIED` | `INCLUSION_MISMATCH`
  *   5. `execution_provenance`: `SIMULATED` | `MODELED` | `ESTIMATED` | `HARDWARE_VERIFIED`
  *   6. `hardware_provenance`: `SIMULATION_ONLY` | `HARDWARE_ATTESTED` | `HARDWARE_UNVERIFIED`
  *
@@ -358,7 +358,11 @@ export function buildEvidenceReceiptV2(
 export type PayloadIntegrityState = "INTEGRITY_VERIFIED" | "DIGEST_MISMATCH" | "MALFORMED_PAYLOAD"
 export type SignatureValidityState = "UNSIGNED" | "SIGNATURE_VALID" | "SIGNATURE_INVALID"
 export type SignerTrustState = "NO_SIGNATURE" | "SIGNER_TRUSTED" | "SIGNER_UNTRUSTED"
-export type LedgerInclusionState = "NOT_IN_LEDGER" | "INCLUDED_VERIFIED" | "INCLUSION_MISMATCH"
+export type LedgerInclusionState =
+  | "NOT_IN_LEDGER"
+  | "INCLUDED_VERIFIED"
+  | "INCLUSION_UNVERIFIED"
+  | "INCLUSION_MISMATCH"
 export type HardwareProvenanceState = "SIMULATION_ONLY" | "HARDWARE_ATTESTED" | "HARDWARE_UNVERIFIED"
 
 export interface ReceiptVerificationDimensions {
@@ -861,7 +865,9 @@ export function verifyEvidenceReceiptBundle(
         typedReceipt.output_sha256,
         options.expectedLedgerCheckpoint,
       )
-      ledgerInclusion = included ? "INCLUDED_VERIFIED" : "INCLUSION_MISMATCH"
+      // Caller-supplied, unsigned entries/checkpoint: a matching chain is consistent but not
+      // authenticated, so it never reports INCLUDED_VERIFIED (parity with osiris-cli verify-receipt).
+      ledgerInclusion = included ? "INCLUSION_UNVERIFIED" : "INCLUSION_MISMATCH"
       if (!included) {
         errors.push("Ledger inclusion proof did not match the active Evidence Ledger hash chain.")
       }

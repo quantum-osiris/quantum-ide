@@ -59,7 +59,7 @@ Verifiers (`verifyEvidenceReceiptBundle` in TypeScript and `verify_evidence_rece
 | `payload_integrity` | `INTEGRITY_VERIFIED`, `DIGEST_MISMATCH`, `MALFORMED_PAYLOAD` | Whether `source_sha256`, `qasm_sha256`, `output_sha256`, shot sum, `legacy_v1_output_sha256`, and `receipt_sha256` match recomputed digests. |
 | `signature_validity` | `UNSIGNED`, `SIGNATURE_VALID`, `SIGNATURE_INVALID` | Whether an optional Ed25519 signature verifies over the canonical JCS preimage. |
 | `signer_trust` | `NO_SIGNATURE`, `SIGNER_TRUSTED`, `SIGNER_UNTRUSTED` | Whether `signature.key_id` and `public_key_pem` match an entry in the caller's trusted signer registry. |
-| `ledger_inclusion` | `NOT_IN_LEDGER`, `INCLUDED_VERIFIED`, `INCLUSION_MISMATCH` | Whether `ledger_proof` verifies against an active hash-chained `EvidenceLedger`. |
+| `ledger_inclusion` | `NOT_IN_LEDGER`, `INCLUDED_VERIFIED`, `INCLUSION_UNVERIFIED`, `INCLUSION_MISMATCH` | Whether `ledger_proof` verifies against a hash-chained ledger. `INCLUDED_VERIFIED` only comes from the `verifyLedgerProof` callback (a ledger the caller vouches for, e.g. the in-session `EvidenceLedger`). Caller-supplied, unsigned `ledgerEntries` / checkpoints that match give `INCLUSION_UNVERIFIED`, the same result `osiris verify-receipt --ledger --checkpoint` gives. |
 | `execution_provenance` | `SIMULATED`, `MODELED`, `ESTIMATED`, `HARDWARE_VERIFIED` | Provenance class of the underlying computation. |
 | `hardware_provenance` | `SIMULATION_ONLY`, `HARDWARE_ATTESTED`, `HARDWARE_UNVERIFIED` | `HARDWARE_ATTESTED` requires `hardware=true`, `HARDWARE_VERIFIED`, `SIGNATURE_VALID`, and `SIGNER_TRUSTED`. |
 
