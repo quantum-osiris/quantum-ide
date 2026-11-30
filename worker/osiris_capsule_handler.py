@@ -748,6 +748,9 @@ class CapsuleExecutionRuntime:
         *,
         now_iso: str | None = None,
         created_at: str | None = None,
+        sign_private_key_pem: str | None = None,
+        sign_public_key_pem: str | None = None,
+        sign_key_id: str | None = None,
     ) -> dict[str, Any]:
         # First check if this exact capsule_sha256 already completed (idempotent replay)
         parsed_preview: dict[str, Any] | None = None
@@ -897,18 +900,28 @@ class CapsuleExecutionRuntime:
             "legacy_v1_output_sha256": legacy_v1_out_sha,
             "legacy_v1_receipt_sha256": legacy_v1_rcpt_sha,
         }
-        receipt_sha256 = jcs_sha256_hex(receipt_preimage)
+        receipt_preimage_json = jcs_canonicalize(receipt_preimage)
+        receipt_sha256 = sha256_hex(receipt_preimage_json)
+        sig_block: dict[str, Any] = {
+            "status": "UNSIGNED",
+            "algorithm": None,
+            "key_id": None,
+            "public_key_pem": None,
+            "signature_hex": None,
+        }
+        if sign_private_key_pem and sign_public_key_pem:
+            sig_block = {
+                "status": "SIGNED",
+                "algorithm": "Ed25519",
+                "key_id": sign_key_id or "osiris-cli-node-beta",
+                "public_key_pem": sign_public_key_pem,
+                "signature_hex": sign_ed25519_pem_message(receipt_preimage_json, sign_private_key_pem),
+            }
         receipt = {
             **receipt_preimage,
             "receipt_id": f"osiris-rcpt-v2-{receipt_sha256[:16]}",
             "receipt_sha256": receipt_sha256,
-            "signature": {
-                "status": "UNSIGNED",
-                "algorithm": None,
-                "key_id": None,
-                "public_key_pem": None,
-                "signature_hex": None,
-            },
+            "signature": sig_block,
             "ledger_proof": {
                 "status": "NOT_IN_LEDGER",
                 "ledger_id": None,
@@ -1185,6 +1198,9 @@ def main(argv: list[str] | None = None) -> int:
     p_run = sub.add_parser("run", help="Verify and execute an OSIRIS execution capsule JSON file")
     p_run.add_argument("--capsule", required=True, help="Path to capsule JSON file")
     p_run.add_argument("--out", help="Optional path to write the resulting receipt bundle JSON")
+    p_run.add_argument("--sign-key", help="Optional Ed25519 PKCS#8 private key PEM path")
+    p_run.add_argument("--pub-key", help="Optional Ed25519 SPKI public key PEM path")
+    p_run.add_argument("--key-id", default="osiris-cli-node-beta", help="Signer key ID")
 
     p_ver = sub.add_parser("verify", help="Verify an OSIRIS execution capsule JSON file without executing")
     p_ver.add_argument("--capsule", required=True, help="Path to capsule JSON file")
@@ -1204,8 +1220,15 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "run":
         raw = Path(args.capsule).read_text(encoding="utf-8")
+        priv_pem = Path(args.sign_key).read_text(encoding="utf-8") if getattr(args, "sign_key", None) else None
+        pub_pem = Path(args.pub_key).read_text(encoding="utf-8") if getattr(args, "pub_key", None) else None
         runtime = CapsuleExecutionRuntime()
-        outcome = runtime.execute_capsule(raw)
+        outcome = runtime.execute_capsule(
+            raw,
+            sign_private_key_pem=priv_pem,
+            sign_public_key_pem=pub_pem,
+            sign_key_id=getattr(args, "key_id", None),
+        )
         if args.out and outcome["ok"] and outcome["receipt_bundle"]:
             Path(args.out).write_text(json.dumps(outcome["receipt_bundle"], indent=2), encoding="utf-8")
         print(json.dumps(outcome, indent=2))

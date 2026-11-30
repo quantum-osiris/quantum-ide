@@ -427,9 +427,17 @@ test("MANDATORY-17-STEP-E2E-ACCEPTANCE: Full dual-substrate authentication, pair
   writeFileSync(betaPrivPath, betaPrivPem, "utf8")
   writeFileSync(betaPubPath, betaPubPem, "utf8")
 
+  const pyBin = existsSync("/home/osiris/.venvs/osiris/bin/python3")
+    ? "/home/osiris/.venvs/osiris/bin/python3"
+    : "python3"
+  const hasOsirisCli = existsSync("/home/osiris/.venvs/osiris/bin/osiris")
+  const runCmd = hasOsirisCli ? "/home/osiris/.venvs/osiris/bin/osiris" : pyBin
+  const runPrefix = hasOsirisCli ? [] : [path.join(ROOT, "worker", "osiris_capsule_handler.py")]
+
   execFileSync(
-    "/home/osiris/.venvs/osiris/bin/osiris",
+    runCmd,
     [
+      ...runPrefix,
       "run",
       "--capsule",
       capPath,
@@ -451,9 +459,13 @@ test("MANDATORY-17-STEP-E2E-ACCEPTANCE: Full dual-substrate authentication, pair
   assert.equal(pyBundle.receipt.receipt_sha256, execOnline.receiptBundle.receipt.receipt_sha256)
   assert.equal(pyBundle.receipt.signature.signature_hex, execOnline.receiptBundle.receipt.signature.signature_hex)
 
+  const verifyCmd = hasOsirisCli ? "/home/osiris/.venvs/osiris/bin/osiris" : pyBin
+  const verifyPrefix = hasOsirisCli
+    ? ["verify-receipt"]
+    : [path.join(ROOT, "worker", "osiris_receipt_verifier.py")]
   const pyVerifyJson = execFileSync(
-    "/home/osiris/.venvs/osiris/bin/osiris",
-    ["verify-receipt", pyBundlePath],
+    verifyCmd,
+    [...verifyPrefix, pyBundlePath],
     { cwd: ROOT, encoding: "utf8", env: { ...process.env, OSIRIS_HOME: tmpDir } },
   )
   const pyVerifyReport = JSON.parse(pyVerifyJson)
@@ -754,9 +766,14 @@ test("STAGE-7-PARITY: Python and TypeScript 6-dimension receipt verifiers match 
   writeFileSync(tamperedBundlePath, JSON.stringify(tamperedBundle, null, 2), "utf8")
 
   const verifierPy = path.join(ROOT, "worker", "osiris_receipt_verifier.py")
+  const pyBin = existsSync("/home/osiris/.venvs/osiris/bin/python3")
+    ? "/home/osiris/.venvs/osiris/bin/python3"
+    : "python3"
+  const hasOsirisCli = existsSync("/home/osiris/.venvs/osiris/bin/osiris")
+
   function runPyVerifier(args) {
     try {
-      const stdout = execFileSync("/home/osiris/.venvs/osiris/bin/python3", [verifierPy, ...args], {
+      const stdout = execFileSync(pyBin, [verifierPy, ...args], {
         encoding: "utf8",
         env: { ...process.env, OSIRIS_HOME: tmpDir },
       })
@@ -770,6 +787,7 @@ test("STAGE-7-PARITY: Python and TypeScript 6-dimension receipt verifiers match 
   }
 
   function runCliVerifier(args) {
+    if (!hasOsirisCli) return runPyVerifier(args)
     try {
       const stdout = execFileSync("/home/osiris/.venvs/osiris/bin/osiris", ["verify-receipt", ...args], {
         encoding: "utf8",
