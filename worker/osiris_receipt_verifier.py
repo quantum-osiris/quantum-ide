@@ -558,6 +558,18 @@ def verify_evidence_receipt_bundle(
         if isinstance(counts, dict):
             total_shots = sum(int(v) for v in counts.values() if isinstance(v, (int, float)))
             shots_match = total_shots == shots
+            checks.append(
+                {
+                    "field": "counts_shot_sum",
+                    "expected": str(shots),
+                    "computed": str(total_shots),
+                    "match": shots_match,
+                }
+            )
+            if not shots_match:
+                errors.append(
+                    f"Shot count sum mismatch: counts sum to {total_shots}, execution_parameters.shots is {shots}."
+                )
         phys_carriers = exec_params.get("physical_carrier_count")
         num_q = exec_params.get("num_qubits")
         if phys_carriers is not None:
@@ -585,18 +597,6 @@ def verify_evidence_receipt_bundle(
             errors.append(
                 "Polyqubit QEC provenance violation: syndrome ancillas must reside on dedicated monoqubit carriers to prevent sequential fluorescence readout collapse."
             )
-            checks.append(
-                {
-                    "field": "counts_shot_sum",
-                    "expected": str(shots),
-                    "computed": str(total_shots),
-                    "match": shots_match,
-                }
-            )
-            if not shots_match:
-                errors.append(
-                    f"Shot count sum mismatch: counts sum to {total_shots}, execution_parameters.shots is {shots}."
-                )
 
         computed_output_sha = jcs_sha256_hex(output_digest)
         out_match = computed_output_sha == receipt["output_sha256"]
