@@ -1,15 +1,18 @@
 "use client"
 
 import { projectFilename } from "@/lib/osiris/language-files"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import {
   Activity,
+  AlertTriangle,
+  ArrowLeftRight,
   BarChart3,
   BookOpen,
   Check,
   Code2,
   Download,
+  FileCheck2,
   FileCode2,
   FolderOpen,
   LogIn,
@@ -22,27 +25,51 @@ import {
   ShieldCheck,
   Sparkles,
   Terminal,
-  X,
 } from "lucide-react"
+import { BACKEND_ASSUMPTIONS } from "@/lib/config/backend-assumptions"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import { BUILTIN_MARKETPLACE_PACKAGES } from "@/lib/osiris/marketplace"
+import { EvidenceLedger } from "@/lib/osiris/evidence-ledger"
+import {
+  ADAPTIVE_QEC_FILENAME,
+  ADAPTIVE_QEC_ID,
+  ADAPTIVE_QEC_SOURCE,
+  ADAPTIVE_QEC_TITLE,
+} from "@/lib/quantum/adaptive-qec"
 import {
   compileSource,
+  MAX_QUBITS,
   QUANTUM_TEMPLATES,
-  simulateSource,
+  sha256Hex,
   type NoiseConfig,
   type SimulationResult,
 } from "@/lib/quantum/engine"
+import {
+  buildEvidenceReceiptV2,
+  type EvidenceReceiptBundleV2,
+} from "@/lib/quantum/evidence-receipt"
+import { runSimulationJob, warmSimWorker } from "@/lib/quantum/sim-client"
+import { EXECUTOR_UI_THREAD, EXECUTOR_WORKER, type SimExecutor } from "@/lib/quantum/sim-protocol"
+import {
+  readDrawerState,
+  shouldAutoCollapse,
+  writeDrawerState,
+  type DrawerState,
+} from "@/lib/workbench/how-it-works-storage"
 import type { LiveChunk } from "@/hooks/use-osiris-cli-stream"
+import { EvidenceReceiptTab } from "@/components/workbench/evidence-receipt-tab"
+import { RunInCliModal } from "@/components/workbench/run-in-cli-modal"
 import { BenchmarkMatrix } from "./benchmark-matrix"
 import { CircuitDiagram } from "./circuit-diagram"
+import { DnaQasmDiffView } from "./dna-qasm-diff-view"
+import { EvidenceBadge } from "./evidence-badge"
+import { HowItWorksDrawer } from "./how-it-works-drawer"
 import { OnboardingChecklist } from "./onboarding-checklist"
 import { OsirisCopilotPanel } from "./osiris-copilot-panel"
 import { OsirisLiveTerminal } from "./osiris-live-terminal"
 import { OsirisResearchRadarPanel } from "./osiris-research-radar"
+import { AdaptiveQecPanel, PassSearchPanel } from "./pass-search-panel"
 import { WorkspacePresenceBar } from "./workspace-presence"
-
-const ONBOARDING_STORAGE_KEY = "qal.onboarding.dismissed.v1"
 
 export interface StarterCircuitFile {
   id: string
@@ -55,6 +82,15 @@ export interface StarterCircuitFile {
 }
 
 export const STARTER_CIRCUITS: StarterCircuitFile[] = [
+  {
+    id: ADAPTIVE_QEC_ID,
+    filename: ADAPTIVE_QEC_FILENAME,
+    title: ADAPTIVE_QEC_TITLE,
+    subtitle: "5Q repetition QEC w/ Toffoli correction & pass search",
+    qubits: 5,
+    language: "dna-lang",
+    source: ADAPTIVE_QEC_SOURCE,
+  },
   {
     id: "helios-qec-5q",
     filename: "helios_qec_starter.qasm",
@@ -146,10 +182,19 @@ export const STARTER_CIRCUITS: StarterCircuitFile[] = [
   },
 ]
 
+const HERON_A = BACKEND_ASSUMPTIONS.heron_r2_heavy_hex
+const QCCD_A = BACKEND_ASSUMPTIONS.qccd_all_to_all
+
 const NOISE_OPTIONS: Record<"ideal" | "heron" | "qccd", { label: string; config: NoiseConfig }> = {
   ideal: { label: "Statevector (Ideal)", config: { depolarizing1Q: 0, depolarizing2Q: 0, readoutError: 0 } },
-  heron: { label: "Heron r2 Noise", config: { depolarizing1Q: 0.001, depolarizing2Q: 0.006, readoutError: 0.012 } },
-  qccd: { label: "QCCD Trapped-Ion", config: { depolarizing1Q: 0.0003, depolarizing2Q: 0.0015, readoutError: 0.003 } },
+  heron: {
+    label: "Heron r2 Noise",
+    config: { depolarizing1Q: HERON_A.p1.value, depolarizing2Q: HERON_A.p2.value, readoutError: HERON_A.pm.value },
+  },
+  qccd: {
+    label: "QCCD Trapped-Ion",
+    config: { depolarizing1Q: QCCD_A.p1.value, depolarizing2Q: QCCD_A.p2.value, readoutError: QCCD_A.pm.value },
+  },
 }
 
 interface CloudProjectItem {
@@ -171,7 +216,13 @@ const WORKER_NOISE: Record<"ideal" | "heron" | "qccd", "ideal" | "heron_r2" | "q
 
 export function IdeWorkbench() {
   // Hydration-safe defaults; localStorage & auth state read inside useEffect only
-  const [onboardingDismissed, setOnboardingDismissed] = useState(false)
+  const [drawerState, setDrawerState] = useState<DrawerState>("open")
+  const [autoCollapsed, setAutoCollapsed] = useState(false)
+  const [diffViewOpen, setDiffViewOpen] = useState(false)
+  const [simExecutor, setSimExecutor] = useState<SimExecutor>(EXECUTOR_UI_THREAD)
+  const [simComputeMs, setSimComputeMs] = useState<number>(0)
+  const simReqIdRef = useRef(0)
+
   const [isSignedIn, setIsSignedIn] = useState<boolean | null>(null)
   const [orgId, setOrgId] = useState("")
   const [workspaceId, setWorkspaceId] = useState("")
@@ -186,31 +237,62 @@ export function IdeWorkbench() {
   const [activeCircuit, setActiveCircuit] = useState<StarterCircuitFile>(STARTER_CIRCUITS[0])
   const [source, setSource] = useState<string>(STARTER_CIRCUITS[0].source)
   const [shots, setShots] = useState<number>(1024)
+  const [seed, setSeed] = useState<number>(42)
   const [noiseKey, setNoiseKey] = useState<"ideal" | "heron" | "qccd">("ideal")
+  const [cliModalOpen, setCliModalOpen] = useState(false)
+  const [hardwareRequested, setHardwareRequested] = useState(false)
+  const [deepQecRequested, setDeepQecRequested] = useState(false)
 
-  const [centerTab, setCenterTab] = useState<"visualizer" | "terminal" | "benchmarks">("visualizer")
+  const [centerTab, setCenterTab] = useState<"visualizer" | "terminal" | "benchmarks" | "receipt">("visualizer")
   const [rightTab, setRightTab] = useState<"copilot" | "radar">("copilot")
   const [copilotOpen, setCopilotOpen] = useState(true)
   const [mobilePane, setMobilePane] = useState<"files" | "editor" | "copilot">("editor")
 
   const [externalPrompt, setExternalPrompt] = useState<string | null>(null)
   const [simResult, setSimResult] = useState<SimulationResult | null>(null)
+  const [receiptBundle, setReceiptBundle] = useState<EvidenceReceiptBundleV2 | null>(null)
+  const [lastRunSnapshot, setLastRunSnapshot] = useState<{
+    source: string
+    shots: number
+    seed: number
+    noiseKey: "ideal" | "heron" | "qccd"
+  } | null>(null)
+  const sessionLedgerRef = useRef<EvidenceLedger>(new EvidenceLedger("osiris-browser-session-ledger-v1"))
+  const [, setLedgerVersion] = useState(0)
   const [terminalChunks, setTerminalChunks] = useState<LiveChunk[]>([])
   const [terminalCompletion, setTerminalCompletion] = useState<{
     exitCode: number
     durationMs: number
     artifactSha256: string
   } | null>(null)
-  const [terminalLabel, setTerminalLabel] = useState("osiris sim bell_state.dna")
+  const [terminalLabel, setTerminalLabel] = useState(`osiris sim ${STARTER_CIRCUITS[0].filename}`)
   const [qasmCopied, setQasmCopied] = useState(false)
 
+  const collapseOnFirstInteraction = useCallback(() => {
+    if (shouldAutoCollapse(drawerState, autoCollapsed)) {
+      setDrawerState("collapsed")
+      setAutoCollapsed(true)
+      writeDrawerState(typeof window !== "undefined" ? window.localStorage : null, "collapsed")
+    }
+  }, [drawerState, autoCollapsed])
+
   const runSimulation = useCallback(
-    (codeToRun: string, filename: string, shotCount: number, preset: "ideal" | "heron" | "qccd", note?: string) => {
+    (
+      codeToRun: string,
+      filename: string,
+      shotCount: number,
+      preset: "ideal" | "heron" | "qccd",
+      note?: string,
+      seedToRun = 42,
+      templateId: string | null = null,
+    ) => {
+      const reqId = ++simReqIdRef.current
       const started = performance.now()
       const compiled = compileSource(codeToRun)
       if (!compiled.ok) {
         const diagText = compiled.diagnostics.map((d) => `Line ${d.line}: ${d.message}`).join("\n")
         setSimResult(null)
+        setReceiptBundle(null)
         setTerminalLabel(`osiris compile ${filename}`)
         setTerminalChunks([
           { stream: "stdout", text: `\x1b[36m${BROWSER_ENGINE_LABEL} · compile ${filename}\x1b[0m\n`, seq: 1 },
@@ -224,41 +306,115 @@ export function IdeWorkbench() {
         return
       }
 
-      const sim = simulateSource(codeToRun, {
-        shots: shotCount,
-        seed: 20261121,
-        noise: NOISE_OPTIONS[preset].config,
-      })
-      const durationMs = Math.max(1, Math.round(performance.now() - started))
-      setSimResult(sim)
-      setTerminalLabel(`osiris sim ${filename} --shots ${shotCount} --noise ${preset}`)
-
-      const topLines = sim.topOutcomes
-        .slice(0, 6)
-        .map((o) => `  |${o.bitstring}⟩ : ${String(o.count).padStart(4, " ")} (${(o.observedProb * 100).toFixed(1)}%)`)
-        .join("\n")
-
-      const stdout = [
-        `\x1b[36m${BROWSER_ENGINE_LABEL} · sim ${filename} --shots ${shotCount} --noise ${preset}\x1b[0m`,
-        note ? `\x1b[33m[patch] ${note}\x1b[0m` : null,
-        `\x1b[32m[compile]\x1b[0m ${compiled.numQubits} qubits · depth=${compiled.metrics.depth} · 2Q=${compiled.metrics.twoQubitGates} · gates=${compiled.gates.length}`,
-        `\x1b[32m[evidence]\x1b[0m SIMULATED (hardware=false, PREVIEW_COMPLETE — not a hardware QPU run)`,
-        `[counts]\n${topLines}`,
-        `[sha256] source=${compiled.sourceSha256.slice(0, 24)}… receipt=${sim.receipt?.receipt_sha256.slice(0, 24) ?? "n/a"}…`,
-        "",
-      ]
-        .filter(Boolean)
-        .join("\n")
-
-      setTerminalChunks([{ stream: "stdout", text: stdout, seq: 1 }])
-      setTerminalCompletion({
-        exitCode: sim.ok ? 0 : 1,
-        durationMs,
-        artifactSha256: sim.receipt?.receipt_sha256 ?? compiled.sourceSha256,
-      })
-      if (sim.ok && typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent("osiris:onboarding-step", { detail: { step: "ranSimulation" } }))
+      // Circuits > 12 qubits automatically route to the osiris-cli Execution Capsule modal
+      if (compiled.numQubits > MAX_QUBITS) {
+        setCliModalOpen(true)
+        setTerminalLabel(`osiris capsule ${filename}`)
+        setTerminalChunks([
+          {
+            stream: "stdout",
+            text: `\x1b[33m[capsule-handoff]\x1b[0m ${filename} declares ${compiled.numQubits} qubits (> ${MAX_QUBITS}-qubit browser statevector limit). Opened Run in osiris-cli capsule modal.\n`,
+            seq: 1,
+          },
+        ])
+        return
       }
+
+      const ledger = sessionLedgerRef.current
+      const reqKey = `browser-run-${reqId}-${compiled.sourceSha256.slice(0, 12)}-${shotCount}-${seedToRun}-${preset}`
+      const reqSha = sha256Hex(`${compiled.sourceSha256}:${compiled.qasmSha256}:${shotCount}:${seedToRun}:${preset}`)
+      ledger.recordExecutionIntent({
+        requestId: reqKey,
+        idempotencyKey: reqKey,
+        requestSha256: reqSha,
+        sourceSha256: compiled.sourceSha256,
+        qasmSha256: compiled.qasmSha256,
+        target: "browser-statevector-ts",
+        hardware: false,
+      })
+      ledger.recordAuthDisposition({
+        requestId: reqKey,
+        idempotencyKey: reqKey,
+        allowed: true,
+        scope: "local:sim-only",
+        signerStatus: "UNSIGNED",
+        reason: `Browser statevector simulation (${compiled.numQubits}Q <= ${MAX_QUBITS}Q limit).`,
+      })
+
+      void runSimulationJob({
+        kind: "simulate",
+        source: codeToRun,
+        shots: shotCount,
+        seed: seedToRun,
+        noise: NOISE_OPTIONS[preset].config,
+      }).then((run) => {
+        if (reqId !== simReqIdRef.current) return
+        const sim = run.result
+        const durationMs = Math.max(1, Math.round(run.wallMs))
+        const execMode = run.executor === EXECUTOR_WORKER ? "web-worker-ts" : "ui-thread-ts"
+        ledger.recordExecutionStart({
+          requestId: reqKey,
+          idempotencyKey: reqKey,
+          executor: "dna-lang-ts-statevector",
+          executionMode: execMode,
+        })
+
+        const v2Bundle = sim.ok
+          ? buildEvidenceReceiptV2(sim, {
+              source: codeToRun,
+              templateId,
+              executionMode: execMode,
+            })
+          : null
+
+        ledger.recordTerminalOutcome({
+          requestId: reqKey,
+          idempotencyKey: reqKey,
+          status: sim.ok ? "COMPLETED" : "FAILED",
+          outputSha256: v2Bundle?.receipt.output_sha256 ?? null,
+          errorCode: sim.ok ? null : "SIM_REJECTED",
+        })
+        setLedgerVersion((v) => v + 1)
+
+        setSimResult(sim)
+        setReceiptBundle(v2Bundle)
+        setLastRunSnapshot({
+          source: codeToRun,
+          shots: shotCount,
+          seed: seedToRun,
+          noiseKey: preset,
+        })
+        setSimExecutor(run.executor)
+        setSimComputeMs(run.computeMs)
+        setTerminalLabel(`osiris sim ${filename} --shots ${shotCount} --seed ${seedToRun} --noise ${preset}`)
+
+        const topLines = sim.topOutcomes
+          .slice(0, 6)
+          .map((o) => `  |${o.bitstring}⟩ : ${String(o.count).padStart(4, " ")} (${(o.observedProb * 100).toFixed(1)}%)`)
+          .join("\n")
+
+        const stdout = [
+          `\x1b[36m${BROWSER_ENGINE_LABEL} · ${run.executor} · sim ${filename} --shots ${shotCount} --seed ${seedToRun} --noise ${preset}\x1b[0m`,
+          note ? `\x1b[33m[patch] ${note}\x1b[0m` : null,
+          `\x1b[32m[compile]\x1b[0m ${compiled.numQubits} qubits · depth=${compiled.metrics.depth} · 2Q=${compiled.metrics.twoQubitGates} · gates=${compiled.gates.length}`,
+          `\x1b[32m[evidence]\x1b[0m SIMULATED (hardware=false, PREVIEW_COMPLETE — not a hardware QPU run)`,
+          `[counts]\n${topLines}`,
+          `[sha256] source=${compiled.sourceSha256.slice(0, 24)}… receipt_v2=${v2Bundle?.receipt.receipt_sha256.slice(0, 24) ?? "n/a"}…`,
+          "",
+        ]
+          .filter(Boolean)
+          .join("\n")
+
+        setTerminalChunks([{ stream: "stdout", text: stdout, seq: 1 }])
+        setTerminalCompletion({
+          exitCode: sim.ok ? 0 : 1,
+          durationMs,
+          artifactSha256: v2Bundle?.receipt.receipt_sha256 ?? sim.receipt?.receipt_sha256 ?? compiled.sourceSha256,
+        })
+        if (sim.ok && typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("osiris:onboarding-step", { detail: { step: "ranSimulation" } }))
+        }
+      })
     },
     [],
   )
@@ -550,19 +706,15 @@ export function IdeWorkbench() {
   // Hydrate onboarding preference, URL params, auth state, and initial circuit preview
   useEffect(() => {
     let cancelled = false
+    warmSimWorker()
     const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null
     const wantedProject = params?.get("project") ?? null
     const wantedTemplate = params?.get("template") ?? null
 
     queueMicrotask(() => {
       if (cancelled) return
-      try {
-        if (window.localStorage.getItem(ONBOARDING_STORAGE_KEY) === "1") {
-          setOnboardingDismissed(true)
-        }
-      } catch {
-        // ignore storage restrictions
-      }
+      const initialDrawer = readDrawerState(typeof window !== "undefined" ? window.localStorage : null, "open")
+      setDrawerState(initialDrawer)
 
       if (wantedTemplate) {
         const pkg = BUILTIN_MARKETPLACE_PACKAGES.find((p) => p.slug === wantedTemplate)
@@ -642,13 +794,15 @@ export function IdeWorkbench() {
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [isSignedIn, handleSaveToWorkspace])
 
-  const dismissOnboarding = () => {
-    setOnboardingDismissed(true)
-    try {
-      window.localStorage.setItem(ONBOARDING_STORAGE_KEY, "1")
-    } catch {
-      // ignore
-    }
+  const toggleDrawer = () => {
+    const next: DrawerState = drawerState === "open" ? "collapsed" : "open"
+    setDrawerState(next)
+    writeDrawerState(typeof window !== "undefined" ? window.localStorage : null, next)
+  }
+
+  const closeDrawer = () => {
+    setDrawerState("collapsed")
+    writeDrawerState(typeof window !== "undefined" ? window.localStorage : null, "collapsed")
   }
 
   const selectStarter = (item: StarterCircuitFile) => {
@@ -656,94 +810,66 @@ export function IdeWorkbench() {
     setSavedSource(null)
     setActiveCircuit(item)
     setSource(item.source)
-    runSimulation(item.source, item.filename, shots, noiseKey)
+    runSimulation(item.source, item.filename, shots, noiseKey, undefined, seed, item.id)
     setMobilePane("editor")
   }
 
-  const compiledPreview = simResult?.compile ?? compileSource(source)
+  const compiledPreview = useMemo(() => compileSource(source), [source])
+  const isResultStale =
+    !lastRunSnapshot ||
+    lastRunSnapshot.source !== source ||
+    lastRunSnapshot.shots !== shots ||
+    lastRunSnapshot.seed !== seed ||
+    lastRunSnapshot.noiseKey !== noiseKey
+
+  const handleIncludeCurrentReceiptInLedger = useCallback(() => {
+    if (!receiptBundle) return
+    const ledger = sessionLedgerRef.current
+    const { proof } = ledger.includeReceipt(receiptBundle.receipt, {
+      requestId: receiptBundle.receipt.receipt_id,
+      idempotencyKey: `include-${receiptBundle.receipt.receipt_sha256}`,
+    })
+    setReceiptBundle((prev) =>
+      prev
+        ? {
+            ...prev,
+            receipt: {
+              ...prev.receipt,
+              ledger_proof: proof,
+            },
+          }
+        : null,
+    )
+    setLedgerVersion((v) => v + 1)
+  }, [receiptBundle])
 
   return (
-    <div className="mx-auto max-w-[1600px] px-3 py-3 sm:px-5 sm:py-4 space-y-3">
-      {/* S6-02: Compact Plain-English Onboarding Strip for Guests (collapsible + persisted) */}
-      {!onboardingDismissed && isSignedIn !== true && (
-        <section
-          aria-label="Getting started with OSIRIS"
-          className="rounded-xl border border-cyan-500/25 bg-gradient-to-r from-[#0b1322] via-[#0b101b] to-[#0b1420] p-3.5 sm:p-4"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1">
-              <h1 className="text-base sm:text-lg font-semibold tracking-tight text-slate-100">
-                Build, simulate, and verify quantum programs with OSIRIS AI.
-              </h1>
-              <p className="text-xs text-slate-400">
-                Edit DNA-Lang or OpenQASM 3.0 on the left, stream governed <code className="text-cyan-300">osiris-cli</code>{" "}
-                runs below, and collaborate with OSIRIS Copilot on the right.
-              </p>
-            </div>
-            <button
-              type="button"
-              aria-label="Dismiss getting started strip"
-              onClick={dismissOnboarding}
-              className="rounded-md p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+    <div className="mx-auto max-w-[1600px] px-3 py-2 sm:px-5 sm:py-2.5 space-y-2">
+      {/* Phase 1: Dismissible "How it works" drawer (auto-collapses on first edit/run, reopenable, persisted) */}
+      <HowItWorksDrawer
+        open={drawerState === "open" && isSignedIn !== true}
+        onToggle={toggleDrawer}
+        onClose={closeDrawer}
+      >
+        {isSignedIn === false && (
+          <div role="status" className="flex flex-1 flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+            <span>
+              Offline browser compilation &amp; simulation work right away.{" "}
+              <strong className="text-slate-100">
+                Sign in to save workspaces, run cloud <code className="font-mono text-cyan-300">osiris-cli</code> jobs,
+                and connect GitHub/Zenodo.
+              </strong>
+            </span>
+            <Link
+              href="/auth"
+              className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 font-medium text-cyan-200 hover:bg-cyan-500/25"
             >
-              <X className="h-4 w-4" />
-            </button>
+              <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+              Sign In / Get Started
+            </Link>
           </div>
-
-          <div className="mt-3 grid gap-2 sm:grid-cols-3 text-xs">
-            <div className="flex items-start gap-2.5 rounded-lg border border-[#1d2b42] bg-[#090e18]/80 p-2.5">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-cyan-500/20 font-mono text-[11px] font-bold text-cyan-300">
-                1
-              </span>
-              <div>
-                <div className="font-semibold text-slate-100">Prompt OSIRIS Copilot</div>
-                <p className="text-slate-400">Generate or refactor DNA-Lang &amp; OpenQASM 3.0 circuits.</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-2.5 rounded-lg border border-[#1d2b42] bg-[#090e18]/80 p-2.5">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-cyan-500/20 font-mono text-[11px] font-bold text-cyan-300">
-                2
-              </span>
-              <div>
-                <div className="font-semibold text-slate-100">Run osiris-cli</div>
-                <p className="text-slate-400">Compile, simulate statevector/noise, and decode QEC syndromes.</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-2.5 rounded-lg border border-[#1d2b42] bg-[#090e18]/80 p-2.5">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-cyan-500/20 font-mono text-[11px] font-bold text-cyan-300">
-                3
-              </span>
-              <div>
-                <div className="font-semibold text-slate-100">Verify &amp; Publish</div>
-                <p className="text-slate-400">Get SHA-256 proofs, open GitHub PRs, or mint Zenodo DOIs.</p>
-              </div>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* S6-05: Non-Blocking Guest Banner */}
-      {isSignedIn === false && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#223049] bg-[#0c1220] px-3.5 py-2 text-xs text-slate-300"
-        >
-          <span>
-            Tier 1 preview compilation &amp; statevector simulation work right away.{" "}
-            <strong className="text-slate-100">
-              Sign in to save workspaces, run cloud <code className="font-mono text-cyan-300">osiris-cli</code> jobs,
-              and connect GitHub/Zenodo.
-            </strong>
-          </span>
-          <Link
-            href="/auth"
-            className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 font-medium text-cyan-200 hover:bg-cyan-500/25"
-          >
-            <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-            Sign In / Get Started
-          </Link>
-        </div>
-      )}
+        )}
+      </HowItWorksDrawer>
 
       {/* Guided 3-step onboarding checklist for newly registered users */}
       <OnboardingChecklist />
@@ -780,7 +906,7 @@ export function IdeWorkbench() {
         {/* LEFT PANE: Starter Circuits & Files */}
         <aside
           aria-label="Starter templates and workspace files"
-          className={`lg:col-span-2 rounded-xl border border-[#1a2436] bg-[#0b0f18] p-3 space-y-3 ${
+          className={`lg:col-span-2 rounded-xl border border-[#1a2436] bg-[#0b0f18] p-3 space-y-2.5 ${
             mobilePane === "files" ? "block" : "hidden lg:block"
           }`}
         >
@@ -847,7 +973,7 @@ export function IdeWorkbench() {
                   <button
                     type="button"
                     onClick={() => selectStarter(item)}
-                    className={`w-full rounded-lg border px-2.5 py-2 text-left transition ${
+                    className={`w-full rounded-lg border px-2.5 py-1.5 text-left transition ${
                       selected
                         ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-100"
                         : "border-transparent bg-[#0f1522]/70 text-slate-300 hover:border-[#223049] hover:text-slate-100"
@@ -864,31 +990,31 @@ export function IdeWorkbench() {
             })}
           </ul>
 
-          <div className="border-t border-[#1a2436] pt-2.5 space-y-1.5 text-xs">
+          <div className="border-t border-[#1a2436] pt-2 space-y-1 text-xs">
             <Link
               href="/ide-platform/marketplace"
-              className="flex items-center gap-2 rounded-md px-2 py-1.5 text-slate-300 hover:bg-slate-800/70 hover:text-cyan-200"
+              className="flex items-center gap-2 rounded-md px-2 py-1 text-slate-300 hover:bg-slate-800/70 hover:text-cyan-200"
             >
               <Puzzle className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
               <span>Browse Marketplace</span>
             </Link>
             <Link
               href="/ide-platform/terminal"
-              className="flex items-center gap-2 rounded-md px-2 py-1.5 text-slate-300 hover:bg-slate-800/70 hover:text-cyan-200"
+              className="flex items-center gap-2 rounded-md px-2 py-1 text-slate-300 hover:bg-slate-800/70 hover:text-cyan-200"
             >
               <BarChart3 className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
               <span>Multi-QPU Benchmarks</span>
             </Link>
             <Link
               href="/mission-control"
-              className="flex items-center gap-2 rounded-md px-2 py-1.5 text-slate-300 hover:bg-slate-800/70 hover:text-cyan-200"
+              className="flex items-center gap-2 rounded-md px-2 py-1 text-slate-300 hover:bg-slate-800/70 hover:text-cyan-200"
             >
               <ShieldCheck className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
               <span>Council &amp; Tasks</span>
             </Link>
             <Link
               href="/consulting"
-              className="flex items-center gap-2 rounded-md px-2 py-1.5 text-slate-300 hover:bg-slate-800/70 hover:text-emerald-200"
+              className="flex items-center gap-2 rounded-md px-2 py-1 text-slate-300 hover:bg-slate-800/70 hover:text-emerald-200"
             >
               <Sparkles className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
               <span>Consulting &amp; Pilots</span>
@@ -899,20 +1025,26 @@ export function IdeWorkbench() {
         {/* CENTER PANE: Editor + Circuit Diagram + Histogram + Live Terminal */}
         <section
           aria-label="Quantum code editor and simulation workbench"
-          className={`${copilotOpen ? "lg:col-span-6" : "lg:col-span-10"} space-y-3 min-w-0 ${
+          className={`${copilotOpen ? "lg:col-span-6" : "lg:col-span-10"} space-y-2.5 min-w-0 ${
             mobilePane === "editor" ? "block" : "hidden lg:block"
           }`}
         >
           {/* Editor Card */}
           <div className="rounded-xl border border-[#1a2436] bg-[#0b0f18] overflow-hidden">
             {/* Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1a2436] bg-[#0e1422] px-3 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1a2436] bg-[#0e1422] px-3 py-1.5">
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <span className="font-mono text-xs font-semibold text-slate-100 truncate">
                   {activeCircuit.filename}
                 </span>
                 <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
                   SIMULATED · hardware=false
+                </span>
+                <span
+                  data-testid="sim-executor"
+                  className="rounded border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200"
+                >
+                  {simExecutor}
                 </span>
                 <WorkspacePresenceBar activeFile={activeCircuit.filename} />
               </div>
@@ -935,7 +1067,27 @@ export function IdeWorkbench() {
                 )}
                 <button
                   type="button"
-                  onClick={runCompileOnly}
+                  aria-pressed={diffViewOpen}
+                  data-testid="toggle-diff-view"
+                  onClick={() => {
+                    collapseOnFirstInteraction()
+                    setDiffViewOpen((prev) => !prev)
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+                    diffViewOpen
+                      ? "border-cyan-500/50 bg-cyan-500/20 text-cyan-100"
+                      : "border-[#24324c] bg-[#101828] text-slate-200 hover:border-cyan-500/40"
+                  }`}
+                >
+                  <ArrowLeftRight className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+                  Diff: .dna ↔ QASM 3.0
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    collapseOnFirstInteraction()
+                    runCompileOnly()
+                  }}
                   className="inline-flex items-center gap-1 rounded-md border border-[#24324c] bg-[#101828] px-2.5 py-1 text-xs font-medium text-slate-200 hover:border-cyan-500/40"
                 >
                   <Code2 className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
@@ -943,11 +1095,31 @@ export function IdeWorkbench() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => runSimulation(source, activeCircuit.filename, shots, noiseKey)}
+                  data-testid="run-in-browser-btn"
+                  onClick={() => {
+                    collapseOnFirstInteraction()
+                    if (hardwareRequested || deepQecRequested || (compiledPreview.ok && compiledPreview.numQubits > MAX_QUBITS)) {
+                      setCliModalOpen(true)
+                      return
+                    }
+                    runSimulation(source, activeCircuit.filename, shots, noiseKey, undefined, seed, activeCircuit.id)
+                  }}
                   className="inline-flex items-center gap-1 rounded-md bg-cyan-500 px-3 py-1 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
                 >
                   <Play className="h-3.5 w-3.5" aria-hidden="true" />
                   Run in browser
+                </button>
+                <button
+                  type="button"
+                  data-testid="open-cli-modal-btn"
+                  onClick={() => {
+                    collapseOnFirstInteraction()
+                    setCliModalOpen(true)
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25"
+                >
+                  <Terminal className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+                  Run in osiris-cli
                 </button>
                 {isSignedIn && activeCloudProjectId && (
                   <button
@@ -990,7 +1162,7 @@ export function IdeWorkbench() {
             </div>
 
             {/* Sim Parameters Strip */}
-            <div className="flex flex-wrap items-center gap-3 border-b border-[#182234] bg-[#0a0f1a] px-3 py-1.5 text-[11px] font-mono text-slate-400">
+            <div className="flex flex-wrap items-center gap-3 border-b border-[#182234] bg-[#0a0f1a] px-3 py-1 text-[11px] font-mono text-slate-400">
               <label className="flex items-center gap-1.5">
                 <span>Noise:</span>
                 <select
@@ -1017,10 +1189,70 @@ export function IdeWorkbench() {
                   <option value={4096}>4,096</option>
                 </select>
               </label>
+              <label className="flex items-center gap-1.5">
+                <span>Seed:</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={4294967295}
+                  value={seed}
+                  data-testid="sim-seed-input"
+                  onChange={(e) => {
+                    const v = Number(e.target.value)
+                    setSeed(Number.isFinite(v) && v >= 0 ? Math.floor(v) : 42)
+                  }}
+                  className="w-20 rounded border border-[#223049] bg-[#070a10] px-1.5 py-0.5 text-[11px] text-slate-200"
+                />
+              </label>
+              <label className="flex items-center gap-1 text-[10px] text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={deepQecRequested}
+                  data-testid="toggle-deep-qec-checkbox"
+                  onChange={(e) => {
+                    setDeepQecRequested(e.target.checked)
+                    if (e.target.checked) setCliModalOpen(true)
+                  }}
+                />
+                <span>Deep QEC (CLI)</span>
+              </label>
+              <label className="flex items-center gap-1 text-[10px] text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={hardwareRequested}
+                  data-testid="toggle-hardware-checkbox"
+                  onChange={(e) => {
+                    setHardwareRequested(e.target.checked)
+                    if (e.target.checked) setCliModalOpen(true)
+                  }}
+                />
+                <span>hardware=true (CLI)</span>
+              </label>
+              {isResultStale && (
+                <span
+                  data-testid="sim-stale-badge"
+                  className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300"
+                >
+                  <AlertTriangle className="h-3 w-3" />
+                  STALE · Run to refresh
+                </span>
+              )}
               {compiledPreview.ok && (
-                <span className="ml-auto text-slate-400">
-                  {compiledPreview.numQubits}q · depth {compiledPreview.metrics.depth} · 2Q{" "}
-                  {compiledPreview.metrics.twoQubitGates}
+                <span className="ml-auto flex items-center gap-1.5 text-slate-300">
+                  <span>
+                    {compiledPreview.numQubits}q · depth {compiledPreview.metrics.depth} · 2Q{" "}
+                    {compiledPreview.metrics.twoQubitGates}
+                  </span>
+                  {compiledPreview.numQubits > MAX_QUBITS ? (
+                    <span
+                      data-testid="exceeds-browser-limit-badge"
+                      className="rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-200"
+                    >
+                      &gt;{MAX_QUBITS}Q · Requires osiris-cli
+                    </span>
+                  ) : (
+                    <EvidenceBadge label="MEASURED" />
+                  )}
                 </span>
               )}
             </div>
@@ -1028,17 +1260,22 @@ export function IdeWorkbench() {
             {/* Code Editor */}
             <textarea
               value={source}
-              onChange={(e) => setSource(e.target.value)}
+              onChange={(e) => {
+                collapseOnFirstInteraction()
+                setSource(e.target.value)
+              }}
               spellCheck={false}
-              rows={11}
+              rows={8}
               aria-label="DNA-Lang or OpenQASM 3.0 source editor"
-              className="w-full resize-y bg-[#070a10] p-3 font-mono text-xs leading-relaxed text-slate-100 focus:outline-none"
+              className="w-full resize-y bg-[#070a10] p-2.5 font-mono text-xs leading-relaxed text-slate-100 focus:outline-none"
             />
+
+            {diffViewOpen && <DnaQasmDiffView source={source} compiled={compiledPreview} />}
           </div>
 
-          {/* Lower Center Tabs: Visualizer & Histogram vs Live Terminal */}
+          {/* Lower Center Tabs: Visualizer & Histogram vs Live Terminal vs Decision Matrix */}
           <div className="rounded-xl border border-[#1a2436] bg-[#0b0f18] overflow-hidden">
-            <div className="flex items-center gap-1 border-b border-[#1a2436] bg-[#0e1422] px-2 py-1.5">
+            <div className="flex flex-wrap items-center gap-1 border-b border-[#1a2436] bg-[#0e1422] px-2 py-1.5">
               <button
                 type="button"
                 onClick={() => setCenterTab("visualizer")}
@@ -1065,6 +1302,7 @@ export function IdeWorkbench() {
               </button>
               <button
                 type="button"
+                data-testid="tab-decision-matrix"
                 onClick={() => setCenterTab("benchmarks")}
                 className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
                   centerTab === "benchmarks"
@@ -1073,55 +1311,76 @@ export function IdeWorkbench() {
                 }`}
               >
                 <BarChart3 className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-                Backend comparison (simulated + cost estimates)
+                Decision Matrix · Backend comparison (simulated + cost estimates)
+              </button>
+              <button
+                type="button"
+                data-testid="tab-evidence-receipt"
+                onClick={() => setCenterTab("receipt")}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  centerTab === "receipt"
+                    ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
+                    : "text-slate-400 hover:text-slate-100"
+                }`}
+              >
+                <FileCheck2 className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+                Evidence Receipt (RFC 8785)
               </button>
             </div>
 
             {centerTab === "visualizer" ? (
-              <div className="p-3 space-y-3">
-                {compiledPreview.ok ? (
-                  <CircuitDiagram numQubits={compiledPreview.numQubits} gates={compiledPreview.gates} />
-                ) : (
-                  <div className="rounded-lg border border-red-500/40 bg-red-950/20 p-3 font-mono text-xs text-red-300">
-                    {compiledPreview.diagnostics.map((d, i) => (
-                      <div key={i}>
-                        Line {d.line}: {d.message}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {simResult && simResult.ok && (
-                  <div className="space-y-2 border-t border-[#1a2436] pt-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
-                      <span>
-                        Measurement Histogram ({simResult.shots.toLocaleString()} shots · SIMULATED · hardware=false ·
-                        bitstrings q[n-1]…q[0])
-                      </span>
-                      {simResult.receipt && (
-                        <span className="text-emerald-300">
-                          sha256:{simResult.receipt.receipt_sha256.slice(0, 16)}…
-                        </span>
-                      )}
-                    </div>
-                    <div className="space-y-1.5">
-                      {simResult.topOutcomes.slice(0, 6).map((row) => (
-                        <div key={row.bitstring} className="flex items-center gap-2 font-mono text-xs">
-                          <span className="w-16 shrink-0 text-cyan-300">|{row.bitstring}⟩</span>
-                          <div className="h-2.5 flex-1 rounded-full bg-slate-800 overflow-hidden">
-                            <div
-                              className="h-full bg-cyan-400"
-                              style={{ width: `${Math.max(2, Math.round(row.observedProb * 100))}%` }}
-                            />
-                          </div>
-                          <span className="w-24 shrink-0 text-right text-slate-300">
-                            {row.count} ({(row.observedProb * 100).toFixed(1)}%)
-                          </span>
+              <div>
+                <div className="p-3 space-y-2.5">
+                  {compiledPreview.ok ? (
+                    <CircuitDiagram numQubits={compiledPreview.numQubits} gates={compiledPreview.gates} />
+                  ) : (
+                    <div className="rounded-lg border border-red-500/40 bg-red-950/20 p-3 font-mono text-xs text-red-300">
+                      {compiledPreview.diagnostics.map((d, i) => (
+                        <div key={i}>
+                          Line {d.line}: {d.message}
                         </div>
                       ))}
                     </div>
-                  </div>
-                )}
+                  )}
+
+                  {simResult && simResult.ok && (
+                    <div className="space-y-2 border-t border-[#1a2436] pt-2.5" data-testid="measurement-histogram">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <span>
+                            Measurement Histogram ({simResult.shots.toLocaleString()} shots · SIMULATED · hardware=false ·{" "}
+                            {simExecutor} · {simComputeMs.toFixed(0)} ms · bitstrings q[n-1]…q[0])
+                          </span>
+                          <EvidenceBadge label="MEASURED" />
+                        </span>
+                        {simResult.receipt && (
+                          <span className="text-emerald-300">
+                            sha256:{simResult.receipt.receipt_sha256.slice(0, 16)}…
+                          </span>
+                        )}
+                      </div>
+                      <div className="space-y-1.5">
+                        {simResult.topOutcomes.slice(0, 6).map((row) => (
+                          <div key={row.bitstring} className="flex items-center gap-2 font-mono text-xs">
+                            <span className="w-16 shrink-0 text-cyan-300">|{row.bitstring}⟩</span>
+                            <div className="h-2.5 flex-1 rounded-full bg-slate-800 overflow-hidden">
+                              <div
+                                className="h-full bg-cyan-400"
+                                style={{ width: `${Math.max(2, Math.round(row.observedProb * 100))}%` }}
+                              />
+                            </div>
+                            <span className="w-24 shrink-0 text-right text-slate-300">
+                              {row.count} ({(row.observedProb * 100).toFixed(1)}%)
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {activeCircuit.id === ADAPTIVE_QEC_ID && <AdaptiveQecPanel />}
+                <PassSearchPanel source={source} />
               </div>
             ) : centerTab === "terminal" ? (
               <div className="p-3">
@@ -1133,7 +1392,7 @@ export function IdeWorkbench() {
                   fallbackCompletion={terminalCompletion}
                 />
               </div>
-            ) : (
+            ) : centerTab === "benchmarks" ? (
               <div className="p-3">
                 <BenchmarkMatrix
                   key={activeCircuit.id}
@@ -1142,9 +1401,42 @@ export function IdeWorkbench() {
                   workspaceId={workspaceId || undefined}
                 />
               </div>
+            ) : (
+              <div className="p-3">
+                {receiptBundle ? (
+                  <EvidenceReceiptTab
+                    bundle={receiptBundle}
+                    isStale={isResultStale}
+                    sessionLedger={sessionLedgerRef.current}
+                    onIncludeInLedger={handleIncludeCurrentReceiptInLedger}
+                  />
+                ) : (
+                  <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-4 font-mono text-xs text-slate-400">
+                    No active simulation receipt. Click <strong>Run in browser</strong> to execute the circuit and
+                    mint an RFC 8785 Evidence Receipt.
+                  </div>
+                )}
+              </div>
             )}
           </div>
         </section>
+
+        <RunInCliModal
+          open={cliModalOpen}
+          onClose={() => setCliModalOpen(false)}
+          source={source}
+          qasm={compiledPreview.ok ? compiledPreview.openqasm3 : undefined}
+          templateId={activeCircuit.id}
+          shots={shots}
+          seed={seed}
+          noise={{
+            depolarizing: NOISE_OPTIONS[noiseKey].config.depolarizing1Q,
+            dephasing: NOISE_OPTIONS[noiseKey].config.depolarizing2Q,
+            readout: NOISE_OPTIONS[noiseKey].config.readoutError,
+          }}
+          hardwareRequested={hardwareRequested}
+          deepQecRequested={deepQecRequested}
+        />
 
         {/* RIGHT PANE: Docked OSIRIS AI Copilot + Research Radar (OPEN BY DEFAULT) */}
         {copilotOpen && (
@@ -1192,7 +1484,7 @@ export function IdeWorkbench() {
                   onClearExternalPrompt={() => setExternalPrompt(null)}
                   onApplyPatch={(updatedContent, summary) => {
                     setSource(updatedContent)
-                    runSimulation(updatedContent, activeCircuit.filename, shots, noiseKey, summary)
+                    runSimulation(updatedContent, activeCircuit.filename, shots, noiseKey, summary, seed, activeCircuit.id)
                   }}
                 />
               ) : (

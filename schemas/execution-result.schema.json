@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantumagentlab.com/schemas/execution-result.schema.json",
+  "title": "OSIRIS ExecutionResult v1",
+  "description": "Canonical execution result returned by the TypeScript Web Worker simulator, UI-thread fallback, or osiris-cli reference handler.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "request_id",
+    "status",
+    "evidence_class",
+    "executor",
+    "num_qubits",
+    "shots",
+    "seed",
+    "counts",
+    "probabilities",
+    "metrics",
+    "output_sha256",
+    "completed_at"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "osiris.execution-result.v1"
+    },
+    "request_id": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["COMPLETED", "FAILED", "CANCELLED", "REJECTED"]
+    },
+    "evidence_class": {
+      "type": "string",
+      "enum": ["SIMULATED", "MODELED", "ESTIMATED", "HARDWARE_VERIFIED", "NONE"]
+    },
+    "executor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["engine", "version", "execution_mode", "prng"],
+      "properties": {
+        "engine": { "type": "string" },
+        "version": { "type": "string" },
+        "execution_mode": {
+          "type": "string",
+          "enum": ["web-worker-ts", "ui-thread-ts", "osiris-cli-python"]
+        },
+        "prng": { "type": "string" }
+      }
+    },
+    "num_qubits": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 64
+    },
+    "shots": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "counts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "probabilities": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["depth", "gate_count", "two_qubit_gates", "entropy_bits", "parity_expectation", "elapsed_ms"],
+      "properties": {
+        "depth": { "type": "integer", "minimum": 0 },
+        "gate_count": { "type": "integer", "minimum": 0 },
+        "two_qubit_gates": { "type": "integer", "minimum": 0 },
+        "entropy_bits": { "type": "number", "minimum": 0 },
+        "parity_expectation": { "type": "number", "minimum": -1, "maximum": 1 },
+        "elapsed_ms": { "type": "number", "minimum": 0 }
+      }
+    },
+    "output_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "completed_at": {
+      "type": "string"
+    },
+    "error_code": {
+      "type": ["string", "null"]
+    },
+    "error_message": {
+      "type": ["string", "null"]
+    }
+  }
+}

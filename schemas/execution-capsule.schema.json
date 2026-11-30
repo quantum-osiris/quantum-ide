@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantumagentlab.com/schemas/execution-capsule.schema.json",
+  "title": "OSIRIS ExecutionCapsule v1",
+  "description": "Content-addressed execution capsule for browser-to-CLI handoff (`osiris run --capsule <sha256_id>`).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "capsule_id",
+    "capsule_sha256",
+    "canonicalization",
+    "issuer",
+    "issued_at",
+    "expires_at",
+    "nonce",
+    "scope",
+    "handoff_reason",
+    "request",
+    "signature"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "osiris.execution-capsule.v1"
+    },
+    "capsule_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "capsule_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "canonicalization": {
+      "const": "RFC-8785-JCS"
+    },
+    "issuer": {
+      "type": "string",
+      "minLength": 1
+    },
+    "issued_at": {
+      "type": "string"
+    },
+    "expires_at": {
+      "type": "string"
+    },
+    "nonce": {
+      "type": "string",
+      "minLength": 16,
+      "maxLength": 128
+    },
+    "scope": {
+      "type": "string",
+      "enum": ["local:sim-only", "local:qec-decode", "privileged:hardware-submit"]
+    },
+    "handoff_reason": {
+      "type": "string",
+      "enum": [
+        "QUBIT_COUNT_EXCEEDS_BROWSER_LIMIT",
+        "DEEP_QEC_DECODING_REQUESTED",
+        "HARDWARE_EXECUTION_REQUESTED",
+        "USER_REQUESTED_CLI_HANDOFF"
+      ]
+    },
+    "request": {
+      "$ref": "https://quantumagentlab.com/schemas/execution-request.schema.json"
+    },
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "algorithm", "key_id", "public_key_pem", "signature_hex"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["UNSIGNED", "SIGNED"]
+        },
+        "algorithm": {
+          "type": ["string", "null"],
+          "enum": ["Ed25519", null]
+        },
+        "key_id": { "type": ["string", "null"] },
+        "public_key_pem": { "type": ["string", "null"] },
+        "signature_hex": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

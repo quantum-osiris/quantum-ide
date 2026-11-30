@@ -1,9 +1,10 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import {
+  BarChart3,
   Briefcase,
   Cpu,
   Dna,
@@ -12,20 +13,29 @@ import {
   LogOut,
   Menu,
   Puzzle,
+  Server,
   Settings,
   ShieldCheck,
-  Terminal,
   UserCheck,
   X,
 } from "lucide-react"
+import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 
+/** Exactly four primary anchors (Phase 1 navigation contract; tests/nav-contract.test.mjs). */
 export const PRIMARY_NAV_ITEMS = [
-  { href: "/", label: "Workbench & Copilot", icon: Cpu },
-  { href: "/ide-platform/terminal", label: "Terminal & Benchmarks", icon: Terminal },
-  { href: "/ide-platform/marketplace", label: "Templates & Marketplace", icon: Puzzle },
-  { href: "/ide-platform/integrations", label: "GitHub & Zenodo", icon: GitBranch },
-  { href: "/verify", label: "Verify", icon: ShieldCheck },
+  { href: "/", label: "Workbench", icon: Cpu, activePrefixes: [] as string[] },
+  { href: "/ide-platform/terminal", label: "Benchmarks", icon: BarChart3, activePrefixes: ["/ide-platform/terminal"] },
+  { href: "/verify", label: "Verify & Ledger", icon: ShieldCheck, activePrefixes: ["/verify"] },
+  { href: "/consulting", label: "Consulting & Pilots", icon: Briefcase, activePrefixes: ["/consulting"] },
+] as const
+
+/** Every destination that used to be in the top bar stays reachable from the utility cluster. */
+export const UTILITY_NAV_ITEMS = [
+  { href: "/ide-platform/marketplace", label: "Templates & Marketplace", short: "Marketplace", icon: Puzzle },
+  { href: "/ide-platform/integrations", label: "GitHub & Zenodo Integrations", short: "Integrations", icon: GitBranch },
+  { href: "/ide-platform/quantinuum", label: "QCCD / Nexus Console", short: "QCCD / Nexus", icon: Server },
+  { href: "/ide-platform/settings", label: "Settings", short: "Settings", icon: Settings },
 ] as const
 
 function isRouteActive(pathname: string, href: string): boolean {
@@ -36,8 +46,23 @@ function isRouteActive(pathname: string, href: string): boolean {
 export function TopNav() {
   const pathname = usePathname() ?? "/"
   const router = useRouter()
-  const [mobileOpen, setMobileOpen] = useState(false)
+  // The menu remembers the path it was opened on, so any navigation closes it without an effect.
+  const [menuOpenedAt, setMenuOpenedAt] = useState<string | null>(null)
+  const mobileOpen = menuOpenedAt === pathname
+  const setMobileOpen = useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) =>
+      setMenuOpenedAt((prevAt) => {
+        const prev = prevAt === pathname
+        const value = typeof next === "function" ? next(prev) : next
+        return value ? pathname : null
+      }),
+    [pathname],
+  )
   const [userLabel, setUserLabel] = useState<string | null>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const toggleRef = useRef<HTMLButtonElement>(null)
+  const closeMenu = useCallback(() => setMobileOpen(false), [setMobileOpen])
+  useFocusTrap(menuRef, mobileOpen, closeMenu, toggleRef)
 
   const handleSignOut = async () => {
     const client = getOsirisRealtimeClient()
@@ -82,10 +107,12 @@ export function TopNav() {
   // Hidden on legacy /archive/* routes
   if (pathname.startsWith("/archive")) return null
 
+  const authHref = userLabel ? "/mission-control/workspace" : "/auth"
+
   return (
     <header className="sticky top-0 z-50 border-b border-[#1a2436] bg-[#080b12]/95 backdrop-blur-md">
       <div className="mx-auto flex h-13 max-w-[1600px] items-center justify-between gap-3 px-3 sm:px-5">
-        {/* Brand */}
+        {/* Brand + four primary anchors */}
         <div className="flex items-center gap-3 min-w-0">
           <Link
             href="/"
@@ -102,7 +129,6 @@ export function TopNav() {
             </span>
           </Link>
 
-          {/* Primary 5 Desktop Links */}
           <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-1 ml-1">
             {PRIMARY_NAV_ITEMS.map((item) => {
               const Icon = item.icon
@@ -119,57 +145,39 @@ export function TopNav() {
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span className="hidden xl:inline">{item.label}</span>
-                  <span className="xl:hidden">{item.label.split(" & ")[0]}</span>
+                  <span>{item.label}</span>
                 </Link>
               )
             })}
           </nav>
         </div>
 
-        {/* Right Controls */}
-        <div className="flex items-center gap-2 shrink-0">
-          <Link
-            href="/ide-platform/quantinuum"
-            aria-current={isRouteActive(pathname, "/ide-platform/quantinuum") ? "page" : undefined}
-            className={`hidden lg:inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
-              isRouteActive(pathname, "/ide-platform/quantinuum")
-                ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
-                : "border-[#223049] bg-[#0e1420] text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200"
-            }`}
-          >
-            <Cpu className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-            <span>QCCD / Nexus</span>
-          </Link>
+        {/* Utility cluster: secondary destinations + account */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <nav aria-label="Utility" className="hidden lg:flex items-center gap-0.5">
+            {UTILITY_NAV_ITEMS.map((item) => {
+              const Icon = item.icon
+              const active = isRouteActive(pathname, item.href)
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  title={item.label}
+                  aria-label={item.label}
+                  aria-current={active ? "page" : undefined}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                    active ? "bg-cyan-500/15 text-cyan-200" : "text-slate-400 hover:bg-slate-800/70 hover:text-slate-100"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden 2xl:inline">{item.short}</span>
+                </Link>
+              )
+            })}
+          </nav>
 
           <Link
-            href="/consulting"
-            aria-current={isRouteActive(pathname, "/consulting") ? "page" : undefined}
-            className={`hidden sm:inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
-              isRouteActive(pathname, "/consulting")
-                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
-                : "border-[#223049] bg-[#0e1420] text-slate-300 hover:border-emerald-500/40 hover:text-emerald-200"
-            }`}
-          >
-            <Briefcase className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-            <span>Consulting</span>
-          </Link>
-
-          <Link
-            href="/ide-platform/settings"
-            aria-current={isRouteActive(pathname, "/ide-platform/settings") ? "page" : undefined}
-            className={`hidden sm:inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
-              isRouteActive(pathname, "/ide-platform/settings")
-                ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
-                : "border-[#223049] bg-[#0e1420] text-slate-300 hover:border-slate-600 hover:text-slate-100"
-            }`}
-          >
-            <Settings className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Settings</span>
-          </Link>
-
-          <Link
-            href={userLabel ? "/mission-control/workspace" : "/auth"}
+            href={authHref}
             title={userLabel ? "Open Workspace Overview" : "Sign In or Create Account"}
             className="inline-flex items-center gap-1.5 rounded-md bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
           >
@@ -181,7 +189,7 @@ export function TopNav() {
             ) : (
               <>
                 <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Sign In / Get Started</span>
+                <span>Sign In</span>
               </>
             )}
           </Link>
@@ -198,69 +206,88 @@ export function TopNav() {
             </button>
           )}
 
-          {/* Mobile Drawer Trigger */}
+          {/* Menu trigger: below md for everything, md–lg for the utility links */}
           <button
+            ref={toggleRef}
             type="button"
             aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
             aria-expanded={mobileOpen}
+            aria-controls="site-menu"
+            aria-haspopup="dialog"
             onClick={() => setMobileOpen((prev) => !prev)}
-            className="inline-flex md:hidden items-center justify-center rounded-md border border-[#223049] bg-[#0e1420] p-1.5 text-slate-200 hover:border-cyan-500/40"
+            className="inline-flex lg:hidden items-center justify-center rounded-md border border-[#223049] bg-[#0e1420] p-1.5 text-slate-200 hover:border-cyan-500/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
           >
             {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           </button>
         </div>
       </div>
 
-      {/* Mobile Navigation Drawer (<768px) */}
+      {/* Modal menu (< lg): focus trapped, Escape closes, focus returns to the trigger */}
       {mobileOpen && (
-        <nav
-          aria-label="Mobile navigation"
-          className="md:hidden border-t border-[#1a2436] bg-[#080b12] px-3 py-3 space-y-1"
+        <div
+          ref={menuRef}
+          id="site-menu"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Site menu"
+          className="lg:hidden fixed inset-x-0 top-[52px] bottom-0 z-50 overflow-y-auto border-t border-[#1a2436] bg-[#080b12] px-3 py-3"
         >
-          {PRIMARY_NAV_ITEMS.map((item) => {
-            const Icon = item.icon
-            const active = isRouteActive(pathname, item.href)
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium ${
-                  active
-                    ? "border border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
-                    : "text-slate-300 hover:bg-slate-800/70 hover:text-slate-100"
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{item.label}</span>
-              </Link>
-            )
-          })}
-          <Link
-            href="/ide-platform/quantinuum"
-            onClick={() => setMobileOpen(false)}
-            className="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-cyan-300 hover:bg-slate-800/70"
-          >
-            <Cpu className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>QCCD / Nexus Console</span>
-          </Link>
-          <Link
-            href="/consulting"
-            onClick={() => setMobileOpen(false)}
-            className="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-emerald-300 hover:bg-slate-800/70"
-          >
-            <Briefcase className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Consulting &amp; Contact</span>
-          </Link>
-          <Link
-            href="/ide-platform/settings"
-            onClick={() => setMobileOpen(false)}
-            className="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800/70 hover:text-slate-100"
-          >
-            <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Settings</span>
-          </Link>
-        </nav>
+          <div className="flex items-center justify-between pb-2">
+            <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400">Menu</span>
+            <button
+              type="button"
+              onClick={closeMenu}
+              aria-label="Close navigation menu"
+              className="rounded-md border border-[#223049] p-1.5 text-slate-300 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <nav aria-label="Primary navigation (menu)" className="space-y-1">
+            {PRIMARY_NAV_ITEMS.map((item) => {
+              const Icon = item.icon
+              const active = isRouteActive(pathname, item.href)
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={closeMenu}
+                  aria-current={active ? "page" : undefined}
+                  className={`flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                    active ? "border border-cyan-500/40 bg-cyan-500/15 text-cyan-200" : "text-slate-200 hover:bg-slate-800/70"
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{item.label}</span>
+                </Link>
+              )
+            })}
+          </nav>
+          <nav aria-label="Utility (menu)" className="mt-3 space-y-1 border-t border-[#1a2436] pt-3">
+            {UTILITY_NAV_ITEMS.map((item) => {
+              const Icon = item.icon
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={closeMenu}
+                  className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-slate-300 hover:bg-slate-800/70 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                >
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{item.label}</span>
+                </Link>
+              )
+            })}
+            <Link
+              href={authHref}
+              onClick={closeMenu}
+              className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-cyan-300 hover:bg-slate-800/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            >
+              <LogIn className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{userLabel ? "Workspace overview" : "Sign In / Get Started"}</span>
+            </Link>
+          </nav>
+        </div>
       )}
     </header>
   )

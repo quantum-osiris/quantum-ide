@@ -46,8 +46,10 @@ test("S6-02..S6-05: homepage renders 3-pane OSIRIS IDE workbench without static 
   assert.doesNotMatch(wb, /3 Cells · ≤12Q/)
   assert.doesNotMatch(wb, /Math\.random\(/)
 
-  // Onboarding strip + guest banner + mobile tabs
-  assert.match(wb, /Build, simulate, and verify quantum programs with OSIRIS AI\./)
+  // How It Works drawer + guest banner + mobile tabs
+  const drawer = read("components/workbench/how-it-works-drawer.tsx")
+  assert.match(wb, /<HowItWorksDrawer/)
+  assert.match(drawer, /Build, simulate, and verify quantum programs with OSIRIS AI\./)
   assert.match(wb, /Sign in to save workspaces/)
   assert.match(wb, /OsirisLiveTerminal/)
   assert.match(wb, /OsirisCopilotPanel/)

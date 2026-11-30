@@ -142,7 +142,12 @@ test("every page carries the operating legal entity in a site-wide footer", () =
   const layout = read("app/layout.tsx")
   assert.match(layout, /<SiteFooter \/>/)
   const footer = read("components/layout/site-footer.tsx")
-  for (const s of ["861 Corporate Dr.", "Lexington, KY 40503", "9HUP5", "DEFAULT_BRAND_CONFIG.organization"]) assert.ok(footer.includes(s), s)
+  const company = read("content/company.ts")
+  assert.match(footer, /from "@\/content\/company"/)
+  assert.match(footer, /DEFAULT_BRAND_CONFIG\.productName/)
+  for (const s of ["861 Corporate Dr.", "Lexington, KY 40503", "9HUP5", "Agile Defense Systems LLC"]) {
+    assert.ok(company.includes(s), s)
+  }
 })
 
 test("XTOP-005 is in the evidence ledger with its preregistration and job", () => {

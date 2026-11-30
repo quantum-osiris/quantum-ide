@@ -1,14 +1,15 @@
 import Link from "next/link"
 
+import { COMPANY } from "@/content/company"
 import { DEFAULT_BRAND_CONFIG } from "@/lib/brand/config"
 
-/** Legal entity shown on every page (business-verification and compliance reviewers look for it). */
+/** Legal entity shown on every page (business-verification and compliance reviewers look for it). Source: content/company.ts. */
 export const LEGAL_ENTITY = {
-  name: DEFAULT_BRAND_CONFIG.organization,
-  street: "861 Corporate Dr.",
-  locality: "Lexington, KY 40503, USA",
-  cage: "9HUP5",
-  email: "devin@quantumosiris.com",
+  name: COMPANY.legalName,
+  street: COMPANY.street,
+  locality: COMPANY.locality,
+  cage: COMPANY.cageCode,
+  email: COMPANY.contactEmail,
 } as const
 
 export function SiteFooter() {
@@ -39,7 +40,7 @@ export function SiteFooter() {
           <Link href="/terms" className="hover:text-slate-200 hover:underline">
             Terms
           </Link>
-          <a href="https://github.com/quantum-osiris" className="hover:text-slate-200 hover:underline">
+          <a href={COMPANY.githubUrl} className="hover:text-slate-200 hover:underline">
             GitHub
           </a>
         </nav>

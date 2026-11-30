@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantumagentlab.com/schemas/execution-event.schema.json",
+  "title": "OSIRIS ExecutionEvent v1",
+  "description": "Structured streaming event emitted by the OSIRIS CLI reference loopback bridge or Web Worker execution plane.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "capsule_sha256",
+    "request_id",
+    "sequence",
+    "event_type",
+    "timestamp",
+    "payload"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "osiris.execution-event.v1"
+    },
+    "capsule_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "request_id": {
+      "type": "string"
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "event_type": {
+      "type": "string",
+      "enum": [
+        "CAPSULE_ACCEPTED",
+        "AUTH_VERIFIED",
+        "EXECUTION_STARTED",
+        "EXECUTION_PROGRESS",
+        "EXECUTION_COMPLETED",
+        "RECEIPT_GENERATED",
+        "EXECUTION_FAILED",
+        "EXECUTION_CANCELLED"
+      ]
+    },
+    "timestamp": {
+      "type": "string"
+    },
+    "payload": {
+      "type": "object"
+    }
+  }
+}

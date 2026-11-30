@@ -141,6 +141,7 @@ export interface QuantumTemplate {
 }
 
 export const MAX_QUBITS = 12
+export const MAX_COMPILE_QUBITS = 64
 export const MAX_SHOTS_EXACT = 50000
 export const MAX_SHOTS_TRAJECTORY = 4096
 
@@ -620,12 +621,12 @@ function compileDnaLang(cleaned: string, sourceSha256: string): CompileResult {
     const seenWires = new Set<number>()
     for (let i = 0; i < gene.qubits.length; i++) {
       const qIdx = Number(targetNums[i])
-      if (!Number.isInteger(qIdx) || qIdx < 0 || qIdx >= MAX_QUBITS) {
+      if (!Number.isInteger(qIdx) || qIdx < 0 || qIdx >= MAX_COMPILE_QUBITS) {
         diagnostics.push({
           line: gStmt.line,
           column: 1,
           severity: "error",
-          message: `Qubit index '${targetNums[i]}' must be an integer in 0..${MAX_QUBITS - 1}.`,
+          message: `Qubit index '${targetNums[i]}' must be an integer in 0..${MAX_COMPILE_QUBITS - 1}.`,
         })
         wireErr = true
         break
@@ -791,12 +792,12 @@ function compileOpenQasm(cleaned: string, sourceSha256: string): CompileResult {
     if (q3 || q2) {
       const count = Number(q3 ? q3[1] : q2![2])
       qregName = q3 ? q3[2] : q2![1]
-      if (!Number.isInteger(count) || count < 1 || count > MAX_QUBITS) {
+      if (!Number.isInteger(count) || count < 1 || count > MAX_COMPILE_QUBITS) {
         diagnostics.push({
           line: stmt.line,
           column: 1,
           severity: "error",
-          message: `Qubit register size ${count} out of supported range 1..${MAX_QUBITS}.`,
+          message: `Qubit register size ${count} out of supported range 1..${MAX_COMPILE_QUBITS}.`,
         })
       } else {
         declaredQubits = Math.max(declaredQubits, count)
@@ -901,12 +902,12 @@ function compileOpenQasm(cleaned: string, sourceSha256: string): CompileResult {
         break
       }
       const qIdx = Number(qm[2])
-      if (qIdx < 0 || qIdx >= MAX_QUBITS || (declaredQubits > 0 && qIdx >= declaredQubits)) {
+      if (qIdx < 0 || qIdx >= MAX_COMPILE_QUBITS || (declaredQubits > 0 && qIdx >= declaredQubits)) {
         diagnostics.push({
           line: stmt.line,
           column: 1,
           severity: "error",
-          message: `Qubit index ${qIdx} exceeds declared register size (${declaredQubits || MAX_QUBITS}).`,
+          message: `Qubit index ${qIdx} exceeds declared register size (${declaredQubits || MAX_COMPILE_QUBITS}).`,
         })
         qErr = true
         break
@@ -1165,7 +1166,8 @@ function apply1QMatrix(
   }
 }
 
-function applyUnitaryGate(re: Float64Array, im: Float64Array, n: number, g: CompiledGate): void {
+/** Applies one unitary gate in place. Exported for the equivalence checker (lib/quantum/equivalence.ts). */
+export function applyUnitaryGate(re: Float64Array, im: Float64Array, n: number, g: CompiledGate): void {
   const dim = 1 << n
   switch (g.op) {
     case "h":
@@ -1462,11 +1464,27 @@ export function simulateSource(
   const shots = Math.max(1, Math.min(maxAllowedShots, Math.floor(options?.shots ?? 1024)))
   const seed = (options?.seed ?? 20261117) >>> 0
 
-  if (!compile.ok) {
+  if (!compile.ok || compile.numQubits > MAX_QUBITS) {
+    const overLimit = compile.ok && compile.numQubits > MAX_QUBITS
+    const rejectedCompile: CompileResult = overLimit
+      ? {
+          ...compile,
+          ok: false,
+          diagnostics: [
+            ...compile.diagnostics,
+            {
+              line: 1,
+              column: 1,
+              severity: "error",
+              message: `BROWSER_QUBIT_LIMIT_EXCEEDED: Circuit requires ${compile.numQubits} qubits, exceeding the ${MAX_QUBITS}-qubit browser simulation cap. Use Run in osiris-cli capsule handoff.`,
+            },
+          ],
+        }
+      : compile
     return {
       ok: false,
       status: "REJECTED",
-      compile,
+      compile: rejectedCompile,
       shots,
       seed,
       noise,
@@ -1477,7 +1495,9 @@ export function simulateSource(
       qubitExpectations: [],
       correlators: [],
       bellWitness: null,
-      scientificNote: "Rejected at compile validation; no quantum simulation was executed.",
+      scientificNote: overLimit
+        ? `Circuit requires ${compile.numQubits} qubits (> ${MAX_QUBITS} browser statevector limit); route to osiris-cli execution capsule.`
+        : "Rejected at compile validation; no quantum simulation was executed.",
       receipt: null,
     }
   }

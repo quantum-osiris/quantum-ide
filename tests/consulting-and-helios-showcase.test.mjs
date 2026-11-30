@@ -5,16 +5,21 @@ import { readFileSync } from "node:fs"
 import path from "node:path"
 import { compileSource, simulateSource } from "../lib/quantum/engine.ts"
 import { lowerToQuantinuumQasm } from "../lib/osiris/providers/quantinuum.ts"
+import { COMPANY } from "../content/company.ts"
 
 const ROOT = path.resolve(import.meta.dirname, "..")
 const read = (rel) => readFileSync(path.join(ROOT, rel), "utf8")
 
 test("consulting page publishes Devin Phillip Davis profile, verified contact, hardware DOIs, and non-affiliation notice", () => {
   const page = read("app/consulting/page.tsx")
+  assert.match(page, /from "@\/content\/company"/)
   assert.match(page, /Devin Phillip Davis/)
-  assert.match(page, /devin@quantumosiris\.com/)
-  assert.match(page, /\(859\) 513-2080/)
-  assert.match(page, /\+18595132080/)
+  assert.equal(COMPANY.contactEmail, "devin@quantumosiris.com")
+  assert.equal(COMPANY.contactPhoneDisplay, "(859) 513-2080")
+  assert.equal(COMPANY.contactPhoneE164, "+18595132080")
+  assert.match(page, /COMPANY\.contactEmail/)
+  assert.match(page, /COMPANY\.contactPhoneDisplay/)
+  assert.match(page, /COMPANY\.contactPhoneE164/)
   assert.match(page, /TEXT PREFERRED/)
   assert.match(page, /mailto:/)
   assert.match(page, /sms:/)
@@ -31,7 +36,7 @@ test("consulting page publishes Devin Phillip Davis profile, verified contact, h
   assert.doesNotMatch(page, /\/archive\//)
 
   const nav = read("components/layout/osiris-top-nav.tsx")
-  assert.match(nav, /href="\/consulting"/)
+  assert.match(nav, /href:\s*"\/consulting"|href="\/consulting"/)
 })
 
 test("5Q Repetition Syndrome Check starter compiles, simulates (SIMULATED), and lowers to Quantinuum OpenQASM 2.0", () => {

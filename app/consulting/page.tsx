@@ -23,10 +23,12 @@ import { Button } from "@/components/ui/button"
 import { GlassCard } from "@/components/ui/glass-card"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import { COMPANY } from "@/content/company"
 
-const CONTACT_EMAIL = "devin@quantumosiris.com"
-const CONTACT_PHONE_DISPLAY = "(859) 513-2080"
-const CONTACT_PHONE_E164 = "+18595132080"
+// Contact details come from content/company.ts (single source; owner confirmation pending there).
+const CONTACT_EMAIL = COMPANY.contactEmail
+const CONTACT_PHONE_DISPLAY = COMPANY.contactPhoneDisplay
+const CONTACT_PHONE_E164 = COMPANY.contactPhoneE164
 
 const PUBLISHED_HARDWARE_RECORDS = [
   {
@@ -235,7 +237,7 @@ export default function ConsultingPage() {
                     <button
                       type="button"
                       aria-label="Copy mobile number"
-                      onClick={() => copyValue("phone", "8595132080")}
+                      onClick={() => copyValue("phone", CONTACT_PHONE_E164.replace(/^\+1/, ""))}
                       className="rounded-md border border-[#243450] p-1.5 text-slate-300 hover:text-white"
                     >
                       {copiedField === "phone" ? (

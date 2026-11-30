@@ -18,6 +18,12 @@ import {
 import { useOsirisCopilot } from "@/hooks/use-osiris-copilot"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import { lineDiff } from "@/lib/osiris/editor-model"
+import {
+  type GovernedCopilotPatch,
+  type LocalCopilotTurnResult,
+  runDeterministicCopilotTurn,
+  validatePatchApplication,
+} from "@/lib/osiris/copilot-tools"
 
 interface PatchOutput {
   status: "AWAITING_USER_APPROVAL"
@@ -89,6 +95,10 @@ export function OsirisCopilotPanel({
   // What the server reports it would use for a reply; "configured" is not "verified" (a provider can still refuse).
   const [modelStatus, setModelStatus] = useState<{ source: string; provider: string | null } | null>(null)
   const [appliedKeys, setAppliedKeys] = useState<Record<string, "applied" | "rejected">>({})
+  const [localTurns, setLocalTurns] = useState<Array<{ id: string; turn: LocalCopilotTurnResult }>>([])
+  const [nonUnitaryConfirmed, setNonUnitaryConfirmed] = useState<Record<string, boolean>>({})
+  const [undoSnapshots, setUndoSnapshots] = useState<Record<string, string>>({})
+  const [patchErrorByKey, setPatchErrorByKey] = useState<Record<string, string | null>>({})
   const [approvalModal, setApprovalModal] = useState<{
     gate: QpuGateOutput
     loading: boolean
@@ -187,11 +197,29 @@ export function OsirisCopilotPanel({
   const effectiveInput = externalPrompt ? `${externalPrompt}\n${input}`.trim() : input
   const isStreaming = copilot.status === "submitted" || copilot.status === "streaming"
 
+  const runLocalDeterministicTurn = (promptText: string) => {
+    const turn = runDeterministicCopilotTurn({
+      prompt: promptText,
+      activeFile,
+      activeSource,
+    })
+    const turnId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+    setLocalTurns((prev) => [...prev, { id: turnId, turn }])
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("osiris:onboarding-step", { detail: { step: "usedCopilot" } }))
+    }
+  }
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!isAuthenticated) return
     const text = effectiveInput.trim()
     if (!text || isStreaming) return
+    if (!isAuthenticated) {
+      runLocalDeterministicTurn(text)
+      setInput("")
+      onClearExternalPrompt?.()
+      return
+    }
     void copilot.sendMessage({ text })
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("osiris:onboarding-step", { detail: { step: "usedCopilot" } }))
@@ -409,12 +437,17 @@ export function OsirisCopilotPanel({
                 <button
                   key={prompt}
                   type="button"
-                  disabled={isStreaming || !isAuthenticated}
-                  title={!isAuthenticated ? "Sign in at /auth to send Copilot prompts" : undefined}
+                  disabled={isStreaming}
+                  data-testid={
+                    prompt.startsWith("Explain this circuit") ? "copilot-starter-explain-optimize" : undefined
+                  }
                   onClick={() => {
-                    if (!isAuthenticated) return
                     onClearExternalPrompt?.()
                     setInput("")
+                    if (prompt.startsWith("Explain this circuit") || !isAuthenticated) {
+                      runLocalDeterministicTurn(prompt)
+                      return
+                    }
                     void copilot.sendMessage({ text: prompt })
                   }}
                   className="w-full rounded-md border border-cyan-500/30 bg-cyan-500/5 px-2.5 py-2 text-left text-[11px] text-slate-200 transition hover:border-cyan-400/60 hover:bg-cyan-500/15 disabled:cursor-not-allowed disabled:opacity-45"
@@ -426,6 +459,206 @@ export function OsirisCopilotPanel({
             </div>
           </div>
         )}
+
+        {/* Local Deterministic Governed Tool-Calling Turns */}
+        {localTurns.map(({ id, turn }) => {
+          const patch: GovernedCopilotPatch | null = turn.patch
+          const patchKey = `local-patch-${id}`
+          const decision = appliedKeys[patchKey]
+          const confirmed = Boolean(nonUnitaryConfirmed[patchKey])
+          const check = patch ? validatePatchApplication(patch, activeSource, confirmed) : null
+          const isStale = check?.errorCode === "STALE_BUFFER_SHA256_MISMATCH" && decision !== "applied"
+          const diff = patch ? lineDiff(activeSource, patch.updatedContent) : []
+          const undoSource = undoSnapshots[patchKey]
+
+          return (
+            <div key={id} className="space-y-2" data-testid="copilot-local-turn">
+              <div className="rounded-md border border-primary/40 bg-primary/10 p-2.5">
+                <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Operator
+                </div>
+                <div className="whitespace-pre-wrap break-words leading-relaxed">{turn.prompt}</div>
+              </div>
+
+              <div className="space-y-2.5 rounded-md border border-border bg-card/80 p-2.5">
+                <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  <span>OSIRIS Copilot · Local Governed Tool Loop</span>
+                  <span className="rounded bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300">
+                    DETERMINISTIC
+                  </span>
+                </div>
+
+                {/* Tool Execution Trace */}
+                <div className="space-y-1">
+                  {turn.toolCalls.map((tc, tIdx) => (
+                    <div
+                      key={tIdx}
+                      className="flex items-center gap-1.5 rounded border border-border bg-muted/30 px-2 py-1 font-mono text-[11px] text-muted-foreground"
+                    >
+                      <Wrench className="h-3 w-3 text-cyan-400" />
+                      <span className="text-slate-200">{tc.tool}</span>
+                      <span className="truncate text-[10px] text-slate-400">({tc.inputSummary})</span>
+                      <span className="ml-auto text-[10px] uppercase text-emerald-400">VERIFIED</span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="whitespace-pre-wrap break-words leading-relaxed text-slate-200">
+                  {turn.replyText}
+                </div>
+
+                {patch && (
+                  <div
+                    className="space-y-2 rounded border border-cyan-800/60 bg-cyan-950/20 p-2.5"
+                    data-testid="copilot-governed-patch"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-cyan-300">
+                      <span>Tier 2 Governed Patch · {patch.filePath}</span>
+                      <span className="rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                        {patch.equivalence.classification}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-1.5 rounded bg-slate-950/70 p-2 font-mono text-[10px]">
+                      <div>
+                        <span className="text-slate-400">Depth:</span>{" "}
+                        <span className="text-slate-100">
+                          {patch.beforeMetrics.depth} → {patch.afterMetrics.depth}
+                        </span>{" "}
+                        <span className="text-emerald-400">
+                          ({patch.depthDelta <= 0 ? patch.depthDelta : `+${patch.depthDelta}`})
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400">2Q Gates:</span>{" "}
+                        <span className="text-slate-100">
+                          {patch.beforeMetrics.twoQubitGates} → {patch.afterMetrics.twoQubitGates}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400">Total Ops:</span>{" "}
+                        <span className="text-slate-100">
+                          {patch.beforeMetrics.totalOps} → {patch.afterMetrics.totalOps}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="font-mono text-[10px] text-slate-400">
+                      Bound base SHA-256: <code>{patch.baseSourceSha256.slice(0, 16)}…</code>
+                    </div>
+
+                    {isStale && (
+                      <div
+                        role="alert"
+                        data-testid="copilot-patch-stale-warning"
+                        className="rounded border border-amber-500/50 bg-amber-950/40 p-2 text-[11px] text-amber-200"
+                      >
+                        <strong>STALE PATCH BLOCKED:</strong> {check?.reason}
+                      </div>
+                    )}
+
+                    {patch.requiresNonUnitaryConfirmation && decision !== "applied" && (
+                      <label className="flex items-start gap-2 rounded border border-amber-600/40 bg-amber-950/20 p-2 text-[11px] text-amber-200">
+                        <input
+                          type="checkbox"
+                          checked={confirmed}
+                          onChange={(e) =>
+                            setNonUnitaryConfirmed((prev) => ({ ...prev, [patchKey]: e.target.checked }))
+                          }
+                          className="mt-0.5"
+                        />
+                        <span>
+                          Confirm applying patch with <strong>{patch.equivalence.classification}</strong> (
+                          {patch.equivalence.method})
+                        </span>
+                      </label>
+                    )}
+
+                    {patchErrorByKey[patchKey] && (
+                      <div className="text-[11px] text-red-400">{patchErrorByKey[patchKey]}</div>
+                    )}
+
+                    <pre className="max-h-36 overflow-auto rounded bg-background/80 p-1.5 font-mono text-[11px]">
+                      {diff.slice(0, 40).map((line, li) => (
+                        <div
+                          key={li}
+                          className={
+                            line.kind === "add"
+                              ? "bg-emerald-950/60 text-emerald-300"
+                              : line.kind === "remove"
+                                ? "bg-red-950/60 text-red-300"
+                                : "text-muted-foreground"
+                          }
+                        >
+                          {line.kind === "add" ? "+ " : line.kind === "remove" ? "- " : "  "}
+                          {line.text}
+                        </div>
+                      ))}
+                    </pre>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {decision !== "applied" ? (
+                        <>
+                          <button
+                            type="button"
+                            data-testid="copilot-apply-diff-btn"
+                            disabled={!check?.allowed}
+                            onClick={() => {
+                              const verifyNow = validatePatchApplication(patch, activeSource, confirmed)
+                              if (!verifyNow.allowed) {
+                                setPatchErrorByKey((prev) => ({ ...prev, [patchKey]: verifyNow.reason }))
+                                return
+                              }
+                              setPatchErrorByKey((prev) => ({ ...prev, [patchKey]: null }))
+                              setUndoSnapshots((prev) => ({ ...prev, [patchKey]: activeSource }))
+                              onApplyPatch?.(patch.updatedContent, patch.summary)
+                              setAppliedKeys((prev) => ({ ...prev, [patchKey]: "applied" }))
+                            }}
+                            className="inline-flex items-center gap-1 rounded bg-emerald-700 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <Check className="h-3 w-3" />
+                            Apply Diff to Editor
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAppliedKeys((prev) => ({ ...prev, [patchKey]: "rejected" }))}
+                            className="rounded border border-border px-2 py-1 text-[11px] hover:bg-muted"
+                          >
+                            Reject
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <span className="rounded bg-emerald-950/60 px-2 py-1 font-mono text-[10px] text-emerald-300">
+                            APPLIED TO EDITOR
+                          </span>
+                          {undoSource !== undefined && (
+                            <button
+                              type="button"
+                              data-testid="copilot-undo-patch-btn"
+                              onClick={() => {
+                                onApplyPatch?.(undoSource, "Reverted Copilot optimization patch")
+                                setAppliedKeys((prev) => {
+                                  const next = { ...prev }
+                                  delete next[patchKey]
+                                  return next
+                                })
+                              }}
+                              className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-200 hover:bg-amber-500/20"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              Undo Patch
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )
+        })}
 
         {copilot.messages.map((msg) => (
           <div
