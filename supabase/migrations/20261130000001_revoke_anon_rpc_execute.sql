@@ -27,6 +27,9 @@ revoke all on function public.is_org_member(uuid) from public, anon;
 grant execute on function public.is_org_member(uuid) to authenticated, service_role;
 
 -- 2. Prevent future public functions from inheriting Supabase's default `anon` EXECUTE grant
+alter default privileges
+  revoke execute on functions from public, anon;
+
 alter default privileges in schema public
   revoke execute on functions from public, anon;
 

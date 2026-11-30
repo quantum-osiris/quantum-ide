@@ -300,11 +300,97 @@ def extract_receipt_v2_preimage(receipt: dict[str, Any]) -> dict[str, Any]:
 # ── Dual-Version Receipt Bundle Verifier ──────────────────────────────────────
 
 
+GENESIS_PREV_HASH = "0000000000000000000000000000000000000000000000000000000000000000"
+
+
+def normalize_trusted_signers(raw_trust: dict[str, Any] | None) -> dict[str, dict[str, str]]:
+    if not isinstance(raw_trust, dict):
+        return {}
+    source = raw_trust.get("signers") if isinstance(raw_trust.get("signers"), dict) else raw_trust
+    out: dict[str, dict[str, str]] = {}
+    for key_id, entry in source.items():
+        if not isinstance(key_id, str):
+            continue
+        if isinstance(entry, str):
+            out[key_id] = {"public_key_pem": entry.strip(), "status": "ACTIVE"}
+        elif isinstance(entry, dict) and isinstance(entry.get("public_key_pem"), str):
+            status = str(entry.get("status", "ACTIVE")).upper()
+            out[key_id] = {"public_key_pem": entry["public_key_pem"].strip(), "status": status}
+    return out
+
+
+def is_signer_trusted_in_policy(
+    key_id: str | None,
+    pub_pem: str,
+    trusted_signers: dict[str, Any] | None,
+) -> bool:
+    if not isinstance(key_id, str) or not key_id or not trusted_signers:
+        return False
+    policy = normalize_trusted_signers(trusted_signers)
+    rec = policy.get(key_id)
+    if not rec:
+        return False
+    return rec.get("status") == "ACTIVE" and rec.get("public_key_pem") == pub_pem.strip()
+
+
+def verify_ledger_entries_inclusion(
+    entries: list[dict[str, Any]],
+    proof: dict[str, Any],
+    receipt_sha256: str,
+    output_sha256: str,
+    expected_checkpoint: dict[str, Any] | None = None,
+) -> bool:
+    if not isinstance(entries, list) or not entries:
+        return False
+    ledger_id = entries[0].get("ledger_id")
+    prev = GENESIS_PREV_HASH
+    found = False
+    for i, e in enumerate(entries):
+        if (
+            not isinstance(e, dict)
+            or e.get("ledger_id") != ledger_id
+            or e.get("sequence") != i
+            or e.get("previous_entry_sha256") != prev
+        ):
+            return False
+        body = {k: v for k, v in e.items() if k != "entry_sha256"}
+        try:
+            if jcs_sha256_hex(body) != e.get("entry_sha256"):
+                return False
+        except TypeError:
+            return False
+        prev = e["entry_sha256"]
+        payload = e.get("payload")
+        if (
+            e["entry_sha256"] == proof.get("entry_sha256")
+            and e.get("event_type") == "RECEIPT_INCLUDED"
+            and isinstance(payload, dict)
+            and payload.get("receipt_sha256") == receipt_sha256
+            and (payload.get("output_sha256") is None or payload.get("output_sha256") == output_sha256)
+            and (proof.get("sequence") is None or e.get("sequence") == proof.get("sequence"))
+            and (proof.get("previous_entry_sha256") is None or e.get("previous_entry_sha256") == proof.get("previous_entry_sha256"))
+        ):
+            found = True
+    if expected_checkpoint is not None:
+        cp_count = expected_checkpoint.get("entry_count")
+        cp_seq = expected_checkpoint.get("head_sequence")
+        cp_head = expected_checkpoint.get("head_entry_sha256")
+        if isinstance(cp_count, int) and len(entries) < cp_count:
+            return False
+        if isinstance(cp_seq, int) and entries[-1].get("sequence") != cp_seq:
+            return False
+        if isinstance(cp_head, str) and entries[-1].get("entry_sha256") != cp_head:
+            return False
+    return found
+
+
 def verify_evidence_receipt_bundle(
     raw_or_obj: str | dict[str, Any],
     *,
-    trusted_signers: dict[str, str] | None = None,
+    trusted_signers: dict[str, Any] | None = None,
     verify_ed25519_fn: Callable[[str, str, str], bool] | None = None,
+    ledger_entries: list[dict[str, Any]] | None = None,
+    expected_ledger_checkpoint: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     errors: list[str] = []
     checks: list[dict[str, Any]] = []
@@ -570,12 +656,7 @@ def verify_evidence_receipt_bundle(
             signature_validity = "SIGNATURE_VALID" if valid else "SIGNATURE_INVALID"
             if not valid:
                 errors.append("Ed25519 signature verification failed over canonical JCS preimage.")
-            if (
-                valid
-                and isinstance(key_id, str)
-                and trusted_signers
-                and trusted_signers.get(key_id, "").strip() == pub_pem.strip()
-            ):
+            if valid and is_signer_trusted_in_policy(key_id, pub_pem, trusted_signers):
                 signer_trust = "SIGNER_TRUSTED"
             else:
                 signer_trust = "SIGNER_UNTRUSTED"
@@ -583,6 +664,35 @@ def verify_evidence_receipt_bundle(
             signature_validity = "SIGNATURE_INVALID"
             signer_trust = "SIGNER_UNTRUSTED"
             errors.append("Receipt claims status=SIGNED but signature metadata or verifier is missing.")
+
+    proof = receipt.get("ledger_proof", {})
+    ledger_inclusion = "NOT_IN_LEDGER"
+    if isinstance(proof, dict) and proof.get("status") not in (None, "NOT_IN_LEDGER"):
+        valid_proof_shape = (
+            proof.get("status") in ("LOCAL_LEDGER_INCLUDED", "REMOTE_LEDGER_INCLUDED")
+            and isinstance(proof.get("entry_sha256"), str)
+            and bool(HEX64_RE.match(proof["entry_sha256"]))
+            and isinstance(proof.get("sequence"), int)
+            and not isinstance(proof.get("sequence"), bool)
+            and proof["sequence"] >= 0
+        )
+        if not valid_proof_shape:
+            ledger_inclusion = "INCLUSION_MISMATCH"
+            errors.append("Malformed ledger_proof attached to receipt.")
+        elif ledger_entries is not None or expected_ledger_checkpoint is not None:
+            if verify_ledger_entries_inclusion(
+                ledger_entries or [],
+                proof,
+                receipt["receipt_sha256"],
+                receipt["output_sha256"],
+                expected_ledger_checkpoint,
+            ):
+                ledger_inclusion = "INCLUDED_VERIFIED"
+            else:
+                ledger_inclusion = "INCLUSION_MISMATCH"
+                errors.append("Ledger inclusion proof did not match the active Evidence Ledger hash chain.")
+        else:
+            ledger_inclusion = "NOT_IN_LEDGER"
 
     execution_provenance = receipt.get("evidence_class", "SIMULATED")
     executor = receipt.get("executor", {})
@@ -599,13 +709,13 @@ def verify_evidence_receipt_bundle(
     )
 
     return {
-        "ok": payload_integrity == "INTEGRITY_VERIFIED" and signature_validity != "SIGNATURE_INVALID",
+        "ok": payload_integrity == "INTEGRITY_VERIFIED" and signature_validity != "SIGNATURE_INVALID" and ledger_inclusion != "INCLUSION_MISMATCH",
         "detected_version": "v2-rfc8785",
         "dimensions": {
             "payload_integrity": payload_integrity,
             "signature_validity": signature_validity,
             "signer_trust": signer_trust,
-            "ledger_inclusion": "NOT_IN_LEDGER",
+            "ledger_inclusion": ledger_inclusion,
             "execution_provenance": execution_provenance,
             "hardware_provenance": hardware_provenance,
         },
@@ -718,12 +828,35 @@ def _verify_legacy_v1(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Verify an OSIRIS Evidence Receipt bundle (RFC 8785 JCS v2 or v1).")
     parser.add_argument("bundle_path", help="Path to receipt bundle JSON file")
+    parser.add_argument("--trusted-signers", help="Optional path to trusted_signers.json policy bundle")
+    parser.add_argument("--ledger", help="Optional path to capsule_ledger.jsonl file")
+    parser.add_argument("--checkpoint", help="Optional path to ledger checkpoint JSON file")
     args = parser.parse_args(argv)
 
     with open(args.bundle_path, "r", encoding="utf-8") as fh:
         raw = fh.read()
 
-    report = verify_evidence_receipt_bundle(raw)
+    trust_obj = None
+    if args.trusted_signers:
+        with open(args.trusted_signers, "r", encoding="utf-8") as tf:
+            trust_obj = parse_json_strict(tf.read())
+
+    ledger_entries = None
+    if args.ledger:
+        with open(args.ledger, "r", encoding="utf-8") as lf:
+            ledger_entries = [parse_json_strict(line) for line in lf.read().splitlines() if line.strip()]
+
+    cp_obj = None
+    if args.checkpoint:
+        with open(args.checkpoint, "r", encoding="utf-8") as cf:
+            cp_obj = parse_json_strict(cf.read())
+
+    report = verify_evidence_receipt_bundle(
+        raw,
+        trusted_signers=trust_obj,
+        ledger_entries=ledger_entries,
+        expected_ledger_checkpoint=cp_obj,
+    )
     print(json.dumps(report, indent=2))
     return 0 if report["ok"] else 1
 

@@ -48,6 +48,19 @@ export const MEASURED_WORKSTATION_PROBE_2026_11_30: WorkstationHardwareProbe = {
   voice0BaseExportVerified: false,
 }
 
+export const RECOVERED_WINDOWS_WSL2_PROBE_2026_11_30: WorkstationHardwareProbe = {
+  gpuDetected: true,
+  gpuName: "NVIDIA GeForce RTX 5070 Ti Laptop GPU",
+  vramMiB: 12227,
+  cudaDriverVersion: "592.15",
+  wslTotalRamGiB: 13.65,
+  wslAvailableRamGiB: 12.61,
+  wslSwapGiB: 16,
+  ollamaInstalled: true,
+  ollamaReachable: true,
+  voice0BaseExportVerified: false,
+}
+
 export type Voice1GateBlocker =
   | "WSL_RAM_BELOW_12GIB"
   | "OLLAMA_BINARY_MISSING"

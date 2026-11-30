@@ -44,6 +44,7 @@ create index if not exists idx_substrate_nodes_org_status
 alter table public.substrate_nodes enable row level security;
 revoke all on public.substrate_nodes from public, anon;
 grant select, insert, update on public.substrate_nodes to authenticated;
+grant all on public.substrate_nodes to service_role;
 
 drop policy if exists substrate_nodes_select on public.substrate_nodes;
 create policy substrate_nodes_select on public.substrate_nodes
@@ -84,6 +85,7 @@ create table if not exists public.substrate_pairings (
 alter table public.substrate_pairings enable row level security;
 revoke all on public.substrate_pairings from public, anon;
 grant select, insert, update on public.substrate_pairings to authenticated;
+grant all on public.substrate_pairings to service_role;
 
 drop policy if exists substrate_pairings_select on public.substrate_pairings;
 create policy substrate_pairings_select on public.substrate_pairings
@@ -132,6 +134,7 @@ create index if not exists idx_execution_receipts_v2_org
 alter table public.execution_receipts_v2 enable row level security;
 revoke all on public.execution_receipts_v2 from public, anon;
 grant select, insert on public.execution_receipts_v2 to authenticated;
+grant all on public.execution_receipts_v2 to service_role;
 revoke update, delete on public.execution_receipts_v2 from authenticated;
 
 drop policy if exists execution_receipts_v2_select on public.execution_receipts_v2;

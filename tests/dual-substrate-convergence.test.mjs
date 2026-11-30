@@ -442,7 +442,7 @@ test("MANDATORY-17-STEP-E2E-ACCEPTANCE: Full dual-substrate authentication, pair
       "--key-id",
       nodeBeta.keyId,
     ],
-    { cwd: ROOT, encoding: "utf8" },
+    { cwd: ROOT, encoding: "utf8", env: { ...process.env, OSIRIS_HOME: tmpDir } },
   )
   const pyBundle = JSON.parse(readFileSync(pyBundlePath, "utf8"))
   assert.equal(pyBundle.receipt.source_sha256, execOnline.receiptBundle.receipt.source_sha256)
@@ -454,7 +454,7 @@ test("MANDATORY-17-STEP-E2E-ACCEPTANCE: Full dual-substrate authentication, pair
   const pyVerifyJson = execFileSync(
     "/home/osiris/.venvs/osiris/bin/osiris",
     ["verify-receipt", pyBundlePath],
-    { cwd: ROOT, encoding: "utf8" },
+    { cwd: ROOT, encoding: "utf8", env: { ...process.env, OSIRIS_HOME: tmpDir } },
   )
   const pyVerifyReport = JSON.parse(pyVerifyJson)
   assert.equal(pyVerifyReport.ok, true)
@@ -654,4 +654,222 @@ test("MANDATORY-17-STEP-E2E-ACCEPTANCE: Full dual-substrate authentication, pair
   })
   assert.equal(crossAccountExec.ok, false)
   assert.equal(crossAccountExec.errorCode, "CROSS_ACCOUNT_ACCESS_DENIED")
+})
+
+test("STAGE-7-PARITY: Python and TypeScript 6-dimension receipt verifiers match identically across trusted, untrusted, revoked, missing-ledger, tampered, and truncated-ledger scenarios", () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519")
+  const pubPem = publicKey.export({ type: "spki", format: "pem" }).toString("utf8")
+  const privPem = privateKey.export({ type: "pkcs8", format: "pem" }).toString("utf8")
+
+  const coordinator = new DualSubstrateCoordinator({ ledgerId: "osiris-stage7-parity-ledger" })
+  const ownerUserId = "user-stage7-parity"
+  const ownerOrgId = "00000000-0000-4000-8000-000000000077"
+  const ownerWorkspaceId = "ffffffff-ffff-4fff-8fff-ffffffff0077"
+  const nodeAlpha = coordinator.registerNode({
+    nodeId: "node-alpha-fold8-parity",
+    orgId: ownerOrgId,
+    workspaceId: ownerWorkspaceId,
+    ownerUserId,
+    substrateRole: "NODE_ALPHA_ANDROID",
+    displayName: "Galaxy Z Fold 8 (SM-F971U1)",
+    keyId: "key-alpha-fold8-parity",
+    publicKeyPem: pubPem,
+    signatureAlgorithm: "Ed25519",
+    keyBacking: "ANDROID_KEYSTORE_STRONGBOX",
+    capabilities: {
+      maxStatevectorQubits: 12,
+      supportsNoisyTrajectories: true,
+      supportsQiskitAer: false,
+      supportsLocalLlm: true,
+      localModels: ["qwen2.5-coder:7b"],
+      gpuAvailable: false,
+      gpuName: null,
+      vramMiB: 0,
+      ramGiB: 12,
+      voice1GateOpen: false,
+    },
+    nowIso: "2026-11-30T10:00:00.000Z",
+  })
+
+  const bell = QUANTUM_TEMPLATES.find((t) => t.id === "bell-2q") ?? QUANTUM_TEMPLATES[0]
+  const capsule = buildExecutionCapsule({
+    source: bell.source,
+    templateId: "bell-2q",
+    shots: 1024,
+    seed: 42,
+    noise: { depolarizing: 0, dephasing: 0, readout: 0 },
+    issuedAt: "2026-11-30T10:00:00.000Z",
+    ttlSeconds: 86400 * 365,
+  })
+  const capPreimage = getCapsuleCanonicalPreimageJson(capsule)
+  capsule.signature = {
+    status: "SIGNED",
+    algorithm: "Ed25519",
+    key_id: nodeAlpha.keyId,
+    public_key_pem: pubPem,
+    signature_hex: signEd25519Node({ messageUtf8: capPreimage, privateKeyPem: privPem }),
+  }
+
+  const execRes = coordinator.executeCapsuleOnNode({
+    nodeId: nodeAlpha.nodeId,
+    actorUserId: ownerUserId,
+    actorOrgId: ownerOrgId,
+    capsule,
+    nodePrivateKeyPem: privPem,
+    signMessage: signEd25519Node,
+    verifySignature: verifyEd25519Node,
+    nowIso: "2026-11-30T10:01:00.000Z",
+  })
+  assert.equal(execRes.ok, true)
+
+  const bundle = execRes.receiptBundle
+  const entries = coordinator.ledger.getEntries()
+  const checkpoint = coordinator.ledger.getCheckpoint()
+
+  const tmpDir = mkdtempSync(path.join(tmpdir(), "osiris-stage7-parity-"))
+  const bundlePath = path.join(tmpDir, "bundle.json")
+  const fullLedgerPath = path.join(tmpDir, "full_ledger.jsonl")
+  const truncLedgerPath = path.join(tmpDir, "trunc_ledger.jsonl")
+  const cpPath = path.join(tmpDir, "checkpoint.json")
+  const trustedPolicyPath = path.join(tmpDir, "trusted.json")
+  const untrustedPolicyPath = path.join(tmpDir, "untrusted.json")
+  const revokedPolicyPath = path.join(tmpDir, "revoked.json")
+  const tamperedBundlePath = path.join(tmpDir, "tampered_bundle.json")
+
+  writeFileSync(bundlePath, JSON.stringify(bundle, null, 2), "utf8")
+  writeFileSync(fullLedgerPath, entries.map((e) => JSON.stringify(e)).join("\n") + "\n", "utf8")
+  writeFileSync(truncLedgerPath, entries.slice(0, -1).map((e) => JSON.stringify(e)).join("\n") + "\n", "utf8")
+  writeFileSync(cpPath, JSON.stringify(checkpoint, null, 2), "utf8")
+
+  const trustedPolicy = { signers: { [nodeAlpha.keyId]: { public_key_pem: pubPem, status: "ACTIVE" } } }
+  const untrustedPolicy = { signers: {} }
+  const revokedPolicy = { signers: { [nodeAlpha.keyId]: { public_key_pem: pubPem, status: "REVOKED" } } }
+  writeFileSync(trustedPolicyPath, JSON.stringify(trustedPolicy, null, 2), "utf8")
+  writeFileSync(untrustedPolicyPath, JSON.stringify(untrustedPolicy, null, 2), "utf8")
+  writeFileSync(revokedPolicyPath, JSON.stringify(revokedPolicy, null, 2), "utf8")
+
+  const tamperedBundle = structuredClone(bundle)
+  tamperedBundle.receipt.output_digest.counts["00"] += 1
+  tamperedBundle.receipt.output_digest.counts["11"] -= 1
+  writeFileSync(tamperedBundlePath, JSON.stringify(tamperedBundle, null, 2), "utf8")
+
+  const verifierPy = path.join(ROOT, "worker", "osiris_receipt_verifier.py")
+  function runPyVerifier(args) {
+    try {
+      const stdout = execFileSync("/home/osiris/.venvs/osiris/bin/python3", [verifierPy, ...args], {
+        encoding: "utf8",
+        env: { ...process.env, OSIRIS_HOME: tmpDir },
+      })
+      return JSON.parse(stdout)
+    } catch (err) {
+      if (err && typeof err === "object" && "stdout" in err && err.stdout) {
+        return JSON.parse(String(err.stdout))
+      }
+      throw err
+    }
+  }
+
+  function runCliVerifier(args) {
+    try {
+      const stdout = execFileSync("/home/osiris/.venvs/osiris/bin/osiris", ["verify-receipt", ...args], {
+        encoding: "utf8",
+        env: { ...process.env, OSIRIS_HOME: tmpDir },
+      })
+      return JSON.parse(stdout)
+    } catch (err) {
+      if (err && typeof err === "object" && "stdout" in err && err.stdout) {
+        return JSON.parse(String(err.stdout))
+      }
+      throw err
+    }
+  }
+
+  // 1. trusted
+  const tsTrusted = verifyEvidenceReceiptBundle(bundle, {
+    trustedSigners: trustedPolicy,
+    verifyEd25519Signature: verifyEd25519Node,
+    ledgerEntries: entries,
+    expectedLedgerCheckpoint: checkpoint,
+  })
+  const pyTrusted = runPyVerifier([bundlePath, "--trusted-signers", trustedPolicyPath, "--ledger", fullLedgerPath, "--checkpoint", cpPath])
+  const cliTrusted = runCliVerifier([bundlePath, "--trusted-signers", trustedPolicyPath, "--ledger", fullLedgerPath, "--checkpoint", cpPath])
+  assert.deepEqual(pyTrusted.dimensions, tsTrusted.dimensions)
+  assert.deepEqual(cliTrusted.dimensions, tsTrusted.dimensions)
+  assert.equal(pyTrusted.ok, true)
+  assert.equal(cliTrusted.ok, true)
+  assert.equal(tsTrusted.ok, true)
+  assert.equal(tsTrusted.dimensions.signer_trust, "SIGNER_TRUSTED")
+  assert.equal(tsTrusted.dimensions.ledger_inclusion, "INCLUDED_VERIFIED")
+
+  // 2. untrusted
+  const tsUntrusted = verifyEvidenceReceiptBundle(bundle, {
+    trustedSigners: untrustedPolicy,
+    verifyEd25519Signature: verifyEd25519Node,
+    ledgerEntries: entries,
+    expectedLedgerCheckpoint: checkpoint,
+  })
+  const pyUntrusted = runPyVerifier([bundlePath, "--trusted-signers", untrustedPolicyPath, "--ledger", fullLedgerPath, "--checkpoint", cpPath])
+  const cliUntrusted = runCliVerifier([bundlePath, "--trusted-signers", untrustedPolicyPath, "--ledger", fullLedgerPath, "--checkpoint", cpPath])
+  assert.deepEqual(pyUntrusted.dimensions, tsUntrusted.dimensions)
+  assert.deepEqual(cliUntrusted.dimensions, tsUntrusted.dimensions)
+  assert.equal(tsUntrusted.dimensions.signer_trust, "SIGNER_UNTRUSTED")
+  assert.equal(tsUntrusted.dimensions.ledger_inclusion, "INCLUDED_VERIFIED")
+
+  // 3. revoked
+  const tsRevoked = verifyEvidenceReceiptBundle(bundle, {
+    trustedSigners: revokedPolicy,
+    verifyEd25519Signature: verifyEd25519Node,
+    ledgerEntries: entries,
+    expectedLedgerCheckpoint: checkpoint,
+  })
+  const pyRevoked = runPyVerifier([bundlePath, "--trusted-signers", revokedPolicyPath, "--ledger", fullLedgerPath, "--checkpoint", cpPath])
+  const cliRevoked = runCliVerifier([bundlePath, "--trusted-signers", revokedPolicyPath, "--ledger", fullLedgerPath, "--checkpoint", cpPath])
+  assert.deepEqual(pyRevoked.dimensions, tsRevoked.dimensions)
+  assert.deepEqual(cliRevoked.dimensions, tsRevoked.dimensions)
+  assert.equal(tsRevoked.dimensions.signer_trust, "SIGNER_UNTRUSTED")
+  assert.equal(tsRevoked.dimensions.ledger_inclusion, "INCLUDED_VERIFIED")
+
+  // 4. missing-ledger
+  const tsMissingLedger = verifyEvidenceReceiptBundle(bundle, {
+    trustedSigners: trustedPolicy,
+    verifyEd25519Signature: verifyEd25519Node,
+  })
+  const pyMissingLedger = runPyVerifier([bundlePath, "--trusted-signers", trustedPolicyPath])
+  const cliMissingLedger = runCliVerifier([bundlePath, "--trusted-signers", trustedPolicyPath])
+  assert.deepEqual(pyMissingLedger.dimensions, tsMissingLedger.dimensions)
+  assert.deepEqual(cliMissingLedger.dimensions, tsMissingLedger.dimensions)
+  assert.equal(tsMissingLedger.dimensions.signer_trust, "SIGNER_TRUSTED")
+  assert.equal(tsMissingLedger.dimensions.ledger_inclusion, "NOT_IN_LEDGER")
+
+  // 5. tampered
+  const tsTampered = verifyEvidenceReceiptBundle(tamperedBundle, {
+    trustedSigners: trustedPolicy,
+    verifyEd25519Signature: verifyEd25519Node,
+    ledgerEntries: entries,
+    expectedLedgerCheckpoint: checkpoint,
+  })
+  const pyTampered = runPyVerifier([tamperedBundlePath, "--trusted-signers", trustedPolicyPath, "--ledger", fullLedgerPath, "--checkpoint", cpPath])
+  const cliTampered = runCliVerifier([tamperedBundlePath, "--trusted-signers", trustedPolicyPath, "--ledger", fullLedgerPath, "--checkpoint", cpPath])
+  assert.deepEqual(pyTampered.dimensions, tsTampered.dimensions)
+  assert.deepEqual(cliTampered.dimensions, tsTampered.dimensions)
+  assert.equal(pyTampered.ok, false)
+  assert.equal(cliTampered.ok, false)
+  assert.equal(tsTampered.ok, false)
+  assert.equal(tsTampered.dimensions.payload_integrity, "DIGEST_MISMATCH")
+
+  // 6. truncated-ledger
+  const tsTruncated = verifyEvidenceReceiptBundle(bundle, {
+    trustedSigners: trustedPolicy,
+    verifyEd25519Signature: verifyEd25519Node,
+    ledgerEntries: entries.slice(0, -1),
+    expectedLedgerCheckpoint: checkpoint,
+  })
+  const pyTruncated = runPyVerifier([bundlePath, "--trusted-signers", trustedPolicyPath, "--ledger", truncLedgerPath, "--checkpoint", cpPath])
+  const cliTruncated = runCliVerifier([bundlePath, "--trusted-signers", trustedPolicyPath, "--ledger", truncLedgerPath, "--checkpoint", cpPath])
+  assert.deepEqual(pyTruncated.dimensions, tsTruncated.dimensions)
+  assert.deepEqual(cliTruncated.dimensions, tsTruncated.dimensions)
+  assert.equal(pyTruncated.ok, false)
+  assert.equal(cliTruncated.ok, false)
+  assert.equal(tsTruncated.ok, false)
+  assert.equal(tsTruncated.dimensions.ledger_inclusion, "INCLUSION_MISMATCH")
 })

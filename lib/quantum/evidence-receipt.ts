@@ -391,9 +391,38 @@ export interface ReceiptVerificationReport {
   disclaimer: string
 }
 
+export interface TrustedSignerPolicyEntry {
+  public_key_pem: string
+  status?: "ACTIVE" | "REVOKED" | string
+}
+
+export type TrustedSignersInput =
+  | Record<string, string | TrustedSignerPolicyEntry>
+  | { signers: Record<string, string | TrustedSignerPolicyEntry> }
+
+export interface VerifyLedgerEntryLike {
+  schema_version?: string
+  ledger_id: string
+  sequence: number
+  event_type: string
+  request_id?: string
+  idempotency_key?: string
+  timestamp?: string
+  previous_entry_sha256: string
+  payload: Record<string, unknown>
+  entry_sha256: string
+}
+
+export interface VerifyLedgerCheckpointLike {
+  ledger_id?: string
+  head_sequence?: number
+  head_entry_sha256?: string
+  entry_count?: number
+}
+
 export interface VerifyReceiptOptions {
-  /** Optional map of trusted key_id -> public_key_pem for signer trust evaluation */
-  trustedSigners?: Record<string, string>
+  /** Optional map or trust policy bundle of trusted key_id -> public_key_pem / {public_key_pem, status} */
+  trustedSigners?: TrustedSignersInput
   /** Optional custom Ed25519 signature verifier callback (used in Node / Python / WebCrypto) */
   verifyEd25519Signature?: (params: {
     messageUtf8: string
@@ -402,6 +431,72 @@ export interface VerifyReceiptOptions {
   }) => boolean
   /** Optional ledger lookup callback to verify `ledger_proof` against an active EvidenceLedger */
   verifyLedgerProof?: (proof: ReceiptLedgerProof, receiptSha256: string) => boolean
+  /** Optional ordered ledger entries (e.g. parsed from capsule_ledger.jsonl) for direct hash-chain inclusion verification */
+  ledgerEntries?: ReadonlyArray<VerifyLedgerEntryLike>
+  /** Optional pinned ledger checkpoint to detect tail truncation */
+  expectedLedgerCheckpoint?: VerifyLedgerCheckpointLike
+}
+
+function isSignerTrustedInPolicy(
+  keyId: string | null | undefined,
+  pubPem: string,
+  trustedSigners: TrustedSignersInput | undefined,
+): boolean {
+  if (!keyId || !trustedSigners || !isPlainObj(trustedSigners)) return false
+  const rawMap = isPlainObj((trustedSigners as Record<string, unknown>).signers)
+    ? ((trustedSigners as Record<string, unknown>).signers as Record<string, unknown>)
+    : (trustedSigners as Record<string, unknown>)
+  const entry = rawMap[keyId]
+  if (typeof entry === "string") {
+    return entry.trim() === pubPem.trim()
+  }
+  if (isPlainObj(entry) && typeof entry.public_key_pem === "string") {
+    const status = typeof entry.status === "string" ? entry.status.toUpperCase() : "ACTIVE"
+    return status === "ACTIVE" && entry.public_key_pem.trim() === pubPem.trim()
+  }
+  return false
+}
+
+function verifyLedgerEntriesChainAndProof(
+  entries: ReadonlyArray<VerifyLedgerEntryLike>,
+  proof: ReceiptLedgerProof,
+  expectedReceiptSha256: string,
+  expectedOutputSha256: string,
+  checkpoint?: VerifyLedgerCheckpointLike,
+): boolean {
+  if (!Array.isArray(entries) || entries.length === 0) return false
+  const genesisPrev = "0000000000000000000000000000000000000000000000000000000000000000"
+  const ledgerId = entries[0].ledger_id
+  let prev = genesisPrev
+  let found = false
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i]
+    if (!e || e.ledger_id !== ledgerId || e.sequence !== i || e.previous_entry_sha256 !== prev) {
+      return false
+    }
+    const { entry_sha256: _omit, ...body } = e as unknown as Record<string, unknown>
+    if (jcsSha256Hex(body) !== e.entry_sha256) {
+      return false
+    }
+    prev = e.entry_sha256
+    if (
+      e.entry_sha256 === proof.entry_sha256 &&
+      e.event_type === "RECEIPT_INCLUDED" &&
+      isPlainObj(e.payload) &&
+      e.payload.receipt_sha256 === expectedReceiptSha256 &&
+      (e.payload.output_sha256 === undefined || e.payload.output_sha256 === expectedOutputSha256) &&
+      (proof.sequence === null || e.sequence === proof.sequence) &&
+      (proof.previous_entry_sha256 === null || e.previous_entry_sha256 === proof.previous_entry_sha256)
+    ) {
+      found = true
+    }
+  }
+  if (checkpoint) {
+    if (typeof checkpoint.entry_count === "number" && entries.length < checkpoint.entry_count) return false
+    if (typeof checkpoint.head_sequence === "number" && entries[entries.length - 1].sequence !== checkpoint.head_sequence) return false
+    if (typeof checkpoint.head_entry_sha256 === "string" && entries[entries.length - 1].entry_sha256 !== checkpoint.head_entry_sha256) return false
+  }
+  return found
 }
 
 const HEX64 = /^[0-9a-f]{64}$/
@@ -726,13 +821,7 @@ export function verifyEvidenceReceiptBundle(
       if (!valid) {
         errors.push("Ed25519 signature verification failed over canonical JCS preimage.")
       }
-      if (
-        valid &&
-        sig.key_id &&
-        options.trustedSigners &&
-        typeof options.trustedSigners[sig.key_id] === "string" &&
-        options.trustedSigners[sig.key_id].trim() === sig.public_key_pem.trim()
-      ) {
+      if (valid && isSignerTrustedInPolicy(sig.key_id, sig.public_key_pem, options.trustedSigners)) {
         signerTrust = "SIGNER_TRUSTED"
       } else {
         signerTrust = "SIGNER_UNTRUSTED"
@@ -748,22 +837,36 @@ export function verifyEvidenceReceiptBundle(
   let ledgerInclusion: LedgerInclusionState = "NOT_IN_LEDGER"
   const proof = typedReceipt.ledger_proof
   if (proof && proof.status !== "NOT_IN_LEDGER") {
-    if (options.verifyLedgerProof) {
+    const validProofShape =
+      (proof.status === "LOCAL_LEDGER_INCLUDED" || proof.status === "REMOTE_LEDGER_INCLUDED") &&
+      typeof proof.entry_sha256 === "string" &&
+      HEX64.test(proof.entry_sha256) &&
+      typeof proof.sequence === "number" &&
+      Number.isInteger(proof.sequence) &&
+      proof.sequence >= 0
+    if (!validProofShape) {
+      ledgerInclusion = "INCLUSION_MISMATCH"
+      errors.push("Malformed ledger_proof attached to receipt.")
+    } else if (options.verifyLedgerProof) {
       const included = options.verifyLedgerProof(proof, typedReceipt.receipt_sha256)
       ledgerInclusion = included ? "INCLUDED_VERIFIED" : "INCLUSION_MISMATCH"
       if (!included) {
         errors.push("Ledger inclusion proof did not match the active Evidence Ledger hash chain.")
       }
-    } else if (
-      typeof proof.entry_sha256 === "string" &&
-      HEX64.test(proof.entry_sha256) &&
-      typeof proof.sequence === "number" &&
-      proof.sequence >= 0
-    ) {
-      ledgerInclusion = "NOT_IN_LEDGER"
+    } else if (options.ledgerEntries || options.expectedLedgerCheckpoint) {
+      const included = verifyLedgerEntriesChainAndProof(
+        options.ledgerEntries ?? [],
+        proof,
+        typedReceipt.receipt_sha256,
+        typedReceipt.output_sha256,
+        options.expectedLedgerCheckpoint,
+      )
+      ledgerInclusion = included ? "INCLUDED_VERIFIED" : "INCLUSION_MISMATCH"
+      if (!included) {
+        errors.push("Ledger inclusion proof did not match the active Evidence Ledger hash chain.")
+      }
     } else {
-      ledgerInclusion = "INCLUSION_MISMATCH"
-      errors.push("Malformed ledger_proof attached to receipt.")
+      ledgerInclusion = "NOT_IN_LEDGER"
     }
   }
 
