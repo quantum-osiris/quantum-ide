@@ -62,8 +62,8 @@ export const OAUTH_PROVIDERS: Record<
 
 /** Whitelisted OAuth callback error codes -> safe static UI copy (never reflects untrusted input). */
 export const OAUTH_ERROR_MESSAGES = {
-  github_unconfigured: "GitHub sign-in is not configured on this deployment. Add the GitHub OAuth client ID and secret, then try again.",
-  zenodo_unconfigured: "Zenodo sign-in is not configured on this deployment. Add the Zenodo OAuth client ID and secret, then try again.",
+  github_unconfigured: "GitHub OAuth sign-in is not configured on this deployment. Paste a GitHub Personal Access Token directly in the GitHub card below, or configure GITHUB_OAUTH_CLIENT_ID and GITHUB_OAUTH_CLIENT_SECRET.",
+  zenodo_unconfigured: "Zenodo OAuth sign-in is not configured on this deployment. Paste your Zenodo Personal Access Token directly in the Zenodo card below, or configure ZENODO_OAUTH_CLIENT_ID and ZENODO_OAUTH_CLIENT_SECRET.",
   access_denied: "Authorization was cancelled or denied at the identity provider.",
   oauth_state: "Missing or expired OAuth state. Please start the connection flow again.",
   csrf_mismatch: "OAuth CSRF verification failed. No credentials were saved.",

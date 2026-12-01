@@ -595,6 +595,26 @@ export function OsirisCopilotPanel({
                 View quotas
               </Link>
             )}
+            {copilot.errorInfo.code === "UNCONFIGURED" && (
+              <>
+                <Link
+                  href="/ide-platform/integrations"
+                  className="rounded bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700"
+                >
+                  Manage BYOK keys
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    copilot.dismissError()
+                    runLocalDeterministicTurn("Explain this circuit and optimize its gate depth")
+                  }}
+                  className="rounded bg-cyan-600/80 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-cyan-500"
+                >
+                  Run with Local Engine
+                </button>
+              </>
+            )}
           </div>
         </div>
       )}

@@ -244,6 +244,11 @@ test("S2-03 HMAC approval tokens bind to (orgId, userId, command, argsHash) and 
 test("Copilot error classifier categorizes AUTH, QUOTA, FORBIDDEN, UNCONFIGURED, and retryable NETWORK errors", () => {
   assert.equal(classifyCopilotError(new Error("HTTP 401 Unauthorized"))?.code, "AUTH")
   assert.equal(classifyCopilotError(new Error("HTTP 401 Unauthorized"))?.retryable, false)
+  const provider401 = classifyCopilotError(
+    new Error("[OSIRIS] Model provider error (openai, HTTP 401): the API key was rejected. No model answer was produced for this turn."),
+  )
+  assert.equal(provider401?.code, "UNCONFIGURED")
+  assert.equal(provider401?.title, "Model provider API key rejected")
   assert.equal(classifyCopilotError(new Error("429 Monthly quota exceeded"))?.code, "QUOTA")
   assert.equal(classifyCopilotError(new Error("403 Organization access denied"))?.code, "FORBIDDEN")
   assert.equal(classifyCopilotError(new Error("503 Workspace store not configured"))?.code, "UNCONFIGURED")

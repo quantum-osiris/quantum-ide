@@ -14,6 +14,20 @@ export function classifyCopilotError(err: Error | { message?: string } | null | 
   if (!err) return null
   const msg = typeof err.message === "string" && err.message.trim() ? err.message.trim() : "Unknown error"
 
+  // Model provider errors (e.g. "[OSIRIS] Model provider error (openai, HTTP 401): the API key was rejected")
+  // come from the upstream LLM provider, NOT the user's OSIRIS Supabase session.
+  if (
+    msg.includes("Model provider error") ||
+    /api key was rejected|invalid api key|incorrect api key/i.test(msg)
+  ) {
+    return {
+      code: "UNCONFIGURED",
+      title: "Model provider API key rejected",
+      detail: `${msg} Update or revoke the key in BYOK Models (/ide-platform/integrations), or switch models in the selector above.`,
+      retryable: false,
+    }
+  }
+
   if (msg.includes("401") || /unauthorized|session expired/i.test(msg)) {
     return {
       code: "AUTH",

@@ -596,49 +596,110 @@ function IntegrationsContent() {
                 )}
 
                 {item.authKind === "oauth" ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <a
-                      href={
-                        orgId.trim()
-                          ? `/api/osiris/oauth/${item.id}/start?orgId=${encodeURIComponent(orgId.trim())}`
-                          : "#vault-org-id"
-                      }
-                      aria-disabled={!orgId.trim()}
-                      className={`flex-1 ${!orgId.trim() ? "pointer-events-none opacity-50" : ""}`}
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a
+                        href={
+                          orgId.trim()
+                            ? `/api/osiris/oauth/${item.id}/start?orgId=${encodeURIComponent(orgId.trim())}`
+                            : "#vault-org-id"
+                        }
+                        aria-disabled={!orgId.trim()}
+                        className={`flex-1 ${!orgId.trim() ? "pointer-events-none opacity-50" : ""}`}
+                      >
+                        <QuantumButton variant="compliance" size="sm" className="w-full">
+                          <Plug className="h-3 w-3 mr-1" />
+                          {isConnected ? `Reconnect ${item.name}` : `Connect ${item.name}`}
+                        </QuantumButton>
+                      </a>
+                      {isConnected && (
+                        <>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={isBusy}
+                            onClick={() => {
+                              void testSecret(item.id, item.name)
+                            }}
+                          >
+                            Test
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={isBusy}
+                            aria-label={`Revoke ${item.name}`}
+                            onClick={() => {
+                              void revokeSecret(item.id, item.name)
+                            }}
+                          >
+                            <Trash2 className="h-3 w-3 text-destructive" />
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                    <form
+                      className="space-y-1.5 pt-1 border-t border-border/50"
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        void saveByokKey(item.id, item.name)
+                      }}
                     >
-                      <QuantumButton variant="compliance" size="sm" className="w-full">
-                        <Plug className="h-3 w-3 mr-1" />
-                        {isConnected ? `Reconnect ${item.name}` : `Connect ${item.name}`}
-                      </QuantumButton>
-                    </a>
-                    {isConnected && (
-                      <>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={isBusy}
-                          onClick={() => {
-                            void testSecret(item.id, item.name)
-                          }}
-                        >
-                          Test
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={isBusy}
-                          aria-label={`Revoke ${item.name}`}
-                          onClick={() => {
-                            void revokeSecret(item.id, item.name)
-                          }}
-                        >
-                          <Trash2 className="h-3 w-3 text-destructive" />
-                        </Button>
-                      </>
-                    )}
+                      <input
+                        type="text"
+                        name="username"
+                        autoComplete="username"
+                        defaultValue={item.id}
+                        className="sr-only"
+                        readOnly
+                        tabIndex={-1}
+                        aria-hidden="true"
+                      />
+                      <label htmlFor={`vault-key-${item.id}`} className="block space-y-1">
+                        <span className="text-[11px] font-mono text-muted-foreground">
+                          Or paste {item.name} Personal Access Token
+                        </span>
+                        <Input
+                          id={`vault-key-${item.id}`}
+                          aria-label={`${item.name} API key`}
+                          type="password"
+                          autoComplete="new-password"
+                          value={keyDrafts[item.id] ?? ""}
+                          onChange={(e) => setKeyDrafts((p) => ({ ...p, [item.id]: e.target.value }))}
+                          placeholder={item.id === "zenodo" ? "Zenodo personal access token" : "ghp_..."}
+                          className="h-8 text-xs font-mono"
+                        />
+                      </label>
+                      <Button
+                        type="submit"
+                        variant="secondary"
+                        size="sm"
+                        className="w-full gap-1"
+                        disabled={isBusy || !orgId.trim()}
+                      >
+                        <KeyRound className="h-3 w-3" />
+                        {isConnected ? "Rotate Token" : "Save Token"}
+                      </Button>
+                    </form>
                   </div>
                 ) : (
-                  <div className="space-y-2">
+                  <form
+                    className="space-y-2"
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      void saveByokKey(item.id, item.name)
+                    }}
+                  >
+                    <input
+                      type="text"
+                      name="username"
+                      autoComplete="username"
+                      defaultValue={item.id}
+                      className="sr-only"
+                      readOnly
+                      tabIndex={-1}
+                      aria-hidden="true"
+                    />
                     {item.id === "quantinuum_nexus" && (
                       <div className="grid grid-cols-3 gap-1.5 text-[11px] font-mono">
                         <label className="flex flex-col gap-0.5">
@@ -692,7 +753,7 @@ function IntegrationsContent() {
                             : `${item.name} API key`
                         }
                         type="password"
-                        autoComplete="off"
+                        autoComplete="new-password"
                         value={keyDrafts[item.id] ?? ""}
                         onChange={(e) => setKeyDrafts((p) => ({ ...p, [item.id]: e.target.value }))}
                         placeholder={item.placeholder ?? "Paste API key"}
@@ -701,12 +762,10 @@ function IntegrationsContent() {
                     </label>
                     <div className="flex items-center gap-2">
                       <Button
+                        type="submit"
                         size="sm"
                         className="flex-1 gap-1"
                         disabled={isBusy || !orgId.trim()}
-                        onClick={() => {
-                          void saveByokKey(item.id, item.name)
-                        }}
                       >
                         <KeyRound className="h-3 w-3" />
                         {isConnected ? "Rotate Key" : "Save Key"}
@@ -714,6 +773,7 @@ function IntegrationsContent() {
                       {isConnected && (
                         <>
                           <Button
+                            type="button"
                             variant="outline"
                             size="sm"
                             disabled={isBusy}
@@ -724,6 +784,7 @@ function IntegrationsContent() {
                             Test
                           </Button>
                           <Button
+                            type="button"
                             variant="outline"
                             size="sm"
                             disabled={isBusy}
@@ -740,6 +801,7 @@ function IntegrationsContent() {
                     {item.id === "quantinuum_nexus" && (
                       <Link href="/ide-platform/quantinuum" className="block pt-1">
                         <Button
+                          type="button"
                           variant="outline"
                           size="sm"
                           className="w-full text-xs border-cyan-500/40 text-cyan-300"
@@ -748,7 +810,7 @@ function IntegrationsContent() {
                         </Button>
                       </Link>
                     )}
-                  </div>
+                  </form>
                 )}
               </GlassCard>
             )

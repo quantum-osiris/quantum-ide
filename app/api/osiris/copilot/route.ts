@@ -241,8 +241,18 @@ export async function POST(request: NextRequest) {
   })()
 
   const [zenodoToken, githubToken, resolvedModel] = await Promise.all([
-    resolveTenantProviderToken(supabase, resolvedOrgId, "zenodo", process.env.ZENODO_ACCESS_TOKEN),
-    resolveTenantProviderToken(supabase, resolvedOrgId, "github", process.env.GITHUB_ACCESS_TOKEN),
+    resolveTenantProviderToken(
+      supabase,
+      resolvedOrgId,
+      "zenodo",
+      process.env.ZENODO_ACCESS_TOKEN || process.env.ZENODO_TOKEN,
+    ),
+    resolveTenantProviderToken(
+      supabase,
+      resolvedOrgId,
+      "github",
+      process.env.GITHUB_ACCESS_TOKEN || process.env.GITHUB_TOKEN,
+    ),
     resolveCopilotModel(supabase, resolvedOrgId, { provider, modelId }),
   ])
 
