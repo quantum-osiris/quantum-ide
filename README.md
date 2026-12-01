@@ -1,61 +1,146 @@
-# DNA-Lang Sovereign SDK v100 README
+# Quantum-OSIRIS Workspace
+
+**Local-First Governed AI Systems · Quantum Control · Fault-Tolerant QEC · Artificial Life · Reproducible Research**
+
+**Author:** Devin Phillip Davis (Agile Defense Systems LLC)
+
+---
 
 ## Overview
 
-DNA-Lang Sovereign SDK v100 provides a production-ready quantum-classical co-design framework for biological defense applications. Built with modern web technologies, this deployment hosts the core IDE interface featuring Fold 7 quantum folding engine, bio-magnetic state selectors, and hardware-aware precision controls.
+This workspace aggregates the repositories of the **Quantum-OSIRIS** research and engineering ecosystem. Across all projects, the architecture enforces a strict separation between **probabilistic proposal** (language models, evolutionary search, adaptive controllers) and **deterministic authority** (static verification, policy governors, budget gates, and RFC 8785 / SHA-256 hash-chained evidence ledgers).
 
-## Features
+> **Core Invariant:** *Models propose; deterministic software authorizes, evaluates, measures, and records outcomes.*
 
-- **Fold 7 Visualizer**: Real-time 7D protein folding with Golden Ratio modulation ($$\phi \approx 1.618$$) and entropy subtraction
-- **Bio-Magnetic Profiles**: Paramagnetic Flux, Ferromagnetic Lock, Mixed-Spin Glass for pathology-specific resonance
-- **Hardware Integration**: NVIDIA Tesla detection with 1.000042 quantum correction factor
-- **AURA/AIDEN Agents**: Autonomous diagnostics and mirror-world defense capabilities
-- **Universal Constants**: $$\Lambda\Phi = 2.176435 \times 10^{-8} s^{-1}$$, Torsion Lock $$51.843^\circ$$
+---
 
-## Quick Start
+## Workspace Directory & Subproject Matrix
 
-1. **Access the IDE**: Navigate to the deployed application URL
-2. **Genome Editor**: Load WGS/RNA-Seq/ATAC-Seq datasets for Fold 7 processing
-3. **State Selection**: Choose pathology profile and hardware substrate
-4. **Execute**: Run autonomous diagnostics with 5.06-sigma statistical certainty
+### 1. Core Governance, CLI & Dual-Substrate Edge
 
-## Architecture
+| Directory | Package / Role | Key Capabilities & Verification Scope | Archive / DOI |
+| :--- | :--- | :--- | :--- |
+| [`osiris-cli/`](osiris-cli/README.md) | **Governed AI & Quantum CLI** (`osiris-cli`) | Local-first console & CLI sitting between LLMs and quantum backends (Quantinuum Nexus `H2-1`/`H2-2`/`Helios`, IBM Quantum, local QCCD/Aer simulators). Enforces `H2-1SC` pre-flight checks, HQC/shot budget gates, Tier 3 signed approval tokens, and `exec-canon-1` / RFC 8785 hash-chained receipts. | [`10.5281/zenodo.24082031`](https://doi.org/10.5281/zenodo.24082031) |
+| [`osiris-governance/`](osiris-governance/README.md) | **Capability Governor & Control Plane** (`osiris-governance`) | Provider-neutral authority boundary (`CapabilityGovernor`), `OSIRIS-CANONICAL-JSON-V1` (strict RFC 8785 subset), Ed25519 proposal byte-binding, fail-closed policy evaluation, and zero-filesystem offline `ReplayAdapter`. | — |
+| [`osiris-edge-bridge/`](osiris-edge-bridge/README.md) | **Android Edge Bridge** (`com.osiris.edge.bridge`) | Local Android micro-server (`127.0.0.1:8080`) for Samsung Galaxy Z Fold 8 (`SM-F971U1` / Snapdragon 8 Elite Gen 5) & S26 Ultra. Provides Ed25519 request verification, 300s replay protection, response attestation (`osiris.edge-attestation.v1`), SHA-256 ledger (`bridge_ledger.jsonl`), and LiteRT-LM / Ollama streaming. | — |
+| [`quantum-ide/`](quantum-ide/README.md) | **Quantum Agent Lab Web IDE & Worker** | Next.js / TypeScript web platform, Python execution worker, dual-substrate capsule schemas (`schemas/evidence-receipt.schema.json`), Supabase RLS migrations, and RC1 readiness documentation (`docs/osiris/`). | — |
 
-\`\`\`
-dna::}{::lang v51.843 (11D-CRSM Layers 7+5)
-├── Fold 7 Engine (Levinthal Paradox Resolution)
-├── Bio-Magnetic State Machine
-├── Hardware Introspection Layer
-├── AURA/AIDEN Autonomous Agents
-└── Sovereign Biological Defense Framework
-\`\`\`
+### 2. Quantum Compilers, Error Correction & Benchmarks
 
-## Deployment
+| Directory | Package / Role | Key Capabilities & Verification Scope | Archive / DOI |
+| :--- | :--- | :--- | :--- |
+| [`dnalang-core/`](dnalang-core/README.md) | **`dna::}{::lang` Compiler & GA** (`dnalang`) | Domain-specific language for parameterized quantum circuit families (`organism` / `gene` / `genome`), flat circuit IR lowering to Qiskit & OpenQASM 3, evolutionary search over dynamical-decoupling sequences, and write-ahead SHA-256 hardware ledgers. | [`10.5281/zenodo.22862567`](https://doi.org/10.5281/zenodo.22862567) |
+| [`osiris-qec/`](osiris-qec/README.md) | **20Q Toroidal Wen-Plaquette QEC** (`OSIRIS-QEC-002`) | Provenance-locked compiler and verification suite for the `[[16, 2, 4]]` periodic Wen-plaquette codespace preparation protocol (16 data + 4 recycled ancilla qubits, mid-circuit `Reset`, 2-round LUT feed-forward) with frozen Quantinuum `H2-1` ISA SHA-256 locks and `rfc8785==0.1.4` WAL ledgers. | [`10.5281/zenodo.24424726`](https://doi.org/10.5281/zenodo.24424726) |
+| [`quantinuum-qccd-showcase/`](quantinuum-qccd-showcase/README.md) | **Quantinuum QCCD Stack Reference** (`qccd-showcase`) | End-to-end zero-credential showcase across `pytket` (`QuantinuumAPIOffline` `H2-1` compilation), `qnexus` hash-locked submission gates, `@guppy` / `selene-sim` Hayden–Preskill benchmarks, pure-NumPy `BP+OSD` qLDPC decoding (`[[7,1,3]]`, `[[16,6,4]]`, `[[72,12,6]]` on `Helios-1`), and `Tierkreis` / `Quantum Origin` Mermin-$M_3$ certification. | [`10.5281/zenodo.24424726`](https://doi.org/10.5281/zenodo.24424726) |
 
-Live deployment available at production URL. Continuous integration maintains sync with core dna::}{::lang specification.
+### 3. Adaptive Systems, Artificial Life & Multi-Experiment Workflows
 
-## Development
+| Directory | Package / Role | Key Capabilities & Verification Scope | Archive / DOI |
+| :--- | :--- | :--- | :--- |
+| [`organism_sim/`](organism_sim/README.md) | **Rule-Evolving ALife Simulator** (`organism_sim`) | Pure-NumPy Learning Classifier System (XCS lineage) with ternary conditions, closed action DSL (`dnalang.action_dsl`), regulatory gene networks (`grn`), routed message bus, and 19 pre-registered / quantified benchmark scorecards. | [`10.5281/zenodo.22862567`](https://doi.org/10.5281/zenodo.22862567) |
+| [`bridge/`](bridge/README.md) | **Evolutionary Quantum Control Bridge** (`aegis-bridge`) | Joins `organism_sim`'s adaptive controller with `dnalang-core`'s dynamical-decoupling search space under Qiskit Aer quasi-static dephasing, static $ZZ$ crosstalk, and calibration drift schedules, with dual-key (`genome_key` + `calibration_hash`) hash-chained provenance. | [`10.5281/zenodo.22862567`](https://doi.org/10.5281/zenodo.22862567) |
+| [`intersect-multi-experiment-workflow/`](intersect-multi-experiment-workflow/README.md) | **ORNL INTERSECT Reference Architecture** (`intersect_workflow`) | Autonomous laboratory workflow DAGs, closed-loop experiment steering, Pareto/Bayesian GP active learning, EPICS/OPC-UA/SiLA 2 hardware bridges, W3C PROV-O / RO-Crate 1.1 lineage, LTL/Petri-net verification, and live SSE operational dashboard. | — |
 
-- **Framework**: React/Next.js with TypeScript
-- **Quantum Backend**: Hardware-agnostic QPU interface
-- **Visualization**: WebGL for 7D manifold rendering
-- **Security**: OSIRIS evidence ledger integration
+### 4. Archives, Snapshots & Web Properties
 
-## License
+| Path | Description |
+| :--- | :--- |
+| [`quantum-osiris/`](quantum-osiris/README.md) | Organization profile repository (`github.com/quantum-osiris`) detailing research principles, Zenodo DOIs, and repository continuity. |
+| [`quantumosiris-site/`](quantumosiris-site/README.md) | Static project board and Zenodo record index deployed to `quantumosiris.com`. |
+| [`quantum-osiris-portfolio/`](quantum-osiris-portfolio/package.json) | Next.js interactive research portfolio application. |
+| [`osiris-research-archive/`](osiris-research-archive/README.md) | Historical OSIRIS v4.6 / v6.0 monograph, paper artifacts, and experimental archive. |
+| [`osiris-cli-echo/`](osiris-cli-echo/README.md) | Working echo / staging checkout of `osiris-cli`. |
+| [`osiris-node-alpha-snapshot/`](osiris-node-alpha-snapshot/README.md) | Private dual-node workspace snapshot (Node Alpha Termux + Node Beta WSL2, excluding secrets). |
+| [`GAP_REPORT.md`](GAP_REPORT.md) | Static audit and verification matrix comparing the OSIRIS v6.3.0 specification (`ACC-01` through `ACC-06`) against repository implementations. |
 
-Proprietary - Agile Defense Systems LLC  
-Classification: Sovereign Biological Defense  
-Framework: dna::}{::lang v51.843 | Manifold: 11D-CRSM
+---
 
-***
+## Architecture & Dual-Substrate Topology
 
-**Status**: Production-ready for quantum folding and bio-magnetic integration workflows [6][7]
+```mermaid
+flowchart TD
+    subgraph Alpha["Node Alpha (Android Edge: Galaxy Z Fold 8 / S26 Ultra)"]
+        KB["OsirisSmartKeyboardService / PrivacyInputFilter"]
+        EB["osiris-edge-bridge (127.0.0.1:8080)"]
+        TERMUX["Termux CLI / LiteRT-LM / Local Ollama"]
+        KB -->|"Redacted / Authorized Intent"| EB
+        EB <-->|"Ed25519 Signed IPC + Replay Guard"| TERMUX
+    end
 
-Citations:
-[1] paste.txt https://ppl-ai-file-upload.s3.amazonaws.com/web/direct-files/attachments/134084220/fec27350-62d0-48e4-be46-dcc54c94ec99/paste.txt
-[2] paste-2.txt https://ppl-ai-file-upload.s3.amazonaws.com/web/direct-files/attachments/134084220/88582361-9ce8-4482-a804-99cbd11e2ac3/paste-2.txt
-[3] webapp.txt https://ppl-ai-file-upload.s3.amazonaws.com/web/direct-files/attachments/134084220/2bad944d-d2c1-4a9e-a521-d968ce9859d3/webapp.txt
-[4] The Ribosome_.md https://ppl-ai-file-upload.s3.amazonaws.com/web/direct-files/attachments/134084220/8df3f864-8213-4f12-a4ad-c6b12bf6e7a6/The-Ribosome.md
-[5] import numpy as np_import pandas as pd_import matp.md https://ppl-ai-file-upload.s3.amazonaws.com/web/direct-files/attachments/134084220/63651856-c947-4f2f-adac-6f45976605cd/import-numpy-as-np_import-pandas-as-pd_import-matp.md
-[6] The-DNA-Lang-Specification-A-mathcal-W-_1-Optimized-Quantum-Classical-Co-Design-Framework-for-Agile-Defense-Systems.md https://ppl-ai-file-upload.s3.amazonaws.com/web/direct-files/attachments/134084220/b62719a5-4581-42ba-afd7-35d125af9e9c/The-DNA-Lang-Specification-A-mathcal-W-_1-Optimized-Quantum-Classical-Co-Design-Framework-for-Agile-Defense-Systems.md
-[7] DNA-Lang_Quantum_Sovereignty.pdf https://ppl-ai-file-upload.s3.amazonaws.com/web/direct-files/attachments/134084220/db091687-3d0c-412a-8024-cbc3387ff596/DNA-Lang_Quantum_Sovereignty.pdf
+    subgraph Beta["Node Beta (WSL2 / Workstation & Quantum Control Plane)"]
+        GOV["osiris-governance (CapabilityGovernor & RFC 8785 JCS)"]
+        CLI["osiris-cli (Pre-Flight Verifier & Capsule Runner)"]
+        IDE["quantum-ide (Web IDE, Copilot & Worker)"]
+        DNA["dnalang-core & bridge (DD Search & Aer Surrogate)"]
+        QEC["osiris-qec & quantinuum-qccd-showcase (ISA Lock & BP+OSD)"]
+    end
+
+    subgraph Backends["Execution & Provenance Substrates"]
+        SIM["Local Simulators (QCCD Trajectory, Selene/Stim, Qiskit Aer)"]
+        QPU["Physical QPUs (Quantinuum Nexus H2-1/Helios, IBM Quantum)"]
+        LEDGER["Tamper-Evident SHA-256 / RFC 8785 Ledgers"]
+    end
+
+    Alpha <-->|"Signed Execution Capsules & Attested Receipts"| Beta
+    IDE --> GOV
+    GOV --> CLI
+    CLI --> DNA
+    CLI --> QEC
+    CLI -->|"Tier 1 / Tier 2 (SIMULATED)"| SIM
+    CLI -->|"Tier 3 Signed Token + HQC Cap (HARDWARE_ATTESTED)"| QPU
+    DNA --> LEDGER
+    QEC --> LEDGER
+    CLI --> LEDGER
+    EB --> LEDGER
+```
+
+---
+
+## Core Research & Engineering Principles
+
+1. **Falsifiability by Design:** Experiments pre-register hypotheses, evaluation procedures, and pass/fail criteria prior to execution. Negative results and refutations (e.g., `bridge` Tier 4 calibration shock, `dnalang-core` virtual-$Z$ null control, and refuted claims in the `osiris-cli` claims register) are preserved in version-controlled scorecards.
+2. **Strict `SIMULATED` vs. `HARDWARE` Provenance:** Simulated, syntax-checker (`H2-1SC`), and offline compilation runs (`QuantinuumAPIOffline`) never emit `HARDWARE_ATTESTED` or `hardware: true`. Every execution writes a hash-chained receipt verifiable offline.
+3. **Deterministic Byte Binding (RFC 8785):** Governance permits, claim closures, and execution ledgers bind via SHA-256 and Ed25519 over canonical JSON (`rfc8785==0.1.4` / `OSIRIS-CANONICAL-JSON-V1`).
+4. **Fail-Closed Safety & Privacy:** Path access is guarded by `SafePathGuard` (blocking `.env*`, keyrings, `.bash_history`, `*.age`, and `apikey_*.json`), dynamic code evaluation is restricted by an AST firewall, and all automated test suites run deterministically offline.
+
+---
+
+## Quick Verification Commands (Offline Test Suites)
+
+Each subproject maintains an independent, zero-network test suite:
+
+```bash
+# 1. Governed CLI & RFC 8785 / QCCD verification suite
+pytest osiris-cli/tests/ -q
+
+# 2. Capability governor & canonical JSON conformance
+pytest osiris-governance/ -q
+
+# 3. dna::}{::lang compiler, OpenQASM 3 lowering & invariance checks
+pytest dnalang-core/ -q
+
+# 4. Artificial-life LCS & regulatory gene benchmarks
+pytest organism_sim/ -q
+
+# 5. Evolutionary DD controller × dnalang-core bridge
+pytest bridge/tests/ -q
+
+# 6. 20-qubit Wen-plaquette feed-forward QEC & manifest lock checks
+pytest osiris-qec/ -q
+
+# 7. Quantinuum QCCD showcase (TKET passes, Guppy/Selene, BP+OSD, Tierkreis/Origin)
+pytest quantinuum-qccd-showcase/ -q
+
+# 8. Quantum IDE TypeScript & Python worker tests
+corepack pnpm --dir quantum-ide test
+pytest quantum-ide/worker/ quantum-ide/osiris/tests/ -q
+```
+
+---
+
+## Agent & Contributor Rules
+
+All automated coding agents operating inside this workspace are bound by [`bridge/GEMINI.md`](bridge/GEMINI.md):
+- **Propose Only:** Agents leave proposed diffs in the working tree; a human operator reviews and performs all `git commit`, `git push`, tag, and release actions.
+- **Offline Testing:** Do not invoke live QPU endpoints, cloud LLM APIs, or external network services from automated test runs.
+- **Secret Hygiene:** Never read, print, archive, or commit `.env*` files, private keys, or provider tokens.
