@@ -36,6 +36,8 @@ button { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button:disabled { opacity: .5; cursor: progress; }
 .form { display: flex; flex-direction: column; gap: 10px; }
+code { font-family: var(--mono); font-size: 12px; }
+#token-input { width: 100%; max-width: 36em; font-family: var(--mono); }
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }

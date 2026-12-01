@@ -18,8 +18,24 @@ const ENDPOINTS = {
 const GATEWAY_OPS = ["repo.view", "branches.list", "commits.list", "pulls.list", "issues.list", "workflow_runs.list",
   "pr.create", "issue.create", "issue.comment", "identity"];
 
-const token = document.querySelector('meta[name="osiris-api-token"]').content;
 const $ = (id) => document.getElementById(id);
+
+// Session token. The service never writes it into this page: static files are served without
+// authentication and, on Android, every app shares the loopback interface. The operator pastes it
+// from the service's token file; it is kept in sessionStorage (this tab and origin only) or, where
+// storage is unavailable, in memory.
+const TOKEN_KEY = "osiris-session-token";
+let token = "";
+try { token = sessionStorage.getItem(TOKEN_KEY) || ""; } catch { /* storage unavailable: memory only */ }
+function setToken(value) {
+  token = value;
+  try { if (value) sessionStorage.setItem(TOKEN_KEY, value); else sessionStorage.removeItem(TOKEN_KEY); }
+  catch { /* storage unavailable: memory only */ }
+}
+function askForToken() {
+  $("token-gate").hidden = false;
+  $("token-input").focus();
+}
 
 function el(tag, attrs = {}, ...children) {
   const n = document.createElement(tag);
@@ -40,11 +56,14 @@ function short(h, n = 16) { return typeof h === "string" ? h.replace(/^sha256:/,
 function fmt(x, d = 4) { return typeof x === "number" ? (Math.abs(x) < 1e-4 && x !== 0 ? x.toExponential(2) : x.toFixed(d)) : (x ?? "—"); }
 
 async function api(name, body) {
+  if (!token) { askForToken(); throw new Error("TOKEN_REQUIRED: paste the session token to connect"); }
   const [method, path] = ENDPOINTS[name].split(" ");
   const init = { method, headers: { "X-OSIRIS-Token": token } };
   if (method === "POST") { init.headers["Content-Type"] = "application/json"; init.body = JSON.stringify(body || {}); }
   const res = await fetch(path, init);
   const data = await res.json().catch(() => ({ error: { kind: "BAD_RESPONSE", message: `HTTP ${res.status}` } }));
+  // A wrong or stale token (the service makes a new one each time it starts): forget it and ask again.
+  if (res.status === 401 && data.error?.kind === "TOKEN_REQUIRED") { setToken(""); askForToken(); }
   if (!res.ok || data.error) throw new Error(`${data.error?.kind || res.status}: ${data.error?.message || ""}`);
   return data;
 }
@@ -291,13 +310,23 @@ function renderClaims() {
 $("claim-filter").addEventListener("change", renderClaims);
 
 // ── boot ──
-(async () => {
+let deepLinkDone = false;
+async function boot() {
+  if (!token) {
+    $("conn").textContent = "session token required";
+    $("conn").className = "conn bad";
+    askForToken();
+    return;
+  }
   try {
     const m = await api("meta");
     if (+m.api_version.split(".")[0] !== API_MAJOR) throw new Error(`API ${m.api_version} is not compatible with console v${API_MAJOR}`);
+    $("token-gate").hidden = true;
     $("conn").textContent = `API ${m.api_version} · local`;
     $("conn").className = "conn ok";
     await loaders.workspace();
+    if (deepLinkDone) return;  // after re-entering a token, do not press a run button a second time
+    deepLinkDone = true;
     // Deep links: #editor, #research, ... select a panel; "#editor:run" / "#organism:run" also press its run button.
     const [tab, action] = location.hash.slice(1).split(":");
     const btn = document.querySelector(`.tabs button[data-tab="${CSS.escape(tab || "")}"]`);
@@ -307,4 +336,16 @@ $("claim-filter").addEventListener("change", renderClaims);
       if (action === "run") ({ editor: $("btn-run"), organism: $("btn-organism") })[tab]?.click();
     }
   } catch (e) { flash(e.message); }
-})();
+}
+
+$("token-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();  // never navigate: the CSP has form-action 'none', and the input has no name to submit
+  const value = $("token-input").value.trim();
+  $("token-input").value = "";
+  if (!value) return;
+  setToken(value);
+  $("token-gate").hidden = true;
+  boot();
+});
+
+boot();
