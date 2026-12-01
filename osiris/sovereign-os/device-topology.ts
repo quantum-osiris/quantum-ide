@@ -172,17 +172,18 @@ export const DEVICE_TOPOLOGY: SovereignDevice[] = [
     },
   },
   {
-    id: "mobile-bridge-fold7",
-    name: "Samsung Galaxy Fold 7",
+    id: "mobile-bridge-fold8",
+    name: "Samsung Galaxy Z Fold 8",
     type: "mobile",
     role: "mobile-bridge",
     specs: {
       manufacturer: "Samsung",
-      model: "Galaxy Fold 7",
-      storage_gb: 512,
+      model: "Galaxy Z Fold 8 (SM-F971U1 / h8q / SM8850)",
+      cpu: "Qualcomm Snapdragon 8 Elite Gen 5 (2+6 Oryon)",
+      storage_gb: 222,
       ram_gb: 12,
       portable: true,
-      os: "Android 16",
+      os: "Android 17 (SDK 37)",
     },
     sovereignty: {
       level: "observer",
