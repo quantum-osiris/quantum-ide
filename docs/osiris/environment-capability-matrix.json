@@ -1,0 +1,20 @@
+{
+  "schema": "osiris.rc1.environment.v1",
+  "measured_at": "2026-12-01",
+  "host": {"os": "Windows 11 + WSL2", "ram_total_gb": 15.4, "ram_free_gb_at_measure": 0.2, "disk_c_free_gb": 500},
+  "wsl": {"distro": "Ubuntu (24.04)", "kernel": "6.18.58.1-microsoft-standard-WSL2", "wslconfig_memory": "14GB", "visible_mem_gib": 13, "swap": "16GB", "networking": "NAT (localhostForwarding=true)", "cpus": 24, "root_free_gb": 937},
+  "gpu": {"name": "NVIDIA GeForce RTX 5070 Ti Laptop GPU", "driver": "592.15", "vram_mib": 12227, "visible_in_wsl": true},
+  "tools": {
+    "python": "/usr/bin/python3 (no pytest); ~/.venvs/osiris (Python 3.14.4, pytest 9.2.0)",
+    "node": "present", "corepack": "present", "pnpm": "~/.local/bin/pnpm", "gh": "snap", "agy": "~/.local/bin/agy", "claude": "present",
+    "gemini": "absent", "ssh": "present",
+    "ollama": {"wsl": "absent", "windows": "0.40.19, service running, 0 models, loopback-only; unreachable from WSL under NAT"},
+    "java": {"wsl": "absent", "windows": "Android Studio JBR 25.0.4.1"},
+    "android_sdk": {"windows": "%LOCALAPPDATA%\\Android\\Sdk: platforms android-36..37.2, build-tools 36.0.0/37.0.0, platform-tools, ndk, cmdline-tools"},
+    "gradle": "no wrapper distribution or dependency cache on either side (first build downloads Gradle 9.1.0 + deps)",
+    "adb": "Windows winget platform-tools adb.exe (callable from WSL)",
+    "psql_postgres": "absent", "supabase_cli": "absent",
+    "docker": "Docker Desktop installed; engine not running"
+  },
+  "devices": [{"adb_serial": "RFGLA2L296N", "model": "SM-F971U1", "product": "h8quew", "transports": ["usb", "adb-tls-connect (wireless)"], "state": "device"}]
+}
