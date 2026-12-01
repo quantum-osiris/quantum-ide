@@ -43,10 +43,18 @@ import {
   mustBypassKeyboardCapture,
 } from "../lib/osiris/android-keyboard-bridge.ts"
 import {
+  ADAPTIVE_ROUTING_POLICIES,
+  COUNCIL_SPECIALIST_AGENTS,
   MEASURED_WORKSTATION_PROBE_2026_11_30,
   NCLM_CORE_CANONICAL_LABEL,
+  RESEARCH_EVIDENCE_TIERS,
   SYS026_SPEAK_BPB_THRESHOLD,
   VOICE1_CANONICAL_LABEL,
+  classifyResearchEvidenceTier,
+  computeEchoSpearmanRankCorrelation,
+  evaluateAdaptiveModelRoute,
+  evaluateDriftEchoDispatchGate,
+  evaluateMultiAgentCouncilVerdict,
   evaluateVoice1EnvironmentGate,
   routeLocalIntelligence,
 } from "../lib/osiris/local-intelligence-router.ts"
@@ -976,5 +984,112 @@ test("VAZQUEZ-BRENNAN-2026-POLYQUBIT-SYNTHESIS: 137Ba+ 2-polyqubit carrier packi
   assert.match(dispatchRoute, /mustBypassKeyboardCapture/)
   assert.match(dispatchRoute, /polyqubitCarrierPack/)
   assert.match(dispatchRoute, /verifyEvidenceReceiptBundle/)
+})
+
+test("ADAPTIVE-ROUTING-COUNCIL-ZENODO-AND-DRIFT-ECHO: 10 routing policies, 13-agent council non-override invariant, 8 Zenodo evidence tiers, and OSIRIS-ECHO Spearman delta gate", () => {
+  // 1. All 10 adaptive routing policies exist and enforce local default + zero privacy downgrade
+  assert.equal(ADAPTIVE_ROUTING_POLICIES.length, 10)
+  for (const policy of ADAPTIVE_ROUTING_POLICIES) {
+    const localRoute = evaluateAdaptiveModelRoute({
+      policy,
+      taskComplexity: "high",
+      availableRamGiB: 13.65,
+      availableVramMiB: 12227,
+      networkAvailable: true,
+      localOllamaReady: true,
+      androidEdgeReady: true,
+      cloudProviderAuthorized: false,
+      maxCostUsd: 0,
+      privacyRequired: true,
+    })
+    assert.equal(localRoute.privacyPreserved, true)
+    assert.equal(localRoute.authorizationVerified, true)
+    assert.equal(localRoute.estimatedCostUsd, 0)
+    assert.notEqual(localRoute.substrate, "AUTHORIZED_CLOUD")
+  }
+
+  // PRIVACY_FIRST when local Ollama is down and Android is down falls back to DETERMINISTIC_CPU, never cloud
+  const strictPrivacyFallback = evaluateAdaptiveModelRoute({
+    policy: "PRIVACY_FIRST",
+    taskComplexity: "medium",
+    availableRamGiB: 8,
+    availableVramMiB: 0,
+    networkAvailable: true,
+    localOllamaReady: false,
+    androidEdgeReady: false,
+    cloudProviderAuthorized: true,
+    cloudProviderModelId: "codestral-latest",
+    maxCostUsd: 5.0,
+    privacyRequired: true,
+  })
+  assert.equal(strictPrivacyFallback.substrate, "DETERMINISTIC_CPU")
+  assert.equal(strictPrivacyFallback.privacyPreserved, true)
+
+  // 2. 13-Agent Council non-override invariant: unanimous LLM approval cannot override failed executable tests
+  assert.equal(COUNCIL_SPECIALIST_AGENTS.length, 13)
+  const unanimousApprovals = COUNCIL_SPECIALIST_AGENTS.map((agent) => ({
+    agent,
+    verdict: "APPROVE",
+    confidence: 0.99,
+    rationale: "Looks plausible",
+  }))
+  const failedTestDeliberation = evaluateMultiAgentCouncilVerdict({
+    proposals: unanimousApprovals,
+    executableTestsPassed: false,
+    mathematicalProofVerified: true,
+    iterationsUsed: 2,
+    maxIterations: 4,
+  })
+  assert.equal(failedTestDeliberation.approved, false)
+  assert.equal(failedTestDeliberation.consensusOverridesExecutableTests, false)
+  assert.ok(failedTestDeliberation.blockingReasons.some((r) => /Executable verification tests failed/.test(r)))
+
+  const passingDeliberation = evaluateMultiAgentCouncilVerdict({
+    proposals: unanimousApprovals,
+    executableTestsPassed: true,
+    mathematicalProofVerified: true,
+    iterationsUsed: 2,
+    maxIterations: 4,
+  })
+  assert.equal(passingDeliberation.approved, true)
+  assert.equal(passingDeliberation.disagreementDetected, false)
+
+  // 3. 8 Zenodo research evidence tiers + explicit deposit authorization requirement
+  assert.equal(RESEARCH_EVIDENCE_TIERS.length, 8)
+  assert.equal(classifyResearchEvidenceTier({ refuted: true }).tier, "REFUTED_HYPOTHESIS")
+  assert.equal(classifyResearchEvidenceTier({ nullResult: true }).tier, "NULL_RESULT")
+  assert.equal(classifyResearchEvidenceTier({ peerReviewed: true }).tier, "PEER_REVIEWED_PUBLICATION")
+  assert.equal(classifyResearchEvidenceTier({ independentlyReproduced: true }).tier, "INDEPENDENTLY_REPRODUCED")
+  assert.equal(classifyResearchEvidenceTier({ isPreprint: true }).tier, "PREPRINT")
+  assert.equal(classifyResearchEvidenceTier({}).tier, "UNTESTED_THEORETICAL_PROPOSAL")
+  assert.equal(classifyResearchEvidenceTier({ peerReviewed: true }).requiresExplicitAuthorizationForDeposit, true)
+
+  // 4. OSIRIS-ECHO Spearman rank correlation & Window 1 / Window 2 + q24 readout outlier gate
+  assert.equal(computeEchoSpearmanRankCorrelation([1, 2, 3, 4, 5], [1, 2, 3, 4, 5]), 1)
+  assert.equal(computeEchoSpearmanRankCorrelation([1, 2, 3, 4, 5], [5, 4, 3, 2, 1]), -1)
+
+  // Window 1: rho_echo = 0.7212 vs rho_cal = 0.7818 -> Delta = -0.0606 -> TRIGGER_REMAP_OR_REQUEUE
+  const win1 = evaluateDriftEchoDispatchGate({ rhoEcho: 0.7212, rhoCal: 0.7818 })
+  assert.equal(win1.delta, -0.0606)
+  assert.equal(win1.action, "TRIGGER_REMAP_OR_REQUEUE")
+
+  // Window 2: rho_echo = 0.9483 vs rho_cal = 0.4545 -> Delta = +0.4938 -> DISPATCH_PAYLOAD (when no >5% readout outlier)
+  const win2 = evaluateDriftEchoDispatchGate({
+    rhoEcho: 0.9483,
+    rhoCal: 0.4545,
+    qubitReadoutErrors: { 10: 0.012, 11: 0.014 },
+  })
+  assert.equal(win2.delta, 0.4938)
+  assert.equal(win2.action, "DISPATCH_PAYLOAD")
+  assert.deepEqual(win2.excludedOutlierQubits, [])
+
+  // Transient readout telegraphing on q24 (14.9x spike > 5%) triggers remap even when Delta > 0
+  const win2WithQ24Outlier = evaluateDriftEchoDispatchGate({
+    rhoEcho: 0.9483,
+    rhoCal: 0.4545,
+    qubitReadoutErrors: { 10: 0.012, 24: 0.185 },
+  })
+  assert.equal(win2WithQ24Outlier.action, "TRIGGER_REMAP_OR_REQUEUE")
+  assert.deepEqual(win2WithQ24Outlier.excludedOutlierQubits, [24])
 })
 

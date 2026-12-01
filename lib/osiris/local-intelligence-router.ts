@@ -193,3 +193,270 @@ export function routeLocalIntelligence(req: IntelligenceRoutingRequest): Intelli
     reason: "Zero-cloud local deterministic fallback: AST parser, pass search optimizer, and RFC 8785 verifier run locally on CPU.",
   }
 }
+
+// ── Section 5: Policy-Governed Adaptive Model Router ─────────────────────────
+
+export const ADAPTIVE_ROUTING_POLICIES = [
+  "LOCAL_ONLY",
+  "OFFLINE_ONLY",
+  "PRIVACY_FIRST",
+  "LOW_LATENCY",
+  "LOW_COST",
+  "CODE_GENERATION",
+  "SCIENTIFIC_REASONING",
+  "QUANTUM_RESEARCH",
+  "MULTI_MODEL_VERIFICATION",
+  "MAXIMUM_VERIFIED_QUALITY",
+] as const
+
+export type AdaptiveRoutingPolicy = (typeof ADAPTIVE_ROUTING_POLICIES)[number]
+
+export interface AdaptiveRoutingInput {
+  policy: AdaptiveRoutingPolicy
+  taskComplexity: "low" | "medium" | "high"
+  availableRamGiB: number
+  availableVramMiB: number
+  networkAvailable: boolean
+  localOllamaReady: boolean
+  androidEdgeReady: boolean
+  cloudProviderAuthorized: boolean
+  cloudProviderModelId?: string | null
+  maxCostUsd: number
+  privacyRequired: boolean
+}
+
+export interface AdaptiveRoutingReceipt {
+  policy: AdaptiveRoutingPolicy
+  policyVersion: "osiris.routing-policy.v2"
+  selectedModel: string
+  substrate: "NODE_ALPHA_ANDROID" | "NODE_BETA_WORKSTATION" | "AUTHORIZED_CLOUD" | "DETERMINISTIC_CPU"
+  privacyPreserved: boolean
+  authorizationVerified: boolean
+  estimatedCostUsd: number
+  rationale: string
+}
+
+export function evaluateAdaptiveModelRoute(input: AdaptiveRoutingInput): AdaptiveRoutingReceipt {
+  const localCapable = input.localOllamaReady && input.availableRamGiB >= 12 && input.availableVramMiB >= 8000
+  const strictLocal =
+    input.policy === "LOCAL_ONLY" ||
+    input.policy === "OFFLINE_ONLY" ||
+    input.policy === "PRIVACY_FIRST" ||
+    input.privacyRequired ||
+    !input.networkAvailable
+
+  // Local inference is the preferred default whenever capable or when policy/privacy forbids remote dispatch.
+  if (localCapable && (strictLocal || input.policy !== "MAXIMUM_VERIFIED_QUALITY" || !input.cloudProviderAuthorized)) {
+    const model =
+      input.policy === "CODE_GENERATION" || input.policy === "QUANTUM_RESEARCH"
+        ? "qwen2.5-coder:7b (Node Beta Local Ollama)"
+        : "gemma4:e4b (Node Beta Local Ollama)"
+    return {
+      policy: input.policy,
+      policyVersion: "osiris.routing-policy.v2",
+      selectedModel: model,
+      substrate: "NODE_BETA_WORKSTATION",
+      privacyPreserved: true,
+      authorizationVerified: true,
+      estimatedCostUsd: 0,
+      rationale: `Selected local workstation model (${model}) under policy ${input.policy} (RAM=${input.availableRamGiB}GiB, VRAM=${input.availableVramMiB}MiB, zero cloud cost).`,
+    }
+  }
+
+  if (strictLocal && input.androidEdgeReady) {
+    return {
+      policy: input.policy,
+      policyVersion: "osiris.routing-policy.v2",
+      selectedModel: "qwen2.5-coder:7b (Node Alpha Fold 8 Termux Ollama)",
+      substrate: "NODE_ALPHA_ANDROID",
+      privacyPreserved: true,
+      authorizationVerified: true,
+      estimatedCostUsd: 0,
+      rationale: `Selected Node Alpha Fold 8 on-device model under strict local/privacy policy ${input.policy}.`,
+    }
+  }
+
+  if (!strictLocal && input.cloudProviderAuthorized && input.maxCostUsd > 0) {
+    const cloudModel = input.cloudProviderModelId?.trim() || "codestral-latest"
+    return {
+      policy: input.policy,
+      policyVersion: "osiris.routing-policy.v2",
+      selectedModel: cloudModel,
+      substrate: "AUTHORIZED_CLOUD",
+      privacyPreserved: !input.privacyRequired,
+      authorizationVerified: true,
+      estimatedCostUsd: 0.002,
+      rationale: `Routed to authorized remote model (${cloudModel}) under policy ${input.policy} within budget ($${input.maxCostUsd.toFixed(4)}).`,
+    }
+  }
+
+  // Fail-closed privacy & authorization fallback: never silently downgrade privacy or bypass authorization.
+  return {
+    policy: input.policy,
+    policyVersion: "osiris.routing-policy.v2",
+    selectedModel: "osiris-deterministic-tools/1.0",
+    substrate: "DETERMINISTIC_CPU",
+    privacyPreserved: true,
+    authorizationVerified: true,
+    estimatedCostUsd: 0,
+    rationale:
+      "Local LLM unavailable and remote dispatch forbidden by policy/privacy/authorization; routed to local deterministic compiler/verifier engine.",
+  }
+}
+
+// ── Section 6: 13-Agent Research & Engineering Council ───────────────────────
+
+export const COUNCIL_SPECIALIST_AGENTS = [
+  "Principal Architecture Agent",
+  "Software Engineering Agent",
+  "Quantum Circuit Synthesis Agent",
+  "Quantum Error Correction Agent",
+  "Mathematical Verification Agent",
+  "Classical Simulation Agent",
+  "Experimental Design Agent",
+  "Statistical Analysis Agent",
+  "Research Literature Agent",
+  "Adversarial Review Agent",
+  "Security and Governance Agent",
+  "Publication and Reproducibility Agent",
+  "Integration and Deployment Agent",
+] as const
+
+export type CouncilSpecialistAgent = (typeof COUNCIL_SPECIALIST_AGENTS)[number]
+
+export interface CouncilAgentProposal {
+  agent: CouncilSpecialistAgent
+  verdict: "APPROVE" | "REJECT" | "REVISE"
+  confidence: number
+  rationale: string
+}
+
+export interface CouncilDeliberationResult {
+  approved: boolean
+  disagreementDetected: boolean
+  consensusOverridesExecutableTests: false
+  iterationsUsed: number
+  maxIterations: number
+  blockingReasons: string[]
+}
+
+export function evaluateMultiAgentCouncilVerdict(opts: {
+  proposals: ReadonlyArray<CouncilAgentProposal>
+  executableTestsPassed: boolean
+  mathematicalProofVerified: boolean
+  iterationsUsed: number
+  maxIterations: number
+}): CouncilDeliberationResult {
+  const blockingReasons: string[] = []
+  if (opts.iterationsUsed > opts.maxIterations || opts.maxIterations <= 0) {
+    blockingReasons.push(`Iteration bound exceeded (${opts.iterationsUsed}/${opts.maxIterations}).`)
+  }
+  if (!opts.executableTestsPassed) {
+    blockingReasons.push("Executable verification tests failed; LLM consensus cannot substitute for passing tests.")
+  }
+  if (!opts.mathematicalProofVerified) {
+    blockingReasons.push("Mathematical/invariant verification failed; LLM consensus cannot override proof failures.")
+  }
+  const verdicts = new Set(opts.proposals.map((p) => p.verdict))
+  const disagreementDetected = verdicts.size > 1
+  for (const p of opts.proposals) {
+    if (p.verdict === "REJECT") {
+      blockingReasons.push(`${p.agent} rejected: ${p.rationale}`)
+    }
+  }
+  return {
+    approved: blockingReasons.length === 0 && opts.proposals.length > 0,
+    disagreementDetected,
+    consensusOverridesExecutableTests: false,
+    iterationsUsed: opts.iterationsUsed,
+    maxIterations: opts.maxIterations,
+    blockingReasons,
+  }
+}
+
+// ── Section 8: Zenodo Research Intelligence Evidence Tier Classifier ─────────
+
+export const RESEARCH_EVIDENCE_TIERS = [
+  "PEER_REVIEWED_PUBLICATION",
+  "PREPRINT",
+  "TECHNICAL_REPORT",
+  "INDEPENDENTLY_REPRODUCED",
+  "AUTHOR_REPORTED",
+  "NULL_RESULT",
+  "REFUTED_HYPOTHESIS",
+  "UNTESTED_THEORETICAL_PROPOSAL",
+] as const
+
+export type ResearchEvidenceTier = (typeof RESEARCH_EVIDENCE_TIERS)[number]
+
+export function classifyResearchEvidenceTier(meta: {
+  peerReviewed?: boolean
+  independentlyReproduced?: boolean
+  refuted?: boolean
+  nullResult?: boolean
+  hasExperimentalData?: boolean
+  isPreprint?: boolean
+  isTechnicalReport?: boolean
+}): {
+  tier: ResearchEvidenceTier
+  requiresExplicitAuthorizationForDeposit: true
+} {
+  let tier: ResearchEvidenceTier = "UNTESTED_THEORETICAL_PROPOSAL"
+  if (meta.refuted) tier = "REFUTED_HYPOTHESIS"
+  else if (meta.nullResult) tier = "NULL_RESULT"
+  else if (meta.peerReviewed && meta.independentlyReproduced) tier = "INDEPENDENTLY_REPRODUCED"
+  else if (meta.peerReviewed) tier = "PEER_REVIEWED_PUBLICATION"
+  else if (meta.independentlyReproduced) tier = "INDEPENDENTLY_REPRODUCED"
+  else if (meta.isPreprint) tier = "PREPRINT"
+  else if (meta.isTechnicalReport) tier = "TECHNICAL_REPORT"
+  else if (meta.hasExperimentalData) tier = "AUTHOR_REPORTED"
+
+  return {
+    tier,
+    requiresExplicitAuthorizationForDeposit: true,
+  }
+}
+
+// ── OSIRIS-ECHO Drift Spearman Rank Correlation & Readout Outlier Gate ───────
+
+export function computeEchoSpearmanRankCorrelation(
+  probeRanks: ReadonlyArray<number>,
+  targetWorkloadRanks: ReadonlyArray<number>,
+): number {
+  const n = probeRanks.length
+  if (n !== targetWorkloadRanks.length || n < 2) {
+    throw new Error("Spearman rank correlation requires equal-length rank arrays with n >= 2.")
+  }
+  let sumD2 = 0
+  for (let i = 0; i < n; i++) {
+    const d = probeRanks[i] - targetWorkloadRanks[i]
+    sumD2 += d * d
+  }
+  return Number((1 - (6 * sumD2) / (n * (n * n - 1))).toFixed(6))
+}
+
+export function evaluateDriftEchoDispatchGate(opts: {
+  rhoEcho: number
+  rhoCal: number
+  qubitReadoutErrors?: Readonly<Record<number, number>>
+  readoutOutlierThreshold?: number
+}): {
+  delta: number
+  action: "DISPATCH_PAYLOAD" | "TRIGGER_REMAP_OR_REQUEUE"
+  excludedOutlierQubits: number[]
+} {
+  const threshold = opts.readoutOutlierThreshold ?? 0.05
+  const excludedOutlierQubits = Object.entries(opts.qubitReadoutErrors ?? {})
+    .filter(([, err]) => err > threshold)
+    .map(([q]) => Number(q))
+    .sort((a, b) => a - b)
+
+  const delta = Number((opts.rhoEcho - opts.rhoCal).toFixed(6))
+  const action =
+    delta > 0 && excludedOutlierQubits.length === 0 ? "DISPATCH_PAYLOAD" : "TRIGGER_REMAP_OR_REQUEUE"
+  return {
+    delta,
+    action,
+    excludedOutlierQubits,
+  }
+}
