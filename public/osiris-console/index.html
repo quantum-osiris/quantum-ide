@@ -3,7 +3,6 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="osiris-api-token" content="__OSIRIS_SESSION_TOKEN__">
   <title>OSIRIS Console</title>
   <link rel="stylesheet" href="app.css">
 </head>
@@ -21,6 +20,18 @@
   </header>
 
   <main>
+    <section id="token-gate" class="card" hidden>
+      <h2>Session token</h2>
+      <p class="muted small">The OSIRIS service does not put its session token in this page, because any app on this
+        device can fetch the page over loopback. Paste the token from the file the service named when it started
+        (by default <code>~/.osiris/ide_session.token</code>, under <code>$OSIRIS_HOME</code> when that is set).
+        It is kept for this tab only.</p>
+      <form id="token-form" class="form">
+        <label>Token <input id="token-input" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+        <div><button type="submit" class="primary">Connect</button></div>
+      </form>
+    </section>
+
     <section id="tab-workspace" class="tab">
       <div class="grid2">
         <div class="card">
