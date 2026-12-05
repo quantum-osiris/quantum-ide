@@ -56,6 +56,7 @@ import {
   writeDrawerState,
   type DrawerState,
 } from "@/lib/workbench/how-it-works-storage"
+import { clearPrepaintHints } from "@/lib/workbench/prepaint-hints"
 import type { LiveChunk } from "@/hooks/use-osiris-cli-stream"
 import { EvidenceReceiptTab } from "@/components/workbench/evidence-receipt-tab"
 import { RunInCliModal } from "@/components/workbench/run-in-cli-modal"
@@ -229,6 +230,7 @@ const WORKER_NOISE: Record<"ideal" | "heron" | "qccd", "ideal" | "heron_r2" | "q
 export function IdeWorkbench() {
   // Hydration-safe defaults; localStorage & auth state read inside useEffect only
   const [drawerState, setDrawerState] = useState<DrawerState>("open")
+  const [drawerHydrated, setDrawerHydrated] = useState(false)
   const [autoCollapsed, setAutoCollapsed] = useState(false)
   const [diffViewOpen, setDiffViewOpen] = useState(false)
   const [simExecutor, setSimExecutor] = useState<SimExecutor>(EXECUTOR_UI_THREAD)
@@ -715,6 +717,14 @@ export function IdeWorkbench() {
     setMobilePane("editor")
   }
 
+  // CLS guard: app/layout.tsx sets pre-paint hints on <html> from localStorage and the auth
+  // cookie so the prerendered "How it works" panel / signed-out banner are hidden before first
+  // paint. Once React's own drawer + auth state has committed, drop the hints so React owns it.
+  useEffect(() => {
+    if (!drawerHydrated || isSignedIn === null) return
+    clearPrepaintHints(document.documentElement)
+  }, [drawerHydrated, isSignedIn])
+
   // Hydrate onboarding preference, URL params, auth state, and initial circuit preview
   useEffect(() => {
     let cancelled = false
@@ -727,6 +737,7 @@ export function IdeWorkbench() {
       if (cancelled) return
       const initialDrawer = readDrawerState(typeof window !== "undefined" ? window.localStorage : null, "open")
       setDrawerState(initialDrawer)
+      setDrawerHydrated(true)
 
       if (wantedTemplate) {
         const pkg = BUILTIN_MARKETPLACE_PACKAGES.find((p) => p.slug === wantedTemplate)
@@ -863,8 +874,8 @@ export function IdeWorkbench() {
         onToggle={toggleDrawer}
         onClose={closeDrawer}
       >
-        {isSignedIn === false && (
-          <div role="status" className="flex flex-1 flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+        {isSignedIn !== true && (
+          <div role="status" data-signed-out-banner="" className="flex flex-1 flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
             <span>
               Offline browser compilation &amp; simulation work right away.{" "}
               <strong className="text-slate-100">

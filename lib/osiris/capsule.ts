@@ -268,7 +268,8 @@ export function formatCapsuleCliCommand(capsule: ExecutionCapsuleV1): {
   const shortId = capsule.capsule_sha256.slice(0, 12)
   const capsuleFilename = `osiris-capsule-${shortId}.json`
   return {
-    specCommand: `osiris run --capsule ${capsule.capsule_sha256}`,
+    // The OSIRIS CLI takes the capsule file; it re-derives and checks capsule_sha256 itself.
+    specCommand: `osiris run --capsule ./${capsuleFilename}`,
     referenceCommand: `python3 worker/osiris_capsule_handler.py run --capsule ./${capsuleFilename}`,
     capsuleFilename,
   }

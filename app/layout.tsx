@@ -7,6 +7,7 @@ import { SiteFooter } from "@/components/layout/site-footer"
 import { SkipLink } from "@/components/ui/skip-link"
 import { ToastProvider } from "@/components/ui/toast-provider"
 import { DEFAULT_BRAND_CONFIG } from "@/lib/brand/config"
+import { PREPAINT_SCRIPT } from "@/lib/workbench/prepaint-hints"
 
 const ibmPlexSans = IBM_Plex_Sans({
   weight: ["400", "500", "600", "700"],
@@ -61,6 +62,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning className="dark">
+      <head>
+        {/* CLS guard: must run before first paint; see lib/workbench/prepaint-hints.ts */}
+        <script dangerouslySetInnerHTML={{ __html: PREPAINT_SCRIPT }} />
+      </head>
       <body
         className={`${ibmPlexSans.variable} ${ibmPlexMono.variable} font-sans antialiased bg-[#07090e] text-slate-100 min-h-screen`}
       >

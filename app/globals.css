@@ -792,3 +792,10 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* CLS guard: pre-paint hints set in <head> (lib/workbench/prepaint-hints.ts) */
+html[data-qal-drawer="collapsed"] [data-testid="how-it-works-panel"],
+html[data-qal-auth="1"] [data-testid="how-it-works-panel"],
+html[data-qal-auth="1"] [data-signed-out-banner] {
+  display: none;
+}
