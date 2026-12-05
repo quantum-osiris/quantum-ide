@@ -132,26 +132,27 @@ capsule-expiry cases are not written yet.
 - **16 GB for WSL is impossible on this host:** total RAM is **15.4 GB**. With
   `memory=14GB`, Windows had 0.2 GB free. The GPU model belongs in the Windows Ollama
   process, so WSL should shrink.
-- **Ollama is installed (0.40.19) and running on Windows, with 0 models.** It binds to
-  loopback, which is correct, so WSL cannot reach it under NAT networking.
-  `scripts/rc1/wsl-ollama-remediation.ps1`:
-  - backs up `.wslconfig`
-  - sets `memory=10GB` and `networkingMode=mirrored`, which shares loopback without exposing
-    Ollama on the LAN
-  - pulls `gemma3:1b` (about 0.8 GB) and `qwen2.5-coder:7b` (about 4.7 GB), but only with
-    `-PullModels`
-  - does not restart WSL
+- **Ollama is reachable from WSL (update 2026-12-05).** A WSL snap install (`ollama` 0.40.2,
+  service `ollama.listener`, autostarts) serves `127.0.0.1:11434` with the RTX 5070 Ti (12 GB)
+  visible. The Windows install (0.40.19) is separate and not needed by osiris-cli. The default
+  model set is being pulled: `gemma3:1b`, `gemma3:4b`, `qwen2.5-coder:7b`, `qwen3:8b`, `mistral:7b`,
+  `nemotron-mini:4b`, `llama3.2:3b`, `codestral:22b`.
+  - osiris-cli now starts `ollama serve` on console start if a loopback endpoint is down, and
+    pulls any missing default model in one detached background process
+    (`osiris_cli/ollama_bootstrap.py`; `OSIRIS_OLLAMA_AUTOSTART=0`, `OSIRIS_OLLAMA_AUTOPULL=0`,
+    `OSIRIS_OLLAMA_MODELS=a,b` to override).
+  - `scripts/rc1/wsl-ollama-remediation.ps1` is now optional: only needed to shrink WSL memory or
+    to share the Windows Ollama instead.
 
   Benchmarks and OSIRIS-VOICE-1 Step 1 wait on this.
 
 ## 6. Owner actions, in order
 
-1. `wsl-ollama-remediation.ps1 -PullModels`, then `wsl --shutdown` when nothing is running.
+1. Done 2026-12-05: Ollama runs in WSL and the model set is pulling (see §5).
 2. `android-build.ps1` in Windows PowerShell; send back the SHA-256 lines.
 3. `bash scripts/rc1/local-postgres-acceptance.sh` (one sudo prompt).
 4. Decide on the bt2t manifest drift (§2) and the `rfc8785` pin (§3).
-5. Push `fix/ignite-mentor-state-isolation` (osiris-cli) and `docs/rc1-blocker-status`
-   (quantum-ide) and open PRs. This directive did not authorize pushes.
+5. Done 2026-12-05: both branches were merged to `main` on the owner's instruction.
 
 ## 7. Qualification
 
@@ -164,7 +165,7 @@ capsule-expiry cases are not written yet.
 | Real-PostgreSQL behavioural security | BLOCKED (no server) |
 | Android APK compilation | BLOCKED (owner-run build) |
 | Physical pairing / signed round trip | BLOCKED |
-| Ollama + GPU runtime | BLOCKED (no models; unreachable from WSL) |
+| Ollama + GPU runtime | IN PROGRESS (reachable in WSL; models pulling) |
 | OSIRIS-VOICE-1 | UNTESTED |
 
 Machine-readable inventory: `docs/osiris/environment-capability-matrix.json`.
