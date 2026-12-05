@@ -12,9 +12,13 @@ import {
   analyzeAndOptimizeCircuit,
   compareProposalWithBaseline,
   extractProposedCircuit,
+  isBitFlipQecPrompt,
+  synthesizeBitFlipQecProposal,
   validateCircuitProposal,
   verifyCircuitSemanticEquivalence,
 } from "../lib/osiris/copilot-circuit.ts"
+import { runDeterministicCopilotTurn, validatePatchApplication } from "../lib/osiris/copilot-tools.ts"
+import { QUANTUM_TEMPLATES } from "../lib/quantum/engine.ts"
 import { sha256Utf8 } from "../lib/osiris/run-inputs.ts"
 
 const ROOT = path.resolve(import.meta.dirname, "..")
@@ -334,4 +338,106 @@ test("golden acceptance: helios_qec_starter.qasm deterministic optimizer reduces
   const bellReport = analyzeAndOptimizeCircuit(BELL, "bell.dna")
   assert.equal(bellReport.ok, true)
   assert.equal(bellReport.candidate.found, false)
+})
+
+test("3-qubit bit-flip QEC synthesis & depolarizing simulation work in both OpenQASM 3.0 and DNA-Lang", () => {
+  const prompt = "Add 3-qubit bit-flip QEC and simulate with depolarizing noise"
+  assert.equal(isBitFlipQecPrompt(prompt), true)
+
+  for (const [file, lang, state] of [
+    ["bitflip_qec.qasm", "openqasm", "0"],
+    ["bell_state.dna", "dna-lang", "+"],
+  ]) {
+    const rep = synthesizeBitFlipQecProposal(file.endsWith(".dna") ? BELL : undefined, file, {
+      prompt,
+      logicalState: state,
+      shots: 512,
+      seed: 1337,
+    })
+    assert.equal(rep.ok, true)
+    assert.equal(rep.language, lang)
+    assert.equal(rep.metrics.numQubits, 5)
+    assert.equal(rep.metrics.threeQubitGates, 3)
+    assert.match(rep.noisyReceiptSha256 ?? "", /^[0-9a-f]{64}$/)
+    assert.ok(rep.codespaceSurvivalRate > 0.85, `expected high survival, got ${rep.codespaceSurvivalRate}`)
+    assert.deepEqual(
+      rep.singleFlipInjectionChecks.map((c) => [c.flippedQubit, c.expectedSyndromeMsb, c.recoveredRate]),
+      [
+        [0, "01", 1],
+        [1, "11", 1],
+        [2, "10", 1],
+      ],
+    )
+  }
+
+  const turn = runDeterministicCopilotTurn({
+    prompt,
+    activeFile: "bell_state.dna",
+    activeSource: BELL,
+    seed: 1337,
+  })
+  assert.ok(turn.patch)
+  assert.equal(turn.patch.requiresNonUnitaryConfirmation, true)
+  assert.equal(
+    validatePatchApplication(turn.patch, BELL, false).errorCode,
+    "CONFIRMATION_REQUIRED_FOR_NON_UNITARY_EQUIVALENCE",
+  )
+  assert.equal(validatePatchApplication(turn.patch, BELL, true).allowed, true)
+
+  const route = readFileSync(path.join(ROOT, "app/api/osiris/copilot/route.ts"), "utf8")
+  assert.match(route, /synthesize_bitflip_qec/)
+  assert.match(route, /process\.env\.OSIRIS_CLI_WORKER_URL\?\.trim\(\)\s*\?\s*\{\s*decode_qec_syndrome/)
+})
+
+test("superposition |+_L⟩ phase-flip asymmetry on 3Q bit-flip QEC vs exhaustive 27-Pauli recovery on Shor [[9,1,3]]", () => {
+  // 1. 3-qubit bit-flip code with X-basis decode (cx uncompute + h q[0]): corrects X_k, flips on Z_k / Y_k
+  for (const [op, expectedQ0Bit] of [
+    ["x q[0];", "0"],
+    ["x q[1];", "0"],
+    ["x q[2];", "0"],
+    ["z q[0];", "1"],
+    ["z q[1];", "1"],
+    ["z q[2];", "1"],
+    ["y q[1];", "1"],
+  ]) {
+    const src = [
+      "OPENQASM 3.0;",
+      "qubit[3] q;",
+      "bit[3] c;",
+      "h q[0];",
+      "cx q[0], q[1];",
+      "cx q[0], q[2];",
+      op,
+      "cx q[0], q[1];",
+      "cx q[0], q[2];",
+      "ccx q[1], q[2], q[0];",
+      "h q[0];",
+      "measure q -> c;",
+    ].join("\n")
+    const sim = simulateSource(src, { shots: 64, seed: 11 })
+    assert.equal(sim.ok, true)
+    for (const bs of Object.keys(sim.counts)) {
+      assert.equal(bs[bs.length - 1], expectedQ0Bit, `3Q bit-flip with '${op}' gave q0=${bs[bs.length - 1]}`)
+    }
+  }
+
+  // 2. Shor [[9,1,3]] template corrects all 27 single-qubit {X, Y, Z} errors on |+_L⟩
+  const shorTpl = QUANTUM_TEMPLATES.find((t) => t.id === "shor-9q")
+  assert.ok(shorTpl)
+  const marker = "    // Inner coherent bit-flip decode + Toffoli recovery per block"
+  assert.ok(shorTpl.source.includes(marker))
+  for (let k = 0; k < 9; k++) {
+    for (const gate of ["flip", "yflip", "zflip"]) {
+      const injected = shorTpl.source.replace(marker, `    ${gate} q${k};\n${marker}`)
+      const sim = simulateSource(injected, { shots: 32, seed: 19 + k })
+      assert.equal(sim.ok, true)
+      for (const bs of Object.keys(sim.counts)) {
+        assert.equal(
+          bs[bs.length - 1],
+          "0",
+          `Shor [[9,1,3]] failed to recover |+⟩ on ${gate} q${k}: got bitstring ${bs}`,
+        )
+      }
+    }
+  }
 })

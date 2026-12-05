@@ -14,6 +14,7 @@ import { createOpenAI } from "@ai-sdk/openai"
 import type { LanguageModel } from "ai"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { compileSource, simulateSource } from "../quantum/engine.ts"
+import { isBitFlipQecPrompt, synthesizeBitFlipQecProposal } from "./copilot-circuit.ts"
 import { resolveTenantProviderToken } from "./oauth-providers.ts"
 
 export {
@@ -202,6 +203,43 @@ export async function resolveCopilotModel(
 export const FALLBACK_BANNER =
   "> **No language model answered this turn.** None is configured for this workspace, so this reply was produced by the deterministic in-browser engine. Add an Anthropic or OpenAI key in **Integrations** to enable Copilot."
 
+function buildBitFlipFallbackBody(opts: {
+  prompt: string
+  activeFile?: string
+  src: string
+}): string[] {
+  const qec = synthesizeBitFlipQecProposal(opts.src || undefined, opts.activeFile || "bitflip_qec.qasm", {
+    prompt: opts.prompt,
+    noiseModel: "depolarizing",
+    shots: 1024,
+    seed: 1337,
+  })
+  const topNoisy = qec.noisyTopOutcomes
+    .slice(0, 4)
+    .map(
+      (o) =>
+        `- \`|${o.bitstring}⟩\` (syndrome=\`${o.bitstring.slice(0, 2)}\`, data=\`${o.bitstring.slice(-3)}\`): **${o.count}** / ${qec.shots} (${(o.observedProb * 100).toFixed(1)}%)`,
+    )
+    .join("\n")
+  return [
+    "",
+    `**[OSIRIS Deterministic 3-Qubit Bit-Flip QEC · \`${qec.filePath}\` · SIMULATED (\`hardware=false\`)]**`,
+    "",
+    `- **Logical State:** \`|${qec.logicalState}_L⟩\` · **Qubits:** ${qec.metrics.numQubits} (3 data + 2 syndrome ancillas) · **Depth:** ${qec.metrics.depth} · **2Q Gates:** ${qec.metrics.twoQubitGates} · **3Q (Toffoli) Gates:** ${qec.metrics.threeQubitGates}`,
+    `- **Depolarizing Noise Config:** \`${qec.effectiveNoise}\` (\`shots=${qec.shots}\`, \`seed=${qec.seed}\`)`,
+    `- **Codespace Survival Rate:** **${(qec.codespaceSurvivalRate * 100).toFixed(2)}%** · **Majority-Vote Logical Error:** **${(qec.majorityVoteLogicalErrorRate * 100).toFixed(2)}%**`,
+    `- **Single-Flip Recovery Check (ideal + injected X on q0, q1, q2):** ${qec.singleFlipInjectionChecks.map((c) => `X_q${c.flippedQubit} -> syndrome \`${c.expectedSyndromeMsb}\` (${(c.recoveredRate * 100).toFixed(0)}% recovered)`).join(", ")}`,
+    `- **Receipt SHA-256:** \`${(qec.noisyReceiptSha256 ?? "").slice(0, 24)}…\``,
+    `- **Top Depolarizing Outcomes (\`q[4]q[3]_q[2]q[1]q[0]\`):**`,
+    topNoisy,
+    "",
+    `**Synthesized ${qec.language === "dna-lang" ? "DNA-Lang v0.4" : "OpenQASM 3.0"} Circuit:**`,
+    `\`\`\`${qec.language === "dna-lang" ? "dna" : "qasm"}`,
+    qec.source,
+    "```",
+  ]
+}
+
 export function buildDeterministicCopilotFallback(opts: {
   prompt: string
   activeFile?: string
@@ -209,11 +247,19 @@ export function buildDeterministicCopilotFallback(opts: {
 }): string {
   const fileLabel = opts.activeFile || "active_circuit"
   const src = (opts.activeSource ?? "").trim()
+  const qecExtra = isBitFlipQecPrompt(opts.prompt)
+    ? buildBitFlipFallbackBody({ prompt: opts.prompt, activeFile: opts.activeFile, src })
+    : []
+
   if (!src) {
     return [
       FALLBACK_BANNER,
-      "",
-      "Open a DNA-Lang or OpenQASM 3.0 circuit in the editor to run deterministic compilation, gate-depth analysis, and statevector/noise simulation.",
+      ...(qecExtra.length > 0
+        ? qecExtra
+        : [
+            "",
+            "Open a DNA-Lang or OpenQASM 3.0 circuit in the editor to run deterministic compilation, gate-depth analysis, and statevector/noise simulation.",
+          ]),
     ].join("\n")
   }
 
@@ -259,5 +305,6 @@ export function buildDeterministicCopilotFallback(opts: {
     "```qasm",
     compiled.openqasm3.trim(),
     "```",
+    ...qecExtra,
   ].join("\n")
 }

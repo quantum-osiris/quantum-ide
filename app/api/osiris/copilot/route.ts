@@ -31,6 +31,8 @@ import { executeTier1WithCapabilityFallback, resolveTier1CommandSource } from "@
 import {
   analyzeAndOptimizeCircuit,
   compareProposalWithBaseline,
+  isBitFlipQecPrompt,
+  synthesizeBitFlipQecProposal,
   validateCircuitProposal,
 } from "@/lib/osiris/copilot-circuit"
 import {
@@ -80,11 +82,11 @@ const CopilotRequestSchema = z.object({
 
 const SYSTEM_PROMPT = `You are the OSIRIS Quantum Copilot inside Quantum Agent Lab (DNA-Lang v0.4 & OpenQASM 3.0).
 Rules:
-1. For supported unitary + terminal-measurement circuits, use the bound Tier 1 osiris-cli tools (compile_circuit, inspect_circuit, simulate_circuit with ideal/depolarizing/heron_r2/qccd noise, decode_qec_syndrome when the sandboxed worker is configured, and propose_patch) whenever tool calling is enabled for the active model. Only claim capabilities that are actually available and verified by tool output or the pre-inspection receipt.
-2. Always verify circuits with Tier 1 osiris-cli tools (compile_circuit, inspect_circuit, simulate_circuit, decode_qec_syndrome, propose_patch) before claiming correctness. Pass the active file name when inspecting or simulating the open buffer.
-3. Never fabricate measurement counts, fidelities, depth reductions, or QEC thresholds; report exact tool outputs and label simulations SIMULATED (hardware=false). Bitstrings use little-endian ordering q[n-1]...q[0].
-4. When asked to explain and optimize a circuit (e.g. "Explain this circuit and optimize its gate depth") or add QEC, call propose_patch with the complete valid DNA-Lang v0.4 or OpenQASM 3.0 source (using the deterministic verified optimization candidate provided in context when available) so the user can review the before/after depth, 2Q gate count, syndrome equivalence, and diff in 1 click.
-5. Never strip reset, classical feed-forward conditionals (if (...)), or measurements to force a circuit to compile; if a requested operation is unsupported by the Tier 1 statevector compiler, state the explicit compiler diagnostic.
+1. For supported unitary + terminal-measurement circuits (including coherent Toffoli ccx QEC circuits up to 12 qubits), use the bound Tier 1 tools (compile_circuit, inspect_circuit, simulate_circuit with ideal/depolarizing/heron_r2/qccd noise, synthesize_bitflip_qec, decode_qec_syndrome when the sandboxed worker is configured, and propose_patch) whenever tool calling is enabled. Never claim you lack simulation or QEC capabilities—Tier 1 compilation, depolarizing trajectory simulation, and coherent 3-qubit bit-flip QEC work natively in-process. Only claim metrics verified by tool output or the pre-inspection receipt.
+2. Always verify circuits with Tier 1 tools before claiming correctness. Pass the active file name when inspecting or simulating the open buffer.
+3. Never fabricate measurement counts, fidelities, depth reductions, or QEC thresholds; report exact tool outputs and label simulations SIMULATED (hardware=false). Bitstrings use MSB-first ordering q[n-1]...q[0].
+4. When asked to explain and optimize a circuit or to add 3-qubit bit-flip QEC and simulate with depolarizing noise, call propose_patch with the complete valid DNA-Lang v0.4 or OpenQASM 3.0 source (using the deterministic verified optimization or QEC candidate provided in context when available) so the user can review the diff, syndrome recovery, and depolarizing noise counts in 1 click.
+5. Never strip reset, classical feed-forward conditionals (if (...)), or measurements to force a circuit to compile; in the Tier 1 TypeScript engine, implement syndrome-controlled QEC recovery coherently with ccx (Toffoli) gates rather than OpenQASM if (...)/reset, or state the explicit compiler diagnostic if dynamic feed-forward is specifically requested.
 6. To submit to real QPU hardware, call request_qpu_submission using active backends only; never assume hardware execution is approved.
 7. Use search_zenodo_research and search_github_context to ground scientific recommendations in real citations.`
 
@@ -460,9 +462,36 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  if (isBitFlipQecPrompt(lastPrompt)) {
+    const targetQecFile = activeFile || "bitflip_qec.qasm"
+    const qec = synthesizeBitFlipQecProposal(activeSource, targetQecFile, {
+      prompt: lastPrompt,
+      noiseModel: requestedNoiseModel === "ideal" ? "depolarizing" : requestedNoiseModel,
+      shots: 1024,
+      seed: 1337,
+    })
+    const noisyTop = qec.noisyTopOutcomes
+      .map((o) => `|${o.bitstring}⟩:${o.count}`)
+      .join(", ")
+    const checks = qec.singleFlipInjectionChecks
+      .map((c) => `X_q${c.flippedQubit}->syndrome=${c.expectedSyndromeMsb}(recovered=${(c.recoveredRate * 100).toFixed(0)}%)`)
+      .join(", ")
+    precomputedSimSummary += [
+      `\n[Deterministic Verified 3-Qubit Bit-Flip QEC Candidate (${qec.filePath}, SIMULATED, hardware=false)]:`,
+      `  Encoded State: |${qec.logicalState}_L⟩ across 5 qubits (3 data + 2 parity ancillas + coherent ccx Toffoli recovery)`,
+      `  Metrics: qubits=${qec.metrics.numQubits}, depth=${qec.metrics.depth}, 2Q=${qec.metrics.twoQubitGates}, 3Q(ccx)=${qec.metrics.threeQubitGates}, measurements=${qec.metrics.measurements}`,
+      `  Weight-1 X-Flip Syndrome Recovery: ${checks}`,
+      `  Depolarizing Simulation (noise=${qec.effectiveNoise}, shots=${qec.shots}, seed=${qec.seed}): codespaceSurvival=${(qec.codespaceSurvivalRate * 100).toFixed(2)}%, majorityVoteLogicalError=${(qec.majorityVoteLogicalErrorRate * 100).toFixed(2)}%, counts={${noisyTop}}, receiptSha256=${(qec.noisyReceiptSha256 ?? "").slice(0, 16)}`,
+      `  Verified QEC Source (pass this exact source to propose_patch with filePath="${qec.filePath}"):`,
+      `\`\`\`${qec.language === "dna-lang" ? "dna" : "qasm"}`,
+      qec.source,
+      "```",
+    ].join("\n")
+  }
+
   // Send the circuit whenever there is one; a missing filename must not silently drop the source.
-  const contextBlock = activeFile || activeSource?.trim()
-    ? `\n\nActive IDE file: ${activeFile || "(unnamed)"}\n\`\`\`\n${activeSource ?? ""}\n\`\`\`${precomputedSimSummary}`
+  const contextBlock = activeFile || activeSource?.trim() || precomputedSimSummary
+    ? `\n\nActive IDE file: ${activeFile || "bitflip_qec.qasm"}\n\`\`\`\n${activeSource ?? ""}\n\`\`\`${precomputedSimSummary}`
     : ""
 
   const supportsTools =
@@ -512,15 +541,46 @@ export async function POST(request: NextRequest) {
           runTier1({ cmd: "sim", file, shots, noiseModel, seed }),
       }),
 
-      decode_qec_syndrome: tool({
-        description: "Decode QEC syndrome measurements using pymatching, mwpm, or tesseract",
+      synthesize_bitflip_qec: tool({
+        description:
+          "Synthesize a 5-qubit 3-qubit bit-flip QEC circuit (3 data + 2 syndrome ancillas + coherent ccx recovery) in DNA-Lang v0.4 or OpenQASM 3.0 and simulate it with depolarizing noise (SIMULATED, hardware=false)",
         inputSchema: z.object({
-          syndromeFile: SafePath,
-          decoder: z.enum(["pymatching", "mwpm", "tesseract"]).default("pymatching"),
+          file: SafePath.optional(),
+          logicalState: z.enum(["0", "1", "+"]).optional(),
+          noiseModel: z.enum(["depolarizing", "heron_r2", "qccd"]).default("depolarizing"),
+          shots: z.number().int().min(64).max(4096).default(1024),
+          seed: z.number().int().min(0).max(2_147_483_647).default(1337),
         }),
-        execute: async ({ syndromeFile, decoder }) =>
-          runTier1({ cmd: "qec-decode", syndromeFile, decoder }),
+        execute: async ({ file, logicalState, noiseModel, shots, seed }) => {
+          const targetFile = file ?? activeFile ?? "bitflip_qec.qasm"
+          const report = synthesizeBitFlipQecProposal(activeSource, targetFile, {
+            prompt: lastPrompt,
+            logicalState,
+            noiseModel,
+            shots,
+            seed,
+          })
+          return {
+            evidenceClass: "SIMULATED" as const,
+            hardware: false as const,
+            ...report,
+          }
+        },
       }),
+
+      ...(process.env.OSIRIS_CLI_WORKER_URL?.trim()
+        ? {
+            decode_qec_syndrome: tool({
+              description: "Decode QEC syndrome measurements using pymatching, mwpm, or tesseract",
+              inputSchema: z.object({
+                syndromeFile: SafePath,
+                decoder: z.enum(["pymatching", "mwpm", "tesseract"]).default("pymatching"),
+              }),
+              execute: async ({ syndromeFile, decoder }) =>
+                runTier1({ cmd: "qec-decode", syndromeFile, decoder }),
+            }),
+          }
+        : {}),
 
       inspect_circuit: tool({
         description: "Inspect qubit count, circuit depth, and gate counts",

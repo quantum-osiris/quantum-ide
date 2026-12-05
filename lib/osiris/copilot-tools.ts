@@ -56,6 +56,7 @@ import {
   determineHandoffReason,
   shouldTriggerCliHandoff,
 } from "./capsule.ts"
+import { isBitFlipQecPrompt, synthesizeBitFlipQecProposal } from "./copilot-circuit.ts"
 
 export type CopilotToolName =
   | "parse_ast"
@@ -66,6 +67,7 @@ export type CopilotToolName =
   | "simulate_circuit"
   | "verify_receipt"
   | "inspect_execution_policy"
+  | "synthesize_bitflip_qec"
 
 export interface CopilotToolCallRecord<T = unknown> {
   tool: CopilotToolName
@@ -448,6 +450,124 @@ export function runDeterministicCopilotTurn(params: {
 }): LocalCopilotTurnResult {
   const { prompt, activeFile, activeSource } = params
   const toolCalls: CopilotToolCallRecord[] = []
+
+  if (isBitFlipQecPrompt(prompt)) {
+    const baseSha = sha256Hex(activeSource)
+    const baseCompiled = compileSource(activeSource)
+    const beforeMetrics = baseCompiled.ok
+      ? {
+          depth: baseCompiled.metrics.depth,
+          totalOps: baseCompiled.gates.length,
+          twoQubitGates: baseCompiled.metrics.twoQubitGates,
+        }
+      : { depth: 0, totalOps: 0, twoQubitGates: 0 }
+
+    const qec = synthesizeBitFlipQecProposal(activeSource || undefined, activeFile || "bitflip_qec.qasm", {
+      prompt,
+      noiseModel: "depolarizing",
+      shots: 1024,
+      seed: params.seed ?? 1337,
+    })
+
+    toolCalls.push({
+      tool: "synthesize_bitflip_qec",
+      inputSummary: `${qec.filePath} (|${qec.logicalState}_L⟩, noise=${qec.noiseModel})`,
+      output: {
+        language: qec.language,
+        numQubits: qec.metrics.numQubits,
+        depth: qec.metrics.depth,
+        twoQubitGates: qec.metrics.twoQubitGates,
+        threeQubitGates: qec.metrics.threeQubitGates,
+        singleFlipInjectionChecks: qec.singleFlipInjectionChecks,
+      },
+    })
+
+    const policyOut = toolInspectExecutionPolicy(qec.source)
+    toolCalls.push({
+      tool: "inspect_execution_policy",
+      inputSummary: `numQubits=${qec.metrics.numQubits}`,
+      output: policyOut,
+    })
+
+    toolCalls.push({
+      tool: "simulate_circuit",
+      inputSummary: `shots=${qec.shots}, noise=${qec.effectiveNoise}, seed=${qec.seed}`,
+      output: {
+        evidenceClass: "SIMULATED",
+        hardware: false,
+        codespaceSurvivalRate: qec.codespaceSurvivalRate,
+        majorityVoteLogicalErrorRate: qec.majorityVoteLogicalErrorRate,
+        noisyTopOutcomes: qec.noisyTopOutcomes,
+        receiptSha256: qec.noisyReceiptSha256,
+      },
+    })
+
+    const afterTotalOps =
+      qec.metrics.oneQubitGates +
+      qec.metrics.twoQubitGates +
+      qec.metrics.threeQubitGates +
+      qec.metrics.measurements +
+      qec.metrics.resets
+
+    const eqVerdict: EquivalenceVerdict = {
+      status: "UNVERIFIED",
+      classification: "UNVERIFIED-EQUIVALENCE",
+      method: "none",
+      maxDeviation: null,
+      reason:
+        "Intentional 3-qubit bit-flip QEC transformation (3 data qubits + 2 parity ancillas + coherent Toffoli syndrome recovery).",
+    }
+
+    const patch: GovernedCopilotPatch = {
+      status: "AWAITING_USER_APPROVAL",
+      governanceTier: 2,
+      filePath: qec.filePath,
+      summary: `Synthesize 5-qubit bit-flip QEC (|${qec.logicalState}_L⟩, coherent Toffoli recovery) & simulate depolarizing noise (${(qec.codespaceSurvivalRate * 100).toFixed(1)}% codespace survival across ${qec.shots} shots).`,
+      baseSourceSha256: baseSha,
+      updatedContent: qec.source,
+      updatedSourceSha256: qec.sourceSha256,
+      passesApplied: [],
+      beforeMetrics,
+      afterMetrics: {
+        depth: qec.metrics.depth,
+        totalOps: afterTotalOps,
+        twoQubitGates: qec.metrics.twoQubitGates,
+      },
+      depthDelta: qec.metrics.depth - beforeMetrics.depth,
+      twoQubitDelta: qec.metrics.twoQubitGates - beforeMetrics.twoQubitGates,
+      totalOpsDelta: afterTotalOps - beforeMetrics.totalOps,
+      equivalence: eqVerdict,
+      requiresNonUnitaryConfirmation: true,
+    }
+
+    const topFmt = qec.noisyTopOutcomes
+      .slice(0, 4)
+      .map(
+        (o) =>
+          `\`|${o.bitstring}⟩\` (syndrome=\`${o.bitstring.slice(0, 2)}\`, data=\`${o.bitstring.slice(-3)}\`): **${o.count}**/${qec.shots} (${(o.observedProb * 100).toFixed(1)}%)`,
+      )
+      .join(", ")
+
+    const replyLines = [
+      `### 3-Qubit Bit-Flip QEC & Depolarizing Trajectory Simulation (\`${qec.filePath}\` · \`SIMULATED\`, \`hardware=false\`)`,
+      `- **Encoded State:** \`|${qec.logicalState}_L⟩\` across **5 qubits** (3 data \`d0..d2\`, 2 parity ancillas \`a0=Z0Z1\`, \`a1=Z1Z2\`) with coherent Toffoli (\`ccx\`) recovery`,
+      `- **Compiled Metrics:** depth **${qec.metrics.depth}**, 2Q gates **${qec.metrics.twoQubitGates}**, 3Q (\`ccx\`) gates **${qec.metrics.threeQubitGates}**, measurements **${qec.metrics.measurements}** (SHA-256 \`${qec.sourceSha256.slice(0, 16)}…\`)`,
+      `- **Weight-1 X-Flip Syndrome Verification:** ${qec.singleFlipInjectionChecks.map((c) => `\`X_q${c.flippedQubit}\` → syndrome \`${c.expectedSyndromeMsb}\` (${(c.recoveredRate * 100).toFixed(0)}% recovered)`).join(" · ")}`,
+      `- **Depolarizing Trajectory Simulation (\`${qec.effectiveNoise}\`, \`shots=${qec.shots}\`, \`seed=${qec.seed}\`):**`,
+      `  - **Codespace Survival (\`000\`/\`111\`):** **${(qec.codespaceSurvivalRate * 100).toFixed(2)}%**`,
+      `  - **Majority-Vote Logical Error Rate:** **${(qec.majorityVoteLogicalErrorRate * 100).toFixed(2)}%**`,
+      `  - **Top Outcomes (\`q[4]q[3]_q[2]q[1]q[0]\`):** ${topFmt}`,
+      `  - **Receipt SHA-256:** \`${(qec.noisyReceiptSha256 ?? "").slice(0, 16)}…\``,
+    ]
+
+    return {
+      prompt,
+      replyText: replyLines.join("\n"),
+      toolCalls,
+      patch,
+      equivalenceClassification: eqVerdict.classification,
+    }
+  }
 
   const ast = toolParseAst(activeSource)
   toolCalls.push({
