@@ -13,7 +13,7 @@
 When a browser workbench circuit exceeds the 12-qubit in-browser statevector limit (`MAX_QUBITS = 12`), requests deeper QEC syndrome decoding, or sets `hardware=true`, the browser packages the execution request into a deterministic, content-addressed **Execution Capsule** (`osiris.execution-capsule.v1`).
 
 > [!IMPORTANT]
-> Inspection of the sibling `/home/osiris/src/quantum-osiris/osiris-cli` checkout (commit `6289df1f3f5e6b12c1c08bfa04dcdb71e8796e3e`, v6.2.5) confirmed that `osiris-cli` does not yet implement the top-level `osiris run --capsule <sha256_id>` subcommand. Until that sibling repository PR is authorized, `worker/osiris_capsule_handler.py` in this repository serves as the complete, tested reference implementation.
+> `osiris-cli` implements `osiris run --capsule <path>` (`osiris_cli/execution_capsule.py`). It takes the capsule **file**, recomputes `capsule_sha256`, and rejects a mismatch; a bare digest is not accepted. Verified 2026-12-04 against a capsule from `buildExecutionCapsule` with the Run-in-CLI dialog's parameters: Bell seed 42, 1024 shots gave `00: 494, 11: 530`, a repeat run returned `CAPSULE_REPLAY_DETECTED`, and `osiris verify-receipt` passed. `worker/osiris_capsule_handler.py` remains the in-repo reference implementation.
 
 ---
 

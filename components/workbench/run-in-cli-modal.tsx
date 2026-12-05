@@ -284,7 +284,7 @@ export function RunInCliModal({
 
             <div className="space-y-1.5">
               <div className="text-[10px] text-slate-400">
-                Target CLI Contract (spec in <code>docs/osiris-cli-capsule-spec.md</code>):
+                OSIRIS CLI (download the capsule above, then run from that folder):
               </div>
               <div className="flex items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950 px-2.5 py-2 font-mono text-[11px]">
                 <code data-testid="capsule-spec-command" className="break-all text-emerald-300">
