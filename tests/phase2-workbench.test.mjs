@@ -387,7 +387,8 @@ test("P2-CAPSULE: content-addressed capsule handoff for >12Q, Ed25519 privileged
   assert.equal(capsule13.handoff_reason, "QUBIT_COUNT_EXCEEDS_BROWSER_LIMIT")
   assert.equal(capsule13.scope, "local:sim-only")
   const cmds = formatCapsuleCliCommand(capsule13)
-  assert.equal(cmds.specCommand, `osiris run --capsule ${capsule13.capsule_sha256}`)
+  assert.equal(cmds.specCommand, `osiris run --capsule ./${cmds.capsuleFilename}`)
+  assert.equal(cmds.capsuleFilename, `osiris-capsule-${capsule13.capsule_sha256.slice(0, 12)}.json`)
 
   const seenNonces = new Set()
   const ver1 = verifyExecutionCapsule(capsule13, {
