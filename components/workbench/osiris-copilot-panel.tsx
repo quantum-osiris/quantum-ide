@@ -335,6 +335,14 @@ export function OsirisCopilotPanel({
     selectedModel: activeModelOption
       ? { provider: activeModelOption.provider, modelId: activeModelOption.modelId }
       : null,
+    onSourceHeader: (header) => {
+      if (!header) return
+      if (header.startsWith("live;")) {
+        setModelStatus((prev) => (prev ? { ...prev, verified: true } : prev))
+      } else if (header.includes("reason=provider_error")) {
+        setModelStatus((prev) => (prev ? { ...prev, verified: false } : prev))
+      }
+    },
   })
 
   const effectiveInput = externalPrompt ? `${externalPrompt}\n${input}`.trim() : input
@@ -501,7 +509,11 @@ export function OsirisCopilotPanel({
               ) : (
                 <span className="inline-flex items-center gap-1.5 text-emerald-300" data-copilot-model="configured">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                  Model configured ({modelStatus.source === "tenant_byok" ? "your key" : modelStatus.provider ?? "server key"}), not yet verified
+                  {modelStatus.verified && !copilot.error ? (
+                    <>Model active ({modelStatus.source === "tenant_byok" ? "your key" : modelStatus.provider ?? "server key"} · live session)</>
+                  ) : (
+                    <>Model configured ({modelStatus.source === "tenant_byok" ? "your key" : modelStatus.provider ?? "server key"}), not yet verified</>
+                  )}
                 </span>
               )}
               <Link href="/ide-platform/integrations" className="text-[10px] font-mono text-cyan-400 hover:underline">
@@ -642,7 +654,11 @@ export function OsirisCopilotPanel({
                   onClick={() => {
                     onClearExternalPrompt?.()
                     setInput("")
-                    if (prompt.startsWith("Explain this circuit") || !isAuthenticated) {
+                    if (
+                      prompt.startsWith("Explain this circuit") ||
+                      !isAuthenticated ||
+                      modelStatus?.source === "deterministic_fallback"
+                    ) {
                       runLocalDeterministicTurn(prompt)
                       return
                     }
@@ -903,17 +919,30 @@ export function OsirisCopilotPanel({
                   if (isPatchOutput(output)) {
                     const diff = lineDiff(activeSource, output.updatedContent)
                     const decision = appliedKeys[partKey]
+                    const compileInfo = (output as unknown as { compile?: { ok?: boolean; stderr?: string } }).compile
+                    const compileFailed = Boolean(compileInfo && compileInfo.ok === false)
                     return (
                       <div key={idx} className="space-y-2 rounded border border-cyan-800/60 bg-cyan-950/20 p-2">
                         <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-cyan-300">
                           <span>Tier 2 Patch · {output.filePath}</span>
-                          {decision && (
-                            <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] uppercase">
-                              {decision}
+                          {compileFailed ? (
+                            <span className="rounded bg-red-950/80 px-1.5 py-0.5 text-[10px] uppercase text-red-300">
+                              COMPILE_REFUSED
                             </span>
+                          ) : (
+                            decision && (
+                              <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] uppercase">
+                                {decision}
+                              </span>
+                            )
                           )}
                         </div>
                         <p className="text-[11px] text-muted-foreground">{output.summary}</p>
+                        {compileFailed && compileInfo?.stderr && (
+                          <div className="rounded border border-red-800/50 bg-red-950/30 p-1.5 font-mono text-[10px] text-red-300">
+                            {compileInfo.stderr.trim()}
+                          </div>
+                        )}
                         <pre className="max-h-40 overflow-auto rounded bg-background/80 p-1.5 font-mono text-[11px]">
                           {diff.map((line, li) => (
                             <div
@@ -935,11 +964,13 @@ export function OsirisCopilotPanel({
                           <div className="flex gap-2">
                             <button
                               type="button"
+                              disabled={compileFailed}
                               onClick={() => {
+                                if (compileFailed) return
                                 onApplyPatch?.(output.updatedContent, output.summary)
                                 setAppliedKeys((p) => ({ ...p, [partKey]: "applied" }))
                               }}
-                              className="inline-flex items-center gap-1 rounded bg-emerald-700 px-2 py-1 text-[11px] font-medium text-white hover:bg-emerald-600"
+                              className="inline-flex items-center gap-1 rounded bg-emerald-700 px-2 py-1 text-[11px] font-medium text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40"
                             >
                               <Check className="h-3 w-3" />
                               Apply patch

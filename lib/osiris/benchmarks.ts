@@ -34,6 +34,9 @@ export const BENCHMARK_HARDWARE_TARGETS = [
   "ibm_torino",
   "ionq_aria",
   "braket_sv1",
+  "bluequbit_gpu",
+  "bluequbit_mps_gpu",
+  "bluequbit_pauli_path",
   "quantinuum_h2_1",
   "quantinuum_helios",
 ] as const
@@ -97,6 +100,24 @@ const HARDWARE_SPECS: Record<
   ibm_torino: { usdPer1kShots: 0.30, typicalQueueSec: 40, qubits: 133, topology: "Heron r1 heavy-hex" },
   ionq_aria: { usdPer1kShots: 1.05, typicalQueueSec: 180, qubits: 25, topology: "All-to-all trapped ion" },
   braket_sv1: { usdPer1kShots: 0.08, typicalQueueSec: 5, qubits: 34, topology: "Managed cloud statevector" },
+  bluequbit_gpu: {
+    usdPer1kShots: 0.05,
+    typicalQueueSec: 3,
+    qubits: 36,
+    topology: "BlueQubit 0.19.1b1 GPU statevector (Tier-2 SIMULATED)",
+  },
+  bluequbit_mps_gpu: {
+    usdPer1kShots: 0.06,
+    typicalQueueSec: 4,
+    qubits: 50,
+    topology: "BlueQubit 0.19.1b1 MPS GPU (chi<=4000, Tier-2 SIMULATED)",
+  },
+  bluequbit_pauli_path: {
+    usdPer1kShots: 0.07,
+    typicalQueueSec: 5,
+    qubits: 60,
+    topology: "BlueQubit 0.19.1b1 Pauli-path (thresh>=1e-5, Tier-2 SIMULATED)",
+  },
   quantinuum_h2_1: {
     usdPer1kShots: 140.0,
     typicalQueueSec: 240,

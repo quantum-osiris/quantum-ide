@@ -575,3 +575,255 @@ export function compareProposalWithBaseline(
     diagnostics: [],
   }
 }
+
+export function isBitFlipQecPrompt(prompt: string): boolean {
+  return /\b(3[- ]?qubit.*(?:bit[- ]?flip|qec|repetition|error\s+correction)|bit[- ]?flip\s*(?:qec|code|error\s+correction|recovery)|add\s+.*bit[- ]?flip)\b/i.test(
+    prompt,
+  )
+}
+
+export interface BitFlipQecSynthesisReport {
+  ok: boolean
+  filePath: string
+  language: "dna-lang" | "openqasm"
+  logicalState: "0" | "1" | "+"
+  source: string
+  sourceSha256: string
+  qasmSha256: string
+  metrics: CircuitMetrics
+  shots: number
+  seed: number
+  noiseModel: NoiseModelName
+  effectiveNoise: string
+  idealCounts: Record<string, number>
+  noisyCounts: Record<string, number>
+  noisyTopOutcomes: Array<{ bitstring: string; count: number; observedProb: number }>
+  codespaceSurvivalRate: number
+  majorityVoteLogicalErrorRate: number
+  unencodedDepolarizingErrorRate: number
+  singleFlipInjectionChecks: Array<{
+    flippedQubit: 0 | 1 | 2
+    expectedSyndromeMsb: string
+    recoveredRate: number
+  }>
+  idealReceiptSha256: string | null
+  noisyReceiptSha256: string | null
+}
+
+function inferLogicalState(prompt: string, activeSource?: string): "0" | "1" | "+" {
+  if (/\|?\+⟩|\|\+>|superposition|plus\s+state/i.test(prompt)) return "+"
+  if (/\|1⟩|_?L\s*=\s*1|\|1>_?L/i.test(prompt)) return "1"
+  if (/\|0⟩|_?L\s*=\s*0|\|0>_?L/i.test(prompt)) return "0"
+  if (activeSource?.trim()) {
+    const comp = compileSource(activeSource)
+    if (comp.ok) {
+      const firstQ0 = comp.gates.find((g) => g.qubits.includes(0))
+      if (firstQ0?.op === "h") return "+"
+      if (firstQ0?.op === "x") return "1"
+    }
+  }
+  return "0"
+}
+
+function buildCoherentBitFlipQecSource(
+  language: "dna-lang" | "openqasm",
+  logicalState: "0" | "1" | "+",
+  injectedFlipQubit?: 0 | 1 | 2,
+): string {
+  if (language === "dna-lang") {
+    const prepLine =
+      logicalState === "+"
+        ? "    helix d0;"
+        : logicalState === "1"
+          ? "    flip d0;"
+          : "    // Logical |0_L⟩ initialized on d0"
+    const errLine =
+      injectedFlipQubit !== undefined
+        ? `    flip d${injectedFlipQubit};`
+        : null
+    return [
+      "organism BitFlip3Qec {",
+      "  gene encode_syndrome_recover() on d0, d1, d2, a0, a1 {",
+      prepLine,
+      "    // 1. Encode 1 logical qubit across 3 data qubits: |0⟩->|000⟩, |1⟩->|111⟩",
+      "    bond d0, d1;",
+      "    bond d0, d2;",
+      ...(errLine ? ["    // Injected single-qubit X error for verification", errLine] : []),
+      "    // 2. Parity syndrome extraction: a0 = Z0*Z1, a1 = Z1*Z2",
+      "    bond d0, a0;",
+      "    bond d1, a0;",
+      "    bond d1, a1;",
+      "    bond d2, a1;",
+      "    // 3. Coherent Toffoli syndrome recovery across (a0, a1) in {11->d1, 10->d0, 01->d2}",
+      "    ccx a0, a1, d1;",
+      "    flip a1;",
+      "    ccx a0, a1, d0;",
+      "    flip a1;",
+      "    flip a0;",
+      "    ccx a0, a1, d2;",
+      "    flip a0;",
+      "    cleave d0 -> cd0;",
+      "    cleave d1 -> cd1;",
+      "    cleave d2 -> cd2;",
+      "    cleave a0 -> s0;",
+      "    cleave a1 -> s1;",
+      "  }",
+      "  genome {",
+      "    encode_syndrome_recover() @ [0, 1, 2, 3, 4];",
+      "  }",
+      "}",
+    ].join("\n")
+  }
+
+  const prepQasm =
+    logicalState === "+"
+      ? "h q[0];"
+      : logicalState === "1"
+        ? "x q[0];"
+        : "// Logical |0_L⟩ initialized in ground state on q[0]"
+  const errQasm = injectedFlipQubit !== undefined ? `x q[${injectedFlipQubit}];` : null
+
+  return [
+    "OPENQASM 3.0;",
+    'include "stdgates.inc";',
+    "qubit[5] q;",
+    "bit[5] c;",
+    "// 3-qubit bit-flip QEC: data q[0..2], syndrome ancillas q[3..4] (a0=Z0*Z1, a1=Z1*Z2)",
+    prepQasm,
+    "cx q[0], q[1];",
+    "cx q[0], q[2];",
+    ...(errQasm ? [errQasm] : []),
+    "cx q[0], q[3];",
+    "cx q[1], q[3];",
+    "cx q[1], q[4];",
+    "cx q[2], q[4];",
+    "// Coherent Toffoli syndrome recovery: (a0,a1)=(1,1)->q[1], (1,0)->q[0], (0,1)->q[2]",
+    "ccx q[3], q[4], q[1];",
+    "x q[4];",
+    "ccx q[3], q[4], q[0];",
+    "x q[4];",
+    "x q[3];",
+    "ccx q[3], q[4], q[2];",
+    "x q[3];",
+    "measure q -> c;",
+  ].join("\n")
+}
+
+export function synthesizeBitFlipQecProposal(
+  activeSource?: string,
+  activeFile = "bitflip_qec.qasm",
+  options?: {
+    prompt?: string
+    logicalState?: "0" | "1" | "+"
+    noiseModel?: NoiseModelName
+    shots?: number
+    seed?: number
+  },
+): BitFlipQecSynthesisReport {
+  const shots = options?.shots ?? 1024
+  const seed = options?.seed ?? 1337
+  const noiseModel: NoiseModelName =
+    options?.noiseModel && options.noiseModel !== "ideal" ? options.noiseModel : "depolarizing"
+  const noiseConfig = COPILOT_NOISE_MAP[noiseModel]
+  const effectiveNoise = formatEffectiveNoiseConfig(noiseConfig)
+
+  const lowerFile = activeFile.toLowerCase()
+  const language: "dna-lang" | "openqasm" = lowerFile.endsWith(".qasm") || lowerFile.endsWith(".qasm3")
+    ? "openqasm"
+    : lowerFile.endsWith(".dna")
+      ? "dna-lang"
+      : activeSource?.trim() && compileSource(activeSource).language === "dna-lang"
+        ? "dna-lang"
+        : "openqasm"
+
+  const logicalState = options?.logicalState ?? inferLogicalState(options?.prompt ?? "", activeSource)
+  const source = buildCoherentBitFlipQecSource(language, logicalState)
+  const compiled = compileSource(source)
+  const idealSim = simulateSource(source, { shots, seed, noise: COPILOT_NOISE_MAP.ideal })
+  const noisySim = simulateSource(source, { shots, seed, noise: noiseConfig })
+
+  // Evaluate codespace survival (data bits q[2]q[1]q[0] in {000, 111} or matching logical bit)
+  let codespaceHits = 0
+  let majorityWrong = 0
+  for (const [bs, cnt] of Object.entries(noisySim.counts)) {
+    const dataBits = bs.slice(-3)
+    const ones = (dataBits[0] === "1" ? 1 : 0) + (dataBits[1] === "1" ? 1 : 0) + (dataBits[2] === "1" ? 1 : 0)
+    if (logicalState === "0") {
+      if (dataBits === "000") codespaceHits += cnt
+      if (ones >= 2) majorityWrong += cnt
+    } else if (logicalState === "1") {
+      if (dataBits === "111") codespaceHits += cnt
+      if (ones < 2) majorityWrong += cnt
+    } else {
+      if (dataBits === "000" || dataBits === "111") codespaceHits += cnt
+      else majorityWrong += cnt
+    }
+  }
+
+  // Unencoded 1-qubit reference under identical depolarizing noise
+  const unencodedSrc =
+    logicalState === "+"
+      ? "OPENQASM 3.0;\nqubit[1] q;\nbit[1] c;\nh q[0];\nh q[0];\nmeasure q -> c;"
+      : logicalState === "1"
+        ? "OPENQASM 3.0;\nqubit[1] q;\nbit[1] c;\nx q[0];\nmeasure q -> c;"
+        : "OPENQASM 3.0;\nqubit[1] q;\nbit[1] c;\nmeasure q -> c;"
+  const unencodedSim = simulateSource(unencodedSrc, { shots, seed, noise: noiseConfig })
+  const expected1Q = logicalState === "1" ? "1" : "0"
+  const unencodedCorrect = unencodedSim.counts[expected1Q] ?? 0
+
+  // Deterministic weight-1 X-error recovery checks across all 3 data wires (ideal channel + injected flip)
+  const syndromeMap: Record<0 | 1 | 2, string> = {
+    0: "01", // q[4]=a1=0, q[3]=a0=1
+    1: "11", // q[4]=a1=1, q[3]=a0=1
+    2: "10", // q[4]=a1=1, q[3]=a0=0
+  }
+  const singleFlipInjectionChecks = ([0, 1, 2] as const).map((qFlip) => {
+    const flipSrc = buildCoherentBitFlipQecSource(language, logicalState, qFlip)
+    const flipSim = simulateSource(flipSrc, { shots: 256, seed: 42, noise: COPILOT_NOISE_MAP.ideal })
+    let recovered = 0
+    for (const [bs, cnt] of Object.entries(flipSim.counts)) {
+      const syn = bs.slice(0, 2)
+      const data = bs.slice(-3)
+      const validData =
+        logicalState === "0"
+          ? data === "000"
+          : logicalState === "1"
+            ? data === "111"
+            : data === "000" || data === "111"
+      if (syn === syndromeMap[qFlip] && validData) recovered += cnt
+    }
+    return {
+      flippedQubit: qFlip,
+      expectedSyndromeMsb: syndromeMap[qFlip],
+      recoveredRate: Number((recovered / 256).toFixed(6)),
+    }
+  })
+
+  return {
+    ok: compiled.ok && idealSim.ok && noisySim.ok,
+    filePath: activeFile,
+    language,
+    logicalState,
+    source,
+    sourceSha256: compiled.sourceSha256,
+    qasmSha256: compiled.qasmSha256,
+    metrics: compiled.metrics,
+    shots: noisySim.shots,
+    seed: noisySim.seed,
+    noiseModel,
+    effectiveNoise,
+    idealCounts: idealSim.counts,
+    noisyCounts: noisySim.counts,
+    noisyTopOutcomes: noisySim.topOutcomes.slice(0, 6).map((o) => ({
+      bitstring: o.bitstring,
+      count: o.count,
+      observedProb: o.observedProb,
+    })),
+    codespaceSurvivalRate: Number((codespaceHits / noisySim.shots).toFixed(6)),
+    majorityVoteLogicalErrorRate: Number((majorityWrong / noisySim.shots).toFixed(6)),
+    unencodedDepolarizingErrorRate: Number(((shots - unencodedCorrect) / shots).toFixed(6)),
+    singleFlipInjectionChecks,
+    idealReceiptSha256: idealSim.receipt?.receipt_sha256 ?? null,
+    noisyReceiptSha256: noisySim.receipt?.receipt_sha256 ?? null,
+  }
+}

@@ -2094,6 +2094,100 @@ c[3] = measure q[3];`,
 }`,
   },
   {
+    id: "bitflip-3q-recovery",
+    title: "3-Qubit Bit-Flip QEC w/ Coherent Toffoli Recovery (5Q · OpenQASM 3)",
+    language: "openqasm",
+    qubits: 5,
+    category: "Error Correction",
+    summary:
+      "Encodes |+_L⟩ across 3 data qubits, extracts Z0Z1 & Z1Z2 syndromes into 2 ancillas, and coherently corrects any single-qubit X error via Toffoli gates.",
+    source: `OPENQASM 3.0;
+include "stdgates.inc";
+qubit[5] q;
+bit[5] c;
+
+// Prepare |+_L⟩ = (|000⟩ + |111⟩)/sqrt(2) across data qubits q[0..2]
+h q[0];
+cx q[0], q[1];
+cx q[0], q[2];
+
+// Parity syndrome extraction into ancillas q[3] (Z0*Z1) and q[4] (Z1*Z2)
+cx q[0], q[3];
+cx q[1], q[3];
+cx q[1], q[4];
+cx q[2], q[4];
+
+// Coherent Toffoli recovery: (a0,a1)=(1,1)->q[1], (1,0)->q[0], (0,1)->q[2]
+ccx q[3], q[4], q[1];
+x q[4];
+ccx q[3], q[4], q[0];
+x q[4];
+x q[3];
+ccx q[3], q[4], q[2];
+x q[3];
+
+measure q -> c;`,
+  },
+  {
+    id: "shor-9q",
+    title: "Shor [[9, 1, 3]] Full Single-Pauli Coherent QEC (9Q · DNA-Lang)",
+    language: "dna-lang",
+    qubits: 9,
+    category: "Error Correction",
+    summary:
+      "Concatenates 3-qubit phase-flip and bit-flip codes across 9 qubits to coherently correct arbitrary single-qubit X, Y, or Z errors on superposition states.",
+    source: `organism Shor9Qec {
+  gene shor_protect_superposition() on q0, q1, q2, q3, q4, q5, q6, q7, q8 {
+    // Prepare logical |+⟩ superposition on q0
+    helix q0;
+    // Outer 3-qubit phase-flip encode across block leaders (q0, q3, q6)
+    bond q0, q3;
+    bond q0, q6;
+    helix q0;
+    helix q3;
+    helix q6;
+    // Inner 3-qubit bit-flip encode inside each 3-qubit block
+    bond q0, q1;
+    bond q0, q2;
+    bond q3, q4;
+    bond q3, q5;
+    bond q6, q7;
+    bond q6, q8;
+    // Inner coherent bit-flip decode + Toffoli recovery per block
+    bond q0, q1;
+    bond q0, q2;
+    ccx q1, q2, q0;
+    bond q3, q4;
+    bond q3, q5;
+    ccx q4, q5, q3;
+    bond q6, q7;
+    bond q6, q8;
+    ccx q7, q8, q6;
+    // Outer coherent phase-flip decode + Toffoli recovery onto q0
+    helix q0;
+    helix q3;
+    helix q6;
+    bond q0, q3;
+    bond q0, q6;
+    ccx q3, q6, q0;
+    // Read out logical wire q0 in X-basis (helix maps recovered |+⟩ -> |0⟩)
+    helix q0;
+    cleave q0 -> c0;
+    cleave q1 -> c1;
+    cleave q2 -> c2;
+    cleave q3 -> c3;
+    cleave q4 -> c4;
+    cleave q5 -> c5;
+    cleave q6 -> c6;
+    cleave q7 -> c7;
+    cleave q8 -> c8;
+  }
+  genome {
+    shor_protect_superposition() @ [0, 1, 2, 3, 4, 5, 6, 7, 8];
+  }
+}`,
+  },
+  {
     id: "ising-trotter-4q",
     title: "Transverse-Field Ising Trotter Step (4Q · OpenQASM 3)",
     language: "openqasm",
