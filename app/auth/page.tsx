@@ -20,6 +20,7 @@ import {
   Mail,
   ShieldCheck,
 } from "lucide-react"
+import { describeAuthError, isInvalidApiKeyError } from "@/lib/osiris-hosted-workspace/auth-errors"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import { extractEmailDomain, sanitizeNextPath } from "@/lib/osiris/onboarding"
 
@@ -131,7 +132,7 @@ function AuthPageContent() {
         },
       })
       if (error) {
-        setErrorMessage(error.message)
+        setErrorMessage(describeAuthError(error))
       }
     } finally {
       setBusy(null)
@@ -152,7 +153,11 @@ function AuthPageContent() {
         options: { redirectTo: getCallbackUrl() },
       })
       if (error) {
-        setErrorMessage(`Enterprise SAML SSO failed for ${domain}: ${error.message}`)
+        setErrorMessage(
+          isInvalidApiKeyError(error)
+            ? describeAuthError(error)
+            : `Enterprise SAML SSO failed for ${domain}: ${error.message}`,
+        )
         return
       }
       if (data?.url && typeof window !== "undefined") {
@@ -208,11 +213,7 @@ function AuthPageContent() {
           password,
         })
         if (error) {
-          setErrorMessage(
-            error.message.includes("Invalid login credentials")
-              ? "Invalid email or password. If you signed up with a magic link, use the 'Magic Link / OTP' tab or 'Create Account'."
-              : error.message,
-          )
+          setErrorMessage(describeAuthError(error))
           return
         }
         await finalizeProvisionAndRedirect()
@@ -232,7 +233,7 @@ function AuthPageContent() {
           },
         })
         if (error) {
-          setErrorMessage(error.message)
+          setErrorMessage(describeAuthError(error))
           return
         }
         if (data.session) {
@@ -254,7 +255,7 @@ function AuthPageContent() {
         },
       })
       if (error) {
-        setErrorMessage(error.message)
+        setErrorMessage(describeAuthError(error))
         return
       }
       setStage("sent")
@@ -289,7 +290,7 @@ function AuthPageContent() {
           type: "email",
         })
         if (retry.error) {
-          setErrorMessage(retry.error.message)
+          setErrorMessage(describeAuthError(retry.error))
           return
         }
       }

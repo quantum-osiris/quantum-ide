@@ -1,0 +1,50 @@
+// Browser login must use the server's Supabase pair and explain rejected API keys.
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { resolveBrowserSupabaseConfig } from "../lib/osiris-hosted-workspace/browser-config.ts"
+import {
+  describeAuthError,
+  isInvalidApiKeyError,
+  MISCONFIGURED_KEY_MESSAGE,
+} from "../lib/osiris-hosted-workspace/auth-errors.ts"
+
+test("browser prefers the server workspace pair over NEXT_PUBLIC values", () => {
+  assert.deepEqual(
+    resolveBrowserSupabaseConfig({
+      workspaceUrl: "https://server.supabase.co",
+      workspaceKey: "sb_publishable_server",
+      publicUrl: "https://other.supabase.co",
+      publicKey: "sb_publishable_other",
+    }),
+    { url: "https://server.supabase.co", key: "sb_publishable_server" },
+  )
+})
+
+test("never mixes a workspace URL with a NEXT_PUBLIC key", () => {
+  assert.deepEqual(
+    resolveBrowserSupabaseConfig({
+      workspaceUrl: "https://server.supabase.co",
+      workspaceKey: "eyJlegacy",
+      publicUrl: "https://other.supabase.co",
+      publicAnonKey: "eyJanon",
+    }),
+    { url: "https://other.supabase.co", key: "eyJanon" },
+  )
+})
+
+test("falls back to NEXT_PUBLIC pair and rejects secret keys", () => {
+  assert.deepEqual(resolveBrowserSupabaseConfig({ publicUrl: "https://a.supabase.co", publicKey: "sb_publishable_a" }), {
+    url: "https://a.supabase.co",
+    key: "sb_publishable_a",
+  })
+  assert.equal(resolveBrowserSupabaseConfig({ publicUrl: "https://a.supabase.co", publicKey: "sb_secret_x" }), null)
+  assert.equal(resolveBrowserSupabaseConfig({}), null)
+})
+
+test("invalid API key errors become a misconfiguration message", () => {
+  assert.equal(isInvalidApiKeyError({ message: "Invalid API key" }), true)
+  assert.equal(isInvalidApiKeyError({ message: "Invalid login credentials" }), false)
+  assert.equal(describeAuthError({ message: "Invalid API key" }), MISCONFIGURED_KEY_MESSAGE)
+  assert.match(describeAuthError({ message: "Invalid login credentials" }), /Invalid email or password/)
+  assert.equal(describeAuthError({ message: "Email not confirmed" }), "Email not confirmed")
+})

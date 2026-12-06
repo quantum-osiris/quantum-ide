@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation"
+import { MISCONFIGURED_KEY_MESSAGE } from "@/lib/osiris-hosted-workspace/auth-errors"
 import { workspacePath } from "@/lib/osiris-hosted-workspace/config"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { field, panel, primary, WorkspaceError, WorkspaceFrame } from "@/lib/osiris-hosted-workspace/ui"
@@ -23,6 +24,7 @@ export default async function SignInPage({ searchParams }: {
         {!client ? <WorkspaceError>Workspace sign-in is currently unavailable.</WorkspaceError> : (
           <>
             {error === "credentials" && <WorkspaceError>Sign-in failed. Check your email and password.</WorkspaceError>}
+            {error === "misconfigured" && <WorkspaceError>{MISCONFIGURED_KEY_MESSAGE}</WorkspaceError>}
             {error === "unavailable" && <WorkspaceError>Workspace sign-in is currently unavailable.</WorkspaceError>}
             <form action={signIn} className="space-y-4">
               <label className="block space-y-1 text-sm font-medium">
