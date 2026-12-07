@@ -1,0 +1,24 @@
+[Unit]
+Description=OSIRIS Quantum Agent Lab loopback capsule bridge (127.0.0.1:8788, sim-only)
+Documentation=file://%h/src/quantum-osiris/quantum-ide/worker/osiris_capsule_handler.py
+# Bounded restart: at most 5 starts per 300 s, then systemd stops trying and the unit is marked failed.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=%h/src/quantum-osiris/quantum-ide
+# Fresh pairing code on every start (invalidates all previous sessions; tokens are in-memory only).
+ExecStartPre=%h/src/quantum-osiris/quantum-ide/worker/ops/capsule_bridge_prestart.sh
+ExecStart=%h/src/quantum-osiris/quantum-ide/worker/ops/capsule_bridge_run.sh
+ExecStartPost=%h/src/quantum-osiris/quantum-ide/worker/ops/capsule_bridge_readiness.py --wait 10 --log %h/OSIRIS/logs/capsule-bridge-readiness.jsonl
+Restart=on-failure
+RestartSec=5
+SyslogIdentifier=osiris-capsule-bridge
+# Hardening (user-scope subset)
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

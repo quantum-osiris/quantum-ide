@@ -15,6 +15,21 @@ import time
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 import threading
+import ipaddress
+import os
+
+
+def _resolve_loopback_bind_host() -> str:
+    """Return the bind host from OSIRIS_BIND_HOST (default 127.0.0.1); refuse any non-loopback address."""
+    host = os.environ.get("OSIRIS_BIND_HOST", "127.0.0.1").strip()
+    if host == "localhost":
+        return host
+    try:
+        if ipaddress.ip_address(host.strip("[]")).is_loopback:
+            return host
+    except ValueError:
+        pass
+    raise ValueError(f"refusing to bind {host!r}: unauthenticated OSIRIS service is loopback-only (WP-01)")
 
 app = Flask(__name__)
 CORS(app)
@@ -368,10 +383,12 @@ if __name__ == '__main__':
     print(f"  θ  = {THETA_RESONANCE:.3f}°")
     print(f"  τ₀ = φ⁸ = {TAU_0_REVIVAL:.2f} μs")
     print("=" * 60)
-    print("\n  Starting Flask server on http://localhost:5000")
+    print("\n  Starting Flask server on http://127.0.0.1:5000 (loopback only)")
     print("  Use /api/scimitar-ion/status for live metrics\n")
     
     # Auto-start initial sweep
     state_manager.start_tau_sweep()
     
-    app.run(host='0.0.0.0', port=5000, debug=False)
+    # WP-01: this API is unauthenticated, so it binds loopback only. Non-loopback hosts are refused
+    # until a separately approved, authenticated network boundary exists.
+    app.run(host=_resolve_loopback_bind_host(), port=5000, debug=False)

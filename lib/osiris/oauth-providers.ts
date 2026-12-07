@@ -14,9 +14,11 @@ export type VaultProvider =
   | "ionq"
   | "aws_braket"
   | "quantinuum_nexus"
+  | "bluequbit"
   | "openai"
   | "anthropic"
   | "mistral"
+  | "google"
 
 export const OAUTH_PROVIDER_IDS: readonly OAuthProvider[] = ["github", "zenodo"] as const
 export const VAULT_PROVIDER_IDS: readonly VaultProvider[] = [
@@ -26,9 +28,11 @@ export const VAULT_PROVIDER_IDS: readonly VaultProvider[] = [
   "ionq",
   "aws_braket",
   "quantinuum_nexus",
+  "bluequbit",
   "openai",
   "anthropic",
   "mistral",
+  "google",
 ] as const
 
 export const OAUTH_PROVIDERS: Record<
@@ -58,6 +62,23 @@ export const OAUTH_PROVIDERS: Record<
     clientSecretEnv: "ZENODO_OAUTH_CLIENT_SECRET",
     scopes: "deposit:write deposit:actions user:email",
   },
+}
+
+/**
+ * Resolves OAuth client credentials with seamless fallback between canonical
+ * `*_OAUTH_CLIENT_*` and standard `*_CLIENT_*` environment variable names.
+ */
+export function resolveOAuthClientCredentials(
+  provider: OAuthProvider,
+  env: Record<string, string | undefined> = process.env,
+): { clientId: string; clientSecret: string } {
+  const cfg = OAUTH_PROVIDERS[provider]
+  const fallbackId = provider === "zenodo" ? env.ZENODO_CLIENT_ID : env.GITHUB_CLIENT_ID
+  const fallbackSecret = provider === "zenodo" ? env.ZENODO_CLIENT_SECRET : env.GITHUB_CLIENT_SECRET
+  return {
+    clientId: (env[cfg.clientIdEnv]?.trim() || fallbackId?.trim() || ""),
+    clientSecret: (env[cfg.clientSecretEnv]?.trim() || fallbackSecret?.trim() || ""),
+  }
 }
 
 /** Whitelisted OAuth callback error codes -> safe static UI copy (never reflects untrusted input). */

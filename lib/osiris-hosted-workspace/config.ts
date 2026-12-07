@@ -20,9 +20,19 @@ export function isProtectedWorkspacePath(pathname: string) {
 }
 
 export function workspaceConfig() {
-  const url = process.env.OSIRIS_WORKSPACE_SUPABASE_URL
-  const key = process.env.OSIRIS_WORKSPACE_SUPABASE_PUBLISHABLE_KEY
-  if (!url || !key?.startsWith("sb_publishable_")) return null
+  const url = (
+    process.env.OSIRIS_WORKSPACE_SUPABASE_URL ??
+    process.env.NEXT_PUBLIC_SUPABASE_URL ??
+    process.env.SUPABASE_URL
+  )?.trim()
+  const key = [
+    process.env.OSIRIS_WORKSPACE_SUPABASE_PUBLISHABLE_KEY,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    process.env.SUPABASE_PUBLISHABLE_KEY,
+  ]
+    .map((candidate) => candidate?.trim())
+    .find((candidate) => candidate?.startsWith("sb_publishable_"))
+  if (!url || !key) return null
 
   return {
     url,

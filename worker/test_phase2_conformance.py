@@ -429,6 +429,119 @@ class Phase2Rfc8785AndReceiptConformanceTests(unittest.TestCase):
         resumed = resume_body["events"]
         self.assertEqual([e["sequence"] for e in resumed], [3, 4])
 
+    def test_adaptive_qec_ccx_conformance_and_fail_closed_unknown_gate(self) -> None:
+        node_script = r"""
+        import("./lib/quantum/engine.ts").then(async ({ simulateSource, QUANTUM_TEMPLATES }) => {
+          const { buildEvidenceReceiptV2 } = await import("./lib/quantum/evidence-receipt.ts");
+          const source = [
+            "organism AdaptiveQEC {",
+            "  gene prepare(theta) on d { fold(theta) d; }",
+            "  gene encode() on d0, d1, d2 { bond d0, d1; bond d0, d2; }",
+            "  gene inject_error() on d { flip d; }",
+            "  gene zcheck() on d, a { helix a; cz d, a; helix a; }",
+            "  gene correct_middle() on a0, a1, t { toffoli a0, a1, t; }",
+            "  gene correct_edge() on s, n, t { flip n; toffoli s, n, t; flip n; }",
+            "  gene decode(theta) on d0, d1, d2 { bond d0, d2; bond d0, d1; fold(-theta) d0; }",
+            "  gene readout() on d0, d1, d2, a0, a1 { cleave d0 -> m0; cleave d1 -> m1; cleave d2 -> m2; cleave a0 -> s0; cleave a1 -> s1; }",
+            "  genome {",
+            "    prepare(pi/3) @ [0]; encode() @ [0, 1, 2]; inject_error() @ [1];",
+            "    zcheck() @ [0, 3]; zcheck() @ [1, 3]; zcheck() @ [1, 4]; zcheck() @ [2, 4];",
+            "    correct_middle() @ [3, 4, 1]; correct_edge() @ [3, 4, 0]; correct_edge() @ [4, 3, 2];",
+            "    decode(pi/3) @ [0, 1, 2]; readout() @ [0, 1, 2, 3, 4];",
+            "  }",
+            "}",
+          ].join("\n");
+          const sim = simulateSource(source, {
+            shots: 1024,
+            seed: 42,
+            noise: { depolarizing1Q: 0, depolarizing2Q: 0, readoutError: 0 },
+            timestamp: "2026-11-30T00:00:00.000Z",
+          });
+          const bundle = buildEvidenceReceiptV2(sim, {
+            source,
+            templateId: "dnalang-adaptive-qec-5q",
+            createdAt: "2026-11-30T00:00:00.000Z",
+          });
+          process.stdout.write(JSON.stringify(bundle));
+        });
+        """
+        proc = subprocess.run(
+            ["node", "-e", node_script],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        ts_bundle = parse_json_strict(proc.stdout)
+        ts_rcpt = ts_bundle["receipt"]
+
+        pre = {
+            "schema_version": "osiris.execution-capsule.v1",
+            "canonicalization": "RFC-8785-JCS",
+            "issuer": "quantumagentlab.browser-workbench",
+            "issued_at": "2026-11-30T00:00:00.000Z",
+            "expires_at": "2031-11-29T00:00:00.000Z",
+            "nonce": "nonce-adaptive-qec-0001",
+            "scope": "local:sim-only",
+            "handoff_reason": "USER_REQUESTED_CLI_HANDOFF",
+            "request": {
+                "schema_version": "osiris.execution-request.v1",
+                "request_id": "req-qec-1",
+                "template_id": "dnalang-adaptive-qec-5q",
+                "source": ts_bundle["source"],
+                "source_sha256": ts_rcpt["source_sha256"],
+                "qasm": ts_bundle["openqasm3"],
+                "qasm_sha256": ts_rcpt["qasm_sha256"],
+                "shots": 1024,
+                "seed": 42,
+                "noise": {"depolarizing": 0, "dephasing": 0, "readout": 0},
+                "target": "osiris-cli-local",
+                "hardware": False,
+                "compiler_passes": [],
+                "requested_capabilities": ["sim:statevector"],
+                "resource_limits": {
+                    "max_qubits": 32,
+                    "max_shots": 100000,
+                    "timeout_ms": 60000,
+                    "max_memory_mb": 2048,
+                },
+            },
+        }
+        c_sha = jcs_sha256_hex(pre)
+        capsule = {
+            **pre,
+            "capsule_id": c_sha,
+            "capsule_sha256": c_sha,
+            "signature": {
+                "status": "UNSIGNED",
+                "algorithm": None,
+                "key_id": None,
+                "public_key_pem": None,
+                "signature_hex": None,
+            },
+        }
+
+        rt = CapsuleExecutionRuntime()
+        out = rt.execute_capsule(capsule, now_iso="2026-12-05T00:00:00.000Z", created_at="2026-11-30T00:00:00.000Z")
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["result"]["counts"], {"11000": 1024})
+        self.assertEqual(out["result"]["output_sha256"], ts_rcpt["output_sha256"])
+
+        # Unknown QASM instruction must fail closed rather than silently dropping gates
+        bad_qasm = "OPENQASM 3.0;\nqubit[2] q;\nmagic_unknown_gate q[0], q[1];\n"
+        bad_pre = copy.deepcopy(pre)
+        bad_pre["nonce"] = "nonce-bad-gate-0002"
+        bad_pre["request"]["source"] = bad_qasm
+        bad_pre["request"]["source_sha256"] = sha256_hex(bad_qasm)
+        bad_pre["request"]["qasm"] = bad_qasm
+        bad_pre["request"]["qasm_sha256"] = sha256_hex(bad_qasm)
+        bad_sha = jcs_sha256_hex(bad_pre)
+        bad_cap = {**bad_pre, "capsule_id": bad_sha, "capsule_sha256": bad_sha, "signature": capsule["signature"]}
+
+        bad_out = rt.execute_capsule(bad_cap, now_iso="2026-12-05T00:00:00.000Z")
+        self.assertFalse(bad_out["ok"])
+        self.assertEqual(bad_out["verification"]["error_code"], "UNSUPPORTED_QASM_OPERATION")
+
 
 if __name__ == "__main__":
     unittest.main()

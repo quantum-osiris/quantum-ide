@@ -16,8 +16,13 @@ import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import {
   buildDeterministicCopilotFallback,
   ollamaModelSupportsTools,
-  resolveCopilotModel,
+  resolveCopilotModelChain,
 } from "@/lib/osiris/ai-model-resolver"
+import {
+  recordProviderFailure,
+  recordProviderSuccess,
+  type RouteTraceTelemetry,
+} from "@/lib/osiris/router"
 import {
   ACTIVE_QPU_BACKENDS,
   COMMAND_TIERS,
@@ -45,7 +50,7 @@ import { cloudModelsDisabled, copilotSourceHeader, describeProviderError } from 
 import { sha256Utf8 } from "@/lib/osiris/run-inputs"
 import { resolveTenantProviderToken } from "@/lib/osiris/oauth-providers"
 import { ensureUserWorkspaceProvisioned } from "@/lib/osiris/onboarding-server"
-import { fetchGitHubRepos, fetchZenodoRecords } from "@/lib/osiris/research-radar"
+import { searchGithubTwoPass, searchZenodoTwoPass } from "@/lib/osiris/research-radar"
 import {
   GitHubBranchSchema,
   GitHubRepoSchema,
@@ -75,7 +80,7 @@ const CopilotRequestSchema = z.object({
   projectId: OptionalUuidOrEmpty,
   activeFile: z.string().max(256).optional(),
   activeSource: z.string().max(50_000).optional(),
-  provider: z.enum(["anthropic", "openai", "mistral", "ollama", "gateway"]).optional(),
+  provider: z.enum(["auto", "anthropic", "openai", "mistral", "google", "ollama", "gateway"]).optional(),
   modelId: z.string().max(120).optional(),
   messages: z.array(z.unknown()).min(1).max(60),
 })
@@ -242,7 +247,7 @@ export async function POST(request: NextRequest) {
     }
   })()
 
-  const [zenodoToken, githubToken, resolvedModel] = await Promise.all([
+  const [zenodoToken, githubToken, resolvedRoute] = await Promise.all([
     resolveTenantProviderToken(
       supabase,
       resolvedOrgId,
@@ -255,8 +260,16 @@ export async function POST(request: NextRequest) {
       "github",
       process.env.GITHUB_ACCESS_TOKEN || process.env.GITHUB_TOKEN,
     ),
-    resolveCopilotModel(supabase, resolvedOrgId, { provider, modelId }),
+    resolveCopilotModelChain(supabase, resolvedOrgId, {
+      provider,
+      modelId,
+      prompt: lastPrompt,
+      activeFile,
+      activeSource,
+    }),
   ])
+
+  let resolvedModel = resolvedRoute.chain[0] ?? null
 
   if (!resolvedModel) {
     return streamStaticAssistantReply(
@@ -621,27 +634,47 @@ export async function POST(request: NextRequest) {
       }),
 
       search_zenodo_research: tool({
-        description: "Search Zenodo for relevant quantum computing papers, datasets, and DOIs",
+        description: "Search Zenodo using Two-Pass RRF (Canonical Physics + OSIRIS/DNA-Lang Ecosystem)",
         inputSchema: z.object({
           query: z.string().min(2).max(240),
           limit: z.number().int().min(1).max(10).default(5),
         }),
-        execute: async ({ query, limit }) => ({
-          source: "zenodo",
-          items: await fetchZenodoRecords(query, limit, zenodoToken),
-        }),
+        execute: async ({ query, limit }) => {
+          const twoPass = await searchZenodoTwoPass({
+            query,
+            activeFile,
+            activeSource,
+            limit,
+            token: zenodoToken,
+          })
+          return {
+            source: "zenodo",
+            decomposedQueries: twoPass.decomposed,
+            items: twoPass.items,
+          }
+        },
       }),
 
       search_github_context: tool({
-        description: "Search GitHub repositories for reference implementations and tooling",
+        description: "Search GitHub repositories using Two-Pass RRF (Canonical Physics + OSIRIS/DNA-Lang handles)",
         inputSchema: z.object({
           query: z.string().min(2).max(240),
           limit: z.number().int().min(1).max(10).default(5),
         }),
-        execute: async ({ query, limit }) => ({
-          source: "github",
-          items: await fetchGitHubRepos(query, limit, githubToken),
-        }),
+        execute: async ({ query, limit }) => {
+          const twoPass = await searchGithubTwoPass({
+            query,
+            activeFile,
+            activeSource,
+            limit,
+            token: githubToken,
+          })
+          return {
+            source: "github",
+            decomposedQueries: twoPass.decomposed,
+            items: twoPass.items,
+          }
+        },
       }),
 
       search_workspace_memory: tool({
@@ -795,32 +828,144 @@ export async function POST(request: NextRequest) {
       }),
     }
 
-    const result = streamText({
-      model: resolvedModel.model,
-      // Mistral's low request-per-minute tiers can turn the SDK default of two
-      // retries into a self-amplifying 429 burst. Report the first limit response.
-      maxRetries: resolvedModel.provider === "mistral" ? 0 : 2,
-      system: SYSTEM_PROMPT + contextBlock,
-      messages: modelMessages,
-      stopWhen: stepCountIs(6),
-      ...(supportsTools
-        ? {
-            tools,
-            prepareStep: ({ stepNumber }) => {
-              if (stepNumber === 0 && shouldForceToolOnStep0) {
-                return { toolChoice: "required" as const }
-              }
-              return { toolChoice: "auto" as const }
-            },
-          }
-        : {}),
-    })
+    const attemptedChain: string[] = []
 
-    // Provider failures surface mid-stream; show them as errors, never as a model answer.
-    return result.toUIMessageStreamResponse({
-      headers: { ...NO_STORE, "X-OSIRIS-Copilot-Source": copilotSourceHeader(resolvedModel) },
-      onError: (err) => describeProviderError(err, resolvedModel.provider),
-    })
+    for (let idx = 0; idx < resolvedRoute.chain.length; idx++) {
+      resolvedModel = resolvedRoute.chain[idx]!
+      attemptedChain.push(`${resolvedModel.provider}:${resolvedModel.modelId}`)
+      const candidateSupportsTools =
+        resolvedModel.provider !== "ollama" || ollamaModelSupportsTools(resolvedModel.modelId)
+      const forceToolOnCandidateStep0 =
+        candidateSupportsTools && shouldForceToolOnStep0 && supportsTools
+
+      let capturedProviderError: unknown = null
+      const result = streamText({
+        model: resolvedModel.model,
+        // Mistral's low request-per-minute tiers can turn the SDK default of two
+        // retries into a self-amplifying 429 burst. Report the first limit response.
+        maxRetries: resolvedModel.provider === "mistral" ? 0 : 2,
+        system: SYSTEM_PROMPT + contextBlock,
+        messages: modelMessages,
+        stopWhen: stepCountIs(6),
+        onError: ({ error }) => {
+          capturedProviderError = error
+        },
+        ...(candidateSupportsTools
+          ? {
+              tools,
+              prepareStep: ({ stepNumber }) => {
+                if (stepNumber === 0 && forceToolOnCandidateStep0) {
+                  return { toolChoice: "required" as const }
+                }
+                return { toolChoice: "auto" as const }
+              },
+            }
+          : {}),
+      })
+
+      // Preflight the first substantive chunk before flushing HTTP headers so a step-0
+      // 429/401/5xx trips the circuit breaker and fails over on the same turn.
+      const uiStream = result.toUIMessageStream({
+        onError: (err) => describeProviderError(err, resolvedModel.provider),
+      })
+      const reader = uiStream.getReader()
+      type StreamChunk = Awaited<ReturnType<typeof reader.read>>["value"]
+      const bufferedChunks: NonNullable<StreamChunk>[] = []
+      let step0Failed = false
+
+      while (bufferedChunks.length < 6) {
+        const next = await reader.read()
+        if (next.done) break
+        const chunk = next.value
+        bufferedChunks.push(chunk)
+        const chunkType = (chunk as { type?: string }).type ?? ""
+        if (chunkType === "error") {
+          step0Failed = true
+          break
+        }
+        if (
+          chunkType === "text-start" ||
+          chunkType === "text-delta" ||
+          chunkType === "tool-input-start" ||
+          chunkType === "tool-call" ||
+          chunkType === "tool-result" ||
+          chunkType === "finish"
+        ) {
+          break
+        }
+      }
+
+      const canFailoverToNext =
+        step0Failed &&
+        idx < resolvedRoute.chain.length - 1 &&
+        (resolvedRoute.mode === "auto" ||
+          /429|5\d\d|rate[-\s]?limit|quota|overloaded/i.test(
+            String((bufferedChunks[bufferedChunks.length - 1] as { errorText?: string } | undefined)?.errorText ?? ""),
+          ))
+
+      if (step0Failed && resolvedModel.keyFingerprint) {
+        recordProviderFailure(
+          resolvedModel.keyFingerprint,
+          capturedProviderError ??
+            (bufferedChunks[bufferedChunks.length - 1] as { errorText?: string } | undefined)?.errorText ??
+            "stream_step0_error",
+        )
+      }
+
+      if (canFailoverToNext) {
+        await reader.cancel().catch(() => undefined)
+        continue
+      }
+
+      if (!step0Failed && resolvedModel.keyFingerprint) {
+        recordProviderSuccess(resolvedModel.keyFingerprint)
+      }
+
+      const routeTrace: RouteTraceTelemetry = {
+        intent: resolvedRoute.intent,
+        mode: resolvedRoute.mode,
+        selectedProvider: resolvedModel.provider,
+        selectedModel: resolvedModel.modelId,
+        source: resolvedModel.source,
+        tier: idx + 1,
+        fallbackCount: idx,
+        attemptedChain,
+      }
+
+      const replayStream = new ReadableStream<NonNullable<StreamChunk>>({
+        async start(controller) {
+          for (const item of bufferedChunks) {
+            controller.enqueue(item)
+          }
+        },
+        async pull(controller) {
+          const next = await reader.read()
+          if (next.done) {
+            controller.close()
+            return
+          }
+          controller.enqueue(next.value)
+        },
+        async cancel(reason) {
+          await reader.cancel(reason).catch(() => undefined)
+        },
+      })
+
+      // Provider failures surface mid-stream; show them as errors, never as a model answer.
+      return createUIMessageStreamResponse({
+        stream: replayStream,
+        headers: {
+          ...NO_STORE,
+          "X-OSIRIS-Copilot-Source": copilotSourceHeader(resolvedModel),
+          "X-Osiris-Route-Trace": JSON.stringify(routeTrace),
+        },
+      })
+    }
+
+    return streamStaticAssistantReply(
+      describeProviderError(new Error("All configured Copilot providers failed preflight"), resolvedModel.provider),
+      copilotSourceHeader(resolvedModel, "provider_error"),
+    )
   } catch (err) {
     return streamStaticAssistantReply(
       describeProviderError(err, resolvedModel.provider),

@@ -7,6 +7,7 @@ import {
   isOAuthProvider,
   normalizeOAuthErrorCode,
   oauthCookieName,
+  resolveOAuthClientCredentials,
   type OAuthErrorCode,
   type OAuthProvider,
 } from "@/lib/osiris/oauth-providers"
@@ -51,7 +52,13 @@ export async function GET(
     return redirectWithError(url.origin, provider, "oauth_state")
   }
 
-  let saved: { state?: unknown; orgId?: unknown; userId?: unknown; provider?: unknown }
+  let saved: {
+    state?: unknown
+    orgId?: unknown
+    userId?: unknown
+    provider?: unknown
+    redirectUri?: unknown
+  }
   try {
     saved = JSON.parse(cookieRaw) as Record<string, unknown>
   } catch {
@@ -97,8 +104,9 @@ export async function GET(
   }
 
   const cfg = OAUTH_PROVIDERS[provider]
-  const clientId = process.env[cfg.clientIdEnv]?.trim()
-  const clientSecret = process.env[cfg.clientSecretEnv]?.trim()
+  const resolvedCreds = resolveOAuthClientCredentials(provider, process.env)
+  const clientId = process.env[cfg.clientIdEnv]?.trim() || resolvedCreds.clientId
+  const clientSecret = process.env[cfg.clientSecretEnv]?.trim() || resolvedCreds.clientSecret
   if (!clientId || !clientSecret) {
     return redirectWithError(url.origin, provider, "token_exchange")
   }
@@ -107,7 +115,14 @@ export async function GET(
     return redirectWithError(url.origin, provider, "vault_unconfigured")
   }
 
-  const redirectUri = `${url.origin}/api/osiris/oauth/${provider}/callback`
+  const viaAlias = url.searchParams.get("via_alias")
+  const redirectUri =
+    typeof saved.redirectUri === "string" && saved.redirectUri.startsWith(`${url.origin}/api/`)
+      ? saved.redirectUri
+      : viaAlias === "integrations" && provider === "zenodo"
+        ? `${url.origin}/api/integrations/zenodo/callback`
+        : `${url.origin}/api/osiris/oauth/${provider}/callback`
+
   let tokenRes: Response
   try {
     tokenRes = await fetch(cfg.tokenUrl, {

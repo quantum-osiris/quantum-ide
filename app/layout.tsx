@@ -30,10 +30,12 @@ export const metadata: Metadata = {
   description: DEFAULT_BRAND_CONFIG.tagline,
   icons: {
     icon: [
-      { url: "/icon.svg", type: "image/svg+xml" },
-      { url: "/icon-dark-32x32.png", sizes: "32x32", type: "image/png" },
+      { url: "/icon.svg?v=osiris2", type: "image/svg+xml" },
+      { url: "/icon-dark-32x32.png?v=osiris2", sizes: "32x32", type: "image/png" },
+      { url: "/favicon.ico?v=osiris2", sizes: "any" },
     ],
-    apple: "/apple-icon.png",
+    shortcut: "/favicon.ico?v=osiris2",
+    apple: "/apple-icon.png?v=osiris2",
   },
   openGraph: {
     type: "website",

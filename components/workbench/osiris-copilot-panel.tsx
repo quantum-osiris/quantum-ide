@@ -36,7 +36,35 @@ interface OsirisCliStatus {
   workerAuthValid: boolean
 }
 
+interface CopilotRouteTraceView {
+  intent?: string
+  mode?: string
+  selectedProvider?: string
+  selectedModel?: string
+  fallbackCount?: number
+}
+
 const DEFAULT_MODEL_CATALOG: DiscoveredCopilotModel[] = [
+  {
+    id: "auto:router",
+    provider: "auto",
+    modelId: "auto",
+    label: "OSIRIS Auto-Router (Task-Aware)",
+    family: "auto",
+    supportsTools: true,
+    source: "platform_env",
+    verified: true,
+  },
+  {
+    id: "google:gemini-2.5-pro",
+    provider: "google",
+    modelId: "gemini-2.5-pro",
+    label: "Google Gemini (gemini-2.5-pro)",
+    family: "gemini",
+    supportsTools: true,
+    source: "platform_env",
+    verified: true,
+  },
   {
     id: "mistral:codestral-latest",
     provider: "mistral",
@@ -177,7 +205,8 @@ export function OsirisCopilotPanel({
   const [workspaceId, setWorkspaceId] = useState(initialWorkspaceId)
   const [input, setInput] = useState("")
   const [availableModels, setAvailableModels] = useState<DiscoveredCopilotModel[]>(DEFAULT_MODEL_CATALOG)
-  const [selectedModelId, setSelectedModelId] = useState<string>("mistral:codestral-latest")
+  const [selectedModelId, setSelectedModelId] = useState<string>("auto:router")
+  const [routeTrace, setRouteTrace] = useState<CopilotRouteTraceView | null>(null)
   const [osirisCliStatus, setOsirisCliStatus] = useState<OsirisCliStatus | null>(null)
   // What the server reports it would use for a reply; "configured" is not "verified" (a provider can still refuse).
   const [modelStatus, setModelStatus] = useState<{
@@ -341,6 +370,17 @@ export function OsirisCopilotPanel({
         setModelStatus((prev) => (prev ? { ...prev, verified: true } : prev))
       } else if (header.includes("reason=provider_error")) {
         setModelStatus((prev) => (prev ? { ...prev, verified: false } : prev))
+      }
+    },
+    onRouteTraceHeader: (traceJson) => {
+      if (!traceJson) return
+      try {
+        const parsed = JSON.parse(traceJson) as CopilotRouteTraceView
+        if (parsed && typeof parsed === "object") {
+          setRouteTrace(parsed)
+        }
+      } catch {
+        /* ignore malformed trace header */
       }
     },
   })
@@ -520,6 +560,22 @@ export function OsirisCopilotPanel({
                 BYOK Models
               </Link>
             </div>
+            {routeTrace?.selectedProvider && (
+              <div
+                data-testid="copilot-route-trace-badge"
+                className="flex flex-wrap items-center gap-1.5 rounded border border-cyan-500/30 bg-cyan-950/20 px-2 py-0.5 font-mono text-[10px] text-cyan-300"
+              >
+                <span>
+                  {routeTrace.mode === "auto" ? "Auto" : "Pinned"} · {routeTrace.intent ?? "general"} →{" "}
+                  {routeTrace.selectedProvider}/{routeTrace.selectedModel}
+                </span>
+                {typeof routeTrace.fallbackCount === "number" && routeTrace.fallbackCount > 0 ? (
+                  <span className="rounded bg-amber-500/20 px-1 text-amber-300">
+                    failover ×{routeTrace.fallbackCount}
+                  </span>
+                ) : null}
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
               <div className="flex min-w-0 flex-1 items-center gap-1.5">
                 <Cpu className="h-3.5 w-3.5 shrink-0 text-cyan-400" />

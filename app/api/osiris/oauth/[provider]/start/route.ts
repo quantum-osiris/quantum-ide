@@ -6,6 +6,7 @@ import {
   OAUTH_PROVIDERS,
   isOAuthProvider,
   oauthCookieName,
+  resolveOAuthClientCredentials,
 } from "@/lib/osiris/oauth-providers"
 
 export const runtime = "nodejs"
@@ -68,8 +69,9 @@ export async function GET(
   }
 
   const cfg = OAUTH_PROVIDERS[provider]
-  const clientId = process.env[cfg.clientIdEnv]?.trim()
-  const clientSecret = process.env[cfg.clientSecretEnv]?.trim()
+  const resolvedCreds = resolveOAuthClientCredentials(provider, process.env)
+  const clientId = process.env[cfg.clientIdEnv]?.trim() || resolvedCreds.clientId
+  const clientSecret = process.env[cfg.clientSecretEnv]?.trim() || resolvedCreds.clientSecret
   if (!clientId || !clientSecret) return redirectToConfigurationError(request, provider)
 
   const state = randomBytes(24).toString("hex")
@@ -86,7 +88,7 @@ export async function GET(
   res.headers.set("Cache-Control", "no-store")
   res.cookies.set(
     oauthCookieName(provider),
-    JSON.stringify({ state, orgId, userId: user.id, provider }),
+    JSON.stringify({ state, orgId, userId: user.id, provider, redirectUri }),
     {
       httpOnly: true,
       sameSite: "lax",

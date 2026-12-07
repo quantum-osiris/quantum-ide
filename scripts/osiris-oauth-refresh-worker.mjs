@@ -107,8 +107,8 @@ export async function refreshExpiringOAuthSecrets({
       summary.skipped += 1
       continue
     }
-    const clientId = env[cfg.clientIdEnv]?.trim()
-    const clientSecret = env[cfg.clientSecretEnv]?.trim()
+    const clientId = (env[cfg.clientIdEnv] ?? (row.provider === "zenodo" ? env.ZENODO_CLIENT_ID : env.GITHUB_CLIENT_ID))?.trim()
+    const clientSecret = (env[cfg.clientSecretEnv] ?? (row.provider === "zenodo" ? env.ZENODO_CLIENT_SECRET : env.GITHUB_CLIENT_SECRET))?.trim()
     if (!clientId || !clientSecret) {
       summary.skipped += 1
       continue
