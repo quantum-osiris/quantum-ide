@@ -13,12 +13,14 @@ import {
   LogOut,
   Menu,
   Puzzle,
+  Search,
   Server,
   Settings,
   ShieldCheck,
   UserCheck,
   X,
 } from "lucide-react"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 
@@ -152,26 +154,55 @@ export function TopNav() {
           </nav>
         </div>
 
-        {/* Utility cluster: secondary destinations + account */}
+        {/* Utility cluster: command palette + secondary destinations + account */}
         <div className="flex items-center gap-1.5 shrink-0">
+          {pathname === "/" && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Open command palette (Ctrl+K)"
+                  data-testid="topnav-command-palette-btn"
+                  onClick={() => {
+                    if (typeof window !== "undefined") {
+                      window.dispatchEvent(new CustomEvent("osiris:open-command-palette"))
+                    }
+                  }}
+                  className="hidden sm:inline-flex items-center gap-1.5 rounded-md border border-[#223049] bg-[#0d1422] px-2 py-1 text-[11px] font-mono text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                >
+                  <Search className="h-3 w-3 text-cyan-400" aria-hidden="true" />
+                  <span className="hidden xl:inline">Commands</span>
+                  <kbd className="rounded border border-slate-700 bg-slate-900 px-1 text-[10px] text-slate-400">⌘K</kbd>
+                </button>
+              </TooltipTrigger>
+              <TooltipContent sideOffset={6}>Open OSIRIS Command Palette (⌘K / Ctrl+K)</TooltipContent>
+            </Tooltip>
+          )}
+
           <nav aria-label="Utility" className="hidden lg:flex items-center gap-0.5">
             {UTILITY_NAV_ITEMS.map((item) => {
               const Icon = item.icon
               const active = isRouteActive(pathname, item.href)
               return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  title={item.label}
-                  aria-label={item.label}
-                  aria-current={active ? "page" : undefined}
-                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
-                    active ? "bg-cyan-500/15 text-cyan-200" : "text-slate-400 hover:bg-slate-800/70 hover:text-slate-100"
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="hidden 2xl:inline">{item.short}</span>
-                </Link>
+                <Tooltip key={item.href}>
+                  <TooltipTrigger asChild>
+                    <Link
+                      href={item.href}
+                      title={item.label}
+                      aria-label={item.label}
+                      aria-current={active ? "page" : undefined}
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                        active
+                          ? "bg-cyan-500/15 text-cyan-200"
+                          : "text-slate-400 hover:bg-slate-800/70 hover:text-slate-100"
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span className="hidden 2xl:inline">{item.short}</span>
+                    </Link>
+                  </TooltipTrigger>
+                  <TooltipContent sideOffset={6}>{item.label}</TooltipContent>
+                </Tooltip>
               )
             })}
           </nav>

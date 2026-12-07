@@ -1,6 +1,7 @@
 import type React from "react"
 import type { Metadata, Viewport } from "next"
 import { IBM_Plex_Sans, IBM_Plex_Mono } from "next/font/google"
+import { Analytics } from "@vercel/analytics/react"
 import "./globals.css"
 import { TopNav } from "@/components/layout/osiris-top-nav"
 import { SiteFooter } from "@/components/layout/site-footer"
@@ -69,16 +70,17 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: PREPAINT_SCRIPT }} />
       </head>
       <body
-        className={`${ibmPlexSans.variable} ${ibmPlexMono.variable} font-sans antialiased bg-[#07090e] text-slate-100 min-h-screen`}
+        className={`${ibmPlexSans.variable} ${ibmPlexMono.variable} font-sans antialiased bg-[#07090e] text-slate-100 flex min-h-dvh flex-col`}
       >
         <SkipLink />
         <ToastProvider>
           <TopNav />
-          <main id="main-content" tabIndex={-1} className="focus:outline-none">
+          <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 focus:outline-none">
             {children}
           </main>
           <SiteFooter />
         </ToastProvider>
+        <Analytics />
       </body>
     </html>
   )

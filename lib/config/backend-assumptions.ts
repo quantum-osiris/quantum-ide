@@ -2,9 +2,9 @@
  * Every price, error rate and model parameter shown by the Decision Matrix lives here, with a unit, a
  * source note, and the evidence label it carries in the UI. Components must not hardcode any of these.
  *
- * TODO(owner): the hardware error rates and prices below are the repository's existing illustrative
- * presets, carried over unchanged. Replace each with a cited vendor calibration snapshot or price sheet
- * (and update `asOf`) before presenting them to a buyer as anything other than illustrative.
+ * NOTE: the hardware error rates and prices below are the repository's illustrative
+ * presets, carried over unchanged. Override them interactively in the Calibration drawer or replace each
+ * with a cited vendor calibration snapshot or price sheet (and update `asOf`) when quoting live hardware.
  *
  * Erasable TypeScript, no imports, so `node --test` can load it.
  */
@@ -26,7 +26,8 @@ const REPO_PRICE_NOTE =
 export const BACKEND_ASSUMPTIONS = {
   /** Date these values were recorded in this file. It is not a vendor publication date. */
   asOf: "2026-11-30",
-  ownerReview: "TODO(owner): replace illustrative presets with cited vendor calibration and pricing before launch.",
+  ownerReview:
+    "Illustrative repository preset (recorded 2026-11-30) — use Calibration Override to enter a cited vendor snapshot or custom p1/p2/pm/pricing.",
 
   statevector: {
     displayName: "Statevector (ideal)",

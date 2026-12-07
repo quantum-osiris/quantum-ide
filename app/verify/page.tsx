@@ -1,15 +1,26 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
-import { ArrowRight, Loader2, ShieldAlert, ShieldCheck } from "lucide-react"
+import { ArrowRight, CheckCircle2, Loader2, QrCode, ShieldAlert, ShieldCheck } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
 import { DEMO_HELIOS_PROOF_ID } from "@/lib/osiris/public-proof"
+import {
+  decodeCompactReceiptHash,
+  decodeFullReceiptBundleHash,
+  deriveCanonicalExecutionClass,
+  type CompactMobileReceiptCard,
+} from "@/lib/osiris/qr-svg"
 import { EXAMPLE_BUNDLE, VERIFY_ROUTE, parseVerifyReply, readBundle, type VerifyView } from "@/lib/osiris/verify-view"
+import {
+  verifyEvidenceReceiptBundle,
+  type EvidenceReceiptBundleV2,
+  type ReceiptVerificationReport,
+} from "@/lib/quantum/evidence-receipt"
 import {
   QEC001_PER_CYCLE_SCALING_ROWS,
   QEC001_R7_DECODER_ROWS,
@@ -25,6 +36,47 @@ export default function VerifyPage() {
   const [error, setError] = useState("")
   const [proofLookupId, setProofLookupId] = useState("")
   const [lookupError, setLookupError] = useState("")
+  const [hashMobileCard, setHashMobileCard] = useState<CompactMobileReceiptCard | null>(null)
+  const [hashFullVerify, setHashFullVerify] = useState<{
+    report: ReceiptVerificationReport
+    bundle: EvidenceReceiptBundleV2 | null
+  } | null>(null)
+
+  useEffect(() => {
+    const parseHash = () => {
+      if (typeof window === "undefined") return
+      const hash = window.location.hash.replace(/^#/, "")
+      if (!hash) return
+      const params = new URLSearchParams(hash)
+      const fullB64 = params.get("bundle")
+      if (fullB64) {
+        const jsonStr = decodeFullReceiptBundleHash(fullB64)
+        if (jsonStr) {
+          const report = verifyEvidenceReceiptBundle(jsonStr)
+          let parsedBundle: EvidenceReceiptBundleV2 | null = null
+          try {
+            parsedBundle = JSON.parse(jsonStr) as EvidenceReceiptBundleV2
+          } catch {
+            parsedBundle = null
+          }
+          setHashFullVerify({ report, bundle: parsedBundle })
+          setHashMobileCard(null)
+          return
+        }
+      }
+      const compactB64 = params.get("r")
+      if (compactB64) {
+        const card = decodeCompactReceiptHash(compactB64)
+        if (card) {
+          setHashMobileCard(card)
+          setHashFullVerify(null)
+        }
+      }
+    }
+    parseHash()
+    window.addEventListener("hashchange", parseHash)
+    return () => window.removeEventListener("hashchange", parseHash)
+  }, [])
 
   async function verify() {
     setView(null)
@@ -60,6 +112,100 @@ export default function VerifyPage() {
         ledger records both. It is an integrity check only: it does not show that hardware ran anything or that a
         result is scientifically valid.
       </p>
+
+      {/* Mobile & Permalink Client-Side RFC 8785 Receipt Card (QR / #bundle= / #r=) */}
+      {hashFullVerify && (
+        <section
+          aria-label="Client-side RFC 8785 receipt verification"
+          data-testid="client-hash-receipt-card"
+          className="mt-5 space-y-3 rounded-xl border border-cyan-500/40 bg-[#080e1a] p-4 text-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-mono font-semibold text-cyan-200">
+              <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+              <span>Client-Side RFC 8785 (JCS) Receipt Recomputed</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+              {hashFullVerify.bundle && (
+                <span className="rounded border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 text-emerald-300">
+                  {deriveCanonicalExecutionClass(hashFullVerify.bundle)}
+                </span>
+              )}
+              <span
+                className={`rounded border px-1.5 py-0.5 font-semibold ${
+                  hashFullVerify.report.dimensions.payload_integrity === "INTEGRITY_VERIFIED"
+                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                    : "border-rose-500/40 bg-rose-500/15 text-rose-300"
+                }`}
+              >
+                {hashFullVerify.report.dimensions.payload_integrity}
+              </span>
+            </div>
+          </div>
+          {hashFullVerify.bundle && (
+            <div className="space-y-1 font-mono text-[11px] text-slate-300">
+              <div>
+                Receipt ID: <code className="text-cyan-200">{hashFullVerify.bundle.receipt.receipt_id}</code>
+              </div>
+              <div className="break-all">
+                receipt_sha256: <code className="text-emerald-300">{hashFullVerify.bundle.receipt.receipt_sha256}</code>
+              </div>
+              <div>
+                Shots: {hashFullVerify.bundle.receipt.execution_parameters.shots.toLocaleString()} · Seed:{" "}
+                {hashFullVerify.bundle.receipt.execution_parameters.seed} · PRNG:{" "}
+                {hashFullVerify.bundle.receipt.executor.prng}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {hashMobileCard && (
+        <section
+          aria-label="Mobile QR receipt summary card"
+          data-testid="mobile-qr-receipt-card"
+          className="mt-5 space-y-3 rounded-xl border border-cyan-500/40 bg-[#080e1a] p-4 text-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-mono font-semibold text-cyan-200">
+              <QrCode className="h-4 w-4 text-cyan-400" />
+              <span>QR Receipt Snapshot · {hashMobileCard.id}</span>
+            </div>
+            <span className="rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
+              {hashMobileCard.cls}
+            </span>
+          </div>
+          <div className="space-y-1 font-mono text-[11px] text-slate-300">
+            <div className="break-all">
+              RFC 8785 SHA-256: <code className="text-cyan-200">{hashMobileCard.sha}</code>
+            </div>
+            <div>
+              source: <code>{hashMobileCard.src}…</code> · qasm: <code>{hashMobileCard.qasm}…</code>
+            </div>
+            <div>
+              {hashMobileCard.shots.toLocaleString()} shots · seed {hashMobileCard.seed} · {hashMobileCard.prng}
+            </div>
+          </div>
+          {hashMobileCard.top.length > 0 && (
+            <div className="space-y-1.5 border-t border-[#1a2436] pt-2.5 font-mono">
+              {hashMobileCard.top.map(([bits, cnt]) => {
+                const pct = hashMobileCard.shots > 0 ? (cnt / hashMobileCard.shots) * 100 : 0
+                return (
+                  <div key={bits} className="flex items-center gap-2 text-[11px]">
+                    <span className="w-16 shrink-0 text-cyan-300">|{bits}⟩</span>
+                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-800">
+                      <div className="h-full bg-cyan-400" style={{ width: `${Math.max(2, Math.round(pct))}%` }} />
+                    </div>
+                    <span className="w-24 shrink-0 text-right text-slate-300">
+                      {cnt} ({pct.toFixed(1)}%)
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </section>
+      )}
       <Textarea
         className="mt-4 min-h-[220px] font-mono text-xs"
         value={text}
