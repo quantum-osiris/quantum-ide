@@ -342,7 +342,10 @@ export async function fetchZenodoRecords(
   url.searchParams.set("sort", "bestmatch")
   url.searchParams.set("size", String(size))
 
-  const headers: Record<string, string> = { Accept: "application/json" }
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "User-Agent": "OSIRIS-Quantum-IDE/1.0 (+https://www.quantumagentlab.com)",
+  }
   if (token) headers.Authorization = `Bearer ${token}`
 
   try {

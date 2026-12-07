@@ -6,6 +6,8 @@
  */
 import { decryptSecret, encryptSecret, secretFingerprint } from "./vault-crypto.ts"
 
+export const OSIRIS_HTTP_USER_AGENT = "OSIRIS-Quantum-IDE/1.0 (+https://www.quantumagentlab.com)"
+
 export type OAuthProvider = "github" | "zenodo"
 export type VaultProvider =
   | "github"

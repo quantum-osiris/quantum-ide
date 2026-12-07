@@ -121,6 +121,7 @@ export async function refreshExpiringOAuthSecrets({
         headers: {
           Accept: "application/json",
           "Content-Type": "application/x-www-form-urlencoded",
+          "User-Agent": "OSIRIS-Quantum-IDE/1.0 (+https://www.quantumagentlab.com)",
         },
         body: new URLSearchParams({
           client_id: clientId,

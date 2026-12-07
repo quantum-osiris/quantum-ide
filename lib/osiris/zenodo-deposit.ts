@@ -113,6 +113,7 @@ export async function uploadFileToZenodoBucketWithRetry(opts: {
         headers: {
           Authorization: `Bearer ${opts.token}`,
           "Content-Type": "application/octet-stream",
+          "User-Agent": "OSIRIS-Quantum-IDE/1.0 (+https://www.quantumagentlab.com)",
         },
         signal: AbortSignal.timeout(15_000),
         body: opts.content,
@@ -184,6 +185,7 @@ export async function runZenodoDepositionPipeline(opts: {
         Authorization: `Bearer ${opts.token}`,
         "Content-Type": "application/json",
         Accept: "application/json",
+        "User-Agent": "OSIRIS-Quantum-IDE/1.0 (+https://www.quantumagentlab.com)",
       },
       signal: AbortSignal.timeout(15_000),
       body: JSON.stringify({
@@ -270,7 +272,7 @@ export async function runZenodoDepositionPipeline(opts: {
     try {
       pubRes = await fetchImpl(publishUrl, {
         method: "POST",
-        headers: { Authorization: `Bearer ${opts.token}`, Accept: "application/json" },
+        headers: { Authorization: `Bearer ${opts.token}`, Accept: "application/json", "User-Agent": "OSIRIS-Quantum-IDE/1.0 (+https://www.quantumagentlab.com)" },
         signal: AbortSignal.timeout(15_000),
       })
     } catch (err) {

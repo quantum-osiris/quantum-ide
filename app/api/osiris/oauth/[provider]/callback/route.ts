@@ -4,6 +4,7 @@ import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
 import {
   OAUTH_PROVIDERS,
+  OSIRIS_HTTP_USER_AGENT,
   encryptTenantSecret,
   isOAuthProvider,
   normalizeOAuthErrorCode,
@@ -38,11 +39,15 @@ function redirectWithError(
   hostname: string,
   provider: OAuthProvider | null,
   code: OAuthErrorCode,
+  upstreamStatus?: number,
 ) {
   const target = new URL("/ide-platform/integrations", origin)
   target.searchParams.set("error", code)
   const res = NextResponse.redirect(target.toString())
   res.headers.set("Cache-Control", "no-store")
+  if (typeof upstreamStatus === "number") {
+    res.headers.set("X-OSIRIS-OAuth-Upstream-Status", String(upstreamStatus))
+  }
   if (provider) clearOAuthStateCookie(res, provider, hostname)
   return res
 }
@@ -161,6 +166,7 @@ export async function GET(
       headers: {
         Accept: "application/json",
         "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": OSIRIS_HTTP_USER_AGENT,
       },
       signal: AbortSignal.timeout(10_000),
       body: new URLSearchParams({
@@ -176,7 +182,7 @@ export async function GET(
   }
 
   if (!tokenRes.ok) {
-    return redirectWithError(canonicalOrigin, url.hostname, provider, "token_exchange")
+    return redirectWithError(canonicalOrigin, url.hostname, provider, "token_exchange", tokenRes.status)
   }
 
   const tokenData = (await tokenRes.json().catch(() => null)) as {

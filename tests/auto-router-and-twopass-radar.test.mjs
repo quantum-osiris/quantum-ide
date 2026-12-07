@@ -11,8 +11,13 @@ import {
   sanitizeExternalText,
   searchGithubTwoPass,
   searchZenodoTwoPass,
+  fetchZenodoRecords,
   stripHtmlSummary,
 } from "../lib/osiris/research-radar.ts"
+import {
+  runZenodoDepositionPipeline,
+  uploadFileToZenodoBucketWithRetry,
+} from "../lib/osiris/zenodo-deposit.ts"
 import {
   buildCandidateChain,
   classifyIntent,
@@ -24,6 +29,7 @@ import {
   resetCircuitBreakersForTests,
 } from "../lib/osiris/router.ts"
 import {
+  OSIRIS_HTTP_USER_AGENT,
   VAULT_PROVIDER_IDS,
   isVaultProvider,
   resolveCanonicalOAuthOrigin,
@@ -322,4 +328,68 @@ test("Canonical www.quantumagentlab.com redirection & host-scoped .quantumagentl
   assert.ok(apexRule, "next.config.mjs must redirect bare quantumagentlab.com to www.quantumagentlab.com")
   assert.equal(apexRule.permanent, true)
   assert.equal(apexRule.destination, "https://www.quantumagentlab.com/:path*")
+})
+
+test("All Zenodo & OAuth server-side HTTP callers send explicit OSIRIS-Quantum-IDE User-Agent (preventing CERN WAF 403 on User-Agent: node)", async () => {
+  assert.match(OSIRIS_HTTP_USER_AGENT, /^OSIRIS-Quantum-IDE\/1\.0/)
+
+  const cbRoute = read("app/api/osiris/oauth/[provider]/callback/route.ts")
+  assert.match(cbRoute, /"User-Agent":\s*OSIRIS_HTTP_USER_AGENT/)
+  assert.match(cbRoute, /X-OSIRIS-OAuth-Upstream-Status/)
+
+  const refreshWorker = read("scripts/osiris-oauth-refresh-worker.mjs")
+  assert.match(refreshWorker, /"User-Agent":\s*"OSIRIS-Quantum-IDE\/1\.0/)
+
+  let radarUa = ""
+  await fetchZenodoRecords("qec", 1, "tok", async (_url, init) => {
+    radarUa = init?.headers?.["User-Agent"] ?? ""
+    return new Response(JSON.stringify({ hits: { hits: [] } }), { status: 200 })
+  })
+  assert.equal(radarUa, OSIRIS_HTTP_USER_AGENT)
+
+  const seenDepositUas = []
+  await uploadFileToZenodoBucketWithRetry({
+    bucketUrl: "https://sandbox.zenodo.org/api/files/bkt",
+    filename: "bell.qasm",
+    content: "OPENQASM 3.0;",
+    token: "tok",
+    fetchImpl: async (_url, init) => {
+      seenDepositUas.push(init?.headers?.["User-Agent"] ?? "")
+      return new Response("{}", { status: 200 })
+    },
+  })
+  await runZenodoDepositionPipeline({
+    environment: "sandbox",
+    publishImmediately: true,
+    token: "tok",
+    metadata: {
+      title: "OSIRIS QEC",
+      description: "Verified bundle",
+      uploadType: "software",
+      creators: [{ name: "OSIRIS Lab" }],
+      keywords: ["qec"],
+      license: "MIT",
+    },
+    uploads: [{ name: "bell.qasm", content: "OPENQASM 3.0;", sha256: "a".repeat(64) }],
+    fetchImpl: async (rawUrl, init) => {
+      seenDepositUas.push(init?.headers?.["User-Agent"] ?? "")
+      if (String(rawUrl).endsWith("/deposit/depositions")) {
+        return new Response(
+          JSON.stringify({
+            id: 91,
+            links: {
+              bucket: "https://sandbox.zenodo.org/api/files/bkt91",
+              publish: "https://sandbox.zenodo.org/api/deposit/depositions/91/actions/publish",
+            },
+          }),
+          { status: 201 },
+        )
+      }
+      return new Response(JSON.stringify({ doi: "10.5072/zenodo.91" }), { status: 200 })
+    },
+  })
+  assert.equal(seenDepositUas.length, 4)
+  for (const ua of seenDepositUas) {
+    assert.equal(ua, OSIRIS_HTTP_USER_AGENT)
+  }
 })
