@@ -106,30 +106,99 @@ export function nativeTwoQubitCount(ops: readonly CircuitOp[], table: Decomposit
   return n
 }
 
+export type RoutingPlacementMode = "greedy_snake" | "degree_centered"
+
 export interface RoutingEstimate {
   ok: boolean
   reason?: string
   swaps: number
   interactions: number
   finalLayout: number[]
+  initialLayout?: number[]
+  swapEdges?: Array<[number, number]>
 }
 
-export function estimateRoutingSwaps(ops: readonly CircuitOp[], numQubits: number, map: CouplingMap): RoutingEstimate {
-  if (numQubits > map.layoutPath.length) {
-    return { ok: false, reason: `${numQubits} qubits exceeds the ${map.layoutPath.length}-qubit layout path`, swaps: 0, interactions: 0, finalLayout: [] }
+/**
+ * Builds an interaction-degree-centered initial layout on the coupling map: places the highest-interaction
+ * logical qubit on a central degree-3 hub node and assigns remaining logical qubits via BFS by interaction affinity.
+ */
+export function degreeCenteredLayoutPath(map: CouplingMap, ops: readonly CircuitOp[], numQubits: number): number[] {
+  const degOrder = Array.from({ length: map.numQubits }, (_, p) => p).sort((a, b) => {
+    const da = map.adjacency[a].length
+    const db = map.adjacency[b].length
+    if (db !== da) return db - da
+    const mid = Math.floor(map.numQubits / 2)
+    return Math.abs(a - mid) - Math.abs(b - mid)
+  })
+  const startHub = degOrder[0] ?? 0
+  const bfsPhysical: number[] = []
+  const seen = new Set<number>([startHub])
+  const queue = [startHub]
+  while (queue.length > 0 && bfsPhysical.length < Math.max(numQubits, map.layoutPath.length)) {
+    const u = queue.shift() as number
+    bfsPhysical.push(u)
+    for (const v of map.adjacency[u]) {
+      if (!seen.has(v)) {
+        seen.add(v)
+        queue.push(v)
+      }
+    }
   }
-  const l2p = map.layoutPath.slice(0, numQubits)
+
+  const logicalWeight = new Array<number>(numQubits).fill(0)
+  for (const g of ops) {
+    for (const [a, b] of twoQubitInteractions(g)) {
+      if (a < numQubits) logicalWeight[a]++
+      if (b < numQubits) logicalWeight[b]++
+    }
+  }
+  const logicalOrder = Array.from({ length: numQubits }, (_, l) => l).sort(
+    (a, b) => logicalWeight[b] - logicalWeight[a] || a - b,
+  )
+  const l2p = new Array<number>(numQubits).fill(0)
+  for (let rank = 0; rank < numQubits; rank++) {
+    l2p[logicalOrder[rank]] = bfsPhysical[rank] ?? rank
+  }
+  return l2p
+}
+
+export function estimateRoutingSwapsWithPlacement(
+  ops: readonly CircuitOp[],
+  numQubits: number,
+  map: CouplingMap,
+  mode: RoutingPlacementMode = "greedy_snake",
+): RoutingEstimate {
+  const maxAvailable = mode === "degree_centered" ? map.numQubits : map.layoutPath.length
+  if (numQubits > maxAvailable) {
+    return {
+      ok: false,
+      reason: `${numQubits} qubits exceeds the ${maxAvailable}-qubit layout path`,
+      swaps: 0,
+      interactions: 0,
+      finalLayout: [],
+      initialLayout: [],
+      swapEdges: [],
+    }
+  }
+  const initialLayout =
+    mode === "degree_centered"
+      ? degreeCenteredLayoutPath(map, ops, numQubits)
+      : map.layoutPath.slice(0, numQubits)
+  const l2p = [...initialLayout]
   const p2l = new Map<number, number>()
   l2p.forEach((p, l) => p2l.set(p, l))
   let swaps = 0
   let interactions = 0
+  const swapEdges: Array<[number, number]> = []
   for (const g of ops) {
     for (const [a, b] of twoQubitInteractions(g)) {
       interactions++
       let guard = 0
       for (;;) {
         const path = bfsPath(map, l2p[a], l2p[b])
-        if (path.length === 0) return { ok: false, reason: "coupling map is disconnected", swaps, interactions, finalLayout: l2p }
+        if (path.length === 0) {
+          return { ok: false, reason: "coupling map is disconnected", swaps, interactions, finalLayout: l2p, initialLayout, swapEdges }
+        }
         if (path.length <= 2) break
         const from = path[0]
         const to = path[1]
@@ -143,9 +212,20 @@ export function estimateRoutingSwaps(ops: readonly CircuitOp[], numQubits: numbe
           p2l.delete(from)
         }
         swaps++
-        if (++guard > map.numQubits) return { ok: false, reason: "routing did not converge", swaps, interactions, finalLayout: l2p }
+        swapEdges.push([from, to])
+        if (++guard > map.numQubits) {
+          return { ok: false, reason: "routing did not converge", swaps, interactions, finalLayout: l2p, initialLayout, swapEdges }
+        }
       }
     }
   }
-  return { ok: true, swaps, interactions, finalLayout: l2p }
+  return { ok: true, swaps, interactions, finalLayout: l2p, initialLayout, swapEdges }
+}
+
+export function estimateRoutingSwaps(ops: readonly CircuitOp[], numQubits: number, map: CouplingMap): RoutingEstimate {
+  const res = estimateRoutingSwapsWithPlacement(ops, numQubits, map, "greedy_snake")
+  if (!res.ok) {
+    return { ok: false, reason: res.reason, swaps: res.swaps, interactions: res.interactions, finalLayout: res.finalLayout }
+  }
+  return { ok: true, swaps: res.swaps, interactions: res.interactions, finalLayout: res.finalLayout }
 }

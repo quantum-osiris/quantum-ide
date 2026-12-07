@@ -18,6 +18,7 @@ export function OsirisResearchRadarPanel({
   onCiteInEditor,
   onCiteInManifest,
   onAskCopilot,
+  onLoadReferenceCircuit,
 }: {
   activeFile: string
   activeSource: string
@@ -25,6 +26,7 @@ export function OsirisResearchRadarPanel({
   onCiteInEditor?: (citationComment: string) => void
   onCiteInManifest?: (manifestJson: string) => void
   onAskCopilot?: (prompt: string) => void
+  onLoadReferenceCircuit?: (item: ResearchItem) => void
 }) {
   const [authStatus, setAuthStatus] = useState<"checking" | "guest" | "authenticated">("checking")
   const [orgId, setOrgId] = useState(initialOrgId)
@@ -326,12 +328,21 @@ export function OsirisResearchRadarPanel({
                     type="button"
                     onClick={() =>
                       onCiteInEditor(
-                        `// Reference (${item.source}): ${item.title}${item.doi ? ` · DOI ${item.doi}` : ""} · ${item.url}`,
+                        `// Experiment Brief Citation (${item.source.toUpperCase()}): ${item.title}${item.doi ? ` · DOI ${item.doi}` : ""} · ${item.url}`,
                       )
                     }
-                    className="rounded border border-border px-2 py-0.5 text-[10px] hover:bg-muted"
+                    className="rounded border border-cyan-500/35 bg-cyan-500/10 px-2 py-0.5 text-[10px] text-cyan-200 hover:bg-cyan-500/20"
                   >
-                    Cite in editor
+                    Cite in Experiment Brief
+                  </button>
+                )}
+                {onLoadReferenceCircuit && (
+                  <button
+                    type="button"
+                    onClick={() => onLoadReferenceCircuit(item)}
+                    className="rounded border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-200 hover:bg-emerald-500/20"
+                  >
+                    Load Reference Circuit
                   </button>
                 )}
                 {onAskCopilot && (

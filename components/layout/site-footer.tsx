@@ -1,4 +1,7 @@
+"use client"
+
 import Link from "next/link"
+import { usePathname } from "next/navigation"
 
 import { COMPANY } from "@/content/company"
 import { DEFAULT_BRAND_CONFIG } from "@/lib/brand/config"
@@ -13,7 +16,45 @@ export const LEGAL_ENTITY = {
 } as const
 
 export function SiteFooter() {
+  const pathname = usePathname() ?? "/"
   const year = new Date().getFullYear()
+
+  // On the root IDE Workbench (`/`), render a compact single-row status-bar footer so the 3-pane IDE
+  // fits cleanly inside 100dvh with zero document scroll while keeping legal entity & links visible.
+  if (pathname === "/") {
+    return (
+      <footer className="border-t border-[#162033] bg-[#07090e] px-3 py-1.5 text-[11px] text-slate-400 sm:px-5">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2">
+          <address className="not-italic truncate">
+            <span className="font-medium text-slate-300">
+              {DEFAULT_BRAND_CONFIG.productName} · {LEGAL_ENTITY.name}
+            </span>{" "}
+            <span className="hidden xl:inline text-slate-500">
+              ({LEGAL_ENTITY.locality} · CAGE {LEGAL_ENTITY.cage})
+            </span>
+          </address>
+          <nav aria-label="Legal" className="flex flex-wrap items-center gap-3 text-[11px]">
+            <Link href="/about" className="hover:text-slate-200 hover:underline">
+              About
+            </Link>
+            <Link href="/verify" className="hover:text-slate-200 hover:underline">
+              Evidence ledger
+            </Link>
+            <Link href="/privacy" className="hover:text-slate-200 hover:underline">
+              Privacy
+            </Link>
+            <Link href="/terms" className="hover:text-slate-200 hover:underline">
+              Terms
+            </Link>
+            <a href={COMPANY.githubUrl} className="hover:text-slate-200 hover:underline">
+              GitHub
+            </a>
+          </nav>
+        </div>
+      </footer>
+    )
+  }
+
   return (
     <footer className="border-t border-slate-800 bg-[#07090e] px-4 py-6 text-xs text-slate-400">
       <div className="mx-auto flex max-w-7xl flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">

@@ -5,6 +5,8 @@ import type { CompiledGate } from "@/lib/quantum/engine"
 interface CircuitDiagramProps {
   numQubits: number
   gates: CompiledGate[]
+  activeSourceLine?: number | null
+  onSelectSourceLine?: (line: number | null) => void
 }
 
 const GATE_COLORS: Record<string, { fill: string; stroke: string; text: string }> = {
@@ -45,7 +47,12 @@ function formatAngleShort(rad: number): string {
   return rad.toFixed(2)
 }
 
-export function CircuitDiagram({ numQubits, gates }: CircuitDiagramProps) {
+export function CircuitDiagram({
+  numQubits,
+  gates,
+  activeSourceLine = null,
+  onSelectSourceLine,
+}: CircuitDiagramProps) {
   if (numQubits < 1) return null
   const maxCol = gates.length === 0 ? 0 : Math.max(...gates.map((g) => g.column))
   const cols = Math.max(1, maxCol + 1)
@@ -58,6 +65,12 @@ export function CircuitDiagram({ numQubits, gates }: CircuitDiagramProps) {
 
   const yOf = (q: number) => topPad + q * rowHeight
   const xOf = (c: number) => leftPad + c * colWidth + colWidth / 2
+  const hiCols = new Set<number>()
+  if (activeSourceLine !== null) {
+    for (const g of gates) {
+      if (g.line === activeSourceLine) hiCols.add(g.column)
+    }
+  }
 
   return (
     <div className="w-full overflow-x-auto rounded-lg border border-[#1c2536] bg-[#070a10] p-2.5">
@@ -85,14 +98,43 @@ export function CircuitDiagram({ numQubits, gates }: CircuitDiagramProps) {
           )
         })}
 
+        {/* 3-Way Compiler Lens Highlighted Columns */}
+        {[...hiCols].map((col) => {
+          const cx = xOf(col)
+          return (
+            <rect
+              key={`hi-col-${col}`}
+              x={cx - colWidth / 2 + 4}
+              y={8}
+              width={colWidth - 8}
+              height={height - 16}
+              rx={6}
+              fill="#22d3ee"
+              fillOpacity={0.13}
+              stroke="#22d3ee"
+              strokeOpacity={0.55}
+              strokeWidth={1.3}
+              strokeDasharray="3 2"
+            />
+          )
+        })}
+
         {/* Gates */}
         {gates.map((g, idx) => {
           const x = xOf(g.column)
+          const isPinned = activeSourceLine !== null && g.line === activeSourceLine
+          const clickProps = onSelectSourceLine
+            ? {
+                style: { cursor: "pointer" as const },
+                onClick: () => onSelectSourceLine(isPinned ? null : g.line),
+              }
+            : {}
           if (g.op === "cx") {
             const yc = yOf(g.qubits[0])
             const yt = yOf(g.qubits[1])
             return (
-              <g key={`g-${idx}`}>
+              <g key={`g-${idx}`} {...clickProps}>
+                <title>{`Line ${g.line}: cx q[${g.qubits[0]}], q[${g.qubits[1]}]`}</title>
                 <line x1={x} y1={yc} x2={x} y2={yt} stroke="#22d3ee" strokeWidth={1.8} />
                 <circle cx={x} cy={yc} r={4.5} fill="#22d3ee" />
                 <circle cx={x} cy={yt} r={11} fill="#0b1522" stroke="#22d3ee" strokeWidth={1.8} />
@@ -178,7 +220,8 @@ export function CircuitDiagram({ numQubits, gates }: CircuitDiagramProps) {
           const boxH = hasAngle ? 28 : 26
           const label = g.op.toUpperCase()
           return (
-            <g key={`g-${idx}`}>
+            <g key={`g-${idx}`} {...clickProps}>
+              <title>{`Line ${g.line}: ${g.op}`}</title>
               <rect
                 x={x - boxW / 2}
                 y={y - boxH / 2}
@@ -186,8 +229,8 @@ export function CircuitDiagram({ numQubits, gates }: CircuitDiagramProps) {
                 height={boxH}
                 rx={4}
                 fill={palette.fill}
-                stroke={palette.stroke}
-                strokeWidth={1.4}
+                stroke={isPinned ? "#67e8f9" : palette.stroke}
+                strokeWidth={isPinned ? 2.2 : 1.4}
               />
               <text
                 x={x}
