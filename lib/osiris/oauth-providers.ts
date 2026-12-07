@@ -126,6 +126,18 @@ export function normalizeOAuthConnected(raw?: string | null): OAuthProvider | nu
   return isOAuthProvider(key) ? key : null
 }
 
+/**
+ * Normalizes bare apex `https://quantumagentlab.com` onto canonical `https://www.quantumagentlab.com`
+ * so OAuth `redirect_uri` values always match registered `www` callback allowlists while leaving
+ * `localhost` and preview deployments untouched.
+ */
+export function resolveCanonicalOAuthOrigin(url: URL): string {
+  if (url.hostname.toLowerCase() === "quantumagentlab.com") {
+    return "https://www.quantumagentlab.com"
+  }
+  return url.origin
+}
+
 export function oauthCookieName(provider: OAuthProvider): string {
   return `osiris_oauth_${provider}`
 }

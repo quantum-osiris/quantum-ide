@@ -1,11 +1,19 @@
 import "server-only"
 
 import { createServerClient } from "@supabase/ssr"
-import { cookies } from "next/headers"
+import { cookies, headers } from "next/headers"
 import { workspaceConfig } from "./config"
 
 export async function workspaceClient({ writable = false } = {}) {
-  const config = workspaceConfig()
+  let host: string | null = null
+  try {
+    const headerStore = await headers()
+    host = headerStore.get("x-forwarded-host") ?? headerStore.get("host")
+  } catch {
+    host = null
+  }
+
+  const config = workspaceConfig(host)
   if (!config) return null
 
   const cookieStore = await cookies()

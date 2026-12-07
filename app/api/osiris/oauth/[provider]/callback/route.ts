@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server"
+import { sharedCookieDomain } from "@/lib/osiris-hosted-workspace/config"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
 import {
@@ -7,6 +8,7 @@ import {
   isOAuthProvider,
   normalizeOAuthErrorCode,
   oauthCookieName,
+  resolveCanonicalOAuthOrigin,
   resolveOAuthClientCredentials,
   type OAuthErrorCode,
   type OAuthProvider,
@@ -16,12 +18,32 @@ import { constantTimeEqualString } from "@/lib/osiris/vault-crypto"
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
-function redirectWithError(origin: string, provider: OAuthProvider | null, code: OAuthErrorCode) {
+function clearOAuthStateCookie(res: NextResponse, provider: OAuthProvider, hostname: string) {
+  res.cookies.delete(oauthCookieName(provider))
+  const cookieDomain = sharedCookieDomain(hostname)
+  if (cookieDomain) {
+    res.cookies.set(oauthCookieName(provider), "", {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      maxAge: 0,
+      path: "/",
+      domain: cookieDomain,
+    })
+  }
+}
+
+function redirectWithError(
+  origin: string,
+  hostname: string,
+  provider: OAuthProvider | null,
+  code: OAuthErrorCode,
+) {
   const target = new URL("/ide-platform/integrations", origin)
   target.searchParams.set("error", code)
   const res = NextResponse.redirect(target.toString())
   res.headers.set("Cache-Control", "no-store")
-  if (provider) res.cookies.delete(oauthCookieName(provider))
+  if (provider) clearOAuthStateCookie(res, provider, hostname)
   return res
 }
 
@@ -31,9 +53,10 @@ export async function GET(
 ) {
   const { provider } = await context.params
   const url = new URL(request.url)
+  const canonicalOrigin = resolveCanonicalOAuthOrigin(url)
 
   if (!isOAuthProvider(provider)) {
-    return redirectWithError(url.origin, null, "provider_error")
+    return redirectWithError(canonicalOrigin, url.hostname, null, "provider_error")
   }
 
   // Safely map any provider-returned OAuth error parameter (e.g., ?error=access_denied)
@@ -41,7 +64,7 @@ export async function GET(
   const providerError = url.searchParams.get("error")
   if (providerError) {
     const safeCode = normalizeOAuthErrorCode(providerError) ?? "provider_error"
-    return redirectWithError(url.origin, provider, safeCode)
+    return redirectWithError(canonicalOrigin, url.hostname, provider, safeCode)
   }
 
   const code = url.searchParams.get("code")?.trim() ?? ""
@@ -49,7 +72,7 @@ export async function GET(
   const cookieRaw = request.cookies.get(oauthCookieName(provider))?.value
 
   if (!code || !state || !cookieRaw) {
-    return redirectWithError(url.origin, provider, "oauth_state")
+    return redirectWithError(canonicalOrigin, url.hostname, provider, "oauth_state")
   }
 
   let saved: {
@@ -62,7 +85,7 @@ export async function GET(
   try {
     saved = JSON.parse(cookieRaw) as Record<string, unknown>
   } catch {
-    return redirectWithError(url.origin, provider, "oauth_state")
+    return redirectWithError(canonicalOrigin, url.hostname, provider, "oauth_state")
   }
 
   if (
@@ -72,16 +95,16 @@ export async function GET(
     typeof saved.userId !== "string" ||
     saved.provider !== provider
   ) {
-    return redirectWithError(url.origin, provider, "oauth_state")
+    return redirectWithError(canonicalOrigin, url.hostname, provider, "oauth_state")
   }
 
   if (!constantTimeEqualString(state, saved.state)) {
-    return redirectWithError(url.origin, provider, "csrf_mismatch")
+    return redirectWithError(canonicalOrigin, url.hostname, provider, "csrf_mismatch")
   }
 
   const supabase = await workspaceClient({ writable: true })
   if (!supabase) {
-    return redirectWithError(url.origin, provider, "unauthorized")
+    return redirectWithError(canonicalOrigin, url.hostname, provider, "unauthorized")
   }
 
   const {
@@ -89,7 +112,7 @@ export async function GET(
     error: authError,
   } = await supabase.auth.getUser()
   if (authError || !user || user.id !== saved.userId) {
-    return redirectWithError(url.origin, provider, "unauthorized")
+    return redirectWithError(canonicalOrigin, url.hostname, provider, "unauthorized")
   }
 
   const { data: membership } = await supabase
@@ -100,7 +123,7 @@ export async function GET(
     .single()
 
   if (!membership || !["owner", "admin"].includes(membership.role)) {
-    return redirectWithError(url.origin, provider, "forbidden")
+    return redirectWithError(canonicalOrigin, url.hostname, provider, "forbidden")
   }
 
   const cfg = OAUTH_PROVIDERS[provider]
@@ -108,20 +131,28 @@ export async function GET(
   const clientId = process.env[cfg.clientIdEnv]?.trim() || resolvedCreds.clientId
   const clientSecret = process.env[cfg.clientSecretEnv]?.trim() || resolvedCreds.clientSecret
   if (!clientId || !clientSecret) {
-    return redirectWithError(url.origin, provider, "token_exchange")
+    return redirectWithError(canonicalOrigin, url.hostname, provider, "token_exchange")
   }
 
   if (!process.env.OSIRIS_VAULT_MASTER_KEY?.trim()) {
-    return redirectWithError(url.origin, provider, "vault_unconfigured")
+    return redirectWithError(canonicalOrigin, url.hostname, provider, "vault_unconfigured")
   }
 
   const viaAlias = url.searchParams.get("via_alias")
-  const redirectUri =
-    typeof saved.redirectUri === "string" && saved.redirectUri.startsWith(`${url.origin}/api/`)
-      ? saved.redirectUri
-      : viaAlias === "integrations" && provider === "zenodo"
-        ? `${url.origin}/api/integrations/zenodo/callback`
-        : `${url.origin}/api/osiris/oauth/${provider}/callback`
+  const aliasOrigin = url.searchParams.get("alias_origin")
+  const allowedSavedPrefix =
+    typeof saved.redirectUri === "string" &&
+    (saved.redirectUri.startsWith(`${canonicalOrigin}/api/`) ||
+      saved.redirectUri.startsWith(`${url.origin}/api/`) ||
+      saved.redirectUri.startsWith("https://quantumagentlab.com/api/"))
+
+  const redirectUri = allowedSavedPrefix
+    ? (saved.redirectUri as string)
+    : viaAlias === "integrations" && provider === "zenodo"
+      ? aliasOrigin === "apex"
+        ? "https://quantumagentlab.com/api/integrations/zenodo/callback"
+        : `${canonicalOrigin}/api/integrations/zenodo/callback`
+      : `${canonicalOrigin}/api/osiris/oauth/${provider}/callback`
 
   let tokenRes: Response
   try {
@@ -141,11 +172,11 @@ export async function GET(
       }),
     })
   } catch {
-    return redirectWithError(url.origin, provider, "token_exchange")
+    return redirectWithError(canonicalOrigin, url.hostname, provider, "token_exchange")
   }
 
   if (!tokenRes.ok) {
-    return redirectWithError(url.origin, provider, "token_exchange")
+    return redirectWithError(canonicalOrigin, url.hostname, provider, "token_exchange")
   }
 
   const tokenData = (await tokenRes.json().catch(() => null)) as {
@@ -161,7 +192,7 @@ export async function GET(
       typeof tokenData?.error === "string"
         ? (normalizeOAuthErrorCode(tokenData.error) ?? "missing_token")
         : "missing_token"
-    return redirectWithError(url.origin, provider, mapped)
+    return redirectWithError(canonicalOrigin, url.hostname, provider, mapped)
   }
 
   let encryptedAccess: { ciphertext: string; fingerprint: string }
@@ -172,7 +203,7 @@ export async function GET(
       encryptedRefresh = encryptTenantSecret(tokenData.refresh_token).ciphertext
     }
   } catch {
-    return redirectWithError(url.origin, provider, "vault_unconfigured")
+    return redirectWithError(canonicalOrigin, url.hostname, provider, "vault_unconfigured")
   }
 
   const expiresIn = typeof tokenData.expires_in === "number" ? tokenData.expires_in : null
@@ -197,13 +228,13 @@ export async function GET(
   )
 
   if (upsertErr) {
-    return redirectWithError(url.origin, provider, "storage_failed")
+    return redirectWithError(canonicalOrigin, url.hostname, provider, "storage_failed")
   }
 
-  const successUrl = new URL("/ide-platform/integrations", url.origin)
+  const successUrl = new URL("/ide-platform/integrations", canonicalOrigin)
   successUrl.searchParams.set("connected", provider)
   const res = NextResponse.redirect(successUrl.toString())
   res.headers.set("Cache-Control", "no-store")
-  res.cookies.delete(oauthCookieName(provider))
+  clearOAuthStateCookie(res, provider, url.hostname)
   return res
 }

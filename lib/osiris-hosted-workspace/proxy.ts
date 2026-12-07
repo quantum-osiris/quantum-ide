@@ -20,9 +20,19 @@ function signInRedirect(
 }
 
 export async function refreshWorkspaceSession(request: NextRequest) {
+  const rawHost = request.headers.get("x-forwarded-host") ?? request.nextUrl.hostname
+  const cleanHost = rawHost.split(",")[0]?.trim().toLowerCase().split(":")[0] ?? ""
+  if (cleanHost === "quantumagentlab.com") {
+    const canonicalTarget = new URL(
+      `${request.nextUrl.pathname}${request.nextUrl.search}`,
+      "https://www.quantumagentlab.com",
+    )
+    return NextResponse.redirect(canonicalTarget, 308)
+  }
+
   let response = NextResponse.next({ request })
   const protectedPage = isProtectedWorkspacePath(request.nextUrl.pathname)
-  const config = workspaceConfig()
+  const config = workspaceConfig(cleanHost)
   if (!config) {
     if (protectedPage) return signInRedirect(request, response, "workspace_unconfigured")
     response.headers.set("Cache-Control", "private, no-store")

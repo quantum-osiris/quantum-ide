@@ -26,8 +26,10 @@ import {
 import {
   VAULT_PROVIDER_IDS,
   isVaultProvider,
+  resolveCanonicalOAuthOrigin,
   resolveOAuthClientCredentials,
 } from "../lib/osiris/oauth-providers.ts"
+import { sharedCookieDomain, workspaceConfig } from "../lib/osiris-hosted-workspace/config.ts"
 
 const ROOT = path.resolve(import.meta.dirname, "..")
 const read = (rel) => readFileSync(path.join(ROOT, rel), "utf8")
@@ -272,4 +274,52 @@ test("Zenodo OAuth dual-env credentials, 307 callback alias, vault providers & O
   assert.match(iconSvg, /OSIRIS|06b6d4|22d3ee/i)
   assert.doesNotMatch(iconSvg, /M23\.3919 0H32\.9188/)
   assert.match(read("app/layout.tsx"), /\?v=osiris2/)
+})
+
+test("Canonical www.quantumagentlab.com redirection & host-scoped .quantumagentlab.com cookie domain", async () => {
+  // 1. OAuth canonical origin normalization
+  assert.equal(
+    resolveCanonicalOAuthOrigin(new URL("https://quantumagentlab.com/api/osiris/oauth/zenodo/start")),
+    "https://www.quantumagentlab.com",
+  )
+  assert.equal(
+    resolveCanonicalOAuthOrigin(new URL("https://www.quantumagentlab.com/api/osiris/oauth/zenodo/start")),
+    "https://www.quantumagentlab.com",
+  )
+  assert.equal(
+    resolveCanonicalOAuthOrigin(new URL("http://localhost:3000/api/osiris/oauth/zenodo/start")),
+    "http://localhost:3000",
+  )
+
+  // 2. Host-aware cookie domain scoping (.quantumagentlab.com vs localhost/preview)
+  assert.equal(sharedCookieDomain("quantumagentlab.com"), ".quantumagentlab.com")
+  assert.equal(sharedCookieDomain("www.quantumagentlab.com"), ".quantumagentlab.com")
+  assert.equal(sharedCookieDomain("www.quantumagentlab.com:443, proxy"), ".quantumagentlab.com")
+  assert.equal(sharedCookieDomain("localhost:3000"), undefined)
+  assert.equal(sharedCookieDomain("quantum-ide.vercel.app"), undefined)
+  assert.equal(sharedCookieDomain(undefined), undefined)
+
+  const prevUrl = process.env.OSIRIS_WORKSPACE_SUPABASE_URL
+  const prevKey = process.env.OSIRIS_WORKSPACE_SUPABASE_PUBLISHABLE_KEY
+  process.env.OSIRIS_WORKSPACE_SUPABASE_URL = "https://demo.supabase.co"
+  process.env.OSIRIS_WORKSPACE_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_demo_key"
+  try {
+    assert.equal(workspaceConfig("www.quantumagentlab.com")?.cookieOptions.domain, ".quantumagentlab.com")
+    assert.equal(workspaceConfig("localhost")?.cookieOptions.domain, undefined)
+  } finally {
+    if (prevUrl === undefined) delete process.env.OSIRIS_WORKSPACE_SUPABASE_URL
+    else process.env.OSIRIS_WORKSPACE_SUPABASE_URL = prevUrl
+    if (prevKey === undefined) delete process.env.OSIRIS_WORKSPACE_SUPABASE_PUBLISHABLE_KEY
+    else process.env.OSIRIS_WORKSPACE_SUPABASE_PUBLISHABLE_KEY = prevKey
+  }
+
+  // 3. next.config.mjs redirects bare quantumagentlab.com -> https://www.quantumagentlab.com/:path*
+  const nextMod = await import("../next.config.mjs")
+  const rules = await nextMod.default.redirects()
+  const apexRule = rules.find(
+    (r) => Array.isArray(r.has) && r.has.some((h) => String(h.value) === "quantumagentlab\\.com"),
+  )
+  assert.ok(apexRule, "next.config.mjs must redirect bare quantumagentlab.com to www.quantumagentlab.com")
+  assert.equal(apexRule.permanent, true)
+  assert.equal(apexRule.destination, "https://www.quantumagentlab.com/:path*")
 })

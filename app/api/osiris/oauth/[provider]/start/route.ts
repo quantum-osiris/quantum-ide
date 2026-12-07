@@ -1,11 +1,13 @@
 import { randomBytes } from "node:crypto"
 import { NextResponse, type NextRequest } from "next/server"
+import { sharedCookieDomain } from "@/lib/osiris-hosted-workspace/config"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
 import {
   OAUTH_PROVIDERS,
   isOAuthProvider,
   oauthCookieName,
+  resolveCanonicalOAuthOrigin,
   resolveOAuthClientCredentials,
 } from "@/lib/osiris/oauth-providers"
 
@@ -15,7 +17,8 @@ export const dynamic = "force-dynamic"
 const NO_STORE = { "Cache-Control": "no-store" }
 
 function redirectToConfigurationError(request: NextRequest, provider: "github" | "zenodo") {
-  const target = new URL("/ide-platform/integrations", request.url)
+  const incoming = new URL(request.url)
+  const target = new URL("/ide-platform/integrations", resolveCanonicalOAuthOrigin(incoming))
   target.searchParams.set("error", `${provider}_unconfigured`)
   const response = NextResponse.redirect(target)
   response.headers.set("Cache-Control", "no-store")
@@ -75,7 +78,9 @@ export async function GET(
   if (!clientId || !clientSecret) return redirectToConfigurationError(request, provider)
 
   const state = randomBytes(24).toString("hex")
-  const redirectUri = `${url.origin}/api/osiris/oauth/${provider}/callback`
+  const canonicalOrigin = resolveCanonicalOAuthOrigin(url)
+  const redirectUri = `${canonicalOrigin}/api/osiris/oauth/${provider}/callback`
+  const cookieDomain = sharedCookieDomain(url.hostname)
 
   const authUrl = new URL(cfg.authorizeUrl)
   authUrl.searchParams.set("client_id", clientId)
@@ -95,6 +100,7 @@ export async function GET(
       secure: process.env.NODE_ENV === "production",
       maxAge: 600,
       path: "/",
+      ...(cookieDomain ? { domain: cookieDomain } : {}),
     },
   )
   return res

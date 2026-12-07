@@ -2,6 +2,7 @@
 
 import { createBrowserClient } from "@supabase/ssr"
 import type { SupabaseClient } from "@supabase/supabase-js"
+import { sharedCookieDomain } from "./config"
 
 let singletonClient: SupabaseClient | null = null
 let authListenerAttached = false
@@ -26,7 +27,14 @@ export function getOsirisRealtimeClient(): SupabaseClient | null {
   if (!url || !key) return null
 
   if (!singletonClient) {
+    const domain = sharedCookieDomain(window.location.hostname)
     singletonClient = createBrowserClient(url, key, {
+      cookieOptions: {
+        httpOnly: false,
+        sameSite: "lax",
+        secure: window.location.protocol === "https:",
+        ...(domain ? { domain } : {}),
+      },
       realtime: {
         params: {
           eventsPerSecond: 20,
