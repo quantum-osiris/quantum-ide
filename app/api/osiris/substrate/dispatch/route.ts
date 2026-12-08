@@ -42,7 +42,7 @@ const SubstrateDispatchSchema = z.object({
     ),
   shots: z.number().int().min(1).max(16_384).default(1024),
   seed: z.number().int().min(0).max(2_147_483_647).default(20261130),
-  explicitUserTap: z.boolean().default(true),
+  explicitUserTap: z.boolean(),
   editorFieldMetadata: z
     .object({
       hostPackageName: z.string(),
@@ -64,8 +64,8 @@ export async function GET() {
       pillars: {
         androidFold8EdgeBridge: {
           package: "org.osiris.android/.keyboard.ime.OsirisSmartKeyboardService",
-          edgeBridgePort: 18080,
-          localOllamaModel: "qwen2.5-coder:7b",
+          edgeBridgePort: 8080,
+          localOllamaModel: "gemma3:1b",
           telemetryLoggingEnabled: false,
           explicitUserTapRequired: true,
         },
@@ -210,6 +210,7 @@ export async function POST(req: NextRequest) {
     {
       ok: verification.ok,
       mode,
+      explicitUserTapClaimed: explicitUserTap,
       rep7PreregistrationLock: REP7_KINGSTON_LOCK,
       polyqubitReport,
       polyqubitProvenance,
