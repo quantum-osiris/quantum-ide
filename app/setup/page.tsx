@@ -27,8 +27,8 @@ import {
   AlertCircle,
 } from "lucide-react"
 
-// Lambda-Phi Universal Constant
-const LAMBDA_PHI = 2.176435e-8
+// OSIRIS Provenance Standard (SYS-024 compliant; unmeasured constants removed)
+const PROVENANCE_TAG = "RFC 8785 JCS · SYS-024"
 
 interface SetupStep {
   id: string
@@ -181,7 +181,7 @@ export default function SetupPage() {
           </div>
           <h1 className="text-3xl font-bold mb-2">Quantum Agent Lab Setup</h1>
           <p className="text-muted-foreground">Configure your quantum computing environment</p>
-          <p className="text-xs font-mono text-muted-foreground mt-1">ΛΦ = {LAMBDA_PHI.toExponential(6)}</p>
+          <p className="text-xs font-mono text-muted-foreground mt-1">{PROVENANCE_TAG}</p>
         </div>
 
         {/* Progress */}

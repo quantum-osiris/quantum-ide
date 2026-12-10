@@ -28,7 +28,7 @@ export function RealTimeTelemetryDashboard() {
       const newData: TelemetryData = {
         timestamp: Date.now(),
         lambda: 0.85 + Math.random() * 0.1,
-        phi: 2.176435e-8 * (1 + Math.random() * 0.2),
+        phi: Number((0.8 + Math.random() * 0.1).toFixed(4)),
         gamma: 0.05 + Math.random() * 0.05,
         coherence: 0.92 + Math.random() * 0.06,
         entropy: -0.15 - Math.random() * 0.1,

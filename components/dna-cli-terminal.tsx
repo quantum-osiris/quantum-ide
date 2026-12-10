@@ -348,10 +348,10 @@ export function DNACLITerminal() {
             "Quantum Network:",
             "  Latency: 0ms (instant)",
             "  Bandwidth: ∞",
-            "  Coherence: 98%+",
+            "  Execution Class: CLASSICAL_SIMULATOR (demo output)",
             "",
-            "Overall Performance: SUPERIOR",
-            "vs Traditional Frameworks: 10-100x improvement",
+            "Status: LOCAL_SIMULATION_ONLY",
+            "Provenance: RFC 8785 JCS (unmeasured speedup claims disabled per SYS-024)",
           ]
           type = "success"
           break

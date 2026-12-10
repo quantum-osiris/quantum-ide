@@ -5,8 +5,8 @@ import { Canvas, useFrame } from "@react-three/fiber"
 import { Text } from "@react-three/drei"
 import * as THREE from "three"
 
-// ΛΦ Universal Memory Constant
-const LAMBDA_PHI = 2.176435e-8
+// Governed Visualization Label (SYS-024 compliant)
+const MANIFOLD_LABEL = "OSIRIS · SIM"
 
 export function ToroidalManifold() {
   const torusRef = useRef<THREE.Mesh>(null)
@@ -96,7 +96,7 @@ export function ToroidalManifold() {
         anchorY="middle"
         font="/fonts/GeistMono-Regular.ttf"
       >
-        {LAMBDA_PHI.toExponential(6)}
+        {MANIFOLD_LABEL}
       </Text>
     </group>
   )
