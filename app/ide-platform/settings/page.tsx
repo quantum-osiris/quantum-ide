@@ -12,7 +12,6 @@ import { Slider } from "@/components/ui/slider"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { OsirisWebhooksAndPlugins } from "@/components/workbench/osiris-webhooks-and-plugins"
-import { ThemeModeToggle } from "@/components/theme-mode-toggle"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import {
   ChevronRight,
@@ -456,8 +455,10 @@ function SettingsContent() {
               <h3 className="font-semibold mb-4">Appearance</h3>
               <div className="space-y-4">
                 <div>
-                  <label className="text-sm text-muted-foreground mb-2 block">Theme</label>
-                  <ThemeModeToggle />
+                  <p className="text-sm text-muted-foreground mb-2">Theme</p>
+                  <p className="text-sm leading-relaxed text-foreground">
+                    Dark. The workbench uses a single high-contrast dark theme for telemetry and circuit readability.
+                  </p>
                 </div>
                 <div>
                   <label htmlFor="settings-language" className="text-sm text-muted-foreground mb-2 block">Language</label>

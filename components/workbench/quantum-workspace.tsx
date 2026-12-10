@@ -28,6 +28,7 @@ import {
   Upload,
   X,
 } from "lucide-react"
+import { useEscapeKey } from "@/hooks/use-escape-key"
 import {
   BRAND_STORAGE_KEY,
   type BrandConfig,
@@ -163,6 +164,7 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
   const [view, setView] = useState<WorkspaceView>(initialView)
   const [brand, setBrand] = useState<BrandConfig>(DEFAULT_BRAND_CONFIG)
   const [brandModalOpen, setBrandModalOpen] = useState(false)
+  useEscapeKey(brandModalOpen, () => setBrandModalOpen(false))
   const [brandDraft, setBrandDraft] = useState<BrandConfig>(DEFAULT_BRAND_CONFIG)
 
   // Command bar

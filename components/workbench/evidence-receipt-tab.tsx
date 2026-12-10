@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   Upload,
 } from "lucide-react"
+import { useEscapeKey } from "@/hooks/use-escape-key"
 import {
   buildQrMatrix,
   deriveCanonicalExecutionClass,
@@ -70,6 +71,7 @@ export function EvidenceReceiptTab({
   const [showQrShare, setShowQrShare] = useState(false)
   const [importedReport, setImportedReport] = useState<ReceiptVerificationReport | null>(null)
   const [externalGateModal, setExternalGateModal] = useState<"zenodo" | "github" | null>(null)
+  useEscapeKey(externalGateModal !== null, () => setExternalGateModal(null))
 
   const liveReport = useMemo(
     () =>

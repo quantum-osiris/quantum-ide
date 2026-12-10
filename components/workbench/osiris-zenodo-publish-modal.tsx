@@ -10,6 +10,7 @@ import {
   Upload,
   X,
 } from "lucide-react"
+import { useEscapeKey } from "@/hooks/use-escape-key"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -59,6 +60,8 @@ export function OsirisZenodoPublishModal({
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<ZenodoDepositSuccess | null>(null)
+
+  useEscapeKey(open && !submitting, onClose)
 
   if (!open) return null
 
