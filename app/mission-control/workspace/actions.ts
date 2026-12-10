@@ -1,6 +1,7 @@
 "use server"
 
 import { redirect } from "next/navigation"
+import { isInvalidApiKeyError } from "@/lib/osiris-hosted-workspace/auth-errors"
 import { signInPath, workspacePath } from "@/lib/osiris-hosted-workspace/config"
 import { isTaskStatus, isUuid } from "@/lib/osiris-hosted-workspace/forms"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
@@ -34,7 +35,7 @@ export async function signIn(form: FormData) {
     redirect(`${signInPath}?error=credentials`)
   }
   const { error } = await client.auth.signInWithPassword({ email, password })
-  if (error) redirect(`${signInPath}?error=credentials`)
+  if (error) redirect(`${signInPath}?error=${isInvalidApiKeyError(error) ? "misconfigured" : "credentials"}`)
   redirect(workspacePath)
 }
 

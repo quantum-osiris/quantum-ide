@@ -31,7 +31,17 @@ const securityHeaders = [
   },
 ]
 
+// The browser login must use the same Supabase project as the server session. Only a publishable key is
+// forwarded, so a misplaced secret key can never be inlined into the client bundle.
+const workspaceSupabaseKey = process.env.OSIRIS_WORKSPACE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? ""
+const workspaceSupabaseUrl = process.env.OSIRIS_WORKSPACE_SUPABASE_URL?.trim() ?? ""
+const exposeWorkspaceSupabase = Boolean(workspaceSupabaseUrl) && workspaceSupabaseKey.startsWith("sb_publishable_")
+
 const nextConfig = {
+  env: {
+    OSIRIS_PUBLIC_WORKSPACE_SUPABASE_URL: exposeWorkspaceSupabase ? workspaceSupabaseUrl : "",
+    OSIRIS_PUBLIC_WORKSPACE_SUPABASE_PUBLISHABLE_KEY: exposeWorkspaceSupabase ? workspaceSupabaseKey : "",
+  },
   typescript: {
     ignoreBuildErrors: false,
   },

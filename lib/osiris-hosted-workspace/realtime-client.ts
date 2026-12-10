@@ -2,6 +2,7 @@
 
 import { createBrowserClient } from "@supabase/ssr"
 import type { SupabaseClient } from "@supabase/supabase-js"
+import { resolveBrowserSupabaseConfig } from "./browser-config"
 import { sharedCookieDomain } from "./config"
 
 let singletonClient: SupabaseClient | null = null
@@ -15,20 +16,19 @@ let authListenerAttached = false
 export function getOsirisRealtimeClient(): SupabaseClient | null {
   if (typeof window === "undefined") return null
 
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim()
-  const pubKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim()
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim()
-  const key =
-    (pubKey?.startsWith("sb_publishable_") ? pubKey : undefined) ??
-    (anonKey?.startsWith("sb_publishable_") ? anonKey : undefined) ??
-    pubKey ??
-    anonKey
+  const config = resolveBrowserSupabaseConfig({
+    workspaceUrl: process.env.OSIRIS_PUBLIC_WORKSPACE_SUPABASE_URL,
+    workspaceKey: process.env.OSIRIS_PUBLIC_WORKSPACE_SUPABASE_PUBLISHABLE_KEY,
+    publicUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    publicKey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    publicAnonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  })
 
-  if (!url || !key) return null
+  if (!config) return null
 
   if (!singletonClient) {
     const domain = sharedCookieDomain(window.location.hostname)
-    singletonClient = createBrowserClient(url, key, {
+    singletonClient = createBrowserClient(config.url, config.key, {
       cookieOptions: {
         httpOnly: false,
         sameSite: "lax",
