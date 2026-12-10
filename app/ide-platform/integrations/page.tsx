@@ -31,6 +31,7 @@ import {
   type VaultProvider,
 } from "@/lib/osiris/oauth-providers"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
+import { GoogleReadonlyKnowledgeCard } from "@/components/osiris/google-readonly-knowledge-card"
 
 interface StoredIntegration {
   id: string
@@ -836,6 +837,10 @@ function IntegrationsContent() {
             )
           })}
         </div>
+
+        {(selectedCategory === "All" || selectedCategory === "Research & Git") && (
+          <GoogleReadonlyKnowledgeCard />
+        )}
       </div>
     </div>
   )
