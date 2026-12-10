@@ -43,7 +43,7 @@ export async function GET() {
 
   // RLS limits both reads to organizations the caller belongs to.
   const { data: org } = await supabase.from("organizations").select("id").limit(1).maybeSingle()
-  let tenantByok: { anthropic: boolean; openai: boolean; mistral?: boolean } | null = null
+  let tenantByok: { anthropic: boolean; openai: boolean; mistral?: boolean; google?: boolean } | null = null
   const noCloud = cloudModelsDisabled(process.env)
   if (org?.id && !noCloud) {
     const { data: rows } = await supabase
@@ -51,12 +51,13 @@ export async function GET() {
       .select("provider")
       .eq("org_id", org.id)
       .is("revoked_at", null)
-      .in("provider", ["anthropic", "openai", "mistral"])
+      .in("provider", ["anthropic", "openai", "mistral", "google"])
     const providers = new Set((rows ?? []).map((r: { provider: string }) => r.provider))
     tenantByok = {
       anthropic: providers.has("anthropic"),
       openai: providers.has("openai"),
       mistral: providers.has("mistral"),
+      google: providers.has("google"),
     }
   }
 
@@ -85,6 +86,39 @@ export async function GET() {
       source: tenantByok?.mistral ? "tenant_byok" : "platform_env",
       verified: true,
     })
+  }
+
+  const hasGoogle =
+    !noCloud &&
+    Boolean(
+      process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() ||
+        process.env.GEMINI_API_KEY?.trim() ||
+        tenantByok?.google,
+    )
+  if (hasGoogle) {
+    const googlePrimary = process.env.OSIRIS_GOOGLE_MODEL?.trim() || "gemini-2.5-pro"
+    availableModels.push({
+      id: `google:${googlePrimary}`,
+      provider: "google",
+      modelId: googlePrimary,
+      label: `Google Gemini (${googlePrimary})`,
+      family: "gemini",
+      supportsTools: true,
+      source: tenantByok?.google ? "tenant_byok" : "platform_env",
+      verified: true,
+    })
+    if (googlePrimary !== "gemini-2.5-flash") {
+      availableModels.push({
+        id: "google:gemini-2.5-flash",
+        provider: "google",
+        modelId: "gemini-2.5-flash",
+        label: "Google Gemini (gemini-2.5-flash)",
+        family: "gemini",
+        supportsTools: true,
+        source: tenantByok?.google ? "tenant_byok" : "platform_env",
+        verified: true,
+      })
+    }
   }
 
   if (ollama.reachable && (!noCloud || isLocalOllamaUrl(ollama.baseUrl))) {
@@ -143,6 +177,22 @@ export async function GET() {
       family: "openai",
       supportsTools: true,
       source: tenantByok?.openai ? "tenant_byok" : "platform_env",
+      verified: true,
+    })
+  }
+
+  if (availableModels.length > 0) {
+    const anyByok = Boolean(
+      tenantByok && (tenantByok.anthropic || tenantByok.openai || tenantByok.mistral || tenantByok.google),
+    )
+    availableModels.unshift({
+      id: "auto:router",
+      provider: "auto",
+      modelId: "auto",
+      label: "OSIRIS Auto-Router (Task-Aware)",
+      family: "auto",
+      supportsTools: true,
+      source: anyByok ? "tenant_byok" : "platform_env",
       verified: true,
     })
   }

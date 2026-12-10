@@ -1,6 +1,7 @@
 import type React from "react"
 import type { Metadata, Viewport } from "next"
 import { IBM_Plex_Sans, IBM_Plex_Mono } from "next/font/google"
+import { Analytics } from "@vercel/analytics/react"
 import "./globals.css"
 import { TopNav } from "@/components/layout/osiris-top-nav"
 import { SiteFooter } from "@/components/layout/site-footer"
@@ -30,10 +31,12 @@ export const metadata: Metadata = {
   description: DEFAULT_BRAND_CONFIG.tagline,
   icons: {
     icon: [
-      { url: "/icon.svg", type: "image/svg+xml" },
-      { url: "/icon-dark-32x32.png", sizes: "32x32", type: "image/png" },
+      { url: "/icon.svg?v=osiris2", type: "image/svg+xml" },
+      { url: "/icon-dark-32x32.png?v=osiris2", sizes: "32x32", type: "image/png" },
+      { url: "/favicon.ico?v=osiris2", sizes: "any" },
     ],
-    apple: "/apple-icon.png",
+    shortcut: "/favicon.ico?v=osiris2",
+    apple: "/apple-icon.png?v=osiris2",
   },
   openGraph: {
     type: "website",
@@ -67,16 +70,17 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: PREPAINT_SCRIPT }} />
       </head>
       <body
-        className={`${ibmPlexSans.variable} ${ibmPlexMono.variable} font-sans antialiased bg-[#07090e] text-slate-100 min-h-screen`}
+        className={`${ibmPlexSans.variable} ${ibmPlexMono.variable} font-sans antialiased bg-[#07090e] text-slate-100 flex min-h-dvh flex-col`}
       >
         <SkipLink />
         <ToastProvider>
           <TopNav />
-          <main id="main-content" tabIndex={-1} className="focus:outline-none">
+          <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 focus:outline-none">
             {children}
           </main>
           <SiteFooter />
         </ToastProvider>
+        <Analytics />
       </body>
     </html>
   )

@@ -3,6 +3,7 @@
 import { projectFilename } from "@/lib/osiris/language-files"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import {
   Activity,
   AlertTriangle,
@@ -16,16 +17,20 @@ import {
   FileCode2,
   FolderOpen,
   LogIn,
+  PanelLeftClose,
+  PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
   Play,
   Plus,
-  Puzzle,
   Save,
+  Search,
   ShieldCheck,
   Sparkles,
   Terminal,
+  X,
 } from "lucide-react"
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
 import { BACKEND_ASSUMPTIONS } from "@/lib/config/backend-assumptions"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import { BUILTIN_MARKETPLACE_PACKAGES } from "@/lib/osiris/marketplace"
@@ -62,6 +67,8 @@ import { EvidenceReceiptTab } from "@/components/workbench/evidence-receipt-tab"
 import { RunInCliModal } from "@/components/workbench/run-in-cli-modal"
 import { BenchmarkMatrix } from "./benchmark-matrix"
 import { CircuitDiagram } from "./circuit-diagram"
+import { WorkbenchCommandPalette, type WorkbenchLayoutPreset } from "./command-palette"
+import { DnaCodeEditor } from "./dna-code-editor"
 import { DnaQasmDiffView } from "./dna-qasm-diff-view"
 import { EvidenceBadge } from "./evidence-badge"
 import { HowItWorksDrawer } from "./how-it-works-drawer"
@@ -257,10 +264,16 @@ export function IdeWorkbench() {
   const [hardwareRequested, setHardwareRequested] = useState(false)
   const [deepQecRequested, setDeepQecRequested] = useState(false)
 
+  const router = useRouter()
   const [centerTab, setCenterTab] = useState<"visualizer" | "terminal" | "benchmarks" | "receipt">("visualizer")
   const [rightTab, setRightTab] = useState<"copilot" | "radar">("copilot")
   const [copilotOpen, setCopilotOpen] = useState(true)
-  const [mobilePane, setMobilePane] = useState<"files" | "editor" | "copilot">("editor")
+  const [starterRailOpen, setStarterRailOpen] = useState(true)
+  const [foldDrawerOpen, setFoldDrawerOpen] = useState(false)
+  const [mobilePane, setMobilePane] = useState<"files" | "editor" | "matrix" | "copilot">("editor")
+  const [activeSourceLine, setActiveSourceLine] = useState<number | null>(null)
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
+  const [isDesktopLg, setIsDesktopLg] = useState(false)
 
   const [externalPrompt, setExternalPrompt] = useState<string | null>(null)
   const [simResult, setSimResult] = useState<SimulationResult | null>(null)
@@ -806,16 +819,47 @@ export function IdeWorkbench() {
   }, [runSimulation, loadCloudWorkspace])
 
   useEffect(() => {
-    if (!isSignedIn) return
+    const mq = window.matchMedia("(min-width: 1024px)")
+    const sync = () => setIsDesktopLg(mq.matches)
+    sync()
+    mq.addEventListener("change", sync)
+    const openPalette = () => setCommandPaletteOpen(true)
+    window.addEventListener("osiris:open-command-palette", openPalette)
+    return () => {
+      mq.removeEventListener("change", sync)
+      window.removeEventListener("osiris:open-command-palette", openPalette)
+    }
+  }, [])
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && isSignedIn) {
         e.preventDefault()
         void handleSaveToWorkspace()
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault()
+        setStarterRailOpen((prev) => !prev)
+        setFoldDrawerOpen((prev) => !prev)
       }
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [isSignedIn, handleSaveToWorkspace])
+
+  const applyLayoutPreset = useCallback((preset: WorkbenchLayoutPreset) => {
+    if (preset === "full_3pane") {
+      setStarterRailOpen(true)
+      setCopilotOpen(true)
+    } else if (preset === "code_focus") {
+      setStarterRailOpen(false)
+      setCopilotOpen(false)
+      setCenterTab("visualizer")
+    } else if (preset === "matrix_compare") {
+      setStarterRailOpen(false)
+      setCopilotOpen(true)
+      setCenterTab("benchmarks")
+    }
+  }, [])
 
   const toggleDrawer = () => {
     const next: DrawerState = drawerState === "open" ? "collapsed" : "open"
@@ -833,6 +877,8 @@ export function IdeWorkbench() {
     setSavedSource(null)
     setActiveCircuit(item)
     setSource(item.source)
+    setActiveSourceLine(null)
+    setFoldDrawerOpen(false)
     runSimulation(item.source, item.filename, shots, noiseKey, undefined, seed, item.id)
     setMobilePane("editor")
   }
@@ -844,20 +890,6 @@ export function IdeWorkbench() {
     lastRunSnapshot.shots !== shots ||
     lastRunSnapshot.seed !== seed ||
     lastRunSnapshot.noiseKey !== noiseKey
-
-  const handleRunInBrowser = () => {
-    collapseOnFirstInteraction()
-    if (hardwareRequested || deepQecRequested || (compiledPreview.ok && compiledPreview.numQubits > MAX_QUBITS)) {
-      setCliModalOpen(true)
-      return
-    }
-    runSimulation(source, activeCircuit.filename, shots, noiseKey, undefined, seed, activeCircuit.id)
-  }
-
-  const handleOpenCliModal = () => {
-    collapseOnFirstInteraction()
-    setCliModalOpen(true)
-  }
 
   const handleIncludeCurrentReceiptInLedger = useCallback(() => {
     if (!receiptBundle) return
@@ -880,51 +912,775 @@ export function IdeWorkbench() {
     setLedgerVersion((v) => v + 1)
   }, [receiptBundle])
 
-  return (
-    <div className="mx-auto max-w-[1600px] px-3 py-2 sm:px-5 sm:py-2.5 space-y-2">
-      {/* Phase 1: Dismissible "How it works" drawer (auto-collapses on first edit/run, reopenable, persisted) */}
-      <HowItWorksDrawer
-        open={drawerState === "open" && isSignedIn !== true}
-        onToggle={toggleDrawer}
-        onClose={closeDrawer}
-      >
-        {isSignedIn !== true && (
-          <div role="status" data-signed-out-banner="" className="flex flex-1 flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
-            <span className="text-pretty">
-              <span className="hidden sm:inline">Offline browser compilation &amp; simulation work right away. </span>
-              <strong className="text-slate-100">
-                <span className="sm:hidden">Simulation works offline. Sign in to save and run cloud jobs.</span>
-                <span className="hidden sm:inline">
-                  Sign in to save workspaces, run cloud <code className="font-mono text-cyan-300">osiris-cli</code> jobs,
-                  and connect GitHub/Zenodo.
-                </span>
-              </strong>
-            </span>
-            <Link
-              href="/auth"
-              className="inline-flex min-h-10 w-full items-center justify-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 font-medium text-cyan-200 hover:bg-cyan-500/25 sm:min-h-0 sm:w-auto"
+  const starterRailContent = (
+    <aside
+      aria-label="Starter templates and workspace files"
+      className="h-full overflow-y-auto rounded-xl border border-[#1a2436] bg-[#0b0f18] p-3 space-y-2.5"
+    >
+      {isSignedIn && (
+        <div className="space-y-1.5 border-b border-[#1a2436] pb-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-mono uppercase tracking-wider text-emerald-300">Cloud Workspace</span>
+            <button
+              type="button"
+              onClick={() => void handleCreateNewCircuit()}
+              disabled={savingCloud}
+              className="inline-flex items-center gap-0.5 rounded border border-cyan-500/40 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-medium text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-50"
             >
-              <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-              Sign In / Get Started
-            </Link>
+              <Plus className="h-3 w-3" />
+              New
+            </button>
+          </div>
+          {cloudProjects.length === 0 ? (
+            <p className="text-[11px] text-slate-400">
+              Click <strong>Save</strong> in the toolbar to store any circuit in your workspace.
+            </p>
+          ) : (
+            <ul className="space-y-1 max-h-44 overflow-y-auto pr-0.5">
+              {cloudProjects.map((proj) => {
+                const selected = activeCloudProjectId === proj.id
+                return (
+                  <li key={proj.id}>
+                    <button
+                      type="button"
+                      onClick={() => selectCloudProject(proj)}
+                      className={`w-full rounded-lg border px-2.5 py-1.5 text-left transition ${
+                        selected
+                          ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-100"
+                          : "border-transparent bg-[#0f1522]/70 text-slate-300 hover:border-[#223049] hover:text-slate-100"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-medium truncate">{proj.name}</span>
+                        <span className="font-mono text-[9px] uppercase text-emerald-300">
+                          {proj.language === "openqasm3" ? "QASM" : "DNA"}
+                        </span>
+                      </div>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400">Starter Circuits</span>
+        <FileCode2 className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+      </div>
+
+      <ul className="space-y-1">
+        {STARTER_CIRCUITS.map((item) => {
+          const selected = activeCircuit.id === item.id
+          return (
+            <li key={item.id}>
+              <button
+                type="button"
+                onClick={() => selectStarter(item)}
+                className={`w-full rounded-lg border px-2.5 py-1.5 text-left transition ${
+                  selected
+                    ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-100"
+                    : "border-transparent bg-[#0f1522]/70 text-slate-300 hover:border-[#223049] hover:text-slate-100"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-semibold truncate">{item.title}</span>
+                  <span className="font-mono text-[10px] text-cyan-300">{item.qubits}Q</span>
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-400 truncate">{item.subtitle}</div>
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+
+      <div className="border-t border-[#1a2436] pt-2 space-y-1 text-xs">
+        <button
+          type="button"
+          onClick={() => setCommandPaletteOpen(true)}
+          className="flex w-full items-center justify-between rounded-md px-2 py-1 text-slate-300 hover:bg-slate-800/70 hover:text-cyan-200"
+        >
+          <span className="inline-flex items-center gap-2">
+            <Search className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+            <span>Command Palette</span>
+          </span>
+          <kbd className="rounded border border-slate-700 bg-slate-900 px-1 font-mono text-[10px] text-slate-400">
+            ⌘K
+          </kbd>
+        </button>
+        <Link
+          href="/mission-control"
+          className="flex items-center gap-2 rounded-md px-2 py-1 text-slate-300 hover:bg-slate-800/70 hover:text-cyan-200"
+        >
+          <ShieldCheck className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+          <span>Council &amp; Tasks</span>
+        </Link>
+        <Link
+          href="/verify"
+          className="flex items-center gap-2 rounded-md px-2 py-1 text-slate-300 hover:bg-slate-800/70 hover:text-emerald-200"
+        >
+          <FileCheck2 className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+          <span>Verify &amp; Ledger</span>
+        </Link>
+      </div>
+    </aside>
+  )
+
+  const centerWorkbenchContent = (
+    <section
+      aria-label="Quantum code editor and simulation workbench"
+      className="h-full overflow-y-auto space-y-2.5 min-w-0 pr-0.5"
+    >
+      {/* Editor Card */}
+      <div className="rounded-xl border border-[#1a2436] bg-[#0b0f18] overflow-hidden">
+        {/* Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1a2436] bg-[#0e1422] px-3 py-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (isDesktopLg) setStarterRailOpen((prev) => !prev)
+                else setFoldDrawerOpen((prev) => !prev)
+              }}
+              title={starterRailOpen ? "Collapse Starter Circuits rail (Ctrl+B)" : "Expand Starter Circuits rail (Ctrl+B)"}
+              aria-label={starterRailOpen ? "Collapse Starter Circuits rail" : "Expand Starter Circuits rail"}
+              className="hidden md:inline-flex items-center justify-center rounded-md border border-[#24324c] bg-[#101828] p-1 text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200"
+            >
+              {starterRailOpen ? <PanelLeftClose className="h-3.5 w-3.5" /> : <PanelLeftOpen className="h-3.5 w-3.5" />}
+            </button>
+            <span className="font-mono text-xs font-semibold text-slate-100 truncate">{activeCircuit.filename}</span>
+            <span
+              data-testid="canonical-execution-class-badge"
+              className="rounded border border-cyan-500/35 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-cyan-200"
+            >
+              CLASSICAL_SIMULATOR
+            </span>
+            <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+              SIMULATED · hardware=false
+            </span>
+            <span
+              data-testid="sim-executor"
+              className="hidden xl:inline-block rounded border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200"
+            >
+              {simExecutor}
+            </span>
+            <WorkspacePresenceBar activeFile={activeCircuit.filename} />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {isSignedIn && (
+              <button
+                type="button"
+                disabled={savingCloud}
+                onClick={() => void handleSaveToWorkspace()}
+                className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+              >
+                {saveBanner ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+                ) : (
+                  <Save className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+                )}
+                {savingCloud ? "Saving…" : saveBanner ?? "Save"}
+              </button>
+            )}
+            <button
+              type="button"
+              aria-pressed={diffViewOpen}
+              data-testid="toggle-diff-view"
+              onClick={() => {
+                collapseOnFirstInteraction()
+                setDiffViewOpen((prev) => !prev)
+              }}
+              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+                diffViewOpen
+                  ? "border-cyan-500/50 bg-cyan-500/20 text-cyan-100"
+                  : "border-[#24324c] bg-[#101828] text-slate-200 hover:border-cyan-500/40"
+              }`}
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+              3-Way Lens: .dna ↔ QASM
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                collapseOnFirstInteraction()
+                runCompileOnly()
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-[#24324c] bg-[#101828] px-2.5 py-1 text-xs font-medium text-slate-200 hover:border-cyan-500/40"
+            >
+              <Code2 className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+              Compile
+            </button>
+            <button
+              type="button"
+              data-testid="run-in-browser-btn"
+              onClick={() => {
+                collapseOnFirstInteraction()
+                if (hardwareRequested || deepQecRequested || (compiledPreview.ok && compiledPreview.numQubits > MAX_QUBITS)) {
+                  setCliModalOpen(true)
+                  return
+                }
+                runSimulation(source, activeCircuit.filename, shots, noiseKey, undefined, seed, activeCircuit.id)
+              }}
+              className="inline-flex items-center gap-1 rounded-md bg-cyan-500 px-3 py-1 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+            >
+              <Play className="h-3.5 w-3.5" aria-hidden="true" />
+              Run in browser
+            </button>
+            <button
+              type="button"
+              data-testid="open-cli-modal-btn"
+              onClick={() => {
+                collapseOnFirstInteraction()
+                setCliModalOpen(true)
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25"
+            >
+              <Terminal className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+              Run in osiris-cli
+            </button>
+            {isSignedIn && activeCloudProjectId && (
+              <button
+                type="button"
+                onClick={() => void runOnWorker()}
+                disabled={workerRunning}
+                title={
+                  savedSource !== null && source === savedSource
+                    ? "Run the saved revision on the osiris-cli worker"
+                    : "Save first: the worker runs the saved revision"
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-60"
+              >
+                <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+                {workerRunning ? "Running on worker…" : "Run on worker"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleExportQasm}
+              className="inline-flex items-center gap-1 rounded-md border border-[#24324c] bg-[#101828] px-2.5 py-1 text-xs font-medium text-slate-200 hover:border-cyan-500/40"
+            >
+              {qasmCopied ? (
+                <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+              ) : (
+                <Download className="h-3.5 w-3.5 text-slate-300" aria-hidden="true" />
+              )}
+              Export QASM
+            </button>
+            <button
+              type="button"
+              onClick={() => setCopilotOpen((prev) => !prev)}
+              title={copilotOpen ? "Collapse Copilot pane" : "Expand Copilot pane"}
+              aria-label={copilotOpen ? "Collapse Copilot pane" : "Expand Copilot pane"}
+              className="hidden md:inline-flex items-center justify-center rounded-md border border-[#24324c] bg-[#101828] p-1 text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200"
+            >
+              {copilotOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
+            </button>
+          </div>
+        </div>
+
+        {/* Single Simulation Parameters Strip (shared with Decision Matrix) */}
+        <div className="flex flex-wrap items-center gap-3 border-b border-[#182234] bg-[#0a0f1a] px-3 py-1 text-[11px] font-mono text-slate-400">
+          <label className="flex items-center gap-1.5">
+            <span>Noise:</span>
+            <select
+              value={noiseKey}
+              onChange={(e) => setNoiseKey(e.target.value as "ideal" | "heron" | "qccd")}
+              className="rounded border border-[#223049] bg-[#070a10] px-1.5 py-0.5 text-[11px] text-slate-200"
+            >
+              {Object.entries(NOISE_OPTIONS).map(([key, opt]) => (
+                <option key={key} value={key}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-center gap-1.5">
+            <span>Shots:</span>
+            <select
+              value={shots}
+              onChange={(e) => setShots(Number(e.target.value))}
+              className="rounded border border-[#223049] bg-[#070a10] px-1.5 py-0.5 text-[11px] text-slate-200"
+            >
+              <option value={256}>256</option>
+              <option value={1024}>1,024</option>
+              <option value={4096}>4,096</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-1.5">
+            <span>Seed:</span>
+            <input
+              type="number"
+              min={0}
+              max={4294967295}
+              value={seed}
+              data-testid="sim-seed-input"
+              onChange={(e) => {
+                const v = Number(e.target.value)
+                setSeed(Number.isFinite(v) && v >= 0 ? Math.floor(v) : 42)
+              }}
+              className="w-20 rounded border border-[#223049] bg-[#070a10] px-1.5 py-0.5 text-[11px] text-slate-200"
+            />
+          </label>
+          <label className="flex items-center gap-1 text-[10px] text-slate-300" title="Execute multi-round QEC syndrome decoding via osiris-cli capsule">
+            <input
+              type="checkbox"
+              checked={deepQecRequested}
+              data-testid="toggle-deep-qec-checkbox"
+              onChange={(e) => {
+                setDeepQecRequested(e.target.checked)
+                if (e.target.checked) setCliModalOpen(true)
+              }}
+            />
+            <span>Deep QEC (CLI)</span>
+          </label>
+          <label className="flex items-center gap-1 text-[10px] text-slate-300" title="Stage governed hardware capsule (requires local Ed25519 signature)">
+            <input
+              type="checkbox"
+              checked={hardwareRequested}
+              data-testid="toggle-hardware-checkbox"
+              onChange={(e) => {
+                setHardwareRequested(e.target.checked)
+                if (e.target.checked) setCliModalOpen(true)
+              }}
+            />
+            <span>hardware=true (CLI)</span>
+          </label>
+          {isResultStale && (
+            <span
+              data-testid="sim-stale-badge"
+              className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300"
+            >
+              <AlertTriangle className="h-3 w-3" />
+              STALE · Run to refresh
+            </span>
+          )}
+          {compiledPreview.ok && (
+            <span className="ml-auto flex items-center gap-1.5 text-slate-300">
+              <span>
+                {compiledPreview.numQubits}q · depth {compiledPreview.metrics.depth} · 2Q{" "}
+                {compiledPreview.metrics.twoQubitGates}
+              </span>
+              {compiledPreview.numQubits > MAX_QUBITS ? (
+                <span
+                  data-testid="exceeds-browser-limit-badge"
+                  className="rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-200"
+                >
+                  &gt;{MAX_QUBITS}Q · Requires osiris-cli
+                </span>
+              ) : (
+                <EvidenceBadge label="MEASURED" />
+              )}
+            </span>
+          )}
+        </div>
+
+        {/* Line-Numbered, Syntax-Colored Code Editor with Per-Gene Gate-Cost Pills */}
+        <DnaCodeEditor
+          source={source}
+          onChange={(next) => {
+            collapseOnFirstInteraction()
+            setSource(next)
+          }}
+          compiled={compiledPreview}
+          activeSourceLine={activeSourceLine}
+          onSelectSourceLine={setActiveSourceLine}
+        />
+
+        {diffViewOpen && (
+          <DnaQasmDiffView
+            source={source}
+            compiled={compiledPreview}
+            externalSourceLine={activeSourceLine}
+            onSelectSourceLine={setActiveSourceLine}
+          />
+        )}
+      </div>
+
+      {/* Lower Center Tabs: Visualizer & Histogram vs Live Terminal vs Decision Matrix vs Evidence Receipt */}
+      <div className="rounded-xl border border-[#1a2436] bg-[#0b0f18] overflow-hidden">
+        <div className="flex flex-wrap items-center gap-1 border-b border-[#1a2436] bg-[#0e1422] px-2 py-1.5">
+          <button
+            type="button"
+            onClick={() => setCenterTab("visualizer")}
+            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+              centerTab === "visualizer"
+                ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
+                : "text-slate-400 hover:text-slate-100"
+            }`}
+          >
+            <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+            Circuit &amp; Measurement Histogram
+          </button>
+          <button
+            type="button"
+            onClick={() => setCenterTab("terminal")}
+            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+              centerTab === "terminal"
+                ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
+                : "text-slate-400 hover:text-slate-100"
+            }`}
+          >
+            <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+            {terminalLabel.startsWith("worker ") ? "Run Log (osiris-cli worker)" : "Simulation Log (Browser)"}
+          </button>
+          <button
+            type="button"
+            data-testid="tab-decision-matrix"
+            onClick={() => setCenterTab("benchmarks")}
+            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+              centerTab === "benchmarks"
+                ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
+                : "text-slate-400 hover:text-slate-100"
+            }`}
+          >
+            <BarChart3 className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+            Decision Matrix · Backend comparison (simulated + cost estimates)
+          </button>
+          <button
+            type="button"
+            data-testid="tab-evidence-receipt"
+            onClick={() => setCenterTab("receipt")}
+            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+              centerTab === "receipt"
+                ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
+                : "text-slate-400 hover:text-slate-100"
+            }`}
+          >
+            <FileCheck2 className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+            Evidence Receipt (RFC 8785)
+          </button>
+        </div>
+
+        {centerTab === "visualizer" ? (
+          <div>
+            <div className="p-3 space-y-2.5">
+              {compiledPreview.ok ? (
+                <CircuitDiagram
+                  numQubits={compiledPreview.numQubits}
+                  gates={compiledPreview.gates}
+                  activeSourceLine={activeSourceLine}
+                  onSelectSourceLine={setActiveSourceLine}
+                />
+              ) : (
+                <div className="rounded-lg border border-red-500/40 bg-red-950/20 p-3 font-mono text-xs text-red-300">
+                  {compiledPreview.diagnostics.map((d, i) => (
+                    <div key={i}>
+                      Line {d.line}: {d.message}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {simResult && simResult.ok && (
+                <div className="space-y-2 border-t border-[#1a2436] pt-2.5" data-testid="measurement-histogram">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <span>
+                        Measurement Histogram ({simResult.shots.toLocaleString()} shots · CLASSICAL_SIMULATOR ·{" "}
+                        SIMULATED · hardware=false · {simExecutor} · {simComputeMs.toFixed(0)} ms · bitstrings q[n-1]…q[0])
+                      </span>
+                      <EvidenceBadge label="MEASURED" />
+                    </span>
+                    {simResult.receipt && (
+                      <span className="text-emerald-300">sha256:{simResult.receipt.receipt_sha256.slice(0, 16)}…</span>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    {simResult.topOutcomes.slice(0, 6).map((row) => (
+                      <div key={row.bitstring} className="flex items-center gap-2 font-mono text-xs">
+                        <span className="w-16 shrink-0 text-cyan-300">|{row.bitstring}⟩</span>
+                        <div className="h-2.5 flex-1 rounded-full bg-slate-800 overflow-hidden">
+                          <div
+                            className="h-full bg-cyan-400"
+                            style={{ width: `${Math.max(2, Math.round(row.observedProb * 100))}%` }}
+                          />
+                        </div>
+                        <span className="w-24 shrink-0 text-right text-slate-300">
+                          {row.count} ({(row.observedProb * 100).toFixed(1)}%)
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {activeCircuit.id === ADAPTIVE_QEC_ID && <AdaptiveQecPanel />}
+            <PassSearchPanel source={source} />
+          </div>
+        ) : centerTab === "terminal" ? (
+          <div className="p-3">
+            <OsirisLiveTerminal
+              orgId={orgId || null}
+              activeRunId={null}
+              commandLabel={terminalLabel}
+              fallbackChunks={terminalChunks}
+              fallbackCompletion={terminalCompletion}
+            />
+          </div>
+        ) : centerTab === "benchmarks" ? (
+          <div className="p-3">
+            <BenchmarkMatrix
+              key={activeCircuit.id}
+              initialSource={source}
+              controlledShots={shots}
+              controlledSeed={seed}
+              orgId={orgId || undefined}
+              workspaceId={workspaceId || undefined}
+            />
+          </div>
+        ) : (
+          <div className="p-3">
+            {receiptBundle ? (
+              <EvidenceReceiptTab
+                bundle={receiptBundle}
+                isStale={isResultStale}
+                sessionLedger={sessionLedgerRef.current}
+                onIncludeInLedger={handleIncludeCurrentReceiptInLedger}
+              />
+            ) : (
+              <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-4 font-mono text-xs text-slate-400">
+                No active simulation receipt. Click <strong>Run in browser</strong> to execute the circuit and mint an
+                RFC 8785 Evidence Receipt.
+              </div>
+            )}
           </div>
         )}
-      </HowItWorksDrawer>
+      </div>
+    </section>
+  )
 
-      {/* Guided 3-step onboarding checklist for newly registered users */}
-      <OnboardingChecklist />
+  const rightCopilotContent = (
+    <aside
+      aria-label="OSIRIS AI Copilot and Research Radar"
+      className="h-full rounded-xl border border-[#1a2436] bg-[#0b0f18] overflow-hidden flex flex-col min-h-[480px]"
+    >
+      <div className="flex items-center gap-1 border-b border-[#1a2436] bg-[#0e1422] px-2 py-1.5 shrink-0">
+        <button
+          type="button"
+          onClick={() => setRightTab("copilot")}
+          className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+            rightTab === "copilot"
+              ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
+              : "text-slate-400 hover:text-slate-100"
+          }`}
+        >
+          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+          OSIRIS Copilot
+        </button>
+        <button
+          type="button"
+          onClick={() => setRightTab("radar")}
+          className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+            rightTab === "radar"
+              ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
+              : "text-slate-400 hover:text-slate-100"
+          }`}
+        >
+          <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+          Research Radar
+        </button>
+      </div>
 
-      {/* S6-05: Mobile Pane Switcher (<1024px) */}
-      <div
-        className="sticky top-[52px] z-30 -mx-3 flex gap-1 border-b border-[#1a2436] bg-[#080b12]/95 px-3 py-1.5 backdrop-blur-md sm:mx-0 sm:rounded-lg sm:border sm:bg-[#0b0f18] sm:p-1 lg:hidden"
+      <div className="flex-1 min-h-0 overflow-hidden p-3">
+        {rightTab === "copilot" ? (
+          <OsirisCopilotPanel
+            activeFile={activeCircuit.filename}
+            activeSource={source}
+            initialOrgId={orgId}
+            initialWorkspaceId={workspaceId}
+            externalPrompt={externalPrompt}
+            onClearExternalPrompt={() => setExternalPrompt(null)}
+            onApplyPatch={(updatedContent, summary) => {
+              setSource(updatedContent)
+              runSimulation(updatedContent, activeCircuit.filename, shots, noiseKey, summary, seed, activeCircuit.id)
+            }}
+          />
+        ) : (
+          <OsirisResearchRadarPanel
+            activeFile={activeCircuit.filename}
+            activeSource={source}
+            initialOrgId={orgId}
+            onCiteInEditor={(line) => setSource((prev) => `${line}\n${prev}`)}
+            onLoadReferenceCircuit={(item) => {
+              const lower = `${item.title} ${item.summary}`.toLowerCase()
+              const matched =
+                STARTER_CIRCUITS.find((s) =>
+                  lower.includes("qec") || lower.includes("syndrome") || lower.includes("stabilizer")
+                    ? s.id === ADAPTIVE_QEC_ID
+                    : lower.includes("ghz")
+                      ? s.id.includes("ghz")
+                      : lower.includes("vqe") || lower.includes("variational")
+                        ? s.id.includes("vqe")
+                        : lower.includes("bell")
+                          ? s.id.includes("bell")
+                          : false,
+                ) ?? STARTER_CIRCUITS[0]
+              const citedSource = `// Loaded Reference Context: ${item.title}${item.doi ? ` (DOI: ${item.doi})` : ""}\n${matched.source}`
+              setActiveCircuit(matched)
+              setSource(citedSource)
+              runSimulation(citedSource, matched.filename, shots, noiseKey, `Loaded reference ${item.title}`, seed, matched.id)
+            }}
+            onAskCopilot={(prompt) => {
+              setExternalPrompt(prompt)
+              setRightTab("copilot")
+            }}
+          />
+        )}
+      </div>
+    </aside>
+  )
+
+  return (
+    <div
+      data-testid="workbench-root-shell"
+      className="mx-auto flex w-full max-w-[1640px] flex-col gap-2 px-3 py-2 pb-16 sm:px-4 md:pb-2.5 lg:h-[calc(100dvh-5.4rem)] lg:overflow-hidden"
+    >
+      {/* Phase 1: Dismissible "How it works" drawer (auto-collapses on first edit/run, reopenable, persisted) */}
+      <div className="shrink-0 space-y-2">
+        <HowItWorksDrawer
+          open={drawerState === "open" && isSignedIn !== true}
+          onToggle={toggleDrawer}
+          onClose={closeDrawer}
+        >
+          {isSignedIn !== true && (
+            <div
+              role="status"
+              data-signed-out-banner=""
+              className="flex flex-1 flex-wrap items-center justify-between gap-2 text-xs text-slate-300"
+            >
+              <span>
+                Offline browser compilation &amp; simulation work right away.{" "}
+                <strong className="text-slate-100">
+                  Sign in to save workspaces, run cloud <code className="font-mono text-cyan-300">osiris-cli</code>{" "}
+                  jobs, and connect GitHub/Zenodo.
+                </strong>
+              </span>
+              <Link
+                href="/auth"
+                className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 font-medium text-cyan-200 hover:bg-cyan-500/25"
+              >
+                <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+                Sign In / Get Started
+              </Link>
+            </div>
+          )}
+        </HowItWorksDrawer>
+
+        {/* Guided 3-step onboarding checklist for newly registered users */}
+        <OnboardingChecklist />
+      </div>
+
+      {/* Foldable / Tablet Slide-Over Starter Drawer (768px..1023px) */}
+      {foldDrawerOpen && !isDesktopLg && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Starter Circuits Drawer"
+          className="fixed inset-0 z-40 hidden md:flex lg:hidden bg-slate-950/70 backdrop-blur-xs"
+          onClick={() => setFoldDrawerOpen(false)}
+        >
+          <div className="h-full w-72 max-w-[80vw] p-3" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-1.5 flex items-center justify-between rounded-lg border border-[#1a2436] bg-[#0e1422] px-2.5 py-1.5 text-xs font-semibold text-slate-200">
+              <span>Circuits &amp; Files</span>
+              <button
+                type="button"
+                onClick={() => setFoldDrawerOpen(false)}
+                aria-label="Close circuits drawer"
+                className="rounded p-0.5 text-slate-400 hover:text-slate-100"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            {starterRailContent}
+          </div>
+        </div>
+      )}
+
+      {/* Desktop (>= 1024px): Independent-Scrolling Resizable 3-Pane IDE Shell (D1) */}
+      {isDesktopLg ? (
+        <div className="flex-1 min-h-0">
+          <ResizablePanelGroup direction="horizontal" className="h-full gap-1.5">
+            {starterRailOpen && (
+              <>
+                <ResizablePanel defaultSize={17} minSize={13} maxSize={28} className="h-full min-h-0">
+                  {starterRailContent}
+                </ResizablePanel>
+                <ResizableHandle withHandle className="bg-[#182234] hover:bg-cyan-500/40" />
+              </>
+            )}
+
+            <ResizablePanel
+              defaultSize={starterRailOpen && copilotOpen ? 51 : starterRailOpen || copilotOpen ? 68 : 100}
+              minSize={34}
+              className="h-full min-h-0"
+            >
+              {centerWorkbenchContent}
+            </ResizablePanel>
+
+            {copilotOpen && (
+              <>
+                <ResizableHandle withHandle className="bg-[#182234] hover:bg-cyan-500/40" />
+                <ResizablePanel defaultSize={32} minSize={24} maxSize={48} className="h-full min-h-0">
+                  {rightCopilotContent}
+                </ResizablePanel>
+              </>
+            )}
+          </ResizablePanelGroup>
+        </div>
+      ) : (
+        /* Mobile (< 768px) Single-Tab View & Unfolded Foldable / Tablet (768px..1023px) 2-Pane Split (D7) */
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-12 items-start">
+          {/* Mobile Circuits Tab */}
+          <div className={mobilePane === "files" ? "block md:hidden" : "hidden"}>{starterRailContent}</div>
+
+          {/* Mobile Matrix Direct Tab (< 768px) */}
+          <div className={mobilePane === "matrix" ? "block md:hidden" : "hidden"}>
+            <div className="rounded-xl border border-[#1a2436] bg-[#0b0f18] p-3">
+              <BenchmarkMatrix
+                key={`mobile-${activeCircuit.id}`}
+                initialSource={source}
+                controlledShots={shots}
+                controlledSeed={seed}
+                orgId={orgId || undefined}
+                workspaceId={workspaceId || undefined}
+              />
+            </div>
+          </div>
+
+          {/* Center Editor & Tabs (visible on Mobile 'editor' tab AND always visible on Foldable md: 2-pane) */}
+          <div
+            className={`${copilotOpen ? "md:col-span-7" : "md:col-span-12"} min-w-0 ${
+              mobilePane === "editor" ? "block" : "hidden md:block"
+            }`}
+          >
+            {centerWorkbenchContent}
+          </div>
+
+          {/* Right Copilot & Research Radar (visible on Mobile 'copilot' tab AND side-by-side on Foldable md: 2-pane) */}
+          {copilotOpen && (
+            <div className={`md:col-span-5 min-w-0 ${mobilePane === "copilot" ? "block" : "hidden md:block"}`}>
+              {rightCopilotContent}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Mobile (< 768px) Sticky Bottom 4-Tab Bar (Circuits · Editor · Matrix · Copilot) (D7) */}
+      <nav
+        aria-label="Mobile workbench tabs"
+        data-testid="mobile-bottom-tabbar"
+        className="fixed inset-x-0 bottom-0 z-40 flex md:hidden border-t border-[#1a2436] bg-[#080b12]/95 px-2 py-1.5 backdrop-blur-md"
         role="tablist"
-        aria-label="Workbench panes"
       >
         {(
           [
-            ["files", "Files", FolderOpen],
-            ["editor", "Editor & Run", Code2],
-            ["copilot", "OSIRIS Copilot", Sparkles],
+            ["files", "Circuits", FolderOpen],
+            ["editor", "Editor", Code2],
+            ["matrix", "Matrix", BarChart3],
+            ["copilot", "Copilot", Sparkles],
           ] as const
         ).map(([key, label, Icon]) => (
           <button
@@ -932,661 +1688,75 @@ export function IdeWorkbench() {
             type="button"
             role="tab"
             aria-selected={mobilePane === key}
-            onClick={() => setMobilePane(key)}
-            className={`flex-1 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 sm:min-h-9 ${
-              mobilePane === key
-                ? "bg-cyan-500/20 text-cyan-200 border-cyan-500/40"
-                : "border-transparent text-slate-400 hover:text-slate-100"
+            onClick={() => {
+              setMobilePane(key)
+              if (key === "matrix") setCenterTab("benchmarks")
+            }}
+            className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-md py-1 text-[10px] font-medium transition ${
+              mobilePane === key ? "bg-cyan-500/20 text-cyan-200" : "text-slate-400 hover:text-slate-200"
             }`}
           >
             <Icon className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{label}</span>
           </button>
         ))}
-      </div>
+      </nav>
 
-      {/* S6-03 & S6-04: 3-Pane Interactive IDE Workspace Above the Fold */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-12 items-start">
-        {/* LEFT PANE: Starter Circuits & Files */}
-        <aside
-          aria-label="Starter templates and workspace files"
-          className={`lg:col-span-2 rounded-xl border border-[#1a2436] bg-[#0b0f18] p-3 space-y-2.5 ${
-            mobilePane === "files" ? "block" : "hidden lg:block"
-          }`}
-        >
-          {isSignedIn && (
-            <div className="space-y-1.5 border-b border-[#1a2436] pb-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-mono uppercase tracking-wider text-emerald-300">
-                  Cloud Workspace
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void handleCreateNewCircuit()}
-                  disabled={savingCloud}
-                  className="inline-flex items-center gap-0.5 rounded border border-cyan-500/40 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-medium text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-50"
-                >
-                  <Plus className="h-3 w-3" />
-                  New
-                </button>
-              </div>
-              {cloudProjects.length === 0 ? (
-                <p className="text-[11px] text-slate-400">
-                  Click <strong>Save</strong> in the toolbar to store any circuit in your workspace.
-                </p>
-              ) : (
-                <ul className="space-y-1 max-h-44 overflow-y-auto pr-0.5">
-                  {cloudProjects.map((proj) => {
-                    const selected = activeCloudProjectId === proj.id
-                    return (
-                      <li key={proj.id}>
-                        <button
-                          type="button"
-                          onClick={() => selectCloudProject(proj)}
-                          className={`w-full rounded-lg border px-2.5 py-1.5 text-left transition ${
-                            selected
-                              ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-100"
-                              : "border-transparent bg-[#0f1522]/70 text-slate-300 hover:border-[#223049] hover:text-slate-100"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-xs font-medium truncate">{proj.name}</span>
-                            <span className="font-mono text-[9px] uppercase text-emerald-300">
-                              {proj.language === "openqasm3" ? "QASM" : "DNA"}
-                            </span>
-                          </div>
-                        </button>
-                      </li>
-                    )
-                  })}
-                </ul>
-              )}
-            </div>
-          )}
+      <RunInCliModal
+        open={cliModalOpen}
+        onClose={() => setCliModalOpen(false)}
+        source={source}
+        qasm={compiledPreview.ok ? compiledPreview.openqasm3 : undefined}
+        templateId={activeCircuit.id}
+        shots={shots}
+        seed={seed}
+        noise={{
+          depolarizing: NOISE_OPTIONS[noiseKey].config.depolarizing1Q,
+          dephasing: NOISE_OPTIONS[noiseKey].config.depolarizing2Q,
+          readout: NOISE_OPTIONS[noiseKey].config.readoutError,
+        }}
+        hardwareRequested={hardwareRequested}
+        deepQecRequested={deepQecRequested}
+      />
 
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400">Starter Circuits</span>
-            <FileCode2 className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-          </div>
-
-          <ul className="space-y-1">
-            {STARTER_CIRCUITS.map((item) => {
-              const selected = activeCircuit.id === item.id
-              return (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    onClick={() => selectStarter(item)}
-                    className={`w-full rounded-lg border px-2.5 py-1.5 text-left transition ${
-                      selected
-                        ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-100"
-                        : "border-transparent bg-[#0f1522]/70 text-slate-300 hover:border-[#223049] hover:text-slate-100"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs font-semibold truncate">{item.title}</span>
-                      <span className="font-mono text-[10px] text-cyan-300">{item.qubits}Q</span>
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-slate-400 truncate">{item.subtitle}</div>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-
-          <div className="border-t border-[#1a2436] pt-2 space-y-1 text-xs">
-            <Link
-              href="/ide-platform/marketplace"
-              className="flex items-center gap-2 rounded-md px-2 py-1 text-slate-300 hover:bg-slate-800/70 hover:text-cyan-200"
-            >
-              <Puzzle className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-              <span>Browse Marketplace</span>
-            </Link>
-            <Link
-              href="/ide-platform/terminal"
-              className="flex items-center gap-2 rounded-md px-2 py-1 text-slate-300 hover:bg-slate-800/70 hover:text-cyan-200"
-            >
-              <BarChart3 className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-              <span>Multi-QPU Benchmarks</span>
-            </Link>
-            <Link
-              href="/mission-control"
-              className="flex items-center gap-2 rounded-md px-2 py-1 text-slate-300 hover:bg-slate-800/70 hover:text-cyan-200"
-            >
-              <ShieldCheck className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
-              <span>Council &amp; Tasks</span>
-            </Link>
-            <Link
-              href="/consulting"
-              className="flex items-center gap-2 rounded-md px-2 py-1 text-slate-300 hover:bg-slate-800/70 hover:text-emerald-200"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-              <span>Consulting &amp; Pilots</span>
-            </Link>
-          </div>
-        </aside>
-
-        {/* CENTER PANE: Editor + Circuit Diagram + Histogram + Live Terminal */}
-        <section
-          aria-label="Quantum code editor and simulation workbench"
-          className={`${copilotOpen ? "lg:col-span-6" : "lg:col-span-10"} space-y-2.5 min-w-0 ${
-            mobilePane === "editor" ? "block" : "hidden lg:block"
-          }`}
-        >
-          {/* Editor Card */}
-          <div className="rounded-xl border border-[#1a2436] bg-[#0b0f18] overflow-hidden">
-            {/* Toolbar */}
-            <div className="flex flex-col gap-2 border-b border-[#1a2436] bg-[#0e1422] px-3 py-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:py-1.5">
-              <div className="flex min-w-0 items-center gap-2 overflow-x-auto [scrollbar-width:none] sm:flex-wrap sm:overflow-visible [&::-webkit-scrollbar]:hidden">
-                <span className="shrink-0 font-mono text-xs font-semibold text-slate-100 truncate">
-                  {activeCircuit.filename}
-                </span>
-                <span className="shrink-0 whitespace-nowrap rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
-                  SIMULATED · hardware=false
-                </span>
-                <span
-                  data-testid="sim-executor"
-                  className="shrink-0 whitespace-nowrap rounded border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200"
-                >
-                  {simExecutor}
-                </span>
-                <WorkspacePresenceBar activeFile={activeCircuit.filename} />
-              </div>
-
-              <div
-                role="toolbar"
-                aria-label="Editor actions"
-                className="-mx-3 flex items-center gap-1.5 overflow-x-auto px-3 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 [&::-webkit-scrollbar]:hidden [&>button]:min-h-10 [&>button]:shrink-0 [&>button]:whitespace-nowrap sm:[&>button]:min-h-0"
-              >
-                {isSignedIn && (
-                  <button
-                    type="button"
-                    disabled={savingCloud}
-                    onClick={() => void handleSaveToWorkspace()}
-                    className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
-                  >
-                    {saveBanner ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
-                    ) : (
-                      <Save className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
-                    )}
-                    {savingCloud ? "Saving…" : saveBanner ?? "Save"}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  aria-pressed={diffViewOpen}
-                  data-testid="toggle-diff-view"
-                  onClick={() => {
-                    collapseOnFirstInteraction()
-                    setDiffViewOpen((prev) => !prev)
-                  }}
-                  className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
-                    diffViewOpen
-                      ? "border-cyan-500/50 bg-cyan-500/20 text-cyan-100"
-                      : "border-[#24324c] bg-[#101828] text-slate-200 hover:border-cyan-500/40"
-                  }`}
-                >
-                  <ArrowLeftRight className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-                  Diff: .dna ↔ QASM 3.0
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    collapseOnFirstInteraction()
-                    runCompileOnly()
-                  }}
-                  className="inline-flex items-center gap-1 rounded-md border border-[#24324c] bg-[#101828] px-2.5 py-1 text-xs font-medium text-slate-200 hover:border-cyan-500/40"
-                >
-                  <Code2 className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-                  Compile
-                </button>
-                <button
-                  type="button"
-                  data-testid="run-in-browser-btn"
-                  onClick={handleRunInBrowser}
-                  className="hidden sm:inline-flex items-center gap-1 rounded-md bg-cyan-500 px-3 py-1 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
-                >
-                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                  Run in browser
-                </button>
-                <button
-                  type="button"
-                  data-testid="open-cli-modal-btn"
-                  onClick={handleOpenCliModal}
-                  className="hidden sm:inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25"
-                >
-                  <Terminal className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-                  Run in osiris-cli
-                </button>
-                {isSignedIn && activeCloudProjectId && (
-                  <button
-                    type="button"
-                    onClick={() => void runOnWorker()}
-                    disabled={workerRunning}
-                    title={
-                      savedSource !== null && source === savedSource
-                        ? "Run the saved revision on the osiris-cli worker"
-                        : "Save first: the worker runs the saved revision"
-                    }
-                    className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-60"
-                  >
-                    <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
-                    {workerRunning ? "Running on worker…" : "Run on worker"}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={handleExportQasm}
-                  className="inline-flex items-center gap-1 rounded-md border border-[#24324c] bg-[#101828] px-2.5 py-1 text-xs font-medium text-slate-200 hover:border-cyan-500/40"
-                >
-                  {qasmCopied ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-                  ) : (
-                    <Download className="h-3.5 w-3.5 text-slate-300" aria-hidden="true" />
-                  )}
-                  Export QASM
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCopilotOpen((prev) => !prev)}
-                  title={copilotOpen ? "Collapse Copilot pane" : "Expand Copilot pane"}
-                  aria-label={copilotOpen ? "Collapse Copilot pane" : "Expand Copilot pane"}
-                  className="hidden lg:inline-flex items-center justify-center rounded-md border border-[#24324c] bg-[#101828] p-1 text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200"
-                >
-                  {copilotOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
-                </button>
-              </div>
-            </div>
-
-            {/* Sim Parameters Strip */}
-            <div className="grid grid-cols-2 items-center gap-x-3 gap-y-2 border-b border-[#182234] bg-[#0a0f1a] px-3 py-2 text-[11px] font-mono text-slate-400 sm:flex sm:flex-wrap sm:py-1 [&_select]:min-h-10 [&_select]:text-base sm:[&_select]:min-h-0 sm:[&_select]:text-[11px] [&_input[type=number]]:min-h-10 [&_input[type=number]]:text-base sm:[&_input[type=number]]:min-h-0 sm:[&_input[type=number]]:text-[11px]">
-              <label className="col-span-2 flex items-center gap-1.5 sm:col-span-1">
-                <span>Noise:</span>
-                <select
-                  value={noiseKey}
-                  onChange={(e) => setNoiseKey(e.target.value as "ideal" | "heron" | "qccd")}
-                  className="min-w-0 flex-1 rounded border border-[#223049] bg-[#070a10] px-1.5 py-0.5 text-[11px] text-slate-200 sm:flex-none"
-                >
-                  {Object.entries(NOISE_OPTIONS).map(([key, opt]) => (
-                    <option key={key} value={key}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex items-center gap-1.5">
-                <span>Shots:</span>
-                <select
-                  value={shots}
-                  onChange={(e) => setShots(Number(e.target.value))}
-                  className="rounded border border-[#223049] bg-[#070a10] px-1.5 py-0.5 text-[11px] text-slate-200"
-                >
-                  <option value={256}>256</option>
-                  <option value={1024}>1,024</option>
-                  <option value={4096}>4,096</option>
-                </select>
-              </label>
-              <label className="flex items-center gap-1.5">
-                <span>Seed:</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={4294967295}
-                  value={seed}
-                  data-testid="sim-seed-input"
-                  onChange={(e) => {
-                    const v = Number(e.target.value)
-                    setSeed(Number.isFinite(v) && v >= 0 ? Math.floor(v) : 42)
-                  }}
-                  className="w-20 rounded border border-[#223049] bg-[#070a10] px-1.5 py-0.5 text-[11px] text-slate-200"
-                />
-              </label>
-              <label className="flex min-h-10 items-center gap-1.5 text-[11px] text-slate-300 sm:min-h-0 sm:gap-1 sm:text-[10px]">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 sm:h-3.5 sm:w-3.5"
-                  checked={deepQecRequested}
-                  data-testid="toggle-deep-qec-checkbox"
-                  onChange={(e) => {
-                    setDeepQecRequested(e.target.checked)
-                    if (e.target.checked) setCliModalOpen(true)
-                  }}
-                />
-                <span>Deep QEC (CLI)</span>
-              </label>
-              <label className="flex min-h-10 items-center gap-1.5 text-[11px] text-slate-300 sm:min-h-0 sm:gap-1 sm:text-[10px]">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 sm:h-3.5 sm:w-3.5"
-                  checked={hardwareRequested}
-                  data-testid="toggle-hardware-checkbox"
-                  onChange={(e) => {
-                    setHardwareRequested(e.target.checked)
-                    if (e.target.checked) setCliModalOpen(true)
-                  }}
-                />
-                <span>hardware=true (CLI)</span>
-              </label>
-              {!compiledPreview.ok && (
-                <span
-                  data-testid="sim-compile-error-badge"
-                  className="col-span-2 inline-flex w-fit items-center gap-1 rounded border border-rose-500/40 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300"
-                >
-                  <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-                  COMPILE ERROR · fix the source to run
-                </span>
-              )}
-              {isResultStale && compiledPreview.ok && (
-                <span
-                  data-testid="sim-stale-badge"
-                  className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300"
-                >
-                  <AlertTriangle className="h-3 w-3" />
-                  STALE · Run to refresh
-                </span>
-              )}
-              {compiledPreview.ok && (
-                <span className="col-span-2 flex items-center gap-1.5 text-slate-300 sm:ml-auto">
-                  <span>
-                    {compiledPreview.numQubits}q · depth {compiledPreview.metrics.depth} · 2Q{" "}
-                    {compiledPreview.metrics.twoQubitGates}
-                  </span>
-                  {compiledPreview.numQubits > MAX_QUBITS ? (
-                    <span
-                      data-testid="exceeds-browser-limit-badge"
-                      className="rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-200"
-                    >
-                      &gt;{MAX_QUBITS}Q · Requires osiris-cli
-                    </span>
-                  ) : (
-                    <EvidenceBadge label="MEASURED" />
-                  )}
-                </span>
-              )}
-            </div>
-
-            {/* Code Editor */}
-            <textarea
-              value={source}
-              onChange={(e) => {
-                collapseOnFirstInteraction()
-                setSource(e.target.value)
-              }}
-              spellCheck={false}
-              rows={8}
-              aria-label="DNA-Lang or OpenQASM 3.0 source editor"
-              className="w-full resize-y bg-[#070a10] p-2.5 font-mono text-xs leading-relaxed text-slate-100 focus:outline-none"
-            />
-
-            {diffViewOpen && <DnaQasmDiffView source={source} compiled={compiledPreview} />}
-          </div>
-
-          {/* Lower Center Tabs: Visualizer & Histogram vs Live Terminal vs Decision Matrix */}
-          <div className="rounded-xl border border-[#1a2436] bg-[#0b0f18] overflow-hidden">
-            <div className="flex flex-wrap items-center gap-1 border-b border-[#1a2436] bg-[#0e1422] px-2 py-1.5">
-              <button
-                type="button"
-                onClick={() => setCenterTab("visualizer")}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                  centerTab === "visualizer"
-                    ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
-                    : "text-slate-400 hover:text-slate-100"
-                }`}
-              >
-                <Activity className="h-3.5 w-3.5" aria-hidden="true" />
-                Circuit &amp; Measurement Histogram
-              </button>
-              <button
-                type="button"
-                onClick={() => setCenterTab("terminal")}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                  centerTab === "terminal"
-                    ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
-                    : "text-slate-400 hover:text-slate-100"
-                }`}
-              >
-                <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
-                {terminalLabel.startsWith("worker ") ? "Run Log (osiris-cli worker)" : "Simulation Log (Browser)"}
-              </button>
-              <button
-                type="button"
-                data-testid="tab-decision-matrix"
-                onClick={() => setCenterTab("benchmarks")}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                  centerTab === "benchmarks"
-                    ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
-                    : "text-slate-400 hover:text-slate-100"
-                }`}
-              >
-                <BarChart3 className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-                Decision Matrix · Backend comparison (simulated + cost estimates)
-              </button>
-              <button
-                type="button"
-                data-testid="tab-evidence-receipt"
-                onClick={() => setCenterTab("receipt")}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                  centerTab === "receipt"
-                    ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
-                    : "text-slate-400 hover:text-slate-100"
-                }`}
-              >
-                <FileCheck2 className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-                Evidence Receipt (RFC 8785)
-              </button>
-            </div>
-
-            {centerTab === "visualizer" ? (
-              <div>
-                <div className="p-3 space-y-2.5">
-                  {compiledPreview.ok ? (
-                    <CircuitDiagram numQubits={compiledPreview.numQubits} gates={compiledPreview.gates} />
-                  ) : (
-                    <div className="rounded-lg border border-red-500/40 bg-red-950/20 p-3 font-mono text-xs text-red-300">
-                      {compiledPreview.diagnostics.map((d, i) => (
-                        <div key={i}>
-                          Line {d.line}: {d.message}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {simResult && simResult.ok && (
-                    <div className="space-y-2 border-t border-[#1a2436] pt-2.5" data-testid="measurement-histogram">
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
-                        <span className="flex flex-wrap items-center gap-1.5">
-                          <span>
-                            Measurement Histogram ({simResult.shots.toLocaleString()} shots · SIMULATED · hardware=false ·{" "}
-                            {simExecutor} · {simComputeMs.toFixed(0)} ms · bitstrings q[n-1]…q[0])
-                          </span>
-                          <EvidenceBadge label="MEASURED" />
-                        </span>
-                        {simResult.receipt && (
-                          <span className="text-emerald-300">
-                            sha256:{simResult.receipt.receipt_sha256.slice(0, 16)}…
-                          </span>
-                        )}
-                      </div>
-                      <div className="space-y-1.5">
-                        {simResult.topOutcomes.slice(0, 6).map((row) => (
-                          <div key={row.bitstring} className="flex items-center gap-2 font-mono text-xs">
-                            <span className="w-16 shrink-0 text-cyan-300">|{row.bitstring}⟩</span>
-                            <div className="h-2.5 flex-1 rounded-full bg-slate-800 overflow-hidden">
-                              <div
-                                className="h-full bg-cyan-400"
-                                style={{ width: `${Math.max(2, Math.round(row.observedProb * 100))}%` }}
-                              />
-                            </div>
-                            <span className="w-24 shrink-0 text-right text-slate-300">
-                              {row.count} ({(row.observedProb * 100).toFixed(1)}%)
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {activeCircuit.id === ADAPTIVE_QEC_ID && <AdaptiveQecPanel />}
-                <PassSearchPanel source={source} />
-              </div>
-            ) : centerTab === "terminal" ? (
-              <div className="p-3">
-                <OsirisLiveTerminal
-                  orgId={orgId || null}
-                  activeRunId={null}
-                  commandLabel={terminalLabel}
-                  fallbackChunks={terminalChunks}
-                  fallbackCompletion={terminalCompletion}
-                />
-              </div>
-            ) : centerTab === "benchmarks" ? (
-              <div className="p-3">
-                <BenchmarkMatrix
-                  key={activeCircuit.id}
-                  initialSource={source}
-                  orgId={orgId || undefined}
-                  workspaceId={workspaceId || undefined}
-                />
-              </div>
-            ) : (
-              <div className="p-3">
-                {receiptBundle ? (
-                  <EvidenceReceiptTab
-                    bundle={receiptBundle}
-                    isStale={isResultStale}
-                    sessionLedger={sessionLedgerRef.current}
-                    onIncludeInLedger={handleIncludeCurrentReceiptInLedger}
-                  />
-                ) : (
-                  <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-4 font-mono text-xs text-slate-400">
-                    No active simulation receipt. Click <strong>Run in browser</strong> to execute the circuit and
-                    mint an RFC 8785 Evidence Receipt.
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Mobile-only sticky run bar: keeps the primary action in thumb reach while scrolling results */}
-          <div
-            data-testid="mobile-run-bar"
-            className="sticky bottom-0 z-20 -mx-3 flex items-center gap-2 border-t border-[#1a2436] bg-[#080b12]/95 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:hidden"
-          >
-            <div className="min-w-0 flex-1 truncate font-mono text-[11px] text-slate-400" aria-live="polite">
-              {compiledPreview.ok ? (
-                <>
-                  <span className="text-slate-200">{compiledPreview.numQubits}q</span> · depth{" "}
-                  {compiledPreview.metrics.depth}
-                  {isResultStale && <span className="text-amber-300"> · stale</span>}
-                </>
-              ) : (
-                <span className="text-rose-300">Compile error</span>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={handleOpenCliModal}
-              aria-label="Run in osiris-cli"
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-cyan-500/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-            >
-              <Terminal className="h-4 w-4" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              data-testid="mobile-run-in-browser-btn"
-              onClick={handleRunInBrowser}
-              className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg bg-cyan-500 px-5 text-sm font-semibold text-slate-950 hover:bg-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200"
-            >
-              <Play className="h-4 w-4" aria-hidden="true" />
-              Run in browser
-            </button>
-          </div>
-        </section>
-
-        <RunInCliModal
-          open={cliModalOpen}
-          onClose={() => setCliModalOpen(false)}
-          source={source}
-          qasm={compiledPreview.ok ? compiledPreview.openqasm3 : undefined}
-          templateId={activeCircuit.id}
-          shots={shots}
-          seed={seed}
-          noise={{
-            depolarizing: NOISE_OPTIONS[noiseKey].config.depolarizing1Q,
-            dephasing: NOISE_OPTIONS[noiseKey].config.depolarizing2Q,
-            readout: NOISE_OPTIONS[noiseKey].config.readoutError,
-          }}
-          hardwareRequested={hardwareRequested}
-          deepQecRequested={deepQecRequested}
-        />
-
-        {/* RIGHT PANE: Docked OSIRIS AI Copilot + Research Radar (OPEN BY DEFAULT) */}
-        {copilotOpen && (
-          <aside
-            aria-label="OSIRIS AI Copilot and Research Radar"
-            className={`lg:col-span-4 rounded-xl border border-[#1a2436] bg-[#0b0f18] overflow-hidden flex flex-col min-h-[560px] max-h-[820px] ${
-              mobilePane === "copilot" ? "flex" : "hidden lg:flex"
-            }`}
-          >
-            <div className="flex items-center gap-1 border-b border-[#1a2436] bg-[#0e1422] px-2 py-1.5">
-              <button
-                type="button"
-                onClick={() => setRightTab("copilot")}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                  rightTab === "copilot"
-                    ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
-                    : "text-slate-400 hover:text-slate-100"
-                }`}
-              >
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                OSIRIS Copilot
-              </button>
-              <button
-                type="button"
-                onClick={() => setRightTab("radar")}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                  rightTab === "radar"
-                    ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
-                    : "text-slate-400 hover:text-slate-100"
-                }`}
-              >
-                <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                Research Radar
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-hidden p-3">
-              {rightTab === "copilot" ? (
-                <OsirisCopilotPanel
-                  activeFile={activeCircuit.filename}
-                  activeSource={source}
-                  initialOrgId={orgId}
-                  initialWorkspaceId={workspaceId}
-                  externalPrompt={externalPrompt}
-                  onClearExternalPrompt={() => setExternalPrompt(null)}
-                  onApplyPatch={(updatedContent, summary) => {
-                    setSource(updatedContent)
-                    runSimulation(updatedContent, activeCircuit.filename, shots, noiseKey, summary, seed, activeCircuit.id)
-                  }}
-                />
-              ) : (
-                <OsirisResearchRadarPanel
-                  activeFile={activeCircuit.filename}
-                  activeSource={source}
-                  initialOrgId={orgId}
-                  onCiteInEditor={(line) => setSource((prev) => `${line}\n${prev}`)}
-                  onAskCopilot={(prompt) => {
-                    setExternalPrompt(prompt)
-                    setRightTab("copilot")
-                  }}
-                />
-              )}
-            </div>
-          </aside>
-        )}
-      </div>
+      <WorkbenchCommandPalette
+        open={commandPaletteOpen}
+        onOpenChange={setCommandPaletteOpen}
+        starters={STARTER_CIRCUITS.map((s) => ({
+          id: s.id,
+          title: s.title,
+          filename: s.filename,
+          qubits: s.qubits,
+        }))}
+        onSelectStarter={(id) => {
+          const found = STARTER_CIRCUITS.find((s) => s.id === id)
+          if (found) selectStarter(found)
+        }}
+        onRunInBrowser={() => {
+          collapseOnFirstInteraction()
+          runSimulation(source, activeCircuit.filename, shots, noiseKey, undefined, seed, activeCircuit.id)
+        }}
+        onOpenDecisionMatrix={() => {
+          setCenterTab("benchmarks")
+          setMobilePane("matrix")
+        }}
+        onOpenEvidenceReceipt={() => {
+          setCenterTab("receipt")
+          setMobilePane("editor")
+        }}
+        onToggleThreeWayLens={() => setDiffViewOpen((p) => !p)}
+        onOpenCliCapsule={() => setCliModalOpen(true)}
+        onCopyQasm={handleExportQasm}
+        onSetLayoutPreset={applyLayoutPreset}
+        onToggleStarterRail={() => setStarterRailOpen((p) => !p)}
+        onAskCopilotOptimize={() => {
+          setCopilotOpen(true)
+          setRightTab("copilot")
+          setMobilePane("copilot")
+          setExternalPrompt("Explain this circuit and optimize its gate depth")
+        }}
+        onNavigate={(href) => router.push(href)}
+      />
     </div>
   )
 }

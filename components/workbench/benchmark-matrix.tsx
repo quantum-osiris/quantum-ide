@@ -17,6 +17,8 @@ interface BenchmarkMatrixProps {
   orgId?: string
   workspaceId?: string
   initialSource?: string
+  controlledShots?: number
+  controlledSeed?: number
 }
 
 interface BenchmarkResponse {
@@ -41,7 +43,13 @@ const STANDALONE_TEMPLATES = [
  * When signed in (`orgId` present), an optional persistence panel can save a multi-backend run to the
  * organization ledger via `POST /api/osiris/benchmarks`.
  */
-export function BenchmarkMatrix({ orgId, workspaceId, initialSource }: BenchmarkMatrixProps) {
+export function BenchmarkMatrix({
+  orgId,
+  workspaceId,
+  initialSource,
+  controlledShots,
+  controlledSeed,
+}: BenchmarkMatrixProps) {
   const [standaloneSource, setStandaloneSource] = useState(initialSource ?? ADAPTIVE_QEC_SOURCE)
   const effectiveSource = initialSource ?? standaloneSource
 
@@ -126,7 +134,11 @@ export function BenchmarkMatrix({ orgId, workspaceId, initialSource }: Benchmark
         </div>
       )}
 
-      <DecisionMatrixPanel key={effectiveSource} source={effectiveSource} />
+      <DecisionMatrixPanel
+        source={effectiveSource}
+        controlledShots={controlledShots}
+        controlledSeed={controlledSeed}
+      />
 
       {orgId && (
         <details className="rounded-lg border border-border bg-card/40 p-3 text-xs">

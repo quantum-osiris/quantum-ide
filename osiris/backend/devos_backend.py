@@ -699,10 +699,10 @@ print("  OSIRIS DEVOS  Development Operating System                   ")
 print("\n")
 print(f"Workspace: {WORKSPACE_ROOT}")
 print(f"CCCE State: ={CCCE_STATE['phi']:.4f}, ={CCCE_STATE['lambda']:.4f}, ={CCCE_STATE['gamma']:.6f}")
-print("Starting server on http://localhost:5000\n")
+print("Starting server on http://127.0.0.1:5000 (loopback only)\n")
 
 app.run(
-host='0.0.0.0',
+host='127.0.0.1',
 port=int(os.environ.get('OSIRIS_PORT', 5000)),
 debug=False
 )

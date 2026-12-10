@@ -20,6 +20,7 @@ Provides:
 from __future__ import annotations
 
 import argparse
+import ast
 import base64
 import hashlib
 import hmac
@@ -548,15 +549,49 @@ class Mulberry32:
 # ── Local QASM Statevector Simulator for Reference Capsule Execution ──────────
 
 
+def _eval_qasm_angle(expr: str) -> float:
+    """Safely evaluates OpenQASM angle expressions (numbers, pi, +, -, *, /) via AST."""
+    tree = ast.parse(expr.strip(), mode="eval")
+
+    def _walk(node: ast.AST) -> float:
+        if isinstance(node, ast.Expression):
+            return _walk(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+            return float(node.value)
+        if isinstance(node, ast.Name) and node.id == "pi":
+            return math.pi
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+            val = _walk(node.operand)
+            return val if isinstance(node.op, ast.UAdd) else -val
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
+            left = _walk(node.left)
+            right = _walk(node.right)
+            if isinstance(node.op, ast.Add):
+                return left + right
+            if isinstance(node.op, ast.Sub):
+                return left - right
+            if isinstance(node.op, ast.Mult):
+                return left * right
+            return left / right
+        raise ValueError(f"Unsupported QASM angle expression: {expr!r}")
+
+    val = _walk(tree)
+    if not math.isfinite(val):
+        raise ValueError(f"Non-finite QASM angle value in {expr!r}")
+    return val
+
+
 def _parse_and_simulate_qasm(qasm: str, shots: int, seed: int) -> tuple[int, dict[str, int]]:
     """
     Lightweight statevector simulator for OpenQASM 3.0 circuits emitted by DNA-Lang lowering.
-    Uses Mulberry32 sampling so ideal statevector runs produce bit-identical shot counts to TypeScript.
+    Uses Mulberry32 sampling so ideal statevector runs produce bit-identical shot counts to TypeScript,
+    and fails closed on any unrecognized gate rather than silently skipping instructions.
     """
     qubit_match = re.search(r"qubit\[(\d+)\]", qasm)
     qreg_match = re.search(r"qreg\s+\w+\[(\d+)\]", qasm)
     num_qubits = int(qubit_match.group(1)) if qubit_match else int(qreg_match.group(1)) if qreg_match else 2
-    num_qubits = max(1, min(num_qubits, 16))
+    if num_qubits < 1 or num_qubits > 16:
+        raise ValueError(f"Qubit count {num_qubits} outside supported statevector range 1..16.")
     dim = 1 << num_qubits
 
     re_vec = [0.0] * dim
@@ -564,7 +599,15 @@ def _parse_and_simulate_qasm(qasm: str, shots: int, seed: int) -> tuple[int, dic
     re_vec[0] = 1.0
     inv_sqrt2 = 1.0 / math.sqrt(2.0)
 
+    def _check_qubits(*qs: int) -> None:
+        for q in qs:
+            if q < 0 or q >= num_qubits:
+                raise ValueError(f"Qubit index q[{q}] out of bounds for {num_qubits}-qubit register.")
+        if len(set(qs)) != len(qs):
+            raise ValueError(f"Duplicate qubit operands in gate on {qs}.")
+
     def apply_1q(q: int, u00r: float, u00i: float, u01r: float, u01i: float, u10r: float, u10i: float, u11r: float, u11i: float) -> None:
+        _check_qubits(q)
         step = 1 << q
         for base in range(0, dim, step << 1):
             for offset in range(step):
@@ -578,6 +621,7 @@ def _parse_and_simulate_qasm(qasm: str, shots: int, seed: int) -> tuple[int, dic
                 im_vec[i1] = u10r * a0i + u10i * a0r + u11r * a1i + u11i * a1r
 
     def apply_cx(ctrl: int, tgt: int) -> None:
+        _check_qubits(ctrl, tgt)
         c_mask = 1 << ctrl
         t_mask = 1 << tgt
         for idx in range(dim):
@@ -587,6 +631,7 @@ def _parse_and_simulate_qasm(qasm: str, shots: int, seed: int) -> tuple[int, dic
                 im_vec[idx], im_vec[j] = im_vec[j], im_vec[idx]
 
     def apply_cz(q0: int, q1: int) -> None:
+        _check_qubits(q0, q1)
         m0 = 1 << q0
         m1 = 1 << q1
         for idx in range(dim):
@@ -595,6 +640,7 @@ def _parse_and_simulate_qasm(qasm: str, shots: int, seed: int) -> tuple[int, dic
                 im_vec[idx] = -im_vec[idx]
 
     def apply_swap(q0: int, q1: int) -> None:
+        _check_qubits(q0, q1)
         m0 = 1 << q0
         m1 = 1 << q1
         for idx in range(dim):
@@ -605,13 +651,60 @@ def _parse_and_simulate_qasm(qasm: str, shots: int, seed: int) -> tuple[int, dic
                 re_vec[idx], re_vec[j] = re_vec[j], re_vec[idx]
                 im_vec[idx], im_vec[j] = im_vec[j], im_vec[idx]
 
+    def apply_rzz(q0: int, q1: int, theta: float) -> None:
+        _check_qubits(q0, q1)
+        m0 = 1 << q0
+        m1 = 1 << q1
+        c = math.cos(theta / 2.0)
+        s = math.sin(theta / 2.0)
+        for idx in range(dim):
+            same = ((idx & m0) != 0) == ((idx & m1) != 0)
+            sign = -1.0 if same else 1.0
+            ar, ai = re_vec[idx], im_vec[idx]
+            re_vec[idx] = ar * c - ai * sign * s
+            im_vec[idx] = ar * sign * s + ai * c
+
+    def apply_ccx(c0: int, c1: int, tgt: int) -> None:
+        _check_qubits(c0, c1, tgt)
+        c_mask = (1 << c0) | (1 << c1)
+        t_mask = 1 << tgt
+        for idx in range(dim):
+            if (idx & c_mask) == c_mask and (idx & t_mask) == 0:
+                j = idx | t_mask
+                re_vec[idx], re_vec[j] = re_vec[j], re_vec[idx]
+                im_vec[idx], im_vec[j] = im_vec[j], im_vec[idx]
+
+    def apply_cswap(ctrl: int, q0: int, q1: int) -> None:
+        _check_qubits(ctrl, q0, q1)
+        c_mask = 1 << ctrl
+        m0 = 1 << q0
+        m1 = 1 << q1
+        for idx in range(dim):
+            if (idx & c_mask) == c_mask:
+                b0 = 1 if (idx & m0) else 0
+                b1 = 1 if (idx & m1) else 0
+                if b0 == 0 and b1 == 1:
+                    j = (idx | m0) & ~m1
+                    re_vec[idx], re_vec[j] = re_vec[j], re_vec[idx]
+                    im_vec[idx], im_vec[j] = im_vec[j], im_vec[idx]
+
     for raw_line in qasm.splitlines():
-        line = raw_line.split("//", 1)[0].strip().rstrip(";")
-        if not line or line.startswith(("OPENQASM", "include", "qubit", "bit", "qreg", "creg", "measure")):
+        line = raw_line.split("//", 1)[0].strip().rstrip(";").strip()
+        if not line or line.startswith(("OPENQASM", "include", "qubit", "bit", "qreg", "creg", "barrier")):
             continue
-        m_cx = re.match(r"^(cx|cz|swap)\s+\w+\[(\d+)\]\s*,\s*\w+\[(\d+)\]$", line)
-        if m_cx:
-            op, q0, q1 = m_cx.group(1), int(m_cx.group(2)), int(m_cx.group(3))
+        if re.match(r"^(?:\w+(?:\[\d+\])?\s*=\s*)?measure\s+\w+(?:\[\d+\])?(?:\s*->\s*\w+(?:\[\d+\])?)?$", line):
+            continue
+        m_3q = re.match(r"^(ccx|toffoli|cswap|fredkin)\s+\w+\[(\d+)\]\s*,\s*\w+\[(\d+)\]\s*,\s*\w+\[(\d+)\]$", line)
+        if m_3q:
+            op, q0, q1, q2 = m_3q.group(1), int(m_3q.group(2)), int(m_3q.group(3)), int(m_3q.group(4))
+            if op in ("ccx", "toffoli"):
+                apply_ccx(q0, q1, q2)
+            else:
+                apply_cswap(q0, q1, q2)
+            continue
+        m_2q = re.match(r"^(cx|cz|swap)\s+\w+\[(\d+)\]\s*,\s*\w+\[(\d+)\]$", line)
+        if m_2q:
+            op, q0, q1 = m_2q.group(1), int(m_2q.group(2)), int(m_2q.group(3))
             if op == "cx":
                 apply_cx(q0, q1)
             elif op == "cz":
@@ -619,10 +712,17 @@ def _parse_and_simulate_qasm(qasm: str, shots: int, seed: int) -> tuple[int, dic
             elif op == "swap":
                 apply_swap(q0, q1)
             continue
-        m_1q = re.match(r"^(h|x|y|z|s|sdg|t|tdg|sx)\s+\w+\[(\d+)\]$", line)
+        m_rzz = re.match(r"^rzz\(([^)]+)\)\s+\w+\[(\d+)\]\s*,\s*\w+\[(\d+)\]$", line)
+        if m_rzz:
+            theta = _eval_qasm_angle(m_rzz.group(1))
+            apply_rzz(int(m_rzz.group(2)), int(m_rzz.group(3)), theta)
+            continue
+        m_1q = re.match(r"^(id|h|x|y|z|s|sdg|t|tdg|sx)\s+\w+\[(\d+)\]$", line)
         if m_1q:
             op, q = m_1q.group(1), int(m_1q.group(2))
-            if op == "h":
+            if op == "id":
+                _check_qubits(q)
+            elif op == "h":
                 apply_1q(q, inv_sqrt2, 0, inv_sqrt2, 0, inv_sqrt2, 0, -inv_sqrt2, 0)
             elif op == "x":
                 apply_1q(q, 0, 0, 1, 0, 1, 0, 0, 0)
@@ -644,7 +744,7 @@ def _parse_and_simulate_qasm(qasm: str, shots: int, seed: int) -> tuple[int, dic
         m_rot = re.match(r"^(rx|ry|rz|p)\(([^)]+)\)\s+\w+\[(\d+)\]$", line)
         if m_rot:
             op, theta_str, q = m_rot.group(1), m_rot.group(2), int(m_rot.group(3))
-            theta = float(theta_str.replace("pi", str(math.pi)))
+            theta = _eval_qasm_angle(theta_str)
             c = math.cos(theta / 2.0)
             s = math.sin(theta / 2.0)
             if op == "rx":
@@ -655,6 +755,8 @@ def _parse_and_simulate_qasm(qasm: str, shots: int, seed: int) -> tuple[int, dic
                 apply_1q(q, c, -s, 0, 0, 0, 0, c, s)
             elif op == "p":
                 apply_1q(q, 1, 0, 0, 0, 0, 0, math.cos(theta), math.sin(theta))
+            continue
+        raise ValueError(f"Unsupported or malformed OpenQASM statement: {line!r}")
 
     # Build CDF and sample using Mulberry32
     probs = [re_vec[i] * re_vec[i] + im_vec[i] * im_vec[i] for i in range(dim)]
@@ -818,7 +920,23 @@ class CapsuleExecutionRuntime:
         )
 
         t0 = time.perf_counter()
-        num_qubits, counts = _parse_and_simulate_qasm(req["qasm"], int(req["shots"]), int(req["seed"]))
+        try:
+            num_qubits, counts = _parse_and_simulate_qasm(req["qasm"], int(req["shots"]), int(req["seed"]))
+        except ValueError as exc:
+            err_ver = dict(verification)
+            err_ver["ok"] = False
+            err_ver["allowed_to_execute"] = False
+            err_ver["error_code"] = "UNSUPPORTED_QASM_OPERATION"
+            err_ver["errors"] = [str(exc)]
+            self._emit_event(c_sha, req_id, "EXECUTION_FAILED", {"error_code": "UNSUPPORTED_QASM_OPERATION", "error": str(exc)}, ts)
+            return {
+                "ok": False,
+                "replayed": False,
+                "verification": err_ver,
+                "result": None,
+                "receipt_bundle": None,
+                "events": self.get_events(c_sha),
+            }
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 3)
 
         sorted_counts = {k: counts[k] for k in sorted(counts.keys())}
@@ -993,6 +1111,9 @@ ALLOWED_LOOPBACK_ORIGINS = frozenset(
         "http://localhost:3000",
         "http://127.0.0.1:3000",
         "https://quantumagentlab.com",
+        "https://www.quantumagentlab.com",
+        "https://quantumosiris.com",
+        "https://www.quantumosiris.com",
     }
 )
 
@@ -1175,8 +1296,12 @@ def run_loopback_http_server(host: str = "127.0.0.1", port: int = 8788, pairing_
             return
 
     server = http.server.HTTPServer((host, port), Handler)
-    print(f"OSIRIS Loopback Capsule Bridge listening on http://{host}:{port}")
-    print(f"Local Pairing Code: {service.pairing_code}")
+    print(f"OSIRIS Loopback Capsule Bridge listening on http://{host}:{port}", flush=True)
+    if pairing_code:
+        # Supervised mode: the code was provisioned out of band (0600 file); never echo it into logs.
+        print("Local Pairing Code: provisioned out of band (not logged)", flush=True)
+    else:
+        print(f"Local Pairing Code: {service.pairing_code}", flush=True)
     server.serve_forever()
 
 

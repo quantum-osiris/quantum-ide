@@ -19,10 +19,34 @@ export function isProtectedWorkspacePath(pathname: string) {
   )
 }
 
-export function workspaceConfig() {
-  const url = process.env.OSIRIS_WORKSPACE_SUPABASE_URL
-  const key = process.env.OSIRIS_WORKSPACE_SUPABASE_PUBLISHABLE_KEY
-  if (!url || !key?.startsWith("sb_publishable_")) return null
+/**
+ * Returns `.quantumagentlab.com` strictly when serving on `quantumagentlab.com` or any
+ * subdomain (`www.quantumagentlab.com`), leaving `localhost` and `*.vercel.app` host-scoped.
+ */
+export function sharedCookieDomain(hostname?: string | null): string | undefined {
+  const clean = (hostname ?? "").trim().toLowerCase().split(",")[0]?.trim().split(":")[0] ?? ""
+  if (clean === "quantumagentlab.com" || clean.endsWith(".quantumagentlab.com")) {
+    return ".quantumagentlab.com"
+  }
+  return undefined
+}
+
+export function workspaceConfig(hostname?: string | null) {
+  const url = (
+    process.env.OSIRIS_WORKSPACE_SUPABASE_URL ??
+    process.env.NEXT_PUBLIC_SUPABASE_URL ??
+    process.env.SUPABASE_URL
+  )?.trim()
+  const key = [
+    process.env.OSIRIS_WORKSPACE_SUPABASE_PUBLISHABLE_KEY,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    process.env.SUPABASE_PUBLISHABLE_KEY,
+  ]
+    .map((candidate) => candidate?.trim())
+    .find((candidate) => candidate?.startsWith("sb_publishable_"))
+  if (!url || !key) return null
+
+  const domain = sharedCookieDomain(hostname)
 
   return {
     url,
@@ -34,6 +58,7 @@ export function workspaceConfig() {
       httpOnly: false,
       sameSite: "lax" as const,
       secure: process.env.NODE_ENV === "production",
+      ...(domain ? { domain } : {}),
     },
   }
 }

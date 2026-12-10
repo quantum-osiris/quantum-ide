@@ -57,8 +57,31 @@ export function RunInCliModal({
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const [pairingCode, setPairingCode] = useState("")
   const [bridgeStatus, setBridgeStatus] = useState<string | null>(null)
+  const [loopbackProbe, setLoopbackProbe] = useState<"checking" | "online" | "offline">("checking")
   const [importedResultJson, setImportedResultJson] = useState("")
   const [importedReceiptReport, setImportedReceiptReport] = useState<ReceiptVerificationReport | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    setLoopbackProbe("checking")
+    const ctrl = new AbortController()
+    const timer = window.setTimeout(() => ctrl.abort(), 1400)
+    fetch("http://127.0.0.1:8788/healthz", { cache: "no-store", signal: ctrl.signal })
+      .then((res) => {
+        if (!active) return
+        setLoopbackProbe(res.ok ? "online" : "offline")
+      })
+      .catch(() => {
+        if (active) setLoopbackProbe("offline")
+      })
+      .finally(() => window.clearTimeout(timer))
+    return () => {
+      active = false
+      ctrl.abort()
+      window.clearTimeout(timer)
+    }
+  }, [open])
 
   const capsule: ExecutionCapsuleV1 = useMemo(
     () =>
@@ -233,13 +256,28 @@ export function RunInCliModal({
           {/* Security & Signature Provenance Banner */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/70 p-3">
             <div className="space-y-0.5">
-              <div className="flex items-center gap-2 font-mono text-[11px]">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
                 <span className="text-slate-400">Capsule Signature:</span>
                 <span
                   data-testid="capsule-signature-status"
                   className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300"
                 >
                   {capsule.signature.status} (Browser Default — Zero Client Secrets)
+                </span>
+                <span
+                  data-testid="loopback-daemon-probe-badge"
+                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                    loopbackProbe === "online"
+                      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                      : "border-slate-700 bg-slate-800/80 text-slate-300"
+                  }`}
+                >
+                  <Radio className="h-2.5 w-2.5" />
+                  {loopbackProbe === "online"
+                    ? "Local Bridge 127.0.0.1:8788 ONLINE"
+                    : loopbackProbe === "checking"
+                      ? "Probing 127.0.0.1:8788…"
+                      : "Local Bridge Offline · Copy CLI Capsule"}
                 </span>
               </div>
               <div className="font-mono text-[10px] text-slate-400">

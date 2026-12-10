@@ -31,6 +31,7 @@ import {
   type VaultProvider,
 } from "@/lib/osiris/oauth-providers"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
+import { GoogleReadonlyKnowledgeCard } from "@/components/osiris/google-readonly-knowledge-card"
 
 interface StoredIntegration {
   id: string
@@ -139,6 +140,26 @@ const PROVIDER_CATALOG: ProviderCardSpec[] = [
     icon: Sparkles,
     color: "text-orange-400",
     placeholder: "Mistral API key",
+  },
+  {
+    id: "bluequbit",
+    name: "BlueQubit",
+    description: "BYOK API token for GPU-accelerated statevector/MPS tensor-network simulation and quantum cloud execution.",
+    category: "Quantum Hardware",
+    authKind: "api_key",
+    icon: Cpu,
+    color: "text-indigo-400",
+    placeholder: "BlueQubit API token (encrypted at rest)",
+  },
+  {
+    id: "google",
+    name: "Google Gemini",
+    description: "Tenant BYOK key for Gemini 2.5 Pro / Flash quantum reasoning and literature synthesis via OSIRIS Auto-Router.",
+    category: "AI Models",
+    authKind: "api_key",
+    icon: Sparkles,
+    color: "text-sky-400",
+    placeholder: "AIza... (Gemini API key)",
   },
   {
     id: "openai",
@@ -816,6 +837,10 @@ function IntegrationsContent() {
             )
           })}
         </div>
+
+        {(selectedCategory === "All" || selectedCategory === "Research & Git") && (
+          <GoogleReadonlyKnowledgeCard />
+        )}
       </div>
     </div>
   )

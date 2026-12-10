@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
-import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
+import { workspaceClientForRequest } from "@/lib/osiris-hosted-workspace/session"
 import {
   BenchmarkRequestSchema,
   benchmarkMatrixToCsv,
@@ -24,15 +24,16 @@ const BenchmarkRouteSchema = BenchmarkRequestSchema.extend({
 })
 
 export async function GET(request: NextRequest) {
-  const supabase = await workspaceClient({ writable: false })
-  if (!supabase) {
+  const clientCtx = await workspaceClientForRequest(request, { writable: false })
+  if (!clientCtx) {
     return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
   }
+  const { supabase, bearerToken } = clientCtx
 
   const {
     data: { user },
     error: authError,
-  } = await supabase.auth.getUser()
+  } = bearerToken ? await supabase.auth.getUser(bearerToken) : await supabase.auth.getUser()
   if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
 
   const url = new URL(request.url)
@@ -83,15 +84,16 @@ export async function POST(request: NextRequest) {
 
   let savedRunId: string | null = null
   if (parsed.data.persist) {
-    const supabase = await workspaceClient({ writable: false })
-    if (!supabase) {
+    const clientCtx = await workspaceClientForRequest(request, { writable: false })
+    if (!clientCtx) {
       return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
     }
+    const { supabase, bearerToken } = clientCtx
 
     const {
       data: { user },
       error: authError,
-    } = await supabase.auth.getUser()
+    } = bearerToken ? await supabase.auth.getUser(bearerToken) : await supabase.auth.getUser()
     if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
 
     if (!parsed.data.orgId) {

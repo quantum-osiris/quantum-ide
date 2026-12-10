@@ -16,6 +16,14 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import { compileSource, simulateSource } from "../quantum/engine.ts"
 import { isBitFlipQecPrompt, synthesizeBitFlipQecProposal } from "./copilot-circuit.ts"
 import { resolveTenantProviderToken } from "./oauth-providers.ts"
+import {
+  buildCandidateChain,
+  classifyIntent,
+  extractActiveCircuitContext,
+  maskCredentialFingerprint,
+  type RouterKeyring,
+  type RoutingIntent,
+} from "./router.ts"
 
 export {
   classifyModelFamily,
@@ -28,31 +36,36 @@ export {
 
 export interface ResolvedCopilotModel {
   model: LanguageModel
-  provider: "anthropic" | "openai" | "mistral" | "ollama" | "gateway"
+  provider: "anthropic" | "openai" | "mistral" | "google" | "ollama" | "gateway"
   modelId: string
   source: "tenant_byok" | "platform_env"
+  keyFingerprint?: string
+  tier?: number
 }
 
 export interface CopilotModelSelection {
-  provider?: "anthropic" | "openai" | "mistral" | "ollama" | "gateway"
+  provider?: "auto" | "anthropic" | "openai" | "mistral" | "google" | "ollama" | "gateway"
   modelId?: string
 }
 
 /**
  * Resolves the live AI SDK v6 model for an organization:
  *  0. Local loopback Ollama selection (gemma4:e4b, gemma3:4b, qwen2.5-coder:7b, qwen3.5:9b, qwen3.5:4b, qwen3:8b) — permitted even when OSIRIS_NO_CLOUD=1 provided baseURL is loopback
- *  1. Tenant BYOK Anthropic / OpenAI / Mistral secret from `tenant_provider_secrets`
+ *  1. Tenant BYOK Anthropic / OpenAI / Mistral / Google Gemini secret from `tenant_provider_secrets`
  *  2. Server `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`
  *  3. Server `MISTRAL_API_KEY` (`codestral-latest` via OpenAI-compatible chat API)
- *  4. Server `AI_GATEWAY_API_KEY`
+ *  4. Server `GOOGLE_GENERATIVE_AI_API_KEY` / `GEMINI_API_KEY` (`gemini-2.5-flash` / `gemini-2.5-pro`)
+ *  5. Server `AI_GATEWAY_API_KEY`
  */
 export async function resolveCopilotModel(
   supabase: SupabaseClient | null,
   orgId?: string | null,
   selection?: CopilotModelSelection,
 ): Promise<ResolvedCopilotModel | null> {
-  const requestedProvider = selection?.provider
-  const requestedModelId = selection?.modelId?.trim()
+  const rawProvider = selection?.provider
+  const requestedProvider = rawProvider === "auto" ? undefined : rawProvider
+  const rawModelId = selection?.modelId?.trim()
+  const requestedModelId = rawModelId === "auto" ? undefined : rawModelId
   const noCloud = cloudModelsDisabled(process.env)
 
   if (
@@ -72,6 +85,8 @@ export async function resolveCopilotModel(
         provider: "ollama",
         modelId,
         source: "platform_env",
+        keyFingerprint: maskCredentialFingerprint("ollama", `${ollamaBase}:${modelId}`),
+        tier: 1,
       }
     }
   }
@@ -80,10 +95,11 @@ export async function resolveCopilotModel(
   if (cloudModelsDisabled(process.env)) return null
 
   if (supabase && orgId) {
-    const [tenantAnthropic, tenantOpenAi, tenantMistral] = await Promise.all([
+    const [tenantAnthropic, tenantOpenAi, tenantMistral, tenantGoogle] = await Promise.all([
       resolveTenantProviderToken(supabase, orgId, "anthropic"),
       resolveTenantProviderToken(supabase, orgId, "openai"),
       resolveTenantProviderToken(supabase, orgId, "mistral"),
+      resolveTenantProviderToken(supabase, orgId, "google"),
     ])
 
     if (tenantAnthropic && (!requestedProvider || requestedProvider === "anthropic")) {
@@ -97,6 +113,8 @@ export async function resolveCopilotModel(
         provider: "anthropic",
         modelId,
         source: "tenant_byok",
+        keyFingerprint: maskCredentialFingerprint("anthropic", tenantAnthropic),
+        tier: 1,
       }
     }
 
@@ -111,6 +129,8 @@ export async function resolveCopilotModel(
         provider: "openai",
         modelId,
         source: "tenant_byok",
+        keyFingerprint: maskCredentialFingerprint("openai", tenantOpenAi),
+        tier: 1,
       }
     }
 
@@ -128,6 +148,27 @@ export async function resolveCopilotModel(
         provider: "mistral",
         modelId,
         source: "tenant_byok",
+        keyFingerprint: maskCredentialFingerprint("mistral", tenantMistral),
+        tier: 1,
+      }
+    }
+
+    if (tenantGoogle && (!requestedProvider || requestedProvider === "google")) {
+      const google = createOpenAI({
+        baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/",
+        apiKey: tenantGoogle,
+      })
+      const modelId =
+        (requestedProvider === "google" && requestedModelId) ||
+        process.env.OSIRIS_GOOGLE_MODEL?.trim() ||
+        "gemini-2.5-flash"
+      return {
+        model: google.chat(modelId),
+        provider: "google",
+        modelId,
+        source: "tenant_byok",
+        keyFingerprint: maskCredentialFingerprint("google", tenantGoogle),
+        tier: 1,
       }
     }
   }
@@ -144,6 +185,8 @@ export async function resolveCopilotModel(
       provider: "anthropic",
       modelId,
       source: "platform_env",
+      keyFingerprint: maskCredentialFingerprint("anthropic", envAnthropic),
+      tier: 1,
     }
   }
 
@@ -159,6 +202,8 @@ export async function resolveCopilotModel(
       provider: "openai",
       modelId,
       source: "platform_env",
+      keyFingerprint: maskCredentialFingerprint("openai", envOpenAi),
+      tier: 1,
     }
   }
 
@@ -177,6 +222,29 @@ export async function resolveCopilotModel(
       provider: "mistral",
       modelId,
       source: "platform_env",
+      keyFingerprint: maskCredentialFingerprint("mistral", envMistral),
+      tier: 1,
+    }
+  }
+
+  const envGoogle =
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() || process.env.GEMINI_API_KEY?.trim()
+  if (envGoogle && (!requestedProvider || requestedProvider === "google")) {
+    const google = createOpenAI({
+      baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/",
+      apiKey: envGoogle,
+    })
+    const modelId =
+      (requestedProvider === "google" && requestedModelId) ||
+      process.env.OSIRIS_GOOGLE_MODEL?.trim() ||
+      "gemini-2.5-flash"
+    return {
+      model: google.chat(modelId),
+      provider: "google",
+      modelId,
+      source: "platform_env",
+      keyFingerprint: maskCredentialFingerprint("google", envGoogle),
+      tier: 1,
     }
   }
 
@@ -188,10 +256,199 @@ export async function resolveCopilotModel(
       provider: "gateway",
       modelId,
       source: "platform_env",
+      keyFingerprint: maskCredentialFingerprint("gateway", envGateway),
+      tier: 1,
     }
   }
 
   return null
+}
+
+/**
+ * Resolves a task-aware failover chain of Copilot models for `POST /api/osiris/copilot`.
+ */
+export async function resolveCopilotModelChain(
+  supabase: SupabaseClient | null,
+  orgId?: string | null,
+  opts?: {
+    provider?: CopilotModelSelection["provider"]
+    modelId?: string
+    prompt?: string
+    activeFile?: string
+    activeSource?: string
+  },
+): Promise<{
+  chain: ResolvedCopilotModel[]
+  intent: RoutingIntent
+  mode: "auto" | "pinned"
+}> {
+  const hasSyntaxError = opts?.activeSource?.trim()
+    ? !compileSource(opts.activeSource).ok
+    : false
+  const circuitCtx = extractActiveCircuitContext(opts?.activeFile, opts?.activeSource, hasSyntaxError)
+  const intent = classifyIntent(opts?.prompt ?? "", circuitCtx)
+  const isAuto = !opts?.provider || opts.provider === "auto"
+  const mode: "auto" | "pinned" = isAuto ? "auto" : "pinned"
+
+  if (!isAuto) {
+    const pinned = await resolveCopilotModel(supabase, orgId, {
+      provider: opts?.provider,
+      modelId: opts?.modelId,
+    })
+    if (!pinned) return { chain: [], intent, mode }
+    // Also attach healthy auto-router backups behind the pinned selection for 429/5xx resilience
+    if (cloudModelsDisabled(process.env)) {
+      return { chain: [pinned], intent, mode }
+    }
+    const autoBackups = await resolveAutoCandidates(supabase, orgId, intent)
+    const rest = autoBackups.filter(
+      (c) => !(c.provider === pinned.provider && c.modelId === pinned.modelId),
+    )
+    return {
+      chain: [pinned, ...rest].map((m, idx) => ({ ...m, tier: idx + 1 })),
+      intent,
+      mode,
+    }
+  }
+
+  if (cloudModelsDisabled(process.env)) {
+    const localOnly = await resolveCopilotModel(supabase, orgId, {
+      provider: opts?.provider,
+      modelId: opts?.modelId,
+    })
+    return { chain: localOnly ? [localOnly] : [], intent, mode }
+  }
+
+  const chain = await resolveAutoCandidates(supabase, orgId, intent)
+  return { chain, intent, mode }
+}
+
+async function resolveAutoCandidates(
+  supabase: SupabaseClient | null,
+  orgId: string | null | undefined,
+  intent: RoutingIntent,
+): Promise<ResolvedCopilotModel[]> {
+  let tenantAnthropic: string | undefined
+  let tenantOpenAi: string | undefined
+  let tenantMistral: string | undefined
+  let tenantGoogle: string | undefined
+
+  if (supabase && orgId) {
+    ;[tenantAnthropic, tenantOpenAi, tenantMistral, tenantGoogle] = await Promise.all([
+      resolveTenantProviderToken(supabase, orgId, "anthropic"),
+      resolveTenantProviderToken(supabase, orgId, "openai"),
+      resolveTenantProviderToken(supabase, orgId, "mistral"),
+      resolveTenantProviderToken(supabase, orgId, "google"),
+    ])
+  }
+
+  const envAnthropic = process.env.ANTHROPIC_API_KEY?.trim()
+  const envOpenAi = process.env.OPENAI_API_KEY?.trim()
+  const envMistral = process.env.MISTRAL_API_KEY?.trim()
+  const envGoogle =
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() || process.env.GEMINI_API_KEY?.trim()
+  const envGateway = process.env.AI_GATEWAY_API_KEY?.trim()
+
+  const ollamaBase = getOllamaBaseUrl(process.env)
+  const envOllamaModel = process.env.OSIRIS_OLLAMA_MODEL?.trim()
+
+  const keyring: RouterKeyring = {
+    ...(tenantAnthropic
+      ? {
+          anthropic: {
+            token: tenantAnthropic,
+            source: "tenant_byok",
+            modelId: process.env.OSIRIS_ANTHROPIC_MODEL?.trim(),
+          },
+        }
+      : envAnthropic
+        ? {
+            anthropic: {
+              token: envAnthropic,
+              source: "platform_env",
+              modelId: process.env.OSIRIS_ANTHROPIC_MODEL?.trim(),
+            },
+          }
+        : {}),
+    ...(tenantOpenAi
+      ? {
+          openai: {
+            token: tenantOpenAi,
+            source: "tenant_byok",
+            modelId: process.env.OSIRIS_OPENAI_MODEL?.trim(),
+          },
+        }
+      : envOpenAi
+        ? {
+            openai: {
+              token: envOpenAi,
+              source: "platform_env",
+              modelId: process.env.OSIRIS_OPENAI_MODEL?.trim(),
+            },
+          }
+        : {}),
+    ...(tenantMistral
+      ? {
+          mistral: {
+            token: tenantMistral,
+            source: "tenant_byok",
+            modelId: process.env.OSIRIS_MISTRAL_MODEL?.trim(),
+          },
+        }
+      : envMistral
+        ? {
+            mistral: {
+              token: envMistral,
+              source: "platform_env",
+              modelId: process.env.OSIRIS_MISTRAL_MODEL?.trim(),
+            },
+          }
+        : {}),
+    ...(tenantGoogle
+      ? {
+          google: {
+            token: tenantGoogle,
+            source: "tenant_byok",
+            modelId: process.env.OSIRIS_GOOGLE_MODEL?.trim(),
+          },
+        }
+      : envGoogle
+        ? {
+            google: {
+              token: envGoogle,
+              source: "platform_env",
+              modelId: process.env.OSIRIS_GOOGLE_MODEL?.trim(),
+            },
+          }
+        : {}),
+    ...(envGateway
+      ? {
+          gateway: {
+            token: envGateway,
+            source: "platform_env",
+            modelId: process.env.OSIRIS_COPILOT_MODEL?.trim(),
+          },
+        }
+      : {}),
+    ...(envOllamaModel
+      ? {
+          ollama: {
+            baseUrl: ollamaBase,
+            models: [envOllamaModel],
+            preferredModelId: envOllamaModel,
+          },
+        }
+      : {}),
+  }
+
+  return buildCandidateChain({ intent, keyring }).map((spec) => ({
+    model: spec.model,
+    provider: spec.provider,
+    modelId: spec.modelId,
+    source: spec.source,
+    keyFingerprint: spec.keyFingerprint,
+    tier: spec.tier,
+  }))
 }
 
 /**

@@ -11,10 +11,17 @@ import {
   FileCheck2,
   GitPullRequest,
   Lock,
+  QrCode,
   ShieldCheck,
   Upload,
 } from "lucide-react"
 import { useEscapeKey } from "@/hooks/use-escape-key"
+import {
+  buildQrMatrix,
+  deriveCanonicalExecutionClass,
+  encodeCompactReceiptHash,
+  encodeFullReceiptBundleHash,
+} from "@/lib/osiris/qr-svg"
 import {
   type EvidenceReceiptBundleV2,
   type ReceiptVerificationReport,
@@ -61,6 +68,7 @@ export function EvidenceReceiptTab({
   const [copiedField, setCopiedField] = useState<string | null>(null)
   const [importJsonText, setImportJsonText] = useState("")
   const [showImporter, setShowImporter] = useState(false)
+  const [showQrShare, setShowQrShare] = useState(false)
   const [importedReport, setImportedReport] = useState<ReceiptVerificationReport | null>(null)
   const [externalGateModal, setExternalGateModal] = useState<"zenodo" | "github" | null>(null)
   useEscapeKey(externalGateModal !== null, () => setExternalGateModal(null))
@@ -111,6 +119,19 @@ export function EvidenceReceiptTab({
   }
 
   const rcpt = bundle.receipt
+  const canonicalClass = useMemo(() => deriveCanonicalExecutionClass(bundle), [bundle])
+  const sharePaths = useMemo(() => {
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://www.quantumagentlab.com"
+    const qrUrl = `${origin}/verify#r=${encodeCompactReceiptHash(bundle)}`
+    const fullUrl = `${origin}/verify#bundle=${encodeFullReceiptBundleHash(bundle)}`
+    let qrModules: boolean[][] | null = null
+    try {
+      qrModules = buildQrMatrix(qrUrl)
+    } catch {
+      qrModules = null
+    }
+    return { qrUrl, fullUrl, qrModules }
+  }, [bundle])
 
   return (
     <div className="space-y-3 text-xs" data-testid="evidence-receipt-tab-panel">
@@ -141,6 +162,12 @@ export function EvidenceReceiptTab({
               className="rounded border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200"
             >
               {rcpt.schema_version}
+            </span>
+            <span
+              data-testid="receipt-canonical-class-badge"
+              className="rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300"
+            >
+              {canonicalClass}
             </span>
             <span
               data-testid="receipt-integrity-badge"
@@ -185,6 +212,16 @@ export function EvidenceReceiptTab({
 
           <button
             type="button"
+            data-testid="toggle-receipt-qr-btn"
+            onClick={() => setShowQrShare((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-md border border-cyan-500/35 bg-slate-900 px-2.5 py-1.5 font-mono text-[11px] text-cyan-200 hover:border-cyan-400"
+          >
+            <QrCode className="h-3.5 w-3.5 text-cyan-400" />
+            {showQrShare ? "Hide Mobile QR" : "Mobile QR & Permalink"}
+          </button>
+
+          <button
+            type="button"
             data-testid="toggle-receipt-importer-btn"
             onClick={() => setShowImporter((v) => !v)}
             className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-[11px] text-slate-200 hover:border-slate-500"
@@ -194,6 +231,60 @@ export function EvidenceReceiptTab({
           </button>
         </div>
       </div>
+
+      {showQrShare && (
+        <div
+          data-testid="receipt-qr-share-panel"
+          className="flex flex-col gap-3 rounded-lg border border-cyan-500/35 bg-[#080d17] p-3 sm:flex-row sm:items-center"
+        >
+          {sharePaths.qrModules && (
+            <div className="shrink-0 self-start rounded-lg bg-white p-2.5">
+              <svg
+                width={132}
+                height={132}
+                viewBox={`0 0 ${sharePaths.qrModules.length} ${sharePaths.qrModules.length}`}
+                role="img"
+                aria-label="Mobile QR code for cryptographic receipt verification"
+                shapeRendering="crispEdges"
+              >
+                <rect width={sharePaths.qrModules.length} height={sharePaths.qrModules.length} fill="#ffffff" />
+                {sharePaths.qrModules.map((row, r) =>
+                  row.map((dark, c) =>
+                    dark ? <rect key={`${r}-${c}`} x={c} y={r} width={1} height={1} fill="#07090e" /> : null,
+                  ),
+                )}
+              </svg>
+            </div>
+          )}
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="font-mono text-xs font-semibold text-cyan-200">
+              Mobile &amp; Foldable Cryptographic Receipt Permalink ({canonicalClass})
+            </div>
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              Scan on a phone or Galaxy Z Fold 8 to open the mobile Cryptographic Receipt &amp; Histogram Card, or copy
+              the full RFC 8785 bundle permalink to recompute the client-side JCS SHA-256 preimage digest in any browser.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => copyText("full-permalink", sharePaths.fullUrl)}
+                className="inline-flex items-center gap-1 rounded border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 font-mono text-[11px] text-cyan-100 hover:bg-cyan-500/25"
+              >
+                {copiedField === "full-permalink" ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                {copiedField === "full-permalink" ? "Copied RFC 8785 Permalink" : "Copy Full RFC 8785 Permalink"}
+              </button>
+              <button
+                type="button"
+                onClick={() => copyText("qr-permalink", sharePaths.qrUrl)}
+                className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono text-[11px] text-slate-200 hover:border-slate-500"
+              >
+                {copiedField === "qr-permalink" ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                {copiedField === "qr-permalink" ? "Copied Compact QR Link" : "Copy Compact QR Link"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 6 Independent Verification Dimensions */}
       <div

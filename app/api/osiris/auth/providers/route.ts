@@ -9,13 +9,18 @@ export async function GET() {
   const sbUrl = (
     process.env.OSIRIS_WORKSPACE_SUPABASE_URL ??
     process.env.NEXT_PUBLIC_SUPABASE_URL ??
+    process.env.SUPABASE_URL ??
     ""
   ).trim()
   const pubKey = (
-    process.env.OSIRIS_WORKSPACE_SUPABASE_PUBLISHABLE_KEY ??
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
-    ""
-  ).trim()
+    [
+      process.env.OSIRIS_WORKSPACE_SUPABASE_PUBLISHABLE_KEY,
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+      process.env.SUPABASE_PUBLISHABLE_KEY,
+    ]
+      .map((candidate) => candidate?.trim())
+      .find((candidate) => candidate?.startsWith("sb_publishable_")) ?? ""
+  )
 
   if (!sbUrl || !pubKey) {
     return NextResponse.json(

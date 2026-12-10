@@ -8,7 +8,7 @@ import { classifyCopilotError, type CopilotErrorInfo } from "@/lib/osiris/copilo
 export type { CopilotErrorInfo }
 
 export interface CopilotModelSelectionInput {
-  provider?: "anthropic" | "openai" | "mistral" | "ollama" | "gateway"
+  provider?: "auto" | "anthropic" | "openai" | "mistral" | "google" | "ollama" | "gateway"
   modelId?: string
 }
 
@@ -20,12 +20,24 @@ export interface UseOsirisCopilotOptions {
   activeSource?: string
   selectedModel?: CopilotModelSelectionInput | null
   onSourceHeader?: (header: string | null) => void
+  onRouteTraceHeader?: (traceJson: string | null) => void
 }
 
 export function useOsirisCopilot(opts: UseOsirisCopilotOptions) {
-  const { orgId, workspaceId, projectId, activeFile, activeSource, selectedModel, onSourceHeader } = opts
+  const {
+    orgId,
+    workspaceId,
+    projectId,
+    activeFile,
+    activeSource,
+    selectedModel,
+    onSourceHeader,
+    onRouteTraceHeader,
+  } = opts
   const onSourceHeaderRef = useRef(onSourceHeader)
   onSourceHeaderRef.current = onSourceHeader
+  const onRouteTraceRef = useRef(onRouteTraceHeader)
+  onRouteTraceRef.current = onRouteTraceHeader
 
   const transport = useMemo(
     () =>
@@ -34,6 +46,7 @@ export function useOsirisCopilot(opts: UseOsirisCopilotOptions) {
         fetch: async (input, init) => {
           const res = await globalThis.fetch(input, init)
           onSourceHeaderRef.current?.(res.headers.get("X-OSIRIS-Copilot-Source"))
+          onRouteTraceRef.current?.(res.headers.get("X-Osiris-Route-Trace"))
           return res
         },
       }),
