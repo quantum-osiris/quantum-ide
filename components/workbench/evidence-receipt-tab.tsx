@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   Upload,
 } from "lucide-react"
+import { useEscapeKey } from "@/hooks/use-escape-key"
 import {
   type EvidenceReceiptBundleV2,
   type ReceiptVerificationReport,
@@ -62,6 +63,7 @@ export function EvidenceReceiptTab({
   const [showImporter, setShowImporter] = useState(false)
   const [importedReport, setImportedReport] = useState<ReceiptVerificationReport | null>(null)
   const [externalGateModal, setExternalGateModal] = useState<"zenodo" | "github" | null>(null)
+  useEscapeKey(externalGateModal !== null, () => setExternalGateModal(null))
 
   const liveReport = useMemo(
     () =>

@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
   AlertTriangle,
   Check,
@@ -23,6 +23,7 @@ import {
   type ReceiptVerificationReport,
   verifyEvidenceReceiptBundle,
 } from "@/lib/quantum/evidence-receipt"
+import { useEscapeKey } from "@/hooks/use-escape-key"
 
 export interface RunInCliModalProps {
   open: boolean
@@ -81,6 +82,27 @@ export function RunInCliModal({
     () => verifyExecutionCapsule(capsule, { nowIso: "2026-11-30T00:05:00.000Z" }),
     [capsule],
   )
+
+  const scrollContainerRef = useRef<HTMLDivElement>(null)
+  const verdictRef = useRef<HTMLDivElement>(null)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
+
+  useEscapeKey(open, onClose)
+
+  useEffect(() => {
+    if (open) closeButtonRef.current?.focus()
+  }, [open])
+
+  // Scroll only the dialog's own scroll container so the verdict below the fold becomes visible.
+  useEffect(() => {
+    const container = scrollContainerRef.current
+    const verdict = verdictRef.current
+    if (!importedReceiptReport || !container || !verdict) return
+    const overflow = verdict.getBoundingClientRect().bottom - container.getBoundingClientRect().bottom
+    if (overflow <= 0) return
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    container.scrollBy({ top: overflow + 16, behavior: reduceMotion ? "auto" : "smooth" })
+  }, [importedReceiptReport])
 
   if (!open) return null
 
@@ -170,9 +192,12 @@ export function RunInCliModal({
       aria-modal="true"
       aria-labelledby="osiris-cli-modal-title"
       data-testid="run-in-cli-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 backdrop-blur-sm sm:items-center sm:p-4"
     >
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-cyan-500/40 bg-slate-950 p-5 text-xs text-slate-200 shadow-2xl">
+      <div
+        ref={scrollContainerRef}
+        className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-t-2xl border border-cyan-500/40 bg-slate-950 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-xs text-slate-200 shadow-2xl sm:max-h-[90vh] sm:rounded-xl sm:p-5"
+      >
         <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -193,11 +218,12 @@ export function RunInCliModal({
             </p>
           </div>
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onClose}
             aria-label="Close osiris-cli modal"
             data-testid="close-cli-modal-btn"
-            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-800 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 sm:h-8 sm:w-8"
           >
             <X className="h-4 w-4" />
           </button>
@@ -390,6 +416,9 @@ export function RunInCliModal({
             </button>
             {importedReceiptReport && (
               <div
+                ref={verdictRef}
+                role="status"
+                data-testid="cli-receipt-verdict"
                 className={`rounded border p-2 font-mono text-[11px] ${
                   importedReceiptReport.ok
                     ? "border-emerald-500/40 bg-emerald-950/30 text-emerald-200"

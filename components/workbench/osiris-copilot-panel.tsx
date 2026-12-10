@@ -16,6 +16,7 @@ import {
   Wrench,
   X,
 } from "lucide-react"
+import { useEscapeKey } from "@/hooks/use-escape-key"
 import { useOsirisCopilot } from "@/hooks/use-osiris-copilot"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import { lineDiff } from "@/lib/osiris/editor-model"
@@ -198,6 +199,7 @@ export function OsirisCopilotPanel({
     result: string | null
     estimateUsd: number
   } | null>(null)
+  useEscapeKey(approvalModal !== null && !approvalModal.loading, () => setApprovalModal(null))
 
   useEffect(() => {
     if (authStatus !== "authenticated") return

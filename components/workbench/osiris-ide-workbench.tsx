@@ -845,6 +845,20 @@ export function IdeWorkbench() {
     lastRunSnapshot.seed !== seed ||
     lastRunSnapshot.noiseKey !== noiseKey
 
+  const handleRunInBrowser = () => {
+    collapseOnFirstInteraction()
+    if (hardwareRequested || deepQecRequested || (compiledPreview.ok && compiledPreview.numQubits > MAX_QUBITS)) {
+      setCliModalOpen(true)
+      return
+    }
+    runSimulation(source, activeCircuit.filename, shots, noiseKey, undefined, seed, activeCircuit.id)
+  }
+
+  const handleOpenCliModal = () => {
+    collapseOnFirstInteraction()
+    setCliModalOpen(true)
+  }
+
   const handleIncludeCurrentReceiptInLedger = useCallback(() => {
     if (!receiptBundle) return
     const ledger = sessionLedgerRef.current
@@ -876,16 +890,19 @@ export function IdeWorkbench() {
       >
         {isSignedIn !== true && (
           <div role="status" data-signed-out-banner="" className="flex flex-1 flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
-            <span>
-              Offline browser compilation &amp; simulation work right away.{" "}
+            <span className="text-pretty">
+              <span className="hidden sm:inline">Offline browser compilation &amp; simulation work right away. </span>
               <strong className="text-slate-100">
-                Sign in to save workspaces, run cloud <code className="font-mono text-cyan-300">osiris-cli</code> jobs,
-                and connect GitHub/Zenodo.
+                <span className="sm:hidden">Simulation works offline. Sign in to save and run cloud jobs.</span>
+                <span className="hidden sm:inline">
+                  Sign in to save workspaces, run cloud <code className="font-mono text-cyan-300">osiris-cli</code> jobs,
+                  and connect GitHub/Zenodo.
+                </span>
               </strong>
             </span>
             <Link
               href="/auth"
-              className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 font-medium text-cyan-200 hover:bg-cyan-500/25"
+              className="inline-flex min-h-10 w-full items-center justify-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 font-medium text-cyan-200 hover:bg-cyan-500/25 sm:min-h-0 sm:w-auto"
             >
               <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
               Sign In / Get Started
@@ -898,7 +915,11 @@ export function IdeWorkbench() {
       <OnboardingChecklist />
 
       {/* S6-05: Mobile Pane Switcher (<1024px) */}
-      <div className="flex lg:hidden rounded-lg border border-[#1a2436] bg-[#0b0f18] p-1 gap-1" role="tablist">
+      <div
+        className="sticky top-[52px] z-30 -mx-3 flex gap-1 border-b border-[#1a2436] bg-[#080b12]/95 px-3 py-1.5 backdrop-blur-md sm:mx-0 sm:rounded-lg sm:border sm:bg-[#0b0f18] sm:p-1 lg:hidden"
+        role="tablist"
+        aria-label="Workbench panes"
+      >
         {(
           [
             ["files", "Files", FolderOpen],
@@ -912,10 +933,10 @@ export function IdeWorkbench() {
             role="tab"
             aria-selected={mobilePane === key}
             onClick={() => setMobilePane(key)}
-            className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition ${
+            className={`flex-1 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 sm:min-h-9 ${
               mobilePane === key
-                ? "bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
-                : "text-slate-400 hover:text-slate-100"
+                ? "bg-cyan-500/20 text-cyan-200 border-cyan-500/40"
+                : "border-transparent text-slate-400 hover:text-slate-100"
             }`}
           >
             <Icon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1055,24 +1076,28 @@ export function IdeWorkbench() {
           {/* Editor Card */}
           <div className="rounded-xl border border-[#1a2436] bg-[#0b0f18] overflow-hidden">
             {/* Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1a2436] bg-[#0e1422] px-3 py-1.5">
-              <div className="flex flex-wrap items-center gap-2 min-w-0">
-                <span className="font-mono text-xs font-semibold text-slate-100 truncate">
+            <div className="flex flex-col gap-2 border-b border-[#1a2436] bg-[#0e1422] px-3 py-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:py-1.5">
+              <div className="flex min-w-0 items-center gap-2 overflow-x-auto [scrollbar-width:none] sm:flex-wrap sm:overflow-visible [&::-webkit-scrollbar]:hidden">
+                <span className="shrink-0 font-mono text-xs font-semibold text-slate-100 truncate">
                   {activeCircuit.filename}
                 </span>
-                <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                <span className="shrink-0 whitespace-nowrap rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
                   SIMULATED · hardware=false
                 </span>
                 <span
                   data-testid="sim-executor"
-                  className="rounded border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200"
+                  className="shrink-0 whitespace-nowrap rounded border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200"
                 >
                   {simExecutor}
                 </span>
                 <WorkspacePresenceBar activeFile={activeCircuit.filename} />
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div
+                role="toolbar"
+                aria-label="Editor actions"
+                className="-mx-3 flex items-center gap-1.5 overflow-x-auto px-3 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 [&::-webkit-scrollbar]:hidden [&>button]:min-h-10 [&>button]:shrink-0 [&>button]:whitespace-nowrap sm:[&>button]:min-h-0"
+              >
                 {isSignedIn && (
                   <button
                     type="button"
@@ -1119,15 +1144,8 @@ export function IdeWorkbench() {
                 <button
                   type="button"
                   data-testid="run-in-browser-btn"
-                  onClick={() => {
-                    collapseOnFirstInteraction()
-                    if (hardwareRequested || deepQecRequested || (compiledPreview.ok && compiledPreview.numQubits > MAX_QUBITS)) {
-                      setCliModalOpen(true)
-                      return
-                    }
-                    runSimulation(source, activeCircuit.filename, shots, noiseKey, undefined, seed, activeCircuit.id)
-                  }}
-                  className="inline-flex items-center gap-1 rounded-md bg-cyan-500 px-3 py-1 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+                  onClick={handleRunInBrowser}
+                  className="hidden sm:inline-flex items-center gap-1 rounded-md bg-cyan-500 px-3 py-1 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
                 >
                   <Play className="h-3.5 w-3.5" aria-hidden="true" />
                   Run in browser
@@ -1135,11 +1153,8 @@ export function IdeWorkbench() {
                 <button
                   type="button"
                   data-testid="open-cli-modal-btn"
-                  onClick={() => {
-                    collapseOnFirstInteraction()
-                    setCliModalOpen(true)
-                  }}
-                  className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25"
+                  onClick={handleOpenCliModal}
+                  className="hidden sm:inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25"
                 >
                   <Terminal className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
                   Run in osiris-cli
@@ -1185,13 +1200,13 @@ export function IdeWorkbench() {
             </div>
 
             {/* Sim Parameters Strip */}
-            <div className="flex flex-wrap items-center gap-3 border-b border-[#182234] bg-[#0a0f1a] px-3 py-1 text-[11px] font-mono text-slate-400">
-              <label className="flex items-center gap-1.5">
+            <div className="grid grid-cols-2 items-center gap-x-3 gap-y-2 border-b border-[#182234] bg-[#0a0f1a] px-3 py-2 text-[11px] font-mono text-slate-400 sm:flex sm:flex-wrap sm:py-1 [&_select]:min-h-10 [&_select]:text-base sm:[&_select]:min-h-0 sm:[&_select]:text-[11px] [&_input[type=number]]:min-h-10 [&_input[type=number]]:text-base sm:[&_input[type=number]]:min-h-0 sm:[&_input[type=number]]:text-[11px]">
+              <label className="col-span-2 flex items-center gap-1.5 sm:col-span-1">
                 <span>Noise:</span>
                 <select
                   value={noiseKey}
                   onChange={(e) => setNoiseKey(e.target.value as "ideal" | "heron" | "qccd")}
-                  className="rounded border border-[#223049] bg-[#070a10] px-1.5 py-0.5 text-[11px] text-slate-200"
+                  className="min-w-0 flex-1 rounded border border-[#223049] bg-[#070a10] px-1.5 py-0.5 text-[11px] text-slate-200 sm:flex-none"
                 >
                   {Object.entries(NOISE_OPTIONS).map(([key, opt]) => (
                     <option key={key} value={key}>
@@ -1227,9 +1242,10 @@ export function IdeWorkbench() {
                   className="w-20 rounded border border-[#223049] bg-[#070a10] px-1.5 py-0.5 text-[11px] text-slate-200"
                 />
               </label>
-              <label className="flex items-center gap-1 text-[10px] text-slate-300">
+              <label className="flex min-h-10 items-center gap-1.5 text-[11px] text-slate-300 sm:min-h-0 sm:gap-1 sm:text-[10px]">
                 <input
                   type="checkbox"
+                  className="h-4 w-4 sm:h-3.5 sm:w-3.5"
                   checked={deepQecRequested}
                   data-testid="toggle-deep-qec-checkbox"
                   onChange={(e) => {
@@ -1239,9 +1255,10 @@ export function IdeWorkbench() {
                 />
                 <span>Deep QEC (CLI)</span>
               </label>
-              <label className="flex items-center gap-1 text-[10px] text-slate-300">
+              <label className="flex min-h-10 items-center gap-1.5 text-[11px] text-slate-300 sm:min-h-0 sm:gap-1 sm:text-[10px]">
                 <input
                   type="checkbox"
+                  className="h-4 w-4 sm:h-3.5 sm:w-3.5"
                   checked={hardwareRequested}
                   data-testid="toggle-hardware-checkbox"
                   onChange={(e) => {
@@ -1251,7 +1268,16 @@ export function IdeWorkbench() {
                 />
                 <span>hardware=true (CLI)</span>
               </label>
-              {isResultStale && (
+              {!compiledPreview.ok && (
+                <span
+                  data-testid="sim-compile-error-badge"
+                  className="col-span-2 inline-flex w-fit items-center gap-1 rounded border border-rose-500/40 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300"
+                >
+                  <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                  COMPILE ERROR · fix the source to run
+                </span>
+              )}
+              {isResultStale && compiledPreview.ok && (
                 <span
                   data-testid="sim-stale-badge"
                   className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300"
@@ -1261,7 +1287,7 @@ export function IdeWorkbench() {
                 </span>
               )}
               {compiledPreview.ok && (
-                <span className="ml-auto flex items-center gap-1.5 text-slate-300">
+                <span className="col-span-2 flex items-center gap-1.5 text-slate-300 sm:ml-auto">
                   <span>
                     {compiledPreview.numQubits}q · depth {compiledPreview.metrics.depth} · 2Q{" "}
                     {compiledPreview.metrics.twoQubitGates}
@@ -1441,6 +1467,41 @@ export function IdeWorkbench() {
                 )}
               </div>
             )}
+          </div>
+
+          {/* Mobile-only sticky run bar: keeps the primary action in thumb reach while scrolling results */}
+          <div
+            data-testid="mobile-run-bar"
+            className="sticky bottom-0 z-20 -mx-3 flex items-center gap-2 border-t border-[#1a2436] bg-[#080b12]/95 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:hidden"
+          >
+            <div className="min-w-0 flex-1 truncate font-mono text-[11px] text-slate-400" aria-live="polite">
+              {compiledPreview.ok ? (
+                <>
+                  <span className="text-slate-200">{compiledPreview.numQubits}q</span> · depth{" "}
+                  {compiledPreview.metrics.depth}
+                  {isResultStale && <span className="text-amber-300"> · stale</span>}
+                </>
+              ) : (
+                <span className="text-rose-300">Compile error</span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={handleOpenCliModal}
+              aria-label="Run in osiris-cli"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-cyan-500/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            >
+              <Terminal className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              data-testid="mobile-run-in-browser-btn"
+              onClick={handleRunInBrowser}
+              className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg bg-cyan-500 px-5 text-sm font-semibold text-slate-950 hover:bg-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200"
+            >
+              <Play className="h-4 w-4" aria-hidden="true" />
+              Run in browser
+            </button>
           </div>
         </section>
 
