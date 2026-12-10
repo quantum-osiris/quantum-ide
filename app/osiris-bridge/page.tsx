@@ -32,9 +32,8 @@ import Link from "next/link"
 import { OsirisServiceState } from "@/components/osiris-service-state"
 import { planEvents, requestPlan, type PlanView } from "@/lib/osiris/plan-view"
 
-// Constants from DNA-Lang spec
-const LAMBDA_PHI_INVARIANT = 2.176435e-8
-const THETA_RESONANCE = 51.843
+// UI slider defaults (illustrative only; SYS-024 refuted constants removed)
+const DEFAULT_PHASE_DEG = 45.0
 const GAMMA_BASELINE = 0.092
 
 interface PALSConfig {
@@ -68,7 +67,7 @@ export default function OsirisBridgePage() {
   // PALS Configuration State
   const [config, setConfig] = useState<PALSConfig>({
     bifurcationLock: 50,
-    resonanceTuner: THETA_RESONANCE,
+    resonanceTuner: DEFAULT_PHASE_DEG,
     entropyBrake: true,
     memoryDepth: 500,
     vigilance: 0.75,
@@ -199,10 +198,9 @@ bridge.sync_manifold();`)
     }
   }
 
-  // Update ΛΦ invariant when config changes
+  // Update illustrative normalized ratio when slider changes
   useEffect(() => {
-    // Maintain ΛΦ invariant
-    const newPhi = LAMBDA_PHI_INVARIANT / lambda
+    const newPhi = Number((1 / Math.max(lambda, 0.05)).toFixed(4))
     setPhi(newPhi)
   }, [lambda])
 
@@ -341,7 +339,7 @@ bridge.sync_manifold();`)
                   max={360}
                   step={0.1}
                 />
-                <p className="text-[10px] text-muted-foreground">Aesthetic setting (default {THETA_RESONANCE}°; not a physical constant)</p>
+                <p className="text-[10px] text-muted-foreground">Visual angle control (default {DEFAULT_PHASE_DEG}°; UI only, not a physical constant)</p>
               </div>
 
               {/* Entropy Brake */}
@@ -605,13 +603,13 @@ bridge.sync_manifold();`)
                 {/* ΛΦ Invariant */}
                 <div className="p-3 rounded-lg bg-card border border-accent/30">
                   <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs text-muted-foreground">ΛΦ Invariant</span>
+                    <span className="text-xs text-muted-foreground">Provenance Standard</span>
                     <Lock className="h-3 w-3 text-accent" />
                   </div>
                   <span className="text-lg font-mono font-bold text-accent">
-                    {LAMBDA_PHI_INVARIANT.toExponential(6)}
+                    RFC 8785
                   </span>
-                  <p className="text-[10px] text-muted-foreground mt-1">Universal Memory Constant</p>
+                  <p className="text-[10px] text-muted-foreground mt-1">SYS-024 Claims Firewall Active</p>
                 </div>
 
                 {/* Resonance */}

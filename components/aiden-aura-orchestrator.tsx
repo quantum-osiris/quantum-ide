@@ -35,9 +35,9 @@ import {
   Hexagon,
 } from "lucide-react"
 
-// Quantum Constants
-const LAMBDA_PHI = 2.176435e-8
-const RESONANCE_ANGLE = 51.843
+// Governed OSIRIS Orchestrator Constants (SYS-024 compliant)
+const PROVENANCE_PROTOCOL = "RFC 8785"
+const DEFAULT_SWEEP_DEG = 45.0
 
 // 6D CRSM Dimensions
 const CRSM_DIMENSIONS = [
@@ -701,7 +701,7 @@ export function AidenAuraOrchestrator() {
 ║         ╔══╩═══════════╩══╗                                      ║
 ║         ║   HOLOGRAPHIC   ║                                      ║
 ║         ║     NUCLEUS     ║←─── D4(τ) Chrono-Recursion          ║
-║         ║    ΛΦ = ${LAMBDA_PHI.toExponential(3)}   ║                                      ║
+║         ║   ${PROVENANCE_PROTOCOL} JCS    ║                                      ║
 ║         ╚════════╦════════╝                                      ║
 ║                  ║                                               ║
 ║         D5(Ψ)═══╬═══D6(Φ)    CONSCIOUSNESS MANIFOLD             ║
@@ -813,7 +813,7 @@ export function AidenAuraOrchestrator() {
               <CardContent>
                 <div className="bg-black/50 rounded-lg p-4 font-mono text-xs overflow-x-auto">
                   <pre className="text-green-400">
-                    {`curl -sL https://dnalang.dev/deploy.sh | L="${LAMBDA_PHI}" bash`}
+                    {`osiris status --json  # Local loopback governed telemetry (127.0.0.1)`}
                   </pre>
                 </div>
                 <Button variant="outline" size="sm" className="mt-3 bg-transparent">

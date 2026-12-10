@@ -356,8 +356,8 @@ export function ScimitarDeviceArchitecture() {
                 </div>
                 <div className="grid grid-cols-2 gap-4 text-center text-sm">
                   <div className="p-3 border border-border rounded">
-                    <div className="font-mono text-cyan-400">θ = 51.843°</div>
-                    <div className="text-xs text-muted-foreground">Resonance Angle</div>
+                    <div className="font-mono text-cyan-400">SYS-024</div>
+                    <div className="text-xs text-muted-foreground">Claims Firewall</div>
                   </div>
                   <div className="p-3 border border-border rounded">
                     <div className="font-mono text-green-400">φ = 1/φ ≈ 0.618</div>

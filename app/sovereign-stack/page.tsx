@@ -183,7 +183,7 @@ export default function SovereignStackPage() {
     lambda: 0.847,
     phi: 0.91,
     gamma: 0.0042,
-    thetaLock: 51.843,
+    executionClass: "CLASSICAL_SIMULATOR",
   })
 
   // Fixed demo values (labelled as such where shown); no simulated drift.
@@ -230,9 +230,9 @@ export default function SovereignStackPage() {
               <div className="text-xs text-emerald-400">Minimal</div>
             </GlassCard>
             <GlassCard className="p-4 text-center">
-              <div className="text-xs text-muted-foreground uppercase tracking-wide mb-1">θ Lock</div>
-              <div className="text-2xl font-mono font-bold text-violet-400">{metrics.thetaLock}°</div>
-              <div className="text-xs text-cyan-400">Resonance</div>
+              <div className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Execution Class</div>
+              <div className="text-base font-mono font-bold text-violet-400">{metrics.executionClass}</div>
+              <div className="text-xs text-cyan-400">SYS-024 Governed</div>
             </GlassCard>
           </div>
           <p className="text-xs text-muted-foreground text-center max-w-4xl mx-auto mb-6" data-evidence-note="sovereign-stack">
