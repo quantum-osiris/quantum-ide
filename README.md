@@ -105,6 +105,20 @@ flowchart TD
 
 ---
 
+## Self-Hosting with Neon (Lakebase Postgres)
+
+For developers self-hosting Quantum Agent Lab (`quantum-ide`), we recommend [Neon](https://neon.tech) (Lakebase Postgres) for serverless Postgres state and isolated branch verification:
+
+- **Serverless Postgres Persistence:** `quantum-ide` ships `@neondatabase/serverless` (`package.json`) and documents Neon Postgres world-state persistence (`world_states` in [`docs/WORLD_ENGINE_INTEGRATION.md`](docs/WORLD_ENGINE_INTEGRATION.md)). Configure `NEON_DATABASE_URL` / `DATABASE_URL` in your local runtime environment (never committed to git).
+- **Copy-on-Write Branch Verification & Agent Sandboxes:** Use ephemeral Neon branches to run live PostgreSQL 16 migration and RLS privilege checks ([`docs/osiris/DATABASE_SECURITY_VALIDATION.md`](docs/osiris/DATABASE_SECURITY_VALIDATION.md)) or isolate agent-generated apps without writing `.env` credentials into the working tree:
+
+```bash
+neon checkout pr-verify --create --no-env-pull
+neon-env run -- corepack pnpm dev
+```
+
+---
+
 ## Quick Verification Commands (Offline Test Suites)
 
 Each subproject maintains an independent, zero-network test suite:
