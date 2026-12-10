@@ -7,7 +7,12 @@
  * Erasable TypeScript, relative `.ts` imports only, so `node --test` can load it.
  */
 import { simulateSource, type NoiseConfig, type SimulationResult } from "./engine.ts"
-import { computeDecisionMatrix, type DecisionMatrixError, type DecisionMatrixResult } from "./decision-matrix.ts"
+import {
+  computeDecisionMatrix,
+  type CalibrationOverrides,
+  type DecisionMatrixError,
+  type DecisionMatrixResult,
+} from "./decision-matrix.ts"
 
 export const EXECUTOR_WORKER = "Web Worker (TypeScript)"
 export const EXECUTOR_UI_THREAD = "UI thread (TypeScript fallback)"
@@ -15,7 +20,7 @@ export type SimExecutor = typeof EXECUTOR_WORKER | typeof EXECUTOR_UI_THREAD
 
 export type SimJob =
   | { kind: "simulate"; source: string; shots: number; seed: number; noise: NoiseConfig }
-  | { kind: "matrix"; source: string; shots: number; seed: number }
+  | { kind: "matrix"; source: string; shots: number; seed: number; overrides?: CalibrationOverrides }
 
 export type SimJobResult<J extends SimJob> = J extends { kind: "simulate" }
   ? SimulationResult
@@ -32,5 +37,5 @@ export type SimResponse =
 
 export function runSimJob(job: SimJob): SimulationResult | DecisionMatrixResult | DecisionMatrixError {
   if (job.kind === "simulate") return simulateSource(job.source, { shots: job.shots, seed: job.seed, noise: job.noise })
-  return computeDecisionMatrix({ source: job.source, shots: job.shots, seed: job.seed })
+  return computeDecisionMatrix({ source: job.source, shots: job.shots, seed: job.seed, overrides: job.overrides })
 }

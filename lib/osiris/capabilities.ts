@@ -13,16 +13,16 @@
  * Erasable TypeScript only, so `node --test` can import it directly.
  */
 
-export type PlatformCopilotProvider = "anthropic" | "openai" | "mistral" | "ollama" | "gateway"
+export type PlatformCopilotProvider = "anthropic" | "openai" | "mistral" | "google" | "ollama" | "gateway"
 export type CopilotSource = "tenant_byok" | "platform_env" | "deterministic_fallback"
 export type CliExecutor = "osiris_cli_worker" | "in_process_typescript_engine"
 
 export interface DiscoveredCopilotModel {
   id: string
-  provider: "mistral" | "ollama" | "anthropic" | "openai" | "gateway"
+  provider: "auto" | "mistral" | "google" | "ollama" | "anthropic" | "openai" | "gateway"
   modelId: string
   label: string
-  family: "mistral" | "gemma" | "qwen" | "claude" | "openai" | "other"
+  family: "auto" | "mistral" | "gemini" | "gemma" | "qwen" | "claude" | "openai" | "other"
   supportsTools: boolean
   source: "platform_env" | "tenant_byok" | "local_ollama"
   verified: boolean
@@ -61,11 +61,13 @@ export function ollamaModelSupportsTools(modelId: string): boolean {
 
 export function classifyModelFamily(modelId: string, provider?: string): DiscoveredCopilotModel["family"] {
   const lower = modelId.toLowerCase()
+  if (provider === "auto" || lower === "auto") return "auto"
   if (provider === "mistral" || lower.includes("mistral") || lower.includes("codestral")) return "mistral"
+  if (provider === "google" || lower.includes("gemini")) return "gemini"
   if (lower.includes("gemma")) return "gemma"
   if (lower.includes("qwen")) return "qwen"
   if (provider === "anthropic" || lower.includes("claude")) return "claude"
-  if (provider === "openai" || lower.includes("gpt")) return "openai"
+  if (provider === "openai" || lower.includes("gpt") || lower.startsWith("o3")) return "openai"
   return "other"
 }
 
@@ -104,6 +106,7 @@ export function platformCopilotProvider(env: Env): PlatformCopilotProvider | nul
   if (present(env, "ANTHROPIC_API_KEY")) return "anthropic"
   if (present(env, "OPENAI_API_KEY")) return "openai"
   if (present(env, "MISTRAL_API_KEY")) return "mistral"
+  if (present(env, "GOOGLE_GENERATIVE_AI_API_KEY") || present(env, "GEMINI_API_KEY")) return "google"
   if (present(env, "AI_GATEWAY_API_KEY")) return "gateway"
   return null
 }
@@ -209,7 +212,7 @@ export interface CapabilityReport {
     configured: boolean
     expectedSource: CopilotSource
     platformProvider: PlatformCopilotProvider | null
-    tenantByok: { anthropic: boolean; openai: boolean; mistral?: boolean } | null
+    tenantByok: { anthropic: boolean; openai: boolean; mistral?: boolean; google?: boolean } | null
     note: string
   }
   cliExecutor: {
@@ -224,13 +227,13 @@ export interface CapabilityReport {
 
 export function describeCapabilities(
   env: Env,
-  opts: { tenantByok?: { anthropic: boolean; openai: boolean; mistral?: boolean } | null; worker?: WorkerProbe | null } = {},
+  opts: { tenantByok?: { anthropic: boolean; openai: boolean; mistral?: boolean; google?: boolean } | null; worker?: WorkerProbe | null } = {},
 ): CapabilityReport {
   const noCloud = cloudModelsDisabled(env)
   const tenant = noCloud ? null : opts.tenantByok ?? null
   const platform = platformCopilotProvider(env)
   const expectedSource: CopilotSource =
-    tenant && (tenant.anthropic || tenant.openai || tenant.mistral) ? "tenant_byok" : platform ? "platform_env" : "deterministic_fallback"
+    tenant && (tenant.anthropic || tenant.openai || tenant.mistral || tenant.google) ? "tenant_byok" : platform ? "platform_env" : "deterministic_fallback"
   const storeOk = workspaceStoreConfigured(env)
   const workerUrl = present(env, "OSIRIS_CLI_WORKER_URL")
   const workerToken = present(env, "OSIRIS_CLI_WORKER_TOKEN")

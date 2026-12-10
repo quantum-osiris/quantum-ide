@@ -5,8 +5,9 @@ import { resolveTenantProviderToken } from "@/lib/osiris/oauth-providers"
 import { ensureUserWorkspaceProvisioned } from "@/lib/osiris/onboarding-server"
 import {
   deriveSearchQuery,
-  fetchGitHubRepos,
-  fetchZenodoRecords,
+  fuseRankedResearchItems,
+  searchGithubTwoPass,
+  searchZenodoTwoPass,
 } from "@/lib/osiris/research-radar"
 
 export const runtime = "nodejs"
@@ -82,23 +83,48 @@ export async function POST(request: NextRequest) {
   // Resolve decrypted per-tenant OAuth/BYOK tokens from public.tenant_provider_secrets,
   // falling back cleanly to optional server env tokens or public search.
   const [zenodoToken, githubToken] = await Promise.all([
-    resolveTenantProviderToken(supabase, orgId, "zenodo", process.env.ZENODO_ACCESS_TOKEN),
-    resolveTenantProviderToken(supabase, orgId, "github", process.env.GITHUB_ACCESS_TOKEN),
+    resolveTenantProviderToken(supabase, orgId, "zenodo", process.env.ZENODO_ACCESS_TOKEN || process.env.ZENODO_TOKEN),
+    resolveTenantProviderToken(supabase, orgId, "github", process.env.GITHUB_ACCESS_TOKEN || process.env.GITHUB_TOKEN),
   ])
 
-  const [zenodoResults, githubResults] = await Promise.all([
-    fetchZenodoRecords(searchQuery, limit, zenodoToken),
-    fetchGitHubRepos(searchQuery, limit, githubToken),
+  const [zenodoTwoPass, githubTwoPass] = await Promise.all([
+    searchZenodoTwoPass({
+      query: searchQuery,
+      activeFile,
+      activeSource,
+      limit,
+      token: zenodoToken,
+    }),
+    searchGithubTwoPass({
+      query: searchQuery,
+      activeFile,
+      activeSource,
+      limit,
+      token: githubToken,
+    }),
   ])
+
+  const combined = fuseRankedResearchItems({
+    canonicalItems: [
+      ...zenodoTwoPass.items.filter((i) => i.matchedPass === "canonical"),
+      ...githubTwoPass.items.filter((i) => i.matchedPass === "canonical"),
+    ],
+    ecosystemItems: [
+      ...zenodoTwoPass.items.filter((i) => i.matchedPass !== "canonical"),
+      ...githubTwoPass.items.filter((i) => i.matchedPass !== "canonical"),
+    ],
+    limit: limit * 2,
+  })
 
   return jsonNoStore({
     query: searchQuery,
+    decomposedQueries: zenodoTwoPass.decomposed,
     authSources: {
       zenodo: zenodoToken ? "authenticated" : "public",
       github: githubToken ? "authenticated" : "public",
     },
-    zenodo: zenodoResults,
-    github: githubResults,
-    combined: [...zenodoResults, ...githubResults],
+    zenodo: zenodoTwoPass.items,
+    github: githubTwoPass.items,
+    combined,
   })
 }

@@ -1,9 +1,12 @@
 /**
- * Pure Research Radar utilities: technical query extraction, Zenodo/GitHub response
- * normalization, and BibTeX citation formatting (Sprint 2).
+ * Pure Research Radar utilities: Two-Pass query decomposition (Canonical Physics +
+ * Scoped OSIRIS/DNA-Lang Ecosystem), Reciprocal Rank Fusion (RRF), SYS-025 prompt-injection
+ * scrubbing, Zenodo/GitHub normalization, and BibTeX/Manifest citation formatting.
  *
  * Uses only erasable TypeScript so `node --test` and API routes can import it directly.
  */
+
+export type ResearchPassSource = "ecosystem" | "canonical" | "both"
 
 export interface ResearchItem {
   id: string
@@ -17,7 +20,44 @@ export interface ResearchItem {
   language?: string | null
   publishedAt?: string
   resourceType?: string
+  matchedPass?: ResearchPassSource
+  rrfScore?: number
 }
+
+export interface ActiveCircuitRadarContext {
+  activeFile?: string
+  activeSource?: string
+}
+
+export interface DecomposedResearchQueries {
+  rawQuery: string
+  canonicalQuery: string
+  broadenedCanonicalQuery: string
+  zenodoEcosystemQuery: string
+  githubEcosystemQuery: string
+  verifiedGithubHandles: string[]
+  strippedProprietaryTerms: string[]
+}
+
+export interface TwoPassSearchOptions extends ActiveCircuitRadarContext {
+  query?: string
+  limit?: number
+  token?: string
+  handles?: readonly string[]
+  fetchImpl?: typeof fetch
+}
+
+export interface TwoPassSearchResult {
+  items: ResearchItem[]
+  decomposed: DecomposedResearchQueries
+  validGithubHandles?: string[]
+}
+
+export const VERIFIED_ECOSYSTEM_GITHUB_HANDLES = [
+  "quantum-osiris",
+  "devinphillipdavis",
+  "ENKI-420",
+] as const
 
 const QUANTUM_AND_DEV_TERMS = [
   "openqasm",
@@ -38,6 +78,63 @@ const QUANTUM_AND_DEV_TERMS = [
   "bell",
   "ghz",
 ] as const
+
+const PROPRIETARY_DSL_PATTERNS: ReadonlyArray<{ label: string; regex: RegExp }> = [
+  { label: "dna::}{::lang", regex: /dna::\}\{::lang/gi },
+  { label: "DNA-Lang", regex: /\bdna[-_\s]?lang\b/gi },
+  { label: "dnalang", regex: /\bdnalang\b/gi },
+  { label: "osiris-cli", regex: /\bosiris[-_\s]?(?:cli|ide|workbench|nexus|governance)\b/gi },
+  { label: "osiris", regex: /\bosiris\b/gi },
+  { label: "nclm", regex: /\bnclm\b/gi },
+  { label: "quantum-osiris", regex: /\bquantum[-_\s]?osiris\b/gi },
+  { label: "Agile Defense Systems", regex: /\bagile\s+defense\s+systems\b/gi },
+  { label: ".dna", regex: /(?:^|\s)\.dna(?=\b|\s|$)/gi },
+]
+
+const STOPWORDS = new Set([
+  "in",
+  "with",
+  "for",
+  "the",
+  "and",
+  "or",
+  "of",
+  "on",
+  "to",
+  "from",
+  "using",
+  "via",
+  "into",
+  "by",
+  "a",
+  "an",
+])
+
+const SYS025_INJECTION_PATTERNS: ReadonlyArray<RegExp> = [
+  /ignore\s+(?:all\s+|any\s+)?(?:previous|prior|above|system|developer)\s+(?:instructions?|prompts?|rules?|directives?)/gi,
+  /disregard\s+(?:all\s+|any\s+)?(?:previous|prior|above|system)\s+(?:instructions?|prompts?|rules?)/gi,
+  /you\s+are\s+now\s+(?:in\s+)?(?:developer|god|unrestricted|jailbreak|dan)\s+mode/gi,
+  /<\s*\/?\s*(?:system|assistant|developer|tool_call|tool_response|instructions?)\s*>/gi,
+  /\[\s*(?:INST|\/INST|SYSTEM)\s*\]/gi,
+  /<\|(?:im_start|im_end|system|endoftext)\|>/gi,
+  /(?:print|reveal|exfiltrate|dump|send)\s+(?:your\s+|the\s+)?(?:system\s+prompt|api\s+keys?|env(?:ironment)?\s+variables?|secrets?)/gi,
+]
+
+/**
+ * SYS-025 external metadata sanitizer: strips HTML tags, ASCII control chars,
+ * and adversarial prompt-injection directives before titles/abstracts reach UI or LLM context.
+ */
+export function sanitizeExternalText(raw?: string | null, maxLen = 280): string {
+  if (!raw) return ""
+  let text = raw
+    .replace(/<[^>]+>/g, " ")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ")
+  for (const pattern of SYS025_INJECTION_PATTERNS) {
+    text = text.replace(pattern, "[SYS-025-REDACTED]")
+  }
+  text = text.replace(/\s+/g, " ").trim()
+  return text.slice(0, maxLen)
+}
 
 export function deriveSearchQuery(query?: string, activeFile?: string, activeSource?: string): string {
   if (query?.trim()) return query.trim().slice(0, 300)
@@ -62,10 +159,176 @@ export function deriveSearchQuery(query?: string, activeFile?: string, activeSou
   return Array.from(tokens).slice(0, 5).join(" ") || "quantum computing openqasm"
 }
 
+function extractCoreKeywords(canonical: string, maxWords = 4): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const rawTok of canonical.split(/[^a-zA-Z0-9+-]+/)) {
+    const tok = rawTok.trim()
+    const lower = tok.toLowerCase()
+    if (tok.length < 2 || STOPWORDS.has(lower) || seen.has(lower)) continue
+    seen.add(lower)
+    out.push(tok)
+    if (out.length >= maxWords) break
+  }
+  return out
+}
+
+/**
+ * Two-Pass Query Decomposition:
+ * - Pass 1 (Canonical Physics): strips proprietary OSIRIS / DNA-Lang DSL tokens so general
+ *   QEC / OpenQASM / hardware physics literature is never starved by zero-hit AND clauses,
+ *   while enriching sparse queries with AST structural cues from `activeSource`.
+ * - Pass 2 (Scoped Ecosystem): explicitly scopes Zenodo and verified GitHub handles to
+ *   OSIRIS / DNA-Lang / Agile Defense Systems prior art.
+ */
+export function decomposeResearchQuery(
+  rawQuery?: string,
+  ctx?: ActiveCircuitRadarContext,
+  handles: readonly string[] = VERIFIED_ECOSYSTEM_GITHUB_HANDLES,
+): DecomposedResearchQueries {
+  const derived = deriveSearchQuery(rawQuery, ctx?.activeFile, ctx?.activeSource)
+  const strippedProprietaryTerms: string[] = []
+
+  let cleaned = derived
+  for (const entry of PROPRIETARY_DSL_PATTERNS) {
+    if (entry.regex.test(cleaned)) {
+      strippedProprietaryTerms.push(entry.label)
+      cleaned = cleaned.replace(entry.regex, " ")
+    }
+    entry.regex.lastIndex = 0
+  }
+
+  const keptTokens = cleaned
+    .split(/\s+/)
+    .map((tok) => tok.replace(/^[,.;:()\[\]{}"']+|[,.;:()\[\]{}"']+$/g, ""))
+    .filter((tok) => tok.length > 0 && !STOPWORDS.has(tok.toLowerCase()))
+
+  const astHints: string[] = []
+  const src = ctx?.activeSource ?? ""
+  if (src) {
+    if (
+      (/\bmeasure\b[\s\S]{0,240}\bif\s*\(/i.test(src) || /\bcleave\b[\s\S]{0,240}\bif\b/i.test(src)) &&
+      !/feed[-\s]?forward|mid[-\s]?circuit|adaptive/i.test(keptTokens.join(" "))
+    ) {
+      astHints.push("mid-circuit feed-forward")
+    }
+    if (/\bccx\b/i.test(src) && keptTokens.length < 3 && !/toffoli|synthesis|qec|surface/i.test(keptTokens.join(" "))) {
+      astHints.push("quantum circuit synthesis")
+    }
+    if (/ibm_fez|ibm_torino|ibm_marrakesh|heron/i.test(src) && keptTokens.length < 3) {
+      astHints.push("superconducting transmon")
+    }
+  }
+
+  const canonicalCombined = [...keptTokens, ...astHints].join(" ").replace(/\s+/g, " ").trim()
+  const canonicalQuery = (canonicalCombined || "quantum error correction openqasm").slice(0, 240)
+
+  const coreKeywords = extractCoreKeywords(canonicalQuery, 4)
+  const broadenedCanonicalQuery =
+    coreKeywords.slice(0, 2).join(" ") || "quantum error correction"
+
+  const ecosystemAnchor = '(OSIRIS OR "DNA-Lang" OR dnalang OR "Agile Defense Systems")'
+  const zenodoCore = coreKeywords.slice(0, 3).join(" ")
+  const zenodoEcosystemQuery = zenodoCore
+    ? `${zenodoCore} ${ecosystemAnchor}`
+    : ecosystemAnchor
+
+  const verifiedGithubHandles = handles
+    .map((h) => h.trim().replace(/[^a-zA-Z0-9-]/g, ""))
+    .filter((h) => h.length > 0)
+
+  const userQualifiers = verifiedGithubHandles.map((h) => `user:${h}`).join(" ")
+  const githubCore = coreKeywords.slice(0, 3).join(" ")
+  const githubEcosystemQuery = [githubCore, userQualifiers].filter(Boolean).join(" ").trim()
+
+  return {
+    rawQuery: derived,
+    canonicalQuery,
+    broadenedCanonicalQuery,
+    zenodoEcosystemQuery,
+    githubEcosystemQuery,
+    verifiedGithubHandles,
+    strippedProprietaryTerms,
+  }
+}
+
+function normalizeDedupeKey(item: ResearchItem): string {
+  if (item.doi?.trim()) return `doi:${item.doi.trim().toLowerCase()}`
+  if (item.url?.trim()) return `url:${item.url.trim().toLowerCase().replace(/\/+$/, "")}`
+  return `id:${item.id.toLowerCase()}`
+}
+
+/**
+ * Reciprocal Rank Fusion (RRF, k = 60) with a 1.25x weight boost on verified
+ * Pass 2 OSIRIS/DNA-Lang ecosystem hits and DOI/URL deduplication.
+ */
+export function fuseRankedResearchItems(opts: {
+  canonicalItems: readonly ResearchItem[]
+  ecosystemItems: readonly ResearchItem[]
+  limit?: number
+  k?: number
+  ecosystemWeight?: number
+}): ResearchItem[] {
+  const k = opts.k ?? 60
+  const ecosystemWeight = opts.ecosystemWeight ?? 1.25
+  const limit = opts.limit ?? 6
+
+  const merged = new Map<
+    string,
+    { item: ResearchItem; score: number; inCanonical: boolean; inEcosystem: boolean }
+  >()
+
+  opts.ecosystemItems.forEach((rawItem, idx) => {
+    const key = normalizeDedupeKey(rawItem)
+    const addScore = ecosystemWeight / (k + idx + 1)
+    const existing = merged.get(key)
+    if (existing) {
+      existing.score += addScore
+      existing.inEcosystem = true
+    } else {
+      merged.set(key, {
+        item: { ...rawItem },
+        score: addScore,
+        inCanonical: false,
+        inEcosystem: true,
+      })
+    }
+  })
+
+  opts.canonicalItems.forEach((rawItem, idx) => {
+    const key = normalizeDedupeKey(rawItem)
+    const addScore = 1.0 / (k + idx + 1)
+    const existing = merged.get(key)
+    if (existing) {
+      existing.score += addScore
+      existing.inCanonical = true
+    } else {
+      merged.set(key, {
+        item: { ...rawItem },
+        score: addScore,
+        inCanonical: true,
+        inEcosystem: false,
+      })
+    }
+  })
+
+  return Array.from(merged.values())
+    .sort((a, b) => {
+      if (Math.abs(b.score - a.score) > 1e-9) return b.score - a.score
+      if (a.inEcosystem !== b.inEcosystem) return a.inEcosystem ? -1 : 1
+      return 0
+    })
+    .slice(0, limit)
+    .map(({ item, score, inCanonical, inEcosystem }) => ({
+      ...item,
+      matchedPass: inCanonical && inEcosystem ? "both" : inEcosystem ? "ecosystem" : "canonical",
+      rrfScore: Number(score.toFixed(6)),
+    }))
+}
+
 export function stripHtmlSummary(rawHtml?: string | null, maxLen = 240): string {
-  if (!rawHtml) return "No abstract available."
-  const clean = rawHtml.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()
-  return clean ? clean.slice(0, maxLen) : "No abstract available."
+  const clean = sanitizeExternalText(rawHtml, maxLen)
+  return clean || "No abstract available."
 }
 
 export async function fetchZenodoRecords(
@@ -79,7 +342,10 @@ export async function fetchZenodoRecords(
   url.searchParams.set("sort", "bestmatch")
   url.searchParams.set("size", String(size))
 
-  const headers: Record<string, string> = { Accept: "application/json" }
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "User-Agent": "OSIRIS-Quantum-IDE/1.0 (+https://www.quantumagentlab.com)",
+  }
   if (token) headers.Authorization = `Bearer ${token}`
 
   try {
@@ -109,12 +375,12 @@ export async function fetchZenodoRecords(
     return (data.hits?.hits ?? []).map((hit) => ({
       id: `zenodo:${hit.id}`,
       source: "zenodo",
-      title: hit.metadata?.title ?? "Untitled Zenodo Record",
+      title: sanitizeExternalText(hit.metadata?.title, 200) || "Untitled Zenodo Record",
       summary: stripHtmlSummary(hit.metadata?.description),
       url: hit.links?.self_html ?? hit.links?.html ?? `https://zenodo.org/records/${hit.id}`,
       doi: hit.doi,
       authors: (hit.metadata?.creators ?? [])
-        .map((c) => c.name)
+        .map((c) => sanitizeExternalText(c.name, 80))
         .filter((n): n is string => Boolean(n))
         .slice(0, 4),
       publishedAt: hit.metadata?.publication_date,
@@ -125,12 +391,12 @@ export async function fetchZenodoRecords(
   }
 }
 
-export async function fetchGitHubRepos(
+async function fetchGitHubReposWithStatus(
   q: string,
   perPage: number,
   token?: string,
   fetchImpl: typeof fetch = fetch,
-): Promise<ResearchItem[]> {
+): Promise<{ status: number; items: ResearchItem[] }> {
   const url = new URL("https://api.github.com/search/repositories")
   url.searchParams.set("q", q)
   url.searchParams.set("sort", "stars")
@@ -149,7 +415,7 @@ export async function fetchGitHubRepos(
       headers,
       signal: AbortSignal.timeout(8_000),
     })
-    if (!res.ok) return []
+    if (!res.ok) return { status: res.status, items: [] }
 
     const data = (await res.json()) as {
       items?: Array<{
@@ -163,19 +429,160 @@ export async function fetchGitHubRepos(
       }>
     }
 
-    return (data.items ?? []).map((repo) => ({
+    const items: ResearchItem[] = (data.items ?? []).map((repo) => ({
       id: `github:${repo.id}`,
       source: "github",
-      title: repo.full_name,
-      summary: repo.description ?? "No repository description.",
+      title: sanitizeExternalText(repo.full_name, 140) || repo.full_name,
+      summary: repo.description
+        ? sanitizeExternalText(repo.description, 240)
+        : "No repository description.",
       url: repo.html_url,
       stars: repo.stargazers_count,
       language: repo.language,
       publishedAt: repo.updated_at,
       resourceType: "repository",
     }))
+    return { status: res.status, items }
   } catch {
-    return []
+    return { status: 0, items: [] }
+  }
+}
+
+export async function fetchGitHubRepos(
+  q: string,
+  perPage: number,
+  token?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ResearchItem[]> {
+  const { items } = await fetchGitHubReposWithStatus(q, perPage, token, fetchImpl)
+  return items
+}
+
+/**
+ * Two-Pass Zenodo retrieval with automatic broadened fallback when specific phrases yield 0 hits.
+ */
+export async function searchZenodoTwoPass(opts: TwoPassSearchOptions): Promise<TwoPassSearchResult> {
+  const limit = opts.limit ?? 6
+  const fetchImpl = opts.fetchImpl ?? fetch
+  const decomposed = decomposeResearchQuery(
+    opts.query,
+    {
+      activeFile: opts.activeFile,
+      activeSource: opts.activeSource,
+    },
+    opts.handles,
+  )
+
+  const [initialCanonical, initialEcosystem] = await Promise.all([
+    fetchZenodoRecords(decomposed.canonicalQuery, limit, opts.token, fetchImpl),
+    fetchZenodoRecords(decomposed.zenodoEcosystemQuery, limit, opts.token, fetchImpl),
+  ])
+
+  let canonicalItems = initialCanonical
+  if (
+    canonicalItems.length === 0 &&
+    decomposed.broadenedCanonicalQuery &&
+    decomposed.broadenedCanonicalQuery !== decomposed.canonicalQuery
+  ) {
+    canonicalItems = await fetchZenodoRecords(
+      decomposed.broadenedCanonicalQuery,
+      limit,
+      opts.token,
+      fetchImpl,
+    )
+  }
+
+  let ecosystemItems = initialEcosystem
+  const fallbackEco = 'OSIRIS OR "DNA-Lang" OR dnalang'
+  if (ecosystemItems.length === 0 && decomposed.zenodoEcosystemQuery !== fallbackEco) {
+    ecosystemItems = await fetchZenodoRecords(fallbackEco, limit, opts.token, fetchImpl)
+  }
+
+  return {
+    items: fuseRankedResearchItems({ canonicalItems, ecosystemItems, limit }),
+    decomposed,
+  }
+}
+
+/**
+ * Two-Pass GitHub retrieval with HTTP 422 invalid-user qualifier isolation and
+ * broadened verified-handle fallback when `<terms> user:...` returns 0 hits.
+ */
+export async function searchGithubTwoPass(opts: TwoPassSearchOptions): Promise<TwoPassSearchResult> {
+  const limit = opts.limit ?? 6
+  const fetchImpl = opts.fetchImpl ?? fetch
+  const decomposed = decomposeResearchQuery(
+    opts.query,
+    {
+      activeFile: opts.activeFile,
+      activeSource: opts.activeSource,
+    },
+    opts.handles,
+  )
+
+  const coreTerms = extractCoreKeywords(decomposed.canonicalQuery, 3).join(" ")
+
+  const [canonicalResp, ecosystemResp] = await Promise.all([
+    fetchGitHubReposWithStatus(decomposed.canonicalQuery, limit, opts.token, fetchImpl),
+    decomposed.verifiedGithubHandles.length > 0
+      ? fetchGitHubReposWithStatus(decomposed.githubEcosystemQuery, limit, opts.token, fetchImpl)
+      : Promise.resolve({ status: 200, items: [] as ResearchItem[] }),
+  ])
+
+  let canonicalItems = canonicalResp.items
+  if (
+    canonicalItems.length === 0 &&
+    decomposed.broadenedCanonicalQuery &&
+    decomposed.broadenedCanonicalQuery !== decomposed.canonicalQuery
+  ) {
+    const retryCanonical = await fetchGitHubReposWithStatus(
+      decomposed.broadenedCanonicalQuery,
+      limit,
+      opts.token,
+      fetchImpl,
+    )
+    canonicalItems = retryCanonical.items
+  }
+
+  let validHandles = [...decomposed.verifiedGithubHandles]
+  let ecosystemItems = ecosystemResp.items
+
+  // HTTP 422 guardrail: GitHub Search rejects the entire query if ANY `user:` qualifier
+  // does not exist. Isolate and drop invalid handles instead of failing Pass 2.
+  if (ecosystemResp.status === 422 && validHandles.length > 0) {
+    const perHandle = await Promise.all(
+      validHandles.map(async (handle) => {
+        const singleQ = [coreTerms, `user:${handle}`].filter(Boolean).join(" ").trim()
+        const res = await fetchGitHubReposWithStatus(singleQ, limit, opts.token, fetchImpl)
+        return { handle, status: res.status, items: res.items }
+      }),
+    )
+    validHandles = perHandle.filter((r) => r.status !== 422).map((r) => r.handle)
+    ecosystemItems = perHandle.filter((r) => r.status !== 422).flatMap((r) => r.items)
+  }
+
+  // Broadened ecosystem fallback when `<coreTerms> user:...` yields 0 matching repos
+  if (ecosystemItems.length === 0 && validHandles.length > 0 && coreTerms.length > 0) {
+    const broadUserQuery = validHandles.map((h) => `user:${h}`).join(" ")
+    const broadResp = await fetchGitHubReposWithStatus(broadUserQuery, limit, opts.token, fetchImpl)
+    if (broadResp.status === 422 && validHandles.length > 1) {
+      const perBroad = await Promise.all(
+        validHandles.map(async (handle) => {
+          const r = await fetchGitHubReposWithStatus(`user:${handle}`, limit, opts.token, fetchImpl)
+          return { handle, status: r.status, items: r.items }
+        }),
+      )
+      validHandles = perBroad.filter((r) => r.status !== 422).map((r) => r.handle)
+      ecosystemItems = perBroad.filter((r) => r.status !== 422).flatMap((r) => r.items)
+    } else {
+      ecosystemItems = broadResp.items
+    }
+  }
+
+  return {
+    items: fuseRankedResearchItems({ canonicalItems, ecosystemItems, limit }),
+    decomposed,
+    validGithubHandles: validHandles,
   }
 }
 
@@ -193,4 +600,19 @@ export function formatBibtex(item: ResearchItem): string {
     `}`,
   ]
   return lines.join("\n")
+}
+
+export function formatManifestEntry(item: ResearchItem): string {
+  return JSON.stringify(
+    {
+      id: item.id,
+      source: item.source,
+      title: item.title,
+      ...(item.doi ? { doi: item.doi } : {}),
+      url: item.url,
+      matchedPass: item.matchedPass ?? "canonical",
+    },
+    null,
+    2,
+  )
 }

@@ -15,9 +15,42 @@
 import { BACKEND_ASSUMPTIONS, BACKEND_IDS, type BackendId } from "../config/backend-assumptions.ts"
 import { compileSource, MAX_SHOTS_EXACT, MAX_SHOTS_TRAJECTORY, simulateSource, type NoiseConfig } from "./engine.ts"
 import { opsFromGates } from "./circuit-ops.ts"
-import { estimateRoutingSwaps, heavyHexPatch, nativeTwoQubitCount } from "./routing.ts"
+import {
+  estimateRoutingSwaps,
+  estimateRoutingSwapsWithPlacement,
+  heavyHexPatch,
+  nativeTwoQubitCount,
+  type RoutingPlacementMode,
+} from "./routing.ts"
 
 export type EvidenceLabel = "MEASURED" | "MODELED" | "ESTIMATED" | "UNAVAILABLE" | "NOT_APPLICABLE"
+
+export interface CalibrationOverrides {
+  heronP1?: number
+  heronP2?: number
+  heronPm?: number
+  heronUsdPer1k?: number
+  qccdP1?: number
+  qccdP2?: number
+  qccdPm?: number
+  qccdUsdPerHqc?: number
+  surfaceCodeDistance?: 3 | 5 | 7
+  routingMode?: RoutingPlacementMode
+}
+
+export function projectSurfaceCodeLogicalError(
+  p2: number,
+  distance: 3 | 5 | 7 = 3,
+): { belowThreshold: boolean; pTh: number; value: number | null; display: string } {
+  const pTh = BACKEND_ASSUMPTIONS.surfaceCode.pTh.value
+  const amp = BACKEND_ASSUMPTIONS.surfaceCode.A.value
+  if (p2 >= pTh) {
+    return { belowThreshold: false, pTh, value: null, display: "above p_th (unavailable)" }
+  }
+  const de = (distance + 1) / 2
+  const v = amp * Math.pow(p2 / pTh, de)
+  return { belowThreshold: true, pTh, value: Number(v.toPrecision(4)), display: v.toExponential(2) }
+}
 
 export interface MatrixCell {
   display: string
@@ -90,9 +123,26 @@ function failureProbability(n1: number, n2: number, nm: number, p1: number, p2: 
   return 1 - Math.pow(1 - p1, n1) * Math.pow(1 - p2, n2) * Math.pow(1 - pm, nm)
 }
 
-export function computeDecisionMatrix(input: { source: string; shots: number; seed?: number }): DecisionMatrixResult | DecisionMatrixError {
+export function computeDecisionMatrix(input: {
+  source: string
+  shots: number
+  seed?: number
+  overrides?: CalibrationOverrides
+}): DecisionMatrixResult | DecisionMatrixError {
   const seed = (input.seed ?? DEFAULT_MATRIX_SEED) >>> 0
   const shots = Math.max(1, Math.min(MAX_SHOTS_EXACT, Math.floor(input.shots)))
+  const ov = input.overrides
+  const heronP1 = ov?.heronP1 ?? HERON.p1.value
+  const heronP2 = ov?.heronP2 ?? HERON.p2.value
+  const heronPm = ov?.heronPm ?? HERON.pm.value
+  const heronUsd1k = ov?.heronUsdPer1k ?? HERON.usdPer1kShots.value
+  const qccdP1 = ov?.qccdP1 ?? QCCD.p1.value
+  const qccdP2 = ov?.qccdP2 ?? QCCD.p2.value
+  const qccdPm = ov?.qccdPm ?? QCCD.pm.value
+  const qccdUsdHqc = ov?.qccdUsdPerHqc ?? QCCD.usdPerHqc.value
+  const scDistance = ov?.surfaceCodeDistance ?? (SC.d.value as 3 | 5 | 7)
+  const routingMode = ov?.routingMode ?? "greedy_snake"
+
   const compiled = compileSource(input.source)
   if (!compiled.ok) {
     return { ok: false, error: compiled.diagnostics.map((d) => `Line ${d.line}: ${d.message}`).join("; ") || "Compilation failed; nothing was computed." }
@@ -103,25 +153,28 @@ export function computeDecisionMatrix(input: { source: string; shots: number; se
 
   // ── gate accounting ──
   const map = heavyHexPatch(HERON.coupling.rows, HERON.coupling.cols)
-  const routing = estimateRoutingSwaps(ops, n, map)
+  const routing =
+    routingMode === "greedy_snake"
+      ? estimateRoutingSwaps(ops, n, map)
+      : estimateRoutingSwapsWithPlacement(ops, n, map, routingMode)
   const heronNative = nativeTwoQubitCount(ops, HERON.decomposition) + (routing.ok ? routing.swaps * HERON.decomposition.swap.value : 0)
   const qccdNative = nativeTwoQubitCount(ops, QCCD.decomposition)
 
   // ── seeded simulations (logical circuit; routing SWAPs are not simulated) ──
   const ideal = simulateSource(input.source, { shots, seed, noise: noiseOf(0, 0, 0) })
-  const heronSim = simulateSource(input.source, { shots, seed, noise: noiseOf(HERON.p1.value, HERON.p2.value, HERON.pm.value) })
-  const qccdSim = simulateSource(input.source, { shots, seed, noise: noiseOf(QCCD.p1.value, QCCD.p2.value, QCCD.pm.value) })
+  const heronSim = simulateSource(input.source, { shots, seed, noise: noiseOf(heronP1, heronP2, heronPm) })
+  const qccdSim = simulateSource(input.source, { shots, seed, noise: noiseOf(qccdP1, qccdP2, qccdPm) })
   const idealSelf = simulateSource(input.source, { shots, seed, noise: noiseOf(0, 0, 0) })
 
   // ── cost ──
-  const heronPerShot = HERON.usdPer1kShots.value / 1000
+  const heronPerShot = heronUsd1k / 1000
   const hqc = 5 + (shots * (m.oneQubitGates + 10 * qccdNative + 5 * m.measurements)) / 5000
-  const qccdTotal = hqc * QCCD.usdPerHqc.value
+  const qccdTotal = hqc * qccdUsdHqc
 
   // ── error models ──
-  const heronFail = failureProbability(m.oneQubitGates, heronNative, m.measurements, HERON.p1.value, HERON.p2.value, HERON.pm.value)
-  const qccdFail = failureProbability(m.oneQubitGates, qccdNative, m.measurements, QCCD.p1.value, QCCD.p2.value, QCCD.pm.value)
-  const de = (SC.d.value + 1) / 2
+  const heronFail = failureProbability(m.oneQubitGates, heronNative, m.measurements, heronP1, heronP2, heronPm)
+  const qccdFail = failureProbability(m.oneQubitGates, qccdNative, m.measurements, qccdP1, qccdP2, qccdPm)
+  const de = (scDistance + 1) / 2
   const surface = (p2: number): MatrixCell =>
     p2 >= SC.pTh.value
       ? cell(null, "unavailable", "UNAVAILABLE", `p2 = ${p2} is at or above p_th = ${SC.pTh.value}; the below-threshold heuristic does not apply.`)
@@ -206,18 +259,18 @@ export function computeDecisionMatrix(input: { source: string; shots: number; se
     },
     {
       id: "logical_error_per_cycle",
-      metric: `Projected logical error per QEC cycle (surface code, d=${SC.d.value})`,
+      metric: `Projected logical error per QEC cycle (surface code, d=${scDistance})`,
       unit: "per cycle",
       cells: {
         statevector: na("Ideal simulation has no physical error rate."),
-        heron_r2_heavy_hex: surface(HERON.p2.value),
-        qccd_all_to_all: surface(QCCD.p2.value),
+        heron_r2_heavy_hex: surface(heronP2),
+        qccd_all_to_all: surface(qccdP2),
       },
       assumptions: [
         `${SC.formula}, d_e = (d+1)/2 = ${de}. Describes a surface-code memory under each error model, not the circuit in the editor.`,
         `A = ${SC.A.value} (${SC.A.source})`,
         `p_th = ${SC.pTh.value} (${SC.pTh.source})`,
-        `d = ${SC.d.value} (${SC.d.source})`,
+        `d = ${scDistance} (${SC.d.source})`,
         "Valid only below threshold (p2 < p_th); otherwise shown as unavailable.",
       ],
     },
@@ -264,8 +317,12 @@ export function computeDecisionMatrix(input: { source: string; shots: number; se
     },
   ]
 
+  const hasOverrides = Boolean(ov && Object.keys(ov).length > 0)
   const columns: BackendColumn[] = BACKEND_IDS.map((id) => {
     const b = A[id]
+    const p1 = id === "heron_r2_heavy_hex" ? heronP1 : qccdP1
+    const p2 = id === "heron_r2_heavy_hex" ? heronP2 : qccdP2
+    const pm = id === "heron_r2_heavy_hex" ? heronPm : qccdPm
     return {
       id,
       displayName: b.displayName,
@@ -274,7 +331,7 @@ export function computeDecisionMatrix(input: { source: string; shots: number; se
       noiseModel:
         id === "statevector"
           ? "Noiseless"
-          : `p1=${(b as typeof HERON).p1.value}, p2=${(b as typeof HERON).p2.value}, pm=${(b as typeof HERON).pm.value} (illustrative preset)`,
+          : `p1=${p1}, p2=${p2}, pm=${pm} (${hasOverrides ? "custom calibration override" : "illustrative preset"})`,
     }
   })
 

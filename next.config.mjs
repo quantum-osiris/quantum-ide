@@ -66,6 +66,14 @@ const nextConfig = {
         destination: "https://www.quantumagentlab.com/:path*",
         permanent: true,
       },
+      // Normalize bare apex quantumagentlab.com -> https://www.quantumagentlab.com so Supabase sessions
+      // and OAuth redirect_uri values stay strictly unified on the canonical www origin.
+      {
+        source: "/:path*",
+        has: [{ type: "host", value: "quantumagentlab\\.com" }],
+        destination: "https://www.quantumagentlab.com/:path*",
+        permanent: true,
+      },
     ]
   },
 }

@@ -11,14 +11,26 @@ type Active = { side: "source" | "qasm"; line: number } | null
  * Side-by-side editor source ↔ lowered OpenQASM 3.0, both from the real compiler (compileSource).
  * Mappings come from CompiledGate.line; nothing is inferred from text similarity.
  */
-export function DnaQasmDiffView({ source, compiled }: { source: string; compiled: CompileResult }) {
+export function DnaQasmDiffView({
+  source,
+  compiled,
+  externalSourceLine = null,
+  onSelectSourceLine,
+}: {
+  source: string
+  compiled: CompileResult
+  externalSourceLine?: number | null
+  onSelectSourceLine?: (line: number | null) => void
+}) {
   const lineMap = useMemo(() => buildLineMap(compiled), [compiled])
   const [hover, setHover] = useState<Active>(null)
-  const [selected, setSelected] = useState<Active>(null)
+  const [internalSelected, setInternalSelected] = useState<Active>(null)
   const leftRef = useRef<HTMLDivElement>(null)
   const rightRef = useRef<HTMLDivElement>(null)
   const syncing = useRef<"left" | "right" | null>(null)
 
+  const selected: Active =
+    externalSourceLine !== null ? { side: "source", line: externalSourceLine } : internalSelected
   const active = hover ?? selected
   const { srcHi, qasmHi } = useMemo(() => {
     const srcHi = new Set<number>()
@@ -63,7 +75,10 @@ export function DnaQasmDiffView({ source, compiled }: { source: string; compiled
   }
 
   const select = (side: "source" | "qasm", line: number) => {
-    setSelected((prev) => (prev?.side === side && prev.line === line ? null : { side, line }))
+    const resolvedSourceLine = side === "source" ? line : (lineMap.qasmToSource.get(line) ?? null)
+    const isTogglingOff = selected?.side === side && selected.line === line
+    setInternalSelected(isTogglingOff ? null : { side, line })
+    onSelectSourceLine?.(isTogglingOff ? null : resolvedSourceLine)
     if (side === "source") reveal(rightRef.current, lineMap.sourceToQasm.get(line)?.[0])
     else reveal(leftRef.current, lineMap.qasmToSource.get(line))
   }
@@ -107,7 +122,8 @@ export function DnaQasmDiffView({ source, compiled }: { source: string; compiled
       <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0a0f1a] px-3 py-1.5 text-[11px] font-mono text-slate-400">
         <span className="inline-flex items-center gap-1.5">
           <ArrowLeftRight className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-          Line mapping from <code className="text-cyan-300">CompiledGate.line</code> (real compileSource lowering)
+          3-Way Compiler Lens (<code className="text-cyan-300">.dna ↔ OpenQASM 3.0 ↔ Circuit SVG</code> via{" "}
+          <code className="text-cyan-300">CompiledGate.line</code>)
         </span>
         <span>
           {lineMap.mappings.length} gate{lineMap.mappings.length === 1 ? "" : "s"} · {lineMap.sourceToQasm.size} source line
