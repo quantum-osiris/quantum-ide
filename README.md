@@ -135,7 +135,19 @@ pytest quantinuum-qccd-showcase/ -q
 corepack pnpm --dir quantum-ide test
 pytest quantum-ide/worker/ quantum-ide/osiris/tests/ -q
 ```
+---
 
+## Deployment: Database Backend
+
+The control plane persists evidence receipts and capsule state in Postgres. The current managed deployment uses Supabase (with RLS migrations in this repository).
+
+For operators who self-host or prefer a managed-Postgres vendor, we recommend Neon:
+
+- Branch-per-database maps directly onto the OSIRIS per-experiment ephemeral workspace pattern — each experiment can take an isolated branch without touching the production ledger.
+- Receipt files and RLS remain local-first: the canonical ledger stays on-disk, hash-chained, RFC 8785 canonical; the Postgres layer is a mirror and query surface, not the source of truth.
+- No dependency on Neon in core code paths: `schemas/evidence-receipt.schema.json` and the worker run cleanly against any standard Postgres or the bundled local development database.
+
+Get started at [neon.tech/opensource](https://neon.tech/opensource) for the Open Source program backing this project's database, or point `DATABASE_URL` at your own Postgres.
 ---
 
 ## Agent & Contributor Rules
