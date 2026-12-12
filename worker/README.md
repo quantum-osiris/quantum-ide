@@ -1,22 +1,27 @@
 # OSIRIS CLI reference worker
 
-`osiris_cli_worker.py` implements the IDE's `OSIRIS_CLI_WORKER_URL` contract. It is stdlib-only and supports a single command: `sim … --noise ideal`, run through `python -m dnalang.cli run`.
+`osiris_cli_worker.py` (backed by `osiris_isolation_boundary.py`) implements the IDE's `OSIRIS_CLI_WORKER_URL` contract. It is stdlib-only and supports a single command: `sim … --noise ideal`, run through `python -m dnalang.cli run`.
 
-## What it guarantees today (0.3.0)
+## What it guarantees today (0.4.0)
 
 | Property | How | Test |
 |---|---|---|
+| Explicit execution boundary & provenance | Every execution records `execution_destination`, `confined_workspace_root`, `pinned_git_revision`, `executable`, `shell: False`, `is_sandbox: False`, and applied POSIX rlimits in `jobs/<runId>/execution_boundary.json` and the terminal NDJSON frame. | `test_worker_isolation_boundary.py` |
+| Loopback-only listener | `make_server` enforces `assert_loopback_bind_host` (`127.0.0.1`, `::1`, `localhost`) and refuses `0.0.0.0`, `::`, and external bind hosts. | `test_worker_isolation_boundary.py`, `osiris/tests/test_loopback_binds.py` |
+| SafePathGuard secret & path confinement | `confine_workspace_path` uses `Path.resolve()` + `is_relative_to`, rejects intermediate symlinks, and blocks `.env*`, `*.pem`, `*.key`, `*apikey*.json`, `*.age`, `id_ed25519*`, `id_rsa*`, `.ssh`, `.gnupg`, `.aws`, `.git`, `.netrc`, and shell history files. | `test_worker_isolation_boundary.py`, `test_symlinked_job_paths_are_refused` |
+| Verified POSIX `resource` rlimits (`is_sandbox: False`) | At startup and per child execution, `probe_isolation_boundary` verifies irreversible soft+hard POSIX rlimits (`RLIMIT_CPU`, `RLIMIT_AS`, `RLIMIT_FSIZE`, `RLIMIT_NPROC`, `RLIMIT_NOFILE`, `RLIMIT_CORE=0`) in a real probe subprocess, explicitly disclosing `is_sandbox: False` and failing closed if rlimits cannot be applied. | `test_worker_isolation_boundary.py` |
+| Allowlisted executables & `shell=False` | Rejects shell binaries (`sh`, `bash`, `zsh`, `powershell`, …), relative executable paths, NUL bytes, newlines, control characters, path traversal, and shell-dispatch metacharacters. | `test_worker_isolation_boundary.py` |
 | It runs exactly the saved revision | The IDE reads `projects.source_code` once at submit, under the caller's RLS, and refuses unless the browser's `expectedInputSha256` matches. The worker re-hashes the delivered bytes and refuses on mismatch. | `test_delivered_bytes_run_not_the_stale_worker_copy`, `test_corrupted_bytes_fail_the_hash_check_before_simulation`, route test in `tests/capability-diagnostics.test.mjs` |
 | No fallback inputs | No delivered input → refused. The simulator is only given a file from `jobs/<runId>/inputs/`. | `test_no_delivered_input_is_refused_even_if_worker_has_the_file` |
 | Replay safety | Each `runId` is bound to `sha256(org, workspace, argv, input hashes)`. The same request returns the recorded result without re-running. A different payload is refused. A duplicate that arrives while the run is in flight gets exit 75 ("in progress"). | `test_same_run_id_*`, `test_concurrent_duplicates_execute_once` |
 | Strict validation | `fullmatch` for UUIDs, hashes and paths. ASCII-only digits for shots and seed. Duplicate paths, symlinked job directories and `..` are refused. Size limits count UTF-8 bytes. | `test_validators_match_whole_strings`, `test_symlinked_job_paths_are_refused`, `test_input_limit_counts_utf8_bytes_not_characters` |
 | Body limit fits a legal input | `MAX_BODY` allows for JSON escaping of up to 4 × 64 KiB inputs | `test_a_64kib_input_fits_in_the_request_body` |
-| No credentials in the child | The environment is built from scratch: PATH, PYTHONPATH, HOME=job dir, LANG | `test_child_environment_carries_no_credentials` |
+| No credentials in the child | The environment is built from scratch: PATH, PYTHONPATH, HOME=job dir (verified inside confined root), LANG, PYTHONNOUSERSITE=1 | `test_child_environment_carries_no_credentials`, `test_worker_isolation_boundary.py` |
 | Bounded output | 1 MiB per stream, marked `truncated` | `test_output_is_capped` |
 
-## What it does NOT guarantee
+## What it does NOT guarantee (`is_sandbox: False`)
 
-**It is not a filesystem sandbox.** `cwd=jobs/<runId>/inputs` only sets where the subprocess starts. The simulator runs as the worker's OS user and can read anything that user can, including other tenants' job directories. That is acceptable for single-user local use and nothing else.
+**It is not a kernel namespace or filesystem sandbox (`is_sandbox: False`).** POSIX `resource` rlimits, allowlisted `shell=False` execution, and static `SafePathGuard` validation bound CPU, memory, file size, file descriptors, process count, and validated arguments, NOT kernel mount/PID/network namespaces: the subprocess still runs as the worker's OS user and can read files readable by that OS user. That is acceptable for single-user local use and nothing else.
 
 Before any hosted or multi-tenant deployment, all of the following are required:
 

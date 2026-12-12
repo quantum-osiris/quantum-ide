@@ -21,6 +21,7 @@ LISTENER_FILES = [
     "scripts/scimitar_ion_bridge.py",
     "osiris/backend/devos_backend.py",
     "worker/osiris_capsule_handler.py",
+    "worker/osiris_cli_worker.py",
 ]
 
 
