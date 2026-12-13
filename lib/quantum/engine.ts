@@ -1542,7 +1542,7 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
 
     // 6. `if (...) { ... }` or `if (...) <single_stmt>`
     if (/^if\s*\(/i.test(t)) {
-      let pos = t.indexOf("(")
+      const pos = t.indexOf("(")
       let pDepth = 0
       let closeParen = -1
       for (let i = pos; i < t.length; i++) {
