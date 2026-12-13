@@ -423,6 +423,91 @@ export function EvidenceReceiptTab({
         </div>
       </div>
 
+      {/* Compositional Local-Window Certificates, CPTP Choi Equivalence & Hardware Calibration Extension */}
+      {bundle.verification_extension && (
+        <div
+          data-testid="receipt-verification-extension"
+          className="rounded-lg border border-cyan-500/30 bg-slate-950/80 p-3 space-y-2 font-mono text-[11px]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold uppercase tracking-wider text-cyan-200">
+              Compositional &amp; Channel Verification Extension (RFC 8785 JCS)
+            </span>
+            {bundle.verification_extension_sha256 && (
+              <span className="text-[10px] text-emerald-300">
+                ext_sha256:{bundle.verification_extension_sha256.slice(0, 16)}…
+              </span>
+            )}
+          </div>
+
+          {bundle.verification_extension.local_window_verification && (
+            <div className="rounded border border-slate-800 bg-slate-900/60 p-2 text-slate-300">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Mode: <code className="text-cyan-300">compositional_local_window</code> ·{" "}
+                  <strong>{bundle.verification_extension.local_window_verification.rewrite_count}</strong> rewrites (k ≤{" "}
+                  {Math.max(1, bundle.verification_extension.local_window_verification.max_window_qubits)}Q)
+                </span>
+                <span className="text-emerald-300">
+                  Σ|ΔU_i| ≤{" "}
+                  {bundle.verification_extension.local_window_verification.cumulative_delta_u_upper_bound.toExponential(
+                    2,
+                  )}
+                </span>
+              </div>
+              <div className="mt-1 text-[10px] text-slate-400">
+                Merkle Root:{" "}
+                <code className="text-cyan-200">
+                  {bundle.verification_extension.local_window_verification.certificates_merkle_root}
+                </code>
+              </div>
+            </div>
+          )}
+
+          {bundle.verification_extension.cptp_channel_verification && (
+            <div className="rounded border border-slate-800 bg-slate-900/60 p-2 text-slate-300">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  CPTP Channel: <code className="text-cyan-300">choi_cptp_channel</code> (
+                  {bundle.verification_extension.cptp_channel_verification.subspace} ·{" "}
+                  {bundle.verification_extension.cptp_channel_verification.kraus_branches_compiled} Kraus branches)
+                </span>
+                <span className="text-emerald-300">
+                  {bundle.verification_extension.cptp_channel_verification.classification} · F_pro ={" "}
+                  {bundle.verification_extension.cptp_channel_verification.process_fidelity?.toFixed(6) ?? "n/a"}
+                </span>
+              </div>
+              <div className="mt-1 text-[10px] text-slate-400">
+                max |ΔJ| ={" "}
+                {bundle.verification_extension.cptp_channel_verification.max_delta_choi?.toExponential(2) ?? "n/a"} ·
+                completeness residual ={" "}
+                {bundle.verification_extension.cptp_channel_verification.completeness_residual.toExponential(2)}
+              </div>
+            </div>
+          )}
+
+          {bundle.verification_extension.target_backend && (
+            <div className="rounded border border-slate-800 bg-slate-900/60 p-2 text-slate-300">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Target Profile:{" "}
+                  <code className="text-cyan-300">{bundle.verification_extension.target_backend.device_id}</code> (
+                  {bundle.verification_extension.target_backend.architecture})
+                </span>
+                <span className="text-cyan-200">
+                  Native 2Q: {bundle.verification_extension.target_backend.post_routing_metrics.native_2q_count} · Est.
+                  Fidelity:{" "}
+                  {(
+                    bundle.verification_extension.target_backend.post_routing_metrics.estimated_process_fidelity * 100
+                  ).toFixed(2)}
+                  %
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Canonical RFC 8785 (JCS) Preimage Payload */}
       <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
         <div className="mb-2 flex items-center justify-between">

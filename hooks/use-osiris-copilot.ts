@@ -18,6 +18,7 @@ export interface UseOsirisCopilotOptions {
   projectId?: string
   activeFile?: string
   activeSource?: string
+  workbenchTelemetrySummary?: string
   selectedModel?: CopilotModelSelectionInput | null
   onSourceHeader?: (header: string | null) => void
   onRouteTraceHeader?: (traceJson: string | null) => void
@@ -30,6 +31,7 @@ export function useOsirisCopilot(opts: UseOsirisCopilotOptions) {
     projectId,
     activeFile,
     activeSource,
+    workbenchTelemetrySummary,
     selectedModel,
     onSourceHeader,
     onRouteTraceHeader,
@@ -73,10 +75,11 @@ export function useOsirisCopilot(opts: UseOsirisCopilotOptions) {
       ...(projectId ? { projectId } : {}),
       ...(activeFile ? { activeFile } : {}),
       ...(activeSource ? { activeSource } : {}),
+      ...(workbenchTelemetrySummary ? { workbenchTelemetrySummary } : {}),
       ...(selectedModel?.provider ? { provider: selectedModel.provider } : {}),
       ...(selectedModel?.modelId ? { modelId: selectedModel.modelId } : {}),
     }),
-    [orgId, workspaceId, projectId, activeFile, activeSource, selectedModel],
+    [orgId, workspaceId, projectId, activeFile, activeSource, workbenchTelemetrySummary, selectedModel],
   )
 
   const sendMessage = useCallback(

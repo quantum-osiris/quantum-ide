@@ -23,6 +23,12 @@ import {
   compileSource,
   sha256Hex,
 } from "./engine.ts"
+import {
+  type CompositionalWindowReport,
+  type CptpEquivalenceVerdict,
+  computeCertificatesMerkleRoot,
+} from "./equivalence.ts"
+import type { HardwareFitnessBreakdown } from "./optimizer.ts"
 import { jcsCanonicalize, jcsSha256Hex, parseJsonStrict } from "../osiris/jcs.ts"
 
 export type ReceiptEvidenceClass = "SIMULATED" | "MODELED" | "ESTIMATED" | "HARDWARE_VERIFIED"
@@ -113,6 +119,13 @@ export interface EvidenceReceiptV2 extends EvidenceReceiptV2Preimage {
   ledger_proof: ReceiptLedgerProof
 }
 
+export interface ReceiptVerificationExtensionV2 {
+  schema_version: "dna-lang.provenance-extension.v2"
+  local_window_verification?: CompositionalWindowReport | null
+  cptp_channel_verification?: CptpEquivalenceVerdict | null
+  target_backend?: HardwareFitnessBreakdown | null
+}
+
 export interface EvidenceReceiptBundleV2 {
   bundle_version: "osiris.evidence-bundle.v2"
   template_id: string | null
@@ -120,6 +133,8 @@ export interface EvidenceReceiptBundleV2 {
   openqasm3: string
   receipt: EvidenceReceiptV2
   legacy_v1_receipt: ExecutionReceipt | null
+  verification_extension?: ReceiptVerificationExtensionV2
+  verification_extension_sha256?: string
 }
 
 export interface BuildReceiptV2Options {
@@ -130,6 +145,7 @@ export interface BuildReceiptV2Options {
   compilerPasses?: CompilerPassRecord[]
   signature?: ReceiptSignatureBlock
   ledgerProof?: ReceiptLedgerProof
+  verificationExtension?: Omit<ReceiptVerificationExtensionV2, "schema_version">
 }
 
 // ── Legacy v1 Canonical Computation (Preserved Byte-for-Byte) ─────────────────
@@ -347,6 +363,22 @@ export function buildEvidenceReceiptV2(
     },
   }
 
+  const extPayload: ReceiptVerificationExtensionV2 | undefined = options.verificationExtension
+    ? {
+        schema_version: "dna-lang.provenance-extension.v2",
+        ...(options.verificationExtension.local_window_verification !== undefined
+          ? { local_window_verification: options.verificationExtension.local_window_verification }
+          : {}),
+        ...(options.verificationExtension.cptp_channel_verification !== undefined
+          ? { cptp_channel_verification: options.verificationExtension.cptp_channel_verification }
+          : {}),
+        ...(options.verificationExtension.target_backend !== undefined
+          ? { target_backend: options.verificationExtension.target_backend }
+          : {}),
+      }
+    : undefined
+  const extSha = extPayload ? jcsSha256Hex(extPayload) : undefined
+
   return {
     bundle_version: "osiris.evidence-bundle.v2",
     template_id: options.templateId ?? null,
@@ -354,6 +386,7 @@ export function buildEvidenceReceiptV2(
     openqasm3,
     receipt,
     legacy_v1_receipt: sim.receipt,
+    ...(extPayload ? { verification_extension: extPayload, verification_extension_sha256: extSha } : {}),
   }
 }
 
@@ -836,6 +869,47 @@ export function verifyEvidenceReceiptBundle(
     errors.push(
       `receipt_sha256 mismatch: receipt claims ${typedReceipt.receipt_sha256}, JCS preimage computed ${computedReceiptSha256}.`,
     )
+  }
+
+  // 5b. Optional RFC 8785 verification_extension sidecar digest + Merkle root check
+  if (parsed.verification_extension !== undefined) {
+    if (!isPlainObj(parsed.verification_extension)) {
+      errors.push("verification_extension must be a plain object when present.")
+    } else {
+      const computedExtSha = jcsSha256Hex(parsed.verification_extension)
+      const claimedExtSha =
+        typeof parsed.verification_extension_sha256 === "string" ? parsed.verification_extension_sha256 : ""
+      const extMatch = computedExtSha === claimedExtSha
+      checks.push({
+        field: "verification_extension_sha256",
+        expected: claimedExtSha || "<missing>",
+        computed: computedExtSha,
+        match: extMatch,
+      })
+      if (!extMatch) {
+        errors.push(
+          `verification_extension_sha256 mismatch: bundle claims ${claimedExtSha || "<missing>"}, JCS computed ${computedExtSha}.`,
+        )
+      }
+      const lw = parsed.verification_extension.local_window_verification
+      if (isPlainObj(lw) && Array.isArray(lw.rewrite_certificates) && typeof lw.certificates_merkle_root === "string") {
+        const computedMerkle = computeCertificatesMerkleRoot(
+          lw.rewrite_certificates as unknown as CompositionalWindowReport["rewrite_certificates"],
+        )
+        const merkleMatch = computedMerkle === lw.certificates_merkle_root
+        checks.push({
+          field: "local_window_verification.certificates_merkle_root",
+          expected: lw.certificates_merkle_root,
+          computed: computedMerkle,
+          match: merkleMatch,
+        })
+        if (!merkleMatch) {
+          errors.push(
+            `Local-window certificates Merkle root mismatch: claims ${lw.certificates_merkle_root}, computed ${computedMerkle}.`,
+          )
+        }
+      }
+    }
   }
 
   const payloadIntegrity: PayloadIntegrityState =

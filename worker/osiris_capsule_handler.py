@@ -688,21 +688,32 @@ def _parse_and_simulate_qasm(qasm: str, shots: int, seed: int) -> tuple[int, dic
                     re_vec[idx], re_vec[j] = re_vec[j], re_vec[idx]
                     im_vec[idx], im_vec[j] = im_vec[j], im_vec[idx]
 
+    # Pre-scan lowered OpenQASM 3.0 lines to detect dynamic mid-circuit reset / classical feed-forward `if (...)`
+    cleaned_lines: list[str] = []
+    has_dynamic = False
+    max_cbit = num_qubits - 1
+    bit_decl = re.search(r"bit\[(\d+)\]", qasm)
+    if bit_decl:
+        max_cbit = max(max_cbit, int(bit_decl.group(1)) - 1)
+
     for raw_line in qasm.splitlines():
         line = raw_line.split("//", 1)[0].strip().rstrip(";").strip()
         if not line or line.startswith(("OPENQASM", "include", "qubit", "bit", "qreg", "creg", "barrier")):
             continue
-        if re.match(r"^(?:\w+(?:\[\d+\])?\s*=\s*)?measure\s+\w+(?:\[\d+\])?(?:\s*->\s*\w+(?:\[\d+\])?)?$", line):
-            continue
-        m_3q = re.match(r"^(ccx|toffoli|cswap|fredkin)\s+\w+\[(\d+)\]\s*,\s*\w+\[(\d+)\]\s*,\s*\w+\[(\d+)\]$", line)
+        if line.startswith("if ") or line.startswith("if(") or line.startswith("reset "):
+            has_dynamic = True
+        cleaned_lines.append(line)
+
+    def exec_single_op(op_line: str) -> None:
+        m_3q = re.match(r"^(ccx|toffoli|cswap|fredkin)\s+\w+\[(\d+)\]\s*,\s*\w+\[(\d+)\]\s*,\s*\w+\[(\d+)\]$", op_line)
         if m_3q:
             op, q0, q1, q2 = m_3q.group(1), int(m_3q.group(2)), int(m_3q.group(3)), int(m_3q.group(4))
             if op in ("ccx", "toffoli"):
                 apply_ccx(q0, q1, q2)
             else:
                 apply_cswap(q0, q1, q2)
-            continue
-        m_2q = re.match(r"^(cx|cz|swap)\s+\w+\[(\d+)\]\s*,\s*\w+\[(\d+)\]$", line)
+            return
+        m_2q = re.match(r"^(cx|cz|swap)\s+\w+\[(\d+)\]\s*,\s*\w+\[(\d+)\]$", op_line)
         if m_2q:
             op, q0, q1 = m_2q.group(1), int(m_2q.group(2)), int(m_2q.group(3))
             if op == "cx":
@@ -711,13 +722,13 @@ def _parse_and_simulate_qasm(qasm: str, shots: int, seed: int) -> tuple[int, dic
                 apply_cz(q0, q1)
             elif op == "swap":
                 apply_swap(q0, q1)
-            continue
-        m_rzz = re.match(r"^rzz\(([^)]+)\)\s+\w+\[(\d+)\]\s*,\s*\w+\[(\d+)\]$", line)
+            return
+        m_rzz = re.match(r"^rzz\(([^)]+)\)\s+\w+\[(\d+)\]\s*,\s*\w+\[(\d+)\]$", op_line)
         if m_rzz:
             theta = _eval_qasm_angle(m_rzz.group(1))
             apply_rzz(int(m_rzz.group(2)), int(m_rzz.group(3)), theta)
-            continue
-        m_1q = re.match(r"^(id|h|x|y|z|s|sdg|t|tdg|sx)\s+\w+\[(\d+)\]$", line)
+            return
+        m_1q = re.match(r"^(id|h|x|y|z|s|sdg|t|tdg|sx)\s+\w+\[(\d+)\]$", op_line)
         if m_1q:
             op, q = m_1q.group(1), int(m_1q.group(2))
             if op == "id":
@@ -740,8 +751,8 @@ def _parse_and_simulate_qasm(qasm: str, shots: int, seed: int) -> tuple[int, dic
                 apply_1q(q, 1, 0, 0, 0, 0, 0, inv_sqrt2, -inv_sqrt2)
             elif op == "sx":
                 apply_1q(q, 0.5, 0.5, 0.5, -0.5, 0.5, -0.5, 0.5, 0.5)
-            continue
-        m_rot = re.match(r"^(rx|ry|rz|p)\(([^)]+)\)\s+\w+\[(\d+)\]$", line)
+            return
+        m_rot = re.match(r"^(rx|ry|rz|p)\(([^)]+)\)\s+\w+\[(\d+)\]$", op_line)
         if m_rot:
             op, theta_str, q = m_rot.group(1), m_rot.group(2), int(m_rot.group(3))
             theta = _eval_qasm_angle(theta_str)
@@ -755,30 +766,133 @@ def _parse_and_simulate_qasm(qasm: str, shots: int, seed: int) -> tuple[int, dic
                 apply_1q(q, c, -s, 0, 0, 0, 0, c, s)
             elif op == "p":
                 apply_1q(q, 1, 0, 0, 0, 0, 0, math.cos(theta), math.sin(theta))
-            continue
-        raise ValueError(f"Unsupported or malformed OpenQASM statement: {line!r}")
+            return
+        raise ValueError(f"Unsupported or malformed OpenQASM statement: {op_line!r}")
 
-    # Build CDF and sample using Mulberry32
-    probs = [re_vec[i] * re_vec[i] + im_vec[i] * im_vec[i] for i in range(dim)]
-    cdf = [0.0] * dim
-    running = 0.0
-    for i in range(dim):
-        running += probs[i]
-        cdf[i] = running
-    cdf[dim - 1] = 1.0
+    if not has_dynamic:
+        for line in cleaned_lines:
+            if re.match(r"^(?:\w+(?:\[\d+\])?\s*=\s*)?measure\s+\w+(?:\[\d+\])?(?:\s*->\s*\w+(?:\[\d+\])?)?$", line):
+                continue
+            exec_single_op(line)
+
+        # Build CDF and sample using Mulberry32 (100% bit-identical to TypeScript exact statevector path)
+        probs = [re_vec[i] * re_vec[i] + im_vec[i] * im_vec[i] for i in range(dim)]
+        cdf = [0.0] * dim
+        running = 0.0
+        for i in range(dim):
+            running += probs[i]
+            cdf[i] = running
+        cdf[dim - 1] = 1.0
+
+        rng = Mulberry32(seed)
+        counts: dict[str, int] = {}
+        for _ in range(shots):
+            u = rng.next_float()
+            lo, hi = 0, dim - 1
+            while lo < hi:
+                mid = (lo + hi) >> 1
+                if u < cdf[mid]:
+                    hi = mid
+                else:
+                    lo = mid + 1
+            bs = format(lo, f"0{num_qubits}b")
+            counts[bs] = counts.get(bs, 0) + 1
+
+        return num_qubits, counts
+
+    # Dynamic CPTP trajectory execution (supports mid-circuit `measure`, `reset`, and classical `if (...)` feed-forward)
+    def collapse_qubit_py(q: int, prng: Mulberry32) -> int:
+        _check_qubits(q)
+        mask = 1 << q
+        p1 = 0.0
+        for idx in range(dim):
+            if idx & mask:
+                p1 += re_vec[idx] * re_vec[idx] + im_vec[idx] * im_vec[idx]
+        outcome = 1 if prng.next_float() < p1 else 0
+        norm = math.sqrt(max(1e-15, p1 if outcome == 1 else 1.0 - p1))
+        inv = 1.0 / norm
+        for idx in range(dim):
+            bit = 1 if (idx & mask) else 0
+            if bit == outcome:
+                re_vec[idx] *= inv
+                im_vec[idx] *= inv
+            else:
+                re_vec[idx] = 0.0
+                im_vec[idx] = 0.0
+        return outcome
 
     rng = Mulberry32(seed)
-    counts: dict[str, int] = {}
+    counts = {}
+    has_explicit_measure = any("measure" in ln for ln in cleaned_lines)
+
     for _ in range(shots):
-        u = rng.next_float()
-        lo, hi = 0, dim - 1
-        while lo < hi:
-            mid = (lo + hi) >> 1
-            if u < cdf[mid]:
-                hi = mid
-            else:
-                lo = mid + 1
-        bs = format(lo, f"0{num_qubits}b")
+        for idx in range(dim):
+            re_vec[idx] = 0.0
+            im_vec[idx] = 0.0
+        re_vec[0] = 1.0
+        cbits = [0] * num_qubits
+        flat_cbits = [0] * max(num_qubits, max_cbit + 1)
+
+        for line in cleaned_lines:
+            cur = line
+            if cur.startswith("if ") or cur.startswith("if("):
+                m_if = re.match(r"^if\s*\(([^)]+)\)\s*(.+)$", cur)
+                if not m_if:
+                    raise ValueError(f"Malformed conditional statement: {cur!r}")
+                cond_expr = m_if.group(1)
+                body_stmt = m_if.group(2).strip()
+                if body_stmt.startswith("{") and body_stmt.endswith("}"):
+                    body_stmt = body_stmt[1:-1].strip().rstrip(";").strip()
+                fire = True
+                for clause in cond_expr.split("&&"):
+                    mc = re.match(r"^\s*\w+\[(\d+)\]\s*==\s*([01])\s*$", clause)
+                    if not mc:
+                        raise ValueError(f"Unsupported condition clause in capsule QASM: {clause!r}")
+                    c_idx, expected = int(mc.group(1)), int(mc.group(2))
+                    actual = flat_cbits[c_idx] if c_idx < len(flat_cbits) else 0
+                    if actual != expected:
+                        fire = False
+                        break
+                if not fire:
+                    continue
+                cur = body_stmt
+
+            m_reset = re.match(r"^reset\s+\w+\[(\d+)\]$", cur)
+            if m_reset:
+                rq = int(m_reset.group(1))
+                out_bit = collapse_qubit_py(rq, rng)
+                if out_bit == 1:
+                    apply_1q(rq, 0, 0, 1, 0, 1, 0, 0, 0)
+                continue
+
+            m_meas_c = re.match(r"^\w+\[(\d+)\]\s*=\s*measure\s+\w+\[(\d+)\]$", cur)
+            if m_meas_c:
+                c_slot, mq = int(m_meas_c.group(1)), int(m_meas_c.group(2))
+                out_bit = collapse_qubit_py(mq, rng)
+                cbits[mq] = out_bit
+                while c_slot >= len(flat_cbits):
+                    flat_cbits.append(0)
+                flat_cbits[c_slot] = out_bit
+                continue
+
+            m_meas_2 = re.match(r"^measure\s+\w+\[(\d+)\](?:\s*->\s*\w+\[(\d+)\])?$", cur)
+            if m_meas_2:
+                mq = int(m_meas_2.group(1))
+                c_slot = int(m_meas_2.group(2)) if m_meas_2.group(2) is not None else mq
+                out_bit = collapse_qubit_py(mq, rng)
+                cbits[mq] = out_bit
+                while c_slot >= len(flat_cbits):
+                    flat_cbits.append(0)
+                flat_cbits[c_slot] = out_bit
+                continue
+
+            exec_single_op(cur)
+
+        if not has_explicit_measure:
+            for mq in range(num_qubits):
+                cbits[mq] = collapse_qubit_py(mq, rng)
+
+        bs = "".join("1" if cbits[q] else "0" for q in range(num_qubits - 1, -1, -1))
         counts[bs] = counts.get(bs, 0) + 1
 
     return num_qubits, counts

@@ -35,11 +35,24 @@ export interface CompilerDiagnostic {
   message: string
 }
 
+export interface ClassicalBitCheck {
+  reg: string
+  bit: number
+  expected: 0 | 1
+}
+
+export interface ClassicalCondition {
+  checks: ClassicalBitCheck[]
+  expr: string
+}
+
 export interface CompiledGate {
   op: GateOp
   qubits: number[]
   params: number[]
   clbit?: string
+  flatClbit?: number
+  condition?: ClassicalCondition
   column: number
   line: number
 }
@@ -68,6 +81,12 @@ export interface CompileResult {
   diagnostics: CompilerDiagnostic[]
   sourceSha256: string
   qasmSha256: string
+  hasClassicalFeedForward?: boolean
+}
+
+export interface CompileOptions {
+  /** Allow classical `if`/`when` conditions on bits not preceded by a mid-circuit measurement. */
+  allowUnmeasuredConditionals?: boolean
 }
 
 export interface NoiseConfig {
@@ -356,6 +375,9 @@ interface RawInstruction {
   qubits: number[]
   params: number[]
   clbit?: string
+  clReg?: { reg: string; bit: number }
+  extraClRegs?: Array<{ reg: string; bit: number }>
+  condition?: ClassicalCondition
   line: number
 }
 
@@ -363,11 +385,14 @@ const DNA_OP_MAP: Record<string, { op: GateOp; qubits: number; params: number }>
   helix: { op: "h", qubits: 1, params: 0 },
   h: { op: "h", qubits: 1, params: 0 },
   flip: { op: "x", qubits: 1, params: 0 },
+  bit_flip: { op: "x", qubits: 1, params: 0 },
   xflip: { op: "x", qubits: 1, params: 0 },
   x: { op: "x", qubits: 1, params: 0 },
   yflip: { op: "y", qubits: 1, params: 0 },
+  y_flip: { op: "y", qubits: 1, params: 0 },
   y: { op: "y", qubits: 1, params: 0 },
   zflip: { op: "z", qubits: 1, params: 0 },
+  phase_flip: { op: "z", qubits: 1, params: 0 },
   z: { op: "z", qubits: 1, params: 0 },
   sgate: { op: "s", qubits: 1, params: 0 },
   s: { op: "s", qubits: 1, params: 0 },
@@ -394,6 +419,7 @@ const DNA_OP_MAP: Record<string, { op: GateOp; qubits: number; params: number }>
   ccx: { op: "ccx", qubits: 3, params: 0 },
   toffoli: { op: "ccx", qubits: 3, params: 0 },
   reset: { op: "reset", qubits: 1, params: 0 },
+  recycle: { op: "reset", qubits: 1, params: 0 },
 }
 
 interface GeneDef {
@@ -412,30 +438,250 @@ function lineAtOffset(text: string, offset: number): number {
   return ln
 }
 
-function splitStatementsWithLines(block: string, baseOffset: number, fullText: string): Array<{ text: string; line: number }> {
+/**
+ * Splits a DNA-Lang block into top-level statements separated by `;` OR `\n`,
+ * while keeping `{ ... }`, `( ... )`, and `[ ... ]` groups intact on one statement.
+ */
+function splitDnaStatementsWithLines(block: string, baseOffset: number, fullText: string): Array<{ text: string; line: number }> {
   const out: Array<{ text: string; line: number }> = []
   let start = 0
+  let braceDepth = 0
+  let parenDepth = 0
+  let bracketDepth = 0
+
+  const flush = (endIdx: number) => {
+    const raw = block.slice(start, endIdx)
+    const trimmed = raw.trim()
+    if (trimmed) {
+      const leadingWs = raw.length - raw.trimStart().length
+      out.push({ text: trimmed, line: lineAtOffset(fullText, baseOffset + start + leadingWs) })
+    }
+  }
+
   for (let i = 0; i < block.length; i++) {
-    if (block[i] === ";") {
-      const raw = block.slice(start, i)
-      const trimmed = raw.trim()
-      if (trimmed) {
-        const leadingWs = raw.length - raw.trimStart().length
-        out.push({ text: trimmed, line: lineAtOffset(fullText, baseOffset + start + leadingWs) })
+    const ch = block[i]
+    if (ch === "{") braceDepth++
+    else if (ch === "}") {
+      braceDepth = Math.max(0, braceDepth - 1)
+      if (braceDepth === 0 && parenDepth === 0 && bracketDepth === 0) {
+        flush(i + 1)
+        start = i + 1
+        continue
       }
+    } else if (ch === "(") parenDepth++
+    else if (ch === ")") parenDepth = Math.max(0, parenDepth - 1)
+    else if (ch === "[") bracketDepth++
+    else if (ch === "]") bracketDepth = Math.max(0, bracketDepth - 1)
+
+    if (braceDepth === 0 && parenDepth === 0 && bracketDepth === 0 && (ch === ";" || ch === "\n")) {
+      flush(i)
       start = i + 1
     }
   }
-  const tail = block.slice(start).trim()
-  if (tail) {
-    out.push({ text: tail, line: lineAtOffset(fullText, baseOffset + start) })
-  }
+  flush(block.length)
   return out
 }
 
-// ── DNA-Lang `organism` Parser ────────────────────────────────────────────────
+/**
+ * Splits an OpenQASM 2.0/3.0 block into top-level statements:
+ * - Simple statements end at `;` when outside `{ ... }` and `( ... )`
+ * - Compound block statements (`gate ... { ... }`, `def ... { ... }`, `if (...) { ... }`, `for ... { ... }`)
+ *   end at their matching closing `}` when `braceDepth` returns to 0.
+ */
+function splitQasmStatementsWithLines(block: string, baseOffset: number, fullText: string): Array<{ text: string; line: number }> {
+  const out: Array<{ text: string; line: number }> = []
+  let start = 0
+  let braceDepth = 0
+  let parenDepth = 0
 
-function compileDnaLang(cleaned: string, sourceSha256: string): CompileResult {
+  const flush = (endIdx: number) => {
+    const raw = block.slice(start, endIdx)
+    const trimmed = raw.trim()
+    if (trimmed) {
+      const leadingWs = raw.length - raw.trimStart().length
+      out.push({ text: trimmed, line: lineAtOffset(fullText, baseOffset + start + leadingWs) })
+    }
+  }
+
+  for (let i = 0; i < block.length; i++) {
+    const ch = block[i]
+    if (ch === "(") parenDepth++
+    else if (ch === ")") parenDepth = Math.max(0, parenDepth - 1)
+    else if (ch === "{") braceDepth++
+    else if (ch === "}") {
+      braceDepth = Math.max(0, braceDepth - 1)
+      if (braceDepth === 0 && parenDepth === 0) {
+        flush(i + 1)
+        start = i + 1
+        continue
+      }
+    } else if (ch === ";" && braceDepth === 0 && parenDepth === 0) {
+      flush(i)
+      start = i + 1
+    }
+  }
+  flush(block.length)
+  return out
+}
+
+function parseIntegerLiteral(raw: string): number | null {
+  const s = raw.trim()
+  if (/^0b[01]+$/i.test(s)) return Number.parseInt(s.slice(2), 2)
+  if (/^0x[0-9a-f]+$/i.test(s)) return Number.parseInt(s.slice(2), 16)
+  if (/^[+-]?\d+$/.test(s)) return Number.parseInt(s, 10)
+  return null
+}
+
+function parseClassicalConditionExpr(
+  rawCond: string,
+  env: Record<string, number>,
+  bitRegSizes: Map<string, number>,
+  measuredBitsSoFar: Set<string>,
+  allowUnmeasured: boolean,
+  line: number,
+): { ok: true; condition: ClassicalCondition } | { ok: false; error: CompilerDiagnostic } {
+  const trimmed = rawCond.trim()
+  if (!trimmed) {
+    return {
+      ok: false,
+      error: { line, column: 1, severity: "error", message: "Empty classical feed-forward condition." },
+    }
+  }
+  if (trimmed.includes("||")) {
+    return {
+      ok: false,
+      error: {
+        line,
+        column: 1,
+        severity: "error",
+        message: `Disjunctive '||' in condition '${trimmed}' must be split into separate conditional branches.`,
+      },
+    }
+  }
+
+  const parts = trimmed.split("&&").map((p) => p.trim()).filter(Boolean)
+  const checks: ClassicalBitCheck[] = []
+
+  for (const part of parts) {
+    // Form 1: reg[idxExpr] == val or reg[idxExpr] != val
+    const bitCmp = /^([A-Za-z_][A-Za-z0-9_]*)\s*\[\s*([^\]]+)\s*\]\s*(==|!=)\s*([01]|true|false)$/i.exec(part)
+    if (bitCmp) {
+      const reg = bitCmp[1]
+      const idxEv = evalAngleExpr(bitCmp[2], env, line)
+      if (!idxEv.ok) return { ok: false, error: idxEv.error }
+      const bit = Math.round(idxEv.value)
+      if (!Number.isInteger(bit) || bit < 0) {
+        return {
+          ok: false,
+          error: { line, column: 1, severity: "error", message: `Invalid classical bit index '${bitCmp[2]}' in '${part}'.` },
+        }
+      }
+      const rawVal = bitCmp[4].toLowerCase()
+      const rhs: 0 | 1 = rawVal === "1" || rawVal === "true" ? 1 : 0
+      const expected: 0 | 1 = bitCmp[3] === "==" ? rhs : rhs === 1 ? 0 : 1
+      checks.push({ reg, bit, expected })
+      continue
+    }
+
+    // Form 2: whole-register integer mask comparison `s == 0b1000` or `s == 7`
+    const regCmp = /^([A-Za-z_][A-Za-z0-9_]*)\s*==\s*(0b[01]+|0x[0-9a-f]+|\d+)$/i.exec(part)
+    if (regCmp) {
+      const reg = regCmp[1]
+      const maskVal = parseIntegerLiteral(regCmp[2])
+      const literalWidth = /^0b[01]+$/i.test(regCmp[2]) ? regCmp[2].length - 2 : 0
+      const regWidth = bitRegSizes.get(reg) ?? Math.max(1, literalWidth, maskVal !== null && maskVal > 0 ? Math.floor(Math.log2(maskVal)) + 1 : 1)
+      if (maskVal === null || maskVal < 0 || maskVal >= (1 << Math.min(30, regWidth))) {
+        return {
+          ok: false,
+          error: {
+            line,
+            column: 1,
+            severity: "error",
+            message: `Syndrome mask '${regCmp[2]}' exceeds width ${regWidth} of register '${reg}'.`,
+          },
+        }
+      }
+      for (let k = 0; k < regWidth; k++) {
+        checks.push({ reg, bit: k, expected: ((maskVal >> k) & 1) as 0 | 1 })
+      }
+      continue
+    }
+
+    return {
+      ok: false,
+      error: {
+        line,
+        column: 1,
+        severity: "error",
+        message: `Classical feed-forward conditional '${trimmed}' could not parse clause '${part}'.`,
+      },
+    }
+  }
+
+  if (!allowUnmeasured) {
+    for (const chk of checks) {
+      if (!measuredBitsSoFar.has(`${chk.reg}:${chk.bit}`)) {
+        return {
+          ok: false,
+          error: {
+            line,
+            column: 1,
+            severity: "error",
+            message: `Classical feed-forward conditional 'if (${trimmed})' references unmeasured bit '${chk.reg}[${chk.bit}]' (not supported without a preceding mid-circuit measurement).`,
+          },
+        }
+      }
+    }
+  }
+
+  const expr = checks.map((c) => `${c.reg}[${c.bit}] == ${c.expected}`).join(" && ")
+  return { ok: true, condition: { checks, expr } }
+}
+
+function invertUnitaryInstructions(
+  instructions: RawInstruction[],
+  geneName: string,
+  callLine: number,
+): { ok: true; inverted: RawInstruction[] } | { ok: false; error: CompilerDiagnostic } {
+  const out: RawInstruction[] = []
+  for (let i = instructions.length - 1; i >= 0; i--) {
+    const ins = instructions[i]
+    if (ins.op === "measure" || ins.op === "reset" || ins.condition) {
+      return {
+        ok: false,
+        error: {
+          line: callLine,
+          column: 1,
+          severity: "error",
+          message: `Cannot apply inverse(${geneName}): gene contains non-unitary '${ins.op}' or conditional feed-forward.`,
+        },
+      }
+    }
+    if (ins.op === "rx" || ins.op === "ry" || ins.op === "rz" || ins.op === "p" || ins.op === "rzz") {
+      out.push({ ...ins, params: [-ins.params[0]], line: callLine })
+    } else if (ins.op === "s") {
+      out.push({ ...ins, op: "sdg", line: callLine })
+    } else if (ins.op === "sdg") {
+      out.push({ ...ins, op: "s", line: callLine })
+    } else if (ins.op === "t") {
+      out.push({ ...ins, op: "tdg", line: callLine })
+    } else if (ins.op === "tdg") {
+      out.push({ ...ins, op: "t", line: callLine })
+    } else if (ins.op === "sx") {
+      // SX^3 = X * SX = SX^\dagger (exact unitary inverse)
+      out.push({ op: "x", qubits: [...ins.qubits], params: [], line: callLine })
+      out.push({ op: "sx", qubits: [...ins.qubits], params: [], line: callLine })
+    } else {
+      // Self-inverse: h, x, y, z, cx, cz, swap, ccx
+      out.push({ ...ins, qubits: [...ins.qubits], params: [...ins.params], line: callLine })
+    }
+  }
+  return { ok: true, inverted: out }
+}
+
+// ── DNA-Lang `organism` Parser (v0.4 + v2 Dynamic QEC) ────────────────────────
+
+function compileDnaLang(cleaned: string, sourceSha256: string, options?: CompileOptions): CompileResult {
   const diagnostics: CompilerDiagnostic[] = []
   const orgMatch = /^\s*organism\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{([\s\S]*)\}\s*$/.exec(cleaned)
   if (!orgMatch) {
@@ -454,21 +700,52 @@ function compileDnaLang(cleaned: string, sourceSha256: string): CompileResult {
 
   const genes = new Map<string, GeneDef>()
   let genomeBody: { content: string; offset: number } | null = null
+  let declaredQubits = 0
+  const bitRegSizes = new Map<string, number>()
 
   let cursor = 0
   while (cursor < inner.length) {
-    while (cursor < inner.length && /\s/.test(inner[cursor])) cursor++
+    while (cursor < inner.length && /[\s;]/.test(inner[cursor])) cursor++
     if (cursor >= inner.length) break
 
     const rest = inner.slice(cursor)
-    const geneHead = /^gene\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*on\s+([^{]+)\{/.exec(rest)
+
+    // DNA-Lang v2 header declarations: `qubits 6`, `syndromes 4`, `readouts 5`
+    const headerDecl = /^(qubits|syndromes|readouts)\s+(\d+)(?=\s|;|$)/.exec(rest)
+    if (headerDecl) {
+      const kind = headerDecl[1]
+      const count = Number(headerDecl[2])
+      const declLine = lineAtOffset(cleaned, innerStart + cursor)
+      if (!Number.isInteger(count) || count < 1 || count > MAX_COMPILE_QUBITS) {
+        diagnostics.push({
+          line: declLine,
+          column: 1,
+          severity: "error",
+          message: `Declaration '${kind} ${count}' out of supported range 1..${MAX_COMPILE_QUBITS}.`,
+        })
+      } else if (kind === "qubits") {
+        declaredQubits = Math.max(declaredQubits, count)
+      } else if (kind === "syndromes") {
+        bitRegSizes.set("s", count)
+      } else if (kind === "readouts") {
+        bitRegSizes.set("m", count)
+        bitRegSizes.set("out", count)
+      }
+      cursor += headerDecl[0].length
+      continue
+    }
+
+    // Supports both `gene name(params) on q0, q1 {` and `gene name(params) [q0, q1] {`
+    const geneHead =
+      /^gene\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s*\(([^)]*)\))?\s*(?:on\s+([^\n[{]+)|\[\s*([^\]]+)\s*\])\s*\{/.exec(rest)
     if (geneHead) {
       const name = geneHead[1]
-      const params = geneHead[2]
+      const params = (geneHead[2] ?? "")
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean)
-      const qubits = geneHead[3]
+      const rawWireList = geneHead[3] ?? geneHead[4] ?? ""
+      const qubits = rawWireList
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean)
@@ -494,7 +771,7 @@ function compileDnaLang(cleaned: string, sourceSha256: string): CompileResult {
         name,
         params,
         qubits,
-        bodyStatements: splitStatementsWithLines(bodyStr, innerStart + braceOpen + 1, cleaned),
+        bodyStatements: splitDnaStatementsWithLines(bodyStr, innerStart + braceOpen + 1, cleaned),
         line: lineAtOffset(cleaned, innerStart + cursor),
       })
       cursor = p
@@ -546,8 +823,9 @@ function compileDnaLang(cleaned: string, sourceSha256: string): CompileResult {
   }
 
   const rawInstructions: RawInstruction[] = []
-  let maxQubitIndex = -1
-  const genomeStmts = splitStatementsWithLines(genomeBody.content, genomeBody.offset, cleaned)
+  const measuredBitsSoFar = new Set<string>()
+  let maxQubitIndex = declaredQubits > 0 ? declaredQubits - 1 : -1
+  const genomeStmts = splitDnaStatementsWithLines(genomeBody.content, genomeBody.offset, cleaned)
 
   if (genomeStmts.length === 0) {
     diagnostics.push({
@@ -558,9 +836,242 @@ function compileDnaLang(cleaned: string, sourceSha256: string): CompileResult {
     })
   }
 
+  const emitGeneBodyStatement = (
+    bodyStmt: { text: string; line: number },
+    geneName: string,
+    declaredWires: string[],
+    qubitMap: Record<string, number>,
+    paramEnv: Record<string, number>,
+    targetBuf: RawInstruction[],
+    activeCondition?: ClassicalCondition,
+  ) => {
+    // 1. Dynamic `when (...) { ... }` block
+    const whenMatch = /^when\s*\(([^)]+)\)\s*\{([\s\S]*)\}$/.exec(bodyStmt.text)
+    if (whenMatch) {
+      const condRes = parseClassicalConditionExpr(
+        whenMatch[1],
+        paramEnv,
+        bitRegSizes,
+        measuredBitsSoFar,
+        Boolean(options?.allowUnmeasuredConditionals),
+        bodyStmt.line,
+      )
+      if (!condRes.ok) {
+        diagnostics.push(condRes.error)
+        return
+      }
+      const mergedCondition: ClassicalCondition = activeCondition
+        ? {
+            checks: [...activeCondition.checks, ...condRes.condition.checks],
+            expr: `${activeCondition.expr} && ${condRes.condition.expr}`,
+          }
+        : condRes.condition
+      const innerStmts = splitDnaStatementsWithLines(whenMatch[2], 0, whenMatch[2]).map((s) => ({
+        text: s.text,
+        line: bodyStmt.line,
+      }))
+      for (const innerStmt of innerStmts) {
+        emitGeneBodyStatement(innerStmt, geneName, declaredWires, qubitMap, paramEnv, targetBuf, mergedCondition)
+      }
+      return
+    }
+
+    // 2. `cleave qSym -> clName` or `cleave qSym -> s[slot]`
+    const cleaveMatch =
+      /^cleave\s+([A-Za-z_][A-Za-z0-9_]*)\s*->\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s*\[\s*([^\]]+)\s*\])?$/.exec(
+        bodyStmt.text,
+      )
+    if (cleaveMatch) {
+      const qSym = cleaveMatch[1]
+      const clName = cleaveMatch[2]
+      const rawSlot = cleaveMatch[3]
+      if (!(qSym in qubitMap)) {
+        diagnostics.push({
+          line: bodyStmt.line,
+          column: 1,
+          severity: "error",
+          message: `Unknown qubit symbol '${qSym}' in cleave statement.`,
+        })
+        return
+      }
+      const physQ = qubitMap[qSym]
+      if (rawSlot !== undefined) {
+        const slotEv = evalAngleExpr(rawSlot, paramEnv, bodyStmt.line)
+        if (!slotEv.ok) {
+          diagnostics.push(slotEv.error)
+          return
+        }
+        const bitIdx = Math.round(slotEv.value)
+        if (!Number.isInteger(bitIdx) || bitIdx < 0) {
+          diagnostics.push({
+            line: bodyStmt.line,
+            column: 1,
+            severity: "error",
+            message: `Classical bit index '${rawSlot}' in cleave must evaluate to a non-negative integer.`,
+          })
+          return
+        }
+        const prevWidth = bitRegSizes.get(clName) ?? 0
+        if (bitIdx + 1 > prevWidth) bitRegSizes.set(clName, bitIdx + 1)
+        measuredBitsSoFar.add(`${clName}:${bitIdx}`)
+        targetBuf.push({
+          op: "measure",
+          qubits: [physQ],
+          params: [],
+          clbit: `${clName}_${bitIdx}`,
+          clReg: { reg: clName, bit: bitIdx },
+          line: bodyStmt.line,
+        })
+      } else {
+        measuredBitsSoFar.add(`${clName}:0`)
+        measuredBitsSoFar.add(`c:${physQ}`)
+        targetBuf.push({
+          op: "measure",
+          qubits: [physQ],
+          params: [],
+          clbit: `${clName}_${physQ}`,
+          line: bodyStmt.line,
+        })
+      }
+      return
+    }
+
+    // 3. Standard gate operation
+    const opMatch = /^([A-Za-z_][A-Za-z0-9_]*)(?:\s*\(([^)]*)\))?\s+(.+)$/.exec(bodyStmt.text)
+    if (!opMatch) {
+      diagnostics.push({
+        line: bodyStmt.line,
+        column: 1,
+        severity: "error",
+        message: `Unrecognized statement '${bodyStmt.text}' in gene '${geneName}'.`,
+      })
+      return
+    }
+    const [, opToken, paramGroup, qubitGroup] = opMatch
+    const spec = DNA_OP_MAP[opToken]
+    if (!spec) {
+      diagnostics.push({
+        line: bodyStmt.line,
+        column: 1,
+        severity: "error",
+        message: `Unknown DNA-Lang gate '${opToken}'. Supported: helix, bond, twist(θ), fold(θ), rx(θ), phase(φ), flip, yflip, zflip, phase_flip, sgate, tgate, cz, swap, rzz(θ), ccx, reset, recycle, cleave, when.`,
+      })
+      return
+    }
+
+    const parsedParams: number[] = []
+    const rawParamList =
+      paramGroup !== undefined && paramGroup.trim() ? paramGroup.split(",").map((s) => s.trim()) : []
+    if (rawParamList.length !== spec.params) {
+      diagnostics.push({
+        line: bodyStmt.line,
+        column: 1,
+        severity: "error",
+        message: `Gate '${opToken}' expects ${spec.params} parameter(s), got ${rawParamList.length}.`,
+      })
+      return
+    }
+    let pErr = false
+    for (const pExpr of rawParamList) {
+      const ev = evalAngleExpr(pExpr, paramEnv, bodyStmt.line)
+      if (!ev.ok) {
+        diagnostics.push(ev.error)
+        pErr = true
+      } else {
+        parsedParams.push(ev.value)
+      }
+    }
+    if (pErr) return
+
+    const qSyms = qubitGroup.split(",").map((s) => s.trim()).filter(Boolean)
+    if (qSyms.length !== spec.qubits) {
+      diagnostics.push({
+        line: bodyStmt.line,
+        column: 1,
+        severity: "error",
+        message: `Gate '${opToken}' requires ${spec.qubits} qubit operand(s), got ${qSyms.length}.`,
+      })
+      return
+    }
+    const resolvedQubits: number[] = []
+    const localSeen = new Set<number>()
+    let qErr = false
+    for (const sym of qSyms) {
+      if (!(sym in qubitMap)) {
+        diagnostics.push({
+          line: bodyStmt.line,
+          column: 1,
+          severity: "error",
+          message: `Unknown qubit wire '${sym}' in gene '${geneName}'. Declared wires: ${declaredWires.join(", ")}.`,
+        })
+        qErr = true
+        break
+      }
+      const phys = qubitMap[sym]
+      if (localSeen.has(phys)) {
+        diagnostics.push({
+          line: bodyStmt.line,
+          column: 1,
+          severity: "error",
+          message: `Gate '${opToken}' cannot act on the same qubit twice.`,
+        })
+        qErr = true
+        break
+      }
+      localSeen.add(phys)
+      resolvedQubits.push(phys)
+    }
+    if (qErr) return
+
+    targetBuf.push({
+      op: spec.op,
+      qubits: resolvedQubits,
+      params: parsedParams,
+      ...(activeCondition ? { condition: activeCondition } : {}),
+      line: bodyStmt.line,
+    })
+  }
+
+  const parseTargetWireList = (rawTargets: string, callName: string, line: number): number[] | null => {
+    const parts = rawTargets.split(",").map((s) => s.trim()).filter(Boolean)
+    const out: number[] = []
+    const seen = new Set<number>()
+    for (const part of parts) {
+      const qIdx = Number(part)
+      if (!Number.isInteger(qIdx) || qIdx < 0 || qIdx >= MAX_COMPILE_QUBITS || (declaredQubits > 0 && qIdx >= declaredQubits)) {
+        diagnostics.push({
+          line,
+          column: 1,
+          severity: "error",
+          message: `Qubit index '${part}' must be an integer in 0..${(declaredQubits || MAX_COMPILE_QUBITS) - 1}.`,
+        })
+        return null
+      }
+      if (seen.has(qIdx)) {
+        diagnostics.push({
+          line,
+          column: 1,
+          severity: "error",
+          message: `Duplicate qubit wire ${qIdx} in call to '${callName}'.`,
+        })
+        return null
+      }
+      seen.add(qIdx)
+      out.push(qIdx)
+      if (qIdx > maxQubitIndex) maxQubitIndex = qIdx
+    }
+    return out
+  }
+
   for (const gStmt of genomeStmts) {
-    const callMatch = /^([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*@\s*\[([^\]]+)\]$/.exec(gStmt.text)
-    if (!callMatch) {
+    // Support `inverse(geneName)(args) @ [q0, ...]`
+    const invMatch =
+      /^inverse\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)(?:\s*\(([^)]*)\))?\s*@\s*\[([^\]]+)\]$/.exec(gStmt.text)
+    const callMatch = !invMatch
+      ? /^([A-Za-z_][A-Za-z0-9_]*)(?:\s*\(([^)]*)\))?\s*@\s*\[([^\]]+)\]$/.exec(gStmt.text)
+      : null
+
+    if (!invMatch && !callMatch) {
       diagnostics.push({
         line: gStmt.line,
         column: 1,
@@ -569,9 +1080,76 @@ function compileDnaLang(cleaned: string, sourceSha256: string): CompileResult {
       })
       continue
     }
-    const [, geneName, rawArgs, rawTargets] = callMatch
+
+    const isInverse = Boolean(invMatch)
+    const geneName = invMatch ? invMatch[1] : callMatch![1]
+    const rawArgs = (invMatch ? invMatch[2] : callMatch![2]) ?? ""
+    const rawTargets = invMatch ? invMatch[3] : callMatch![3]
+
     const gene = genes.get(geneName)
     if (!gene) {
+      // Built-in `readout() @ [0, 1, 2, ...]` convenience macro when not shadowed by a user gene
+      if (!isInverse && geneName === "readout") {
+        const wires = parseTargetWireList(rawTargets, "readout", gStmt.line)
+        if (!wires) continue
+        for (let i = 0; i < wires.length; i++) {
+          measuredBitsSoFar.add(`c:${wires[i]}`)
+          measuredBitsSoFar.add(`out:${i}`)
+          rawInstructions.push({
+            op: "measure",
+            qubits: [wires[i]],
+            params: [],
+            clbit: `out_${wires[i]}`,
+            line: gStmt.line,
+          })
+        }
+        continue
+      }
+
+      // Direct primitive invocation in genome: `recycle @ [5]`, `flip @ [2]`, `fold(pi/3) @ [0]`
+      const primSpec = !isInverse ? DNA_OP_MAP[geneName] : undefined
+      if (primSpec) {
+        const wires = parseTargetWireList(rawTargets, geneName, gStmt.line)
+        if (!wires) continue
+        const argStrings = rawArgs.trim() ? rawArgs.split(",").map((s) => s.trim()) : []
+        if (argStrings.length !== primSpec.params) {
+          diagnostics.push({
+            line: gStmt.line,
+            column: 1,
+            severity: "error",
+            message: `Primitive '${geneName}' expects ${primSpec.params} parameter(s), got ${argStrings.length}.`,
+          })
+          continue
+        }
+        const parsedParams: number[] = []
+        let pErr = false
+        for (const aStr of argStrings) {
+          const ev = evalAngleExpr(aStr, {}, gStmt.line)
+          if (!ev.ok) {
+            diagnostics.push(ev.error)
+            pErr = true
+          } else {
+            parsedParams.push(ev.value)
+          }
+        }
+        if (pErr) continue
+        if (primSpec.qubits === 1 && wires.length >= 1) {
+          for (const w of wires) {
+            rawInstructions.push({ op: primSpec.op, qubits: [w], params: [...parsedParams], line: gStmt.line })
+          }
+        } else if (wires.length === primSpec.qubits) {
+          rawInstructions.push({ op: primSpec.op, qubits: wires, params: parsedParams, line: gStmt.line })
+        } else {
+          diagnostics.push({
+            line: gStmt.line,
+            column: 1,
+            severity: "error",
+            message: `Primitive '${geneName}' requires ${primSpec.qubits} qubit wire(s), got ${wires.length}.`,
+          })
+        }
+        continue
+      }
+
       diagnostics.push({
         line: gStmt.line,
         column: 1,
@@ -605,163 +1183,37 @@ function compileDnaLang(cleaned: string, sourceSha256: string): CompileResult {
     }
     if (argErr) continue
 
-    const targetNums = rawTargets.split(",").map((s) => s.trim())
-    if (targetNums.length !== gene.qubits.length) {
+    const wires = parseTargetWireList(rawTargets, geneName, gStmt.line)
+    if (!wires) continue
+    if (wires.length !== gene.qubits.length) {
       diagnostics.push({
         line: gStmt.line,
         column: 1,
         severity: "error",
-        message: `Gene '${geneName}' requires ${gene.qubits.length} qubit wire(s), got ${targetNums.length}.`,
+        message: `Gene '${geneName}' requires ${gene.qubits.length} qubit wire(s), got ${wires.length}.`,
       })
       continue
     }
 
     const qubitMap: Record<string, number> = {}
-    let wireErr = false
-    const seenWires = new Set<number>()
     for (let i = 0; i < gene.qubits.length; i++) {
-      const qIdx = Number(targetNums[i])
-      if (!Number.isInteger(qIdx) || qIdx < 0 || qIdx >= MAX_COMPILE_QUBITS) {
-        diagnostics.push({
-          line: gStmt.line,
-          column: 1,
-          severity: "error",
-          message: `Qubit index '${targetNums[i]}' must be an integer in 0..${MAX_COMPILE_QUBITS - 1}.`,
-        })
-        wireErr = true
-        break
-      }
-      if (seenWires.has(qIdx)) {
-        diagnostics.push({
-          line: gStmt.line,
-          column: 1,
-          severity: "error",
-          message: `Duplicate qubit wire ${qIdx} in call to '${geneName}'.`,
-        })
-        wireErr = true
-        break
-      }
-      seenWires.add(qIdx)
-      qubitMap[gene.qubits[i]] = qIdx
-      if (qIdx > maxQubitIndex) maxQubitIndex = qIdx
+      qubitMap[gene.qubits[i]] = wires[i]
     }
-    if (wireErr) continue
 
+    const localBuf: RawInstruction[] = []
     for (const bodyStmt of gene.bodyStatements) {
-      const cleaveMatch = /^cleave\s+([A-Za-z_][A-Za-z0-9_]*)\s*->\s*([A-Za-z_][A-Za-z0-9_]*)$/.exec(bodyStmt.text)
-      if (cleaveMatch) {
-        const qSym = cleaveMatch[1]
-        const clName = cleaveMatch[2]
-        if (!(qSym in qubitMap)) {
-          diagnostics.push({
-            line: bodyStmt.line,
-            column: 1,
-            severity: "error",
-            message: `Unknown qubit symbol '${qSym}' in cleave statement.`,
-          })
-          continue
-        }
-        rawInstructions.push({
-          op: "measure",
-          qubits: [qubitMap[qSym]],
-          params: [],
-          clbit: `${clName}_${qubitMap[qSym]}`,
-          line: bodyStmt.line,
-        })
-        continue
-      }
+      emitGeneBodyStatement(bodyStmt, geneName, gene.qubits, qubitMap, paramEnv, localBuf)
+    }
 
-      const opMatch = /^([A-Za-z_][A-Za-z0-9_]*)(?:\s*\(([^)]*)\))?\s+(.+)$/.exec(bodyStmt.text)
-      if (!opMatch) {
-        diagnostics.push({
-          line: bodyStmt.line,
-          column: 1,
-          severity: "error",
-          message: `Unrecognized statement '${bodyStmt.text}' in gene '${geneName}'.`,
-        })
+    if (isInverse) {
+      const invRes = invertUnitaryInstructions(localBuf, geneName, gStmt.line)
+      if (!invRes.ok) {
+        diagnostics.push(invRes.error)
         continue
       }
-      const [, opToken, paramGroup, qubitGroup] = opMatch
-      const spec = DNA_OP_MAP[opToken]
-      if (!spec) {
-        diagnostics.push({
-          line: bodyStmt.line,
-          column: 1,
-          severity: "error",
-          message: `Unknown DNA-Lang gate '${opToken}'. Supported: helix, bond, twist(θ), fold(θ), rx(θ), phase(φ), flip, yflip, zflip, sgate, tgate, cz, swap, rzz(θ), ccx, reset, cleave.`,
-        })
-        continue
-      }
-
-      const parsedParams: number[] = []
-      const rawParamList = paramGroup !== undefined && paramGroup.trim() ? paramGroup.split(",").map((s) => s.trim()) : []
-      if (rawParamList.length !== spec.params) {
-        diagnostics.push({
-          line: bodyStmt.line,
-          column: 1,
-          severity: "error",
-          message: `Gate '${opToken}' expects ${spec.params} parameter(s), got ${rawParamList.length}.`,
-        })
-        continue
-      }
-      let pErr = false
-      for (const pExpr of rawParamList) {
-        const ev = evalAngleExpr(pExpr, paramEnv, bodyStmt.line)
-        if (!ev.ok) {
-          diagnostics.push(ev.error)
-          pErr = true
-        } else {
-          parsedParams.push(ev.value)
-        }
-      }
-      if (pErr) continue
-
-      const qSyms = qubitGroup.split(",").map((s) => s.trim()).filter(Boolean)
-      if (qSyms.length !== spec.qubits) {
-        diagnostics.push({
-          line: bodyStmt.line,
-          column: 1,
-          severity: "error",
-          message: `Gate '${opToken}' requires ${spec.qubits} qubit operand(s), got ${qSyms.length}.`,
-        })
-        continue
-      }
-      const resolvedQubits: number[] = []
-      const localSeen = new Set<number>()
-      let qErr = false
-      for (const sym of qSyms) {
-        if (!(sym in qubitMap)) {
-          diagnostics.push({
-            line: bodyStmt.line,
-            column: 1,
-            severity: "error",
-            message: `Unknown qubit wire '${sym}' in gene '${geneName}'. Declared wires: ${gene.qubits.join(", ")}.`,
-          })
-          qErr = true
-          break
-        }
-        const phys = qubitMap[sym]
-        if (localSeen.has(phys)) {
-          diagnostics.push({
-            line: bodyStmt.line,
-            column: 1,
-            severity: "error",
-            message: `Gate '${opToken}' cannot act on the same qubit twice.`,
-          })
-          qErr = true
-          break
-        }
-        localSeen.add(phys)
-        resolvedQubits.push(phys)
-      }
-      if (qErr) continue
-
-      rawInstructions.push({
-        op: spec.op,
-        qubits: resolvedQubits,
-        params: parsedParams,
-        line: bodyStmt.line,
-      })
+      rawInstructions.push(...invRes.inverted)
+    } else {
+      rawInstructions.push(...localBuf)
     }
   }
 
@@ -769,30 +1221,214 @@ function compileDnaLang(cleaned: string, sourceSha256: string): CompileResult {
     return buildRejectedCompile("dna-lang", programName, diagnostics, sourceSha256)
   }
 
-  return finalizeCompiledCircuit("dna-lang", programName, Math.max(1, maxQubitIndex + 1), rawInstructions, diagnostics, sourceSha256)
+  return finalizeCompiledCircuit(
+    "dna-lang",
+    programName,
+    Math.max(1, declaredQubits, maxQubitIndex + 1),
+    rawInstructions,
+    diagnostics,
+    sourceSha256,
+  )
 }
 
-// ── OpenQASM 2.0 / 3.0 Parser ────────────────────────────────────────────────
+// ── OpenQASM 2.0 / 3.0 Parser (with `gate`/`def`, slices, `for`, and dynamic `if`) ──
 
-function compileOpenQasm(cleaned: string, sourceSha256: string): CompileResult {
+interface QasmSubroutineFormal {
+  kind: "qubit_scalar" | "qubit_array" | "angle"
+  name: string
+  size?: number
+}
+
+interface QasmMacroDef {
+  kind: "gate" | "def"
+  name: string
+  angleParams: string[]
+  qubitFormals: QasmSubroutineFormal[]
+  body: string
+  line: number
+}
+
+function compileOpenQasm(cleaned: string, sourceSha256: string, options?: CompileOptions): CompileResult {
   const diagnostics: CompilerDiagnostic[] = []
-  const stmts = splitStatementsWithLines(cleaned, 0, cleaned)
+  const stmts = splitQasmStatementsWithLines(cleaned, 0, cleaned)
+  const qubitRegs = new Map<string, { offset: number; size: number }>()
+  const bitRegSizes = new Map<string, number>()
+  const macros = new Map<string, QasmMacroDef>()
   let declaredQubits = 0
-  let qregName = "q"
+  let primaryQregName = "q"
   const rawInstructions: RawInstruction[] = []
+  const measuredBitsSoFar = new Set<string>()
 
-  for (const stmt of stmts) {
+  const resolveQubitRef = (
+    rawOperand: string,
+    qubitEnv: Record<string, number[]>,
+    angleEnv: Record<string, number>,
+    line: number,
+    expectedLen?: number,
+  ): number[] | null => {
+    const part = rawOperand.trim()
+    // Slice: reg[start:end]
+    const sliceMatch = /^([A-Za-z_][A-Za-z0-9_]*)\s*\[\s*([^:\]]+)\s*:\s*([^\]]+)\s*\]$/.exec(part)
+    if (sliceMatch) {
+      const reg = sliceMatch[1]
+      const sEv = evalAngleExpr(sliceMatch[2], angleEnv, line)
+      const eEv = evalAngleExpr(sliceMatch[3], angleEnv, line)
+      if (!sEv.ok) {
+        diagnostics.push(sEv.error)
+        return null
+      }
+      if (!eEv.ok) {
+        diagnostics.push(eEv.error)
+        return null
+      }
+      const start = Math.round(sEv.value)
+      const end = Math.round(eEv.value)
+      let base: number[]
+      if (reg in qubitEnv) {
+        base = qubitEnv[reg]
+      } else if (qubitRegs.has(reg)) {
+        const info = qubitRegs.get(reg)!
+        base = Array.from({ length: info.size }, (_, idx) => info.offset + idx)
+      } else {
+        diagnostics.push({
+          line,
+          column: 1,
+          severity: "error",
+          message: `Unknown qubit register '${reg}' in slice '${part}'.`,
+        })
+        return null
+      }
+      let stopExclusive = end
+      if (expectedLen !== undefined) {
+        if (end - start === expectedLen) stopExclusive = end
+        else if (end - start + 1 === expectedLen) stopExclusive = end + 1
+      } else if (end < base.length && end >= start) {
+        stopExclusive = end + 1
+      }
+      if (start < 0 || stopExclusive < start || stopExclusive > base.length) {
+        diagnostics.push({
+          line,
+          column: 1,
+          severity: "error",
+          message: `Qubit slice '${part}' out of bounds for register '${reg}' (size ${base.length}).`,
+        })
+        return null
+      }
+      return base.slice(start, stopExclusive)
+    }
+
+    // Indexed: reg[idxExpr]
+    const idxMatch = /^([A-Za-z_][A-Za-z0-9_]*)\s*\[\s*([^\]]+)\s*\]$/.exec(part)
+    if (idxMatch) {
+      const reg = idxMatch[1]
+      const iEv = evalAngleExpr(idxMatch[2], angleEnv, line)
+      if (!iEv.ok) {
+        diagnostics.push(iEv.error)
+        return null
+      }
+      const idx = Math.round(iEv.value)
+      if (reg in qubitEnv) {
+        const arr = qubitEnv[reg]
+        if (idx < 0 || idx >= arr.length) {
+          diagnostics.push({
+            line,
+            column: 1,
+            severity: "error",
+            message: `Qubit index ${idx} exceeds parameter '${reg}' size (${arr.length}).`,
+          })
+          return null
+        }
+        return [arr[idx]]
+      }
+      const info = qubitRegs.get(reg)
+      const offset = info ? info.offset : 0
+      const limit = info ? info.size : declaredQubits || MAX_COMPILE_QUBITS
+      if (idx < 0 || offset + idx >= MAX_COMPILE_QUBITS || (declaredQubits > 0 && idx >= limit)) {
+        diagnostics.push({
+          line,
+          column: 1,
+          severity: "error",
+          message: `Qubit index ${idx} exceeds declared register size (${declaredQubits || MAX_COMPILE_QUBITS}).`,
+        })
+        return null
+      }
+      return [offset + idx]
+    }
+
+    // Bare identifier (formal wire inside `gate`/`def` or full register)
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(part)) {
+      if (part in qubitEnv) return qubitEnv[part]
+      if (qubitRegs.has(part)) {
+        const info = qubitRegs.get(part)!
+        return Array.from({ length: info.size }, (_, idx) => info.offset + idx)
+      }
+    }
+
+    diagnostics.push({
+      line,
+      column: 1,
+      severity: "error",
+      message: `Invalid qubit operand '${part}'. Expected \`q[index]\`.`,
+    })
+    return null
+  }
+
+  const evalCompileTimeBool = (rawCond: string, angleEnv: Record<string, number>): boolean | null => {
+    const m = /^([A-Za-z_][A-Za-z0-9_]*)\s*(==|!=|<=|>=|<|>)\s*([+-]?\d+)$/.exec(rawCond.trim())
+    if (!m) return null
+    const lhsName = m[1]
+    if (!(lhsName in angleEnv)) return null
+    const lhs = angleEnv[lhsName]
+    const rhs = Number(m[3])
+    switch (m[2]) {
+      case "==":
+        return lhs === rhs
+      case "!=":
+        return lhs !== rhs
+      case "<":
+        return lhs < rhs
+      case "<=":
+        return lhs <= rhs
+      case ">":
+        return lhs > rhs
+      case ">=":
+        return lhs >= rhs
+      default:
+        return null
+    }
+  }
+
+  const executeQasmStatement = (
+    stmt: { text: string; line: number },
+    qubitEnv: Record<string, number[]>,
+    angleEnv: Record<string, number>,
+    activeCondition: ClassicalCondition | undefined,
+    callDepth: number,
+  ): void => {
+    if (callDepth > 16) {
+      diagnostics.push({
+        line: stmt.line,
+        column: 1,
+        severity: "error",
+        message: "OpenQASM subroutine expansion exceeded maximum call depth (16).",
+      })
+      return
+    }
+
     const t = stmt.text.trim()
-    if (/^OPENQASM\s+[23](?:\.\d+)?$/i.test(t)) continue
-    if (/^include\s+"[^"]+"$/i.test(t)) continue
-    if (/^barrier\b/i.test(t)) continue
+    if (!t) return
+    if (/^OPENQASM\s+[23](?:\.\d+)?$/i.test(t)) return
+    if (/^include\s+"[^"]+"$/i.test(t)) return
+    if (/^barrier\b/i.test(t)) return
 
+    // 1. Qubit register declarations
     const q3 = /^qubit\s*\[\s*(\d+)\s*\]\s*([A-Za-z_][A-Za-z0-9_]*)$/.exec(t)
     const q2 = /^qreg\s+([A-Za-z_][A-Za-z0-9_]*)\s*\[\s*(\d+)\s*\]$/.exec(t)
     if (q3 || q2) {
       const count = Number(q3 ? q3[1] : q2![2])
-      qregName = q3 ? q3[2] : q2![1]
-      if (!Number.isInteger(count) || count < 1 || count > MAX_COMPILE_QUBITS) {
+      const regName = q3 ? q3[2] : q2![1]
+      if (qubitRegs.size === 0) primaryQregName = regName
+      if (!Number.isInteger(count) || count < 1 || declaredQubits + count > MAX_COMPILE_QUBITS) {
         diagnostics.push({
           line: stmt.line,
           column: 1,
@@ -800,47 +1436,373 @@ function compileOpenQasm(cleaned: string, sourceSha256: string): CompileResult {
           message: `Qubit register size ${count} out of supported range 1..${MAX_COMPILE_QUBITS}.`,
         })
       } else {
-        declaredQubits = Math.max(declaredQubits, count)
+        qubitRegs.set(regName, { offset: declaredQubits, size: count })
+        declaredQubits += count
       }
-      continue
+      return
     }
 
-    if (/^(?:bit\s*\[\s*\d+\s*\]\s*[A-Za-z_][A-Za-z0-9_]*|creg\s+[A-Za-z_][A-Za-z0-9_]*\s*\[\s*\d+\s*\])$/.test(t)) {
-      continue
-    }
-
-    // Measure syntax: `c[0] = measure q[0]` or `measure q[0] -> c[0]` or `measure q`
-    const m3 = /^([A-Za-z_][A-Za-z0-9_]*)\s*\[\s*(\d+)\s*\]\s*=\s*measure\s+([A-Za-z_][A-Za-z0-9_]*)\s*\[\s*(\d+)\s*\]$/.exec(t)
-    const m2 = /^measure\s+([A-Za-z_][A-Za-z0-9_]*)\s*\[\s*(\d+)\s*\](?:\s*->\s*([A-Za-z_][A-Za-z0-9_]*)\s*\[\s*(\d+)\s*\])?$/.exec(t)
-    const mAll = /^measure\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s*->\s*([A-Za-z_][A-Za-z0-9_]*))?$/.exec(t)
-    if (m3) {
-      const qIdx = Number(m3[4])
-      rawInstructions.push({ op: "measure", qubits: [qIdx], params: [], clbit: `${m3[1]}_${m3[2]}`, line: stmt.line })
-      continue
-    }
-    if (m2) {
-      const qIdx = Number(m2[2])
-      const cl = m2[3] ? `${m2[3]}_${m2[4]}` : `c_${qIdx}`
-      rawInstructions.push({ op: "measure", qubits: [qIdx], params: [], clbit: cl, line: stmt.line })
-      continue
-    }
-    if (mAll && mAll[1] === qregName && declaredQubits > 0) {
-      for (let q = 0; q < declaredQubits; q++) {
-        rawInstructions.push({ op: "measure", qubits: [q], params: [], clbit: `c_${q}`, line: stmt.line })
+    // 2. Classical bit register declarations
+    const b3 = /^bit\s*\[\s*(\d+)\s*\]\s*([A-Za-z_][A-Za-z0-9_]*)$/.exec(t)
+    const b2 = /^creg\s+([A-Za-z_][A-Za-z0-9_]*)\s*\[\s*(\d+)\s*\]$/.exec(t)
+    if (b3 || b2) {
+      const count = Number(b3 ? b3[1] : b2![2])
+      const regName = b3 ? b3[2] : b2![1]
+      if (Number.isInteger(count) && count >= 1) {
+        bitRegSizes.set(regName, count)
       }
-      continue
+      return
     }
 
-    if (/^if\s*\(/i.test(t)) {
-      diagnostics.push({
+    // 3. `gate name(params) q0, q1 { ... }` macro definition
+    const gateDef = /^gate\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s*\(([^)]*)\))?\s+([^{]+)\{([\s\S]*)\}$/.exec(t)
+    if (gateDef) {
+      const name = gateDef[1]
+      const angleParams = (gateDef[2] ?? "").split(",").map((s) => s.trim()).filter(Boolean)
+      const qubitFormals: QasmSubroutineFormal[] = gateDef[3]
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((w) => ({ kind: "qubit_scalar", name: w }))
+      macros.set(name, { kind: "gate", name, angleParams, qubitFormals, body: gateDef[4], line: stmt.line })
+      return
+    }
+
+    // 4. `def name(qubit[5] d, ...) { ... }` OpenQASM 3.0 subroutine definition
+    const subDef = /^def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*\{([\s\S]*)\}$/.exec(t)
+    if (subDef) {
+      const name = subDef[1]
+      const rawParams = subDef[2].split(",").map((s) => s.trim()).filter(Boolean)
+      const angleParams: string[] = []
+      const qubitFormals: QasmSubroutineFormal[] = []
+      for (const rp of rawParams) {
+        const qArr = /^qubit\s*\[\s*(\d+)\s*\]\s*([A-Za-z_][A-Za-z0-9_]*)$/.exec(rp)
+        const qSc = /^qubit\s+([A-Za-z_][A-Za-z0-9_]*)$/.exec(rp)
+        const numParam = /^(?:float|angle|int|uint)(?:\s*\[\s*\d+\s*\])?\s+([A-Za-z_][A-Za-z0-9_]*)$/.exec(rp)
+        if (qArr) {
+          qubitFormals.push({ kind: "qubit_array", name: qArr[2], size: Number(qArr[1]) })
+        } else if (qSc) {
+          qubitFormals.push({ kind: "qubit_scalar", name: qSc[1] })
+        } else if (numParam) {
+          angleParams.push(numParam[1])
+        } else {
+          diagnostics.push({
+            line: stmt.line,
+            column: 1,
+            severity: "error",
+            message: `Unsupported parameter '${rp}' in OpenQASM 3.0 subroutine '${name}'.`,
+          })
+          return
+        }
+      }
+      macros.set(name, { kind: "def", name, angleParams, qubitFormals, body: subDef[3], line: stmt.line })
+      return
+    }
+
+    // 5. `for int r in [start:end] { ... }` unrolled loop
+    const forMatch =
+      /^for\s+(?:int|uint)\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+\[\s*([^:\]]+)\s*:\s*([^\]]+)\s*\]\s*\{([\s\S]*)\}$/.exec(
+        t,
+      )
+    if (forMatch) {
+      const loopVar = forMatch[1]
+      const sEv = evalAngleExpr(forMatch[2], angleEnv, stmt.line)
+      const eEv = evalAngleExpr(forMatch[3], angleEnv, stmt.line)
+      if (!sEv.ok) {
+        diagnostics.push(sEv.error)
+        return
+      }
+      if (!eEv.ok) {
+        diagnostics.push(eEv.error)
+        return
+      }
+      const start = Math.round(sEv.value)
+      const end = Math.round(eEv.value)
+      if (end - start + 1 > 64) {
+        diagnostics.push({
+          line: stmt.line,
+          column: 1,
+          severity: "error",
+          message: `Loop range [${start}:${end}] exceeds 64-round unrolling cap.`,
+        })
+        return
+      }
+      const bodyStmts = splitQasmStatementsWithLines(forMatch[4], 0, forMatch[4]).map((bs) => ({
+        text: bs.text,
         line: stmt.line,
-        column: 1,
-        severity: "error",
-        message: `Classical feed-forward conditional '${t}' is not supported by the Tier 1 statevector compiler/simulator.`,
-      })
-      continue
+      }))
+      for (let val = start; val <= end; val++) {
+        const nextAngleEnv = { ...angleEnv, [loopVar]: val }
+        for (const bs of bodyStmts) {
+          executeQasmStatement(bs, qubitEnv, nextAngleEnv, activeCondition, callDepth + 1)
+        }
+      }
+      return
     }
 
+    // 6. `if (...) { ... }` or `if (...) <single_stmt>`
+    if (/^if\s*\(/i.test(t)) {
+      let pos = t.indexOf("(")
+      let pDepth = 0
+      let closeParen = -1
+      for (let i = pos; i < t.length; i++) {
+        if (t[i] === "(") pDepth++
+        else if (t[i] === ")") {
+          pDepth--
+          if (pDepth === 0) {
+            closeParen = i
+            break
+          }
+        }
+      }
+      if (closeParen < 0) {
+        diagnostics.push({
+          line: stmt.line,
+          column: 1,
+          severity: "error",
+          message: `Malformed conditional statement '${t}'.`,
+        })
+        return
+      }
+      const condStr = t.slice(pos + 1, closeParen)
+      const restBody = t.slice(closeParen + 1).trim()
+
+      // Check compile-time loop variable guard first (e.g. `if (r < 2) { reset q[3]; }`)
+      const ctBool = evalCompileTimeBool(condStr, angleEnv)
+      if (ctBool !== null) {
+        if (!ctBool) return
+        const innerText = restBody.startsWith("{") && restBody.endsWith("}") ? restBody.slice(1, -1) : restBody
+        for (const bs of splitQasmStatementsWithLines(innerText, 0, innerText)) {
+          executeQasmStatement({ text: bs.text, line: stmt.line }, qubitEnv, angleEnv, activeCondition, callDepth + 1)
+        }
+        return
+      }
+
+      const condRes = parseClassicalConditionExpr(
+        condStr,
+        angleEnv,
+        bitRegSizes,
+        measuredBitsSoFar,
+        Boolean(options?.allowUnmeasuredConditionals),
+        stmt.line,
+      )
+      if (!condRes.ok) {
+        diagnostics.push(condRes.error)
+        return
+      }
+      const mergedCondition: ClassicalCondition = activeCondition
+        ? {
+            checks: [...activeCondition.checks, ...condRes.condition.checks],
+            expr: `${activeCondition.expr} && ${condRes.condition.expr}`,
+          }
+        : condRes.condition
+      const innerText = restBody.startsWith("{") && restBody.endsWith("}") ? restBody.slice(1, -1) : restBody
+      for (const bs of splitQasmStatementsWithLines(innerText, 0, innerText)) {
+        executeQasmStatement({ text: bs.text, line: stmt.line }, qubitEnv, angleEnv, mergedCondition, callDepth + 1)
+      }
+      return
+    }
+
+    // 7. Measurement forms:
+    //    `s[idxExpr] = measure q[qExpr]`
+    //    `out = measure q[0:5]` or `c = measure q`
+    //    `measure q[qExpr] -> c[idxExpr]`
+    //    `measure q -> c` or `measure q[0:5] -> out`
+    const mAssignBit =
+      /^([A-Za-z_][A-Za-z0-9_]*)\s*\[\s*([^\]]+)\s*\]\s*=\s*measure\s+(.+)$/.exec(t)
+    if (mAssignBit) {
+      const creg = mAssignBit[1]
+      const cEv = evalAngleExpr(mAssignBit[2], angleEnv, stmt.line)
+      if (!cEv.ok) {
+        diagnostics.push(cEv.error)
+        return
+      }
+      const cIdx = Math.round(cEv.value)
+      const qs = resolveQubitRef(mAssignBit[3], qubitEnv, angleEnv, stmt.line, 1)
+      if (!qs || qs.length !== 1) return
+      const prevW = bitRegSizes.get(creg) ?? 0
+      if (cIdx + 1 > prevW) bitRegSizes.set(creg, cIdx + 1)
+      measuredBitsSoFar.add(`${creg}:${cIdx}`)
+      rawInstructions.push({
+        op: "measure",
+        qubits: [qs[0]],
+        params: [],
+        clbit: `${creg}_${cIdx}`,
+        clReg: { reg: creg, bit: cIdx },
+        line: stmt.line,
+      })
+      return
+    }
+
+    const mAssignSlice = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*measure\s+(.+)$/.exec(t)
+    if (mAssignSlice) {
+      const creg = mAssignSlice[1]
+      const expectedW = bitRegSizes.get(creg)
+      const qs = resolveQubitRef(mAssignSlice[2], qubitEnv, angleEnv, stmt.line, expectedW)
+      if (!qs) return
+      const prevW = bitRegSizes.get(creg) ?? 0
+      if (qs.length > prevW) bitRegSizes.set(creg, qs.length)
+      for (let k = 0; k < qs.length; k++) {
+        measuredBitsSoFar.add(`${creg}:${k}`)
+        rawInstructions.push({
+          op: "measure",
+          qubits: [qs[k]],
+          params: [],
+          clbit: `${creg}_${k}`,
+          clReg: { reg: creg, bit: k },
+          line: stmt.line,
+        })
+      }
+      return
+    }
+
+    const m2Single =
+      /^measure\s+([A-Za-z_][A-Za-z0-9_]*\s*\[\s*[^:\]]+\s*\])(?:\s*->\s*([A-Za-z_][A-Za-z0-9_]*)\s*\[\s*([^\]]+)\s*\])?$/.exec(
+        t,
+      )
+    if (m2Single) {
+      const qs = resolveQubitRef(m2Single[1], qubitEnv, angleEnv, stmt.line, 1)
+      if (!qs || qs.length !== 1) return
+      let creg = "c"
+      let cIdx = qs[0]
+      if (m2Single[2] && m2Single[3]) {
+        creg = m2Single[2]
+        const cEv = evalAngleExpr(m2Single[3], angleEnv, stmt.line)
+        if (!cEv.ok) {
+          diagnostics.push(cEv.error)
+          return
+        }
+        cIdx = Math.round(cEv.value)
+      }
+      measuredBitsSoFar.add(`${creg}:${cIdx}`)
+      rawInstructions.push({
+        op: "measure",
+        qubits: [qs[0]],
+        params: [],
+        clbit: `${creg}_${cIdx}`,
+        clReg: { reg: creg, bit: cIdx },
+        line: stmt.line,
+      })
+      return
+    }
+
+    const mAll = /^measure\s+(.+?)(?:\s*->\s*([A-Za-z_][A-Za-z0-9_]*))?$/.exec(t)
+    if (mAll) {
+      const creg = mAll[2] ?? "c"
+      const expectedW = bitRegSizes.get(creg)
+      const targetStr = mAll[1].trim()
+      if (targetStr === primaryQregName && declaredQubits > 0 && !(targetStr in qubitEnv)) {
+        for (let q = 0; q < declaredQubits; q++) {
+          measuredBitsSoFar.add(`${creg}:${q}`)
+          rawInstructions.push({
+            op: "measure",
+            qubits: [q],
+            params: [],
+            clbit: `${creg}_${q}`,
+            clReg: { reg: creg, bit: q },
+            line: stmt.line,
+          })
+        }
+        return
+      }
+      const qs = resolveQubitRef(targetStr, qubitEnv, angleEnv, stmt.line, expectedW)
+      if (!qs) return
+      for (let k = 0; k < qs.length; k++) {
+        measuredBitsSoFar.add(`${creg}:${k}`)
+        rawInstructions.push({
+          op: "measure",
+          qubits: [qs[k]],
+          params: [],
+          clbit: `${creg}_${k}`,
+          clReg: { reg: creg, bit: k },
+          line: stmt.line,
+        })
+      }
+      return
+    }
+
+    // 8. Classical bit-to-bit copy (e.g. `syndrome_history[2 * r] = s[0]`)
+    const clCopy =
+      /^([A-Za-z_][A-Za-z0-9_]*)\s*\[\s*([^\]]+)\s*\]\s*=\s*([A-Za-z_][A-Za-z0-9_]*)\s*\[\s*([^\]]+)\s*\]$/.exec(t)
+    if (clCopy) {
+      const dstReg = clCopy[1]
+      const srcReg = clCopy[3]
+      const dEv = evalAngleExpr(clCopy[2], angleEnv, stmt.line)
+      const sEv = evalAngleExpr(clCopy[4], angleEnv, stmt.line)
+      if (!dEv.ok) {
+        diagnostics.push(dEv.error)
+        return
+      }
+      if (!sEv.ok) {
+        diagnostics.push(sEv.error)
+        return
+      }
+      const dstBit = Math.round(dEv.value)
+      const srcBit = Math.round(sEv.value)
+      for (let i = rawInstructions.length - 1; i >= 0; i--) {
+        const prev = rawInstructions[i]
+        if (prev.op === "measure" && prev.clReg && prev.clReg.reg === srcReg && prev.clReg.bit === srcBit) {
+          ;(prev.extraClRegs ??= []).push({ reg: dstReg, bit: dstBit })
+          measuredBitsSoFar.add(`${dstReg}:${dstBit}`)
+          break
+        }
+      }
+      return
+    }
+
+    // 9. `def` subroutine call: `encode_513(q[0:5])`
+    const subCall = /^([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)$/.exec(t)
+    if (subCall && macros.has(subCall[1])) {
+      const macro = macros.get(subCall[1])!
+      const rawArgs = subCall[2].trim() ? subCall[2].split(",").map((s) => s.trim()) : []
+      const totalFormals = macro.qubitFormals.length + macro.angleParams.length
+      if (rawArgs.length !== totalFormals) {
+        diagnostics.push({
+          line: stmt.line,
+          column: 1,
+          severity: "error",
+          message: `Subroutine '${macro.name}' expects ${totalFormals} argument(s), got ${rawArgs.length}.`,
+        })
+        return
+      }
+      const nextQEnv: Record<string, number[]> = {}
+      const nextAEnv: Record<string, number> = { ...angleEnv }
+      let qCursor = 0
+      let aCursor = 0
+      // Match arguments in declaration order: in QASM 3 `def`, qubit & angle params may appear; check formal order
+      for (let idx = 0; idx < rawArgs.length; idx++) {
+        if (qCursor < macro.qubitFormals.length) {
+          const formal = macro.qubitFormals[qCursor]
+          const expectedSize = formal.kind === "qubit_array" ? formal.size : 1
+          const resolved = resolveQubitRef(rawArgs[idx], qubitEnv, angleEnv, stmt.line, expectedSize)
+          if (!resolved) return
+          if (expectedSize !== undefined && resolved.length !== expectedSize) {
+            diagnostics.push({
+              line: stmt.line,
+              column: 1,
+              severity: "error",
+              message: `Parameter '${formal.name}' in '${macro.name}' expects ${expectedSize} qubit(s), got ${resolved.length}.`,
+            })
+            return
+          }
+          nextQEnv[formal.name] = resolved
+          qCursor++
+        } else if (aCursor < macro.angleParams.length) {
+          const ev = evalAngleExpr(rawArgs[idx], angleEnv, stmt.line)
+          if (!ev.ok) {
+            diagnostics.push(ev.error)
+            return
+          }
+          nextAEnv[macro.angleParams[aCursor++]] = ev.value
+        }
+      }
+      for (const bs of splitQasmStatementsWithLines(macro.body, 0, macro.body)) {
+        executeQasmStatement({ text: bs.text, line: stmt.line }, nextQEnv, nextAEnv, activeCondition, callDepth + 1)
+      }
+      return
+    }
+
+    // 10. Built-in gate or user-defined `gate` macro invocation
     const gMatch = /^([A-Za-z_][A-Za-z0-9_]*)(?:\s*\(([^)]*)\))?\s+(.+)$/.exec(t)
     if (!gMatch) {
       diagnostics.push({
@@ -849,9 +1811,53 @@ function compileOpenQasm(cleaned: string, sourceSha256: string): CompileResult {
         severity: "error",
         message: `Unrecognized OpenQASM statement '${t}'.`,
       })
-      continue
+      return
     }
     const [, rawOp, rawParams, rawOperands] = gMatch
+
+    if (macros.has(rawOp)) {
+      const macro = macros.get(rawOp)!
+      const paramStrs = rawParams !== undefined && rawParams.trim() ? rawParams.split(",").map((s) => s.trim()) : []
+      if (paramStrs.length !== macro.angleParams.length) {
+        diagnostics.push({
+          line: stmt.line,
+          column: 1,
+          severity: "error",
+          message: `Gate '${rawOp}' expects ${macro.angleParams.length} parameter(s), got ${paramStrs.length}.`,
+        })
+        return
+      }
+      const nextAEnv: Record<string, number> = { ...angleEnv }
+      for (let i = 0; i < paramStrs.length; i++) {
+        const ev = evalAngleExpr(paramStrs[i], angleEnv, stmt.line)
+        if (!ev.ok) {
+          diagnostics.push(ev.error)
+          return
+        }
+        nextAEnv[macro.angleParams[i]] = ev.value
+      }
+      const opParts = rawOperands.split(",").map((s) => s.trim()).filter(Boolean)
+      if (opParts.length !== macro.qubitFormals.length) {
+        diagnostics.push({
+          line: stmt.line,
+          column: 1,
+          severity: "error",
+          message: `Gate '${rawOp}' requires ${macro.qubitFormals.length} qubit operand(s), got ${opParts.length}.`,
+        })
+        return
+      }
+      const nextQEnv: Record<string, number[]> = {}
+      for (let i = 0; i < opParts.length; i++) {
+        const qs = resolveQubitRef(opParts[i], qubitEnv, angleEnv, stmt.line, 1)
+        if (!qs || qs.length !== 1) return
+        nextQEnv[macro.qubitFormals[i].name] = qs
+      }
+      for (const bs of splitQasmStatementsWithLines(macro.body, 0, macro.body)) {
+        executeQasmStatement({ text: bs.text, line: stmt.line }, nextQEnv, nextAEnv, activeCondition, callDepth + 1)
+      }
+      return
+    }
+
     const spec = DNA_OP_MAP[rawOp.toLowerCase()]
     if (!spec) {
       diagnostics.push({
@@ -860,7 +1866,7 @@ function compileOpenQasm(cleaned: string, sourceSha256: string): CompileResult {
         severity: "error",
         message: `Unsupported OpenQASM gate '${rawOp}'.`,
       })
-      continue
+      return
     }
 
     const paramStrs = rawParams !== undefined && rawParams.trim() ? rawParams.split(",").map((s) => s.trim()) : []
@@ -871,20 +1877,17 @@ function compileOpenQasm(cleaned: string, sourceSha256: string): CompileResult {
         severity: "error",
         message: `Gate '${rawOp}' expects ${spec.params} parameter(s), got ${paramStrs.length}.`,
       })
-      continue
+      return
     }
     const params: number[] = []
-    let pErr = false
     for (const ps of paramStrs) {
-      const ev = evalAngleExpr(ps, {}, stmt.line)
+      const ev = evalAngleExpr(ps, angleEnv, stmt.line)
       if (!ev.ok) {
         diagnostics.push(ev.error)
-        pErr = true
-      } else {
-        params.push(ev.value)
+        return
       }
+      params.push(ev.value)
     }
-    if (pErr) continue
 
     const opParts = rawOperands.split(",").map((s) => s.trim()).filter(Boolean)
     if (opParts.length !== spec.qubits) {
@@ -894,34 +1897,14 @@ function compileOpenQasm(cleaned: string, sourceSha256: string): CompileResult {
         severity: "error",
         message: `Gate '${rawOp}' requires ${spec.qubits} qubit operand(s), got ${opParts.length}.`,
       })
-      continue
+      return
     }
     const qubits: number[] = []
     const localSeen = new Set<number>()
-    let qErr = false
     for (const part of opParts) {
-      const qm = /^([A-Za-z_][A-Za-z0-9_]*)\s*\[\s*(\d+)\s*\]$/.exec(part)
-      if (!qm) {
-        diagnostics.push({
-          line: stmt.line,
-          column: 1,
-          severity: "error",
-          message: `Invalid qubit operand '${part}'. Expected \`q[index]\`.`,
-        })
-        qErr = true
-        break
-      }
-      const qIdx = Number(qm[2])
-      if (qIdx < 0 || qIdx >= MAX_COMPILE_QUBITS || (declaredQubits > 0 && qIdx >= declaredQubits)) {
-        diagnostics.push({
-          line: stmt.line,
-          column: 1,
-          severity: "error",
-          message: `Qubit index ${qIdx} exceeds declared register size (${declaredQubits || MAX_COMPILE_QUBITS}).`,
-        })
-        qErr = true
-        break
-      }
+      const qs = resolveQubitRef(part, qubitEnv, angleEnv, stmt.line, 1)
+      if (!qs || qs.length !== 1) return
+      const qIdx = qs[0]
       if (localSeen.has(qIdx)) {
         diagnostics.push({
           line: stmt.line,
@@ -929,15 +1912,23 @@ function compileOpenQasm(cleaned: string, sourceSha256: string): CompileResult {
           severity: "error",
           message: `Duplicate qubit operand q[${qIdx}] in '${rawOp}'.`,
         })
-        qErr = true
-        break
+        return
       }
       localSeen.add(qIdx)
       qubits.push(qIdx)
     }
-    if (qErr) continue
 
-    rawInstructions.push({ op: spec.op, qubits, params, line: stmt.line })
+    rawInstructions.push({
+      op: spec.op,
+      qubits,
+      params,
+      ...(activeCondition ? { condition: activeCondition } : {}),
+      line: stmt.line,
+    })
+  }
+
+  for (const stmt of stmts) {
+    executeQasmStatement(stmt, {}, {}, undefined, 0)
   }
 
   const inferredQubits = Math.max(
@@ -1010,8 +2001,42 @@ function finalizeCompiledCircuit(
   let resetCount = 0
   const measuredSoFar = new Set<number>()
   let hasMidCircuitMeasurement = false
+  const hasClassicalFeedForward = rawInstructions.some((ins) => ins.condition !== undefined)
+  if (hasClassicalFeedForward) hasMidCircuitMeasurement = true
   const edgeSet = new Set<string>()
   const couplingEdges: Array<[number, number]> = []
+
+  // When classical feed-forward is present, map every named classical register bit `(reg, bit)`
+  // to a collision-free flat index in `bit[totalClbits] c;` so lowered OpenQASM 3.0 preserves
+  // syndrome bits across ancilla resets and round-trips through `compileSource` identically.
+  const flatSlotByRegBit = new Map<string, number>()
+  let maxFlatBit = numQubits - 1
+  if (hasClassicalFeedForward) {
+    for (const ins of rawInstructions) {
+      if (ins.clReg && ins.clReg.reg === "c" && ins.clReg.bit > maxFlatBit) {
+        maxFlatBit = ins.clReg.bit
+      }
+      if (ins.condition) {
+        for (const chk of ins.condition.checks) {
+          if (chk.reg === "c" && chk.bit > maxFlatBit) maxFlatBit = chk.bit
+        }
+      }
+    }
+    let nextSlot = maxFlatBit + 1
+    for (const ins of rawInstructions) {
+      if (ins.condition) {
+        for (const chk of ins.condition.checks) {
+          if (chk.reg !== "c") {
+            const key = `${chk.reg}:${chk.bit}`
+            if (!flatSlotByRegBit.has(key)) {
+              flatSlotByRegBit.set(key, nextSlot++)
+            }
+          }
+        }
+      }
+    }
+    maxFlatBit = Math.max(maxFlatBit, nextSlot - 1)
+  }
 
   for (const ins of rawInstructions) {
     let col = 0
@@ -1052,38 +2077,73 @@ function finalizeCompiledCircuit(
       }
     }
 
+    let flatClbit: number | undefined
+    if (hasClassicalFeedForward && ins.op === "measure") {
+      if (ins.clReg) {
+        if (ins.clReg.reg === "c") {
+          flatClbit = ins.clReg.bit
+        } else {
+          const mapped = flatSlotByRegBit.get(`${ins.clReg.reg}:${ins.clReg.bit}`)
+          flatClbit = mapped !== undefined ? mapped : ins.qubits[0]
+        }
+      } else {
+        flatClbit = ins.qubits[0]
+      }
+      if (flatClbit > maxFlatBit) maxFlatBit = flatClbit
+    }
+
+    let canonicalCondition: ClassicalCondition | undefined
+    if (ins.condition) {
+      const flatChecks: ClassicalBitCheck[] = ins.condition.checks.map((chk) => ({
+        reg: "c",
+        bit: chk.reg === "c" ? chk.bit : (flatSlotByRegBit.get(`${chk.reg}:${chk.bit}`) ?? chk.bit),
+        expected: chk.expected,
+      }))
+      canonicalCondition = {
+        checks: flatChecks,
+        expr: flatChecks.map((c) => `c[${c.bit}] == ${c.expected}`).join(" && "),
+      }
+    }
+
     gates.push({
       op: ins.op,
       qubits: ins.qubits,
       params: ins.params,
       clbit: ins.clbit,
+      ...(flatClbit !== undefined ? { flatClbit } : {}),
+      ...(canonicalCondition !== undefined ? { condition: canonicalCondition } : {}),
       column: col,
       line: ins.line,
     })
   }
 
   // Emit canonical OpenQASM 3.0
+  const declaredClbits = hasClassicalFeedForward
+    ? Math.max(numQubits, measCount || numQubits, maxFlatBit + 1)
+    : Math.max(numQubits, measCount || numQubits)
   const qasmLines: string[] = [
     "OPENQASM 3.0;",
     'include "stdgates.inc";',
     `qubit[${numQubits}] q;`,
-    `bit[${Math.max(numQubits, measCount || numQubits)}] c;`,
+    `bit[${declaredClbits}] c;`,
   ]
   let measIdx = 0
   for (const g of gates) {
+    const condPrefix = g.condition ? `if (${g.condition.expr}) ` : ""
     if (g.op === "measure") {
-      const targetBit = g.qubits[0] < numQubits ? g.qubits[0] : measIdx
+      const targetBit =
+        g.flatClbit !== undefined ? g.flatClbit : g.qubits[0] < numQubits ? g.qubits[0] : measIdx
       qasmLines.push(`c[${targetBit}] = measure q[${g.qubits[0]}];`)
       measIdx++
     } else if (g.op === "reset") {
-      qasmLines.push(`reset q[${g.qubits[0]}];`)
+      qasmLines.push(`${condPrefix}reset q[${g.qubits[0]}];`)
     } else if (g.params.length > 0) {
       const pStr = g.params.map(formatQasmAngle).join(", ")
       const qStr = g.qubits.map((q) => `q[${q}]`).join(", ")
-      qasmLines.push(`${g.op}(${pStr}) ${qStr};`)
+      qasmLines.push(`${condPrefix}${g.op}(${pStr}) ${qStr};`)
     } else {
       const qStr = g.qubits.map((q) => `q[${q}]`).join(", ")
-      qasmLines.push(`${g.op} ${qStr};`)
+      qasmLines.push(`${condPrefix}${g.op} ${qStr};`)
     }
   }
   const openqasm3 = qasmLines.join("\n")
@@ -1111,10 +2171,11 @@ function finalizeCompiledCircuit(
     diagnostics,
     sourceSha256,
     qasmSha256: sha256Hex(openqasm3),
+    ...(hasClassicalFeedForward ? { hasClassicalFeedForward: true } : {}),
   }
 }
 
-export function compileSource(source: string): CompileResult {
+export function compileSource(source: string, options?: CompileOptions): CompileResult {
   const sourceSha256 = sha256Hex(source)
   if (!source || !source.trim()) {
     return buildRejectedCompile(
@@ -1134,9 +2195,9 @@ export function compileSource(source: string): CompileResult {
   }
   const cleaned = stripCommentsPreserveLines(source)
   if (/^\s*OPENQASM\b/i.test(cleaned) || /^\s*(?:qubit\s*\[|qreg\s+)/m.test(cleaned)) {
-    return compileOpenQasm(cleaned, sourceSha256)
+    return compileOpenQasm(cleaned, sourceSha256, options)
   }
-  return compileDnaLang(cleaned, sourceSha256)
+  return compileDnaLang(cleaned, sourceSha256, options)
 }
 
 // ── Exact Complex Statevector Evolution ───────────────────────────────────────
@@ -1573,14 +2634,36 @@ export function simulateSource(
     const trajRe = new Float64Array(dim)
     const trajIm = new Float64Array(dim)
     const hasExplicitMeasure = compile.gates.some((g) => g.op === "measure")
+    let maxFlatSlot = n - 1
+    for (const g of compile.gates) {
+      if (g.flatClbit !== undefined && g.flatClbit > maxFlatSlot) maxFlatSlot = g.flatClbit
+      if (g.condition) {
+        for (const chk of g.condition.checks) {
+          if (chk.bit > maxFlatSlot) maxFlatSlot = chk.bit
+        }
+      }
+    }
+    const flatCbits = new Uint8Array(Math.max(n, maxFlatSlot + 1))
 
     for (let s = 0; s < shots; s++) {
       trajRe.fill(0)
       trajIm.fill(0)
       trajRe[0] = 1
       const cbits = new Uint8Array(n)
+      flatCbits.fill(0)
 
       for (const g of compile.gates) {
+        if (g.condition) {
+          let fire = true
+          for (const chk of g.condition.checks) {
+            if (flatCbits[chk.bit] !== chk.expected) {
+              fire = false
+              break
+            }
+          }
+          if (!fire) continue
+        }
+
         if (g.op === "measure") {
           const q = g.qubits[0]
           let bit = collapseQubit(trajRe, trajIm, n, q, rng)
@@ -1588,6 +2671,7 @@ export function simulateSource(
             bit = bit === 1 ? 0 : 1
           }
           cbits[q] = bit
+          flatCbits[g.flatClbit !== undefined ? g.flatClbit : q] = bit
         } else if (g.op === "reset") {
           const q = g.qubits[0]
           const bit = collapseQubit(trajRe, trajIm, n, q, rng)

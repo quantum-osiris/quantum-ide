@@ -35,12 +35,25 @@ import { BACKEND_ASSUMPTIONS } from "@/lib/config/backend-assumptions"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import { BUILTIN_MARKETPLACE_PACKAGES } from "@/lib/osiris/marketplace"
 import { EvidenceLedger } from "@/lib/osiris/evidence-ledger"
+import { buildWorkbenchContextSnapshot } from "@/lib/osiris/workbench-context"
 import {
   ADAPTIVE_QEC_FILENAME,
   ADAPTIVE_QEC_ID,
   ADAPTIVE_QEC_SOURCE,
   ADAPTIVE_QEC_TITLE,
 } from "@/lib/quantum/adaptive-qec"
+import {
+  ADAPTIVE_QEC_DYNAMIC_FILENAME,
+  ADAPTIVE_QEC_DYNAMIC_ID,
+  ADAPTIVE_QEC_DYNAMIC_QASM_SOURCE,
+  ADAPTIVE_QEC_DYNAMIC_TITLE,
+  LAFLAMME_513_DNA_SOURCE,
+  LAFLAMME_513_FILENAME,
+  LAFLAMME_513_ID,
+  LAFLAMME_513_TITLE,
+} from "@/lib/quantum/laflamme-513"
+import { searchPassOrderings } from "@/lib/quantum/optimizer"
+import { classifyExecutionTier } from "@/lib/quantum/tier-classifier"
 import {
   compileSource,
   MAX_QUBITS,
@@ -199,6 +212,24 @@ export const STARTER_CIRCUITS: StarterCircuitFile[] = [
     qubits: 7,
     language: "dna-lang",
     source: QUANTUM_TEMPLATES.find((t) => t.id === "steane-7q")?.source ?? QUANTUM_TEMPLATES[0].source,
+  },
+  {
+    id: LAFLAMME_513_ID,
+    filename: LAFLAMME_513_FILENAME,
+    title: LAFLAMME_513_TITLE,
+    subtitle: "6Q cyclic XZZXI + 15-branch feed-forward",
+    qubits: 6,
+    language: "dna-lang",
+    source: LAFLAMME_513_DNA_SOURCE,
+  },
+  {
+    id: ADAPTIVE_QEC_DYNAMIC_ID,
+    filename: ADAPTIVE_QEC_DYNAMIC_FILENAME,
+    title: ADAPTIVE_QEC_DYNAMIC_TITLE,
+    subtitle: "5Q mid-circuit syndrome + classical if (8 2Q)",
+    qubits: 5,
+    language: "openqasm",
+    source: ADAPTIVE_QEC_DYNAMIC_QASM_SOURCE,
   },
 ]
 
@@ -386,11 +417,19 @@ export function IdeWorkbench() {
           executionMode: execMode,
         })
 
+        const passProof =
+          sim.ok && compiled.gates.length <= 400 ? searchPassOrderings(codeToRun) : null
         const v2Bundle = sim.ok
           ? buildEvidenceReceiptV2(sim, {
               source: codeToRun,
               templateId,
               executionMode: execMode,
+              verificationExtension: passProof?.ok
+                ? {
+                    local_window_verification: passProof.localWindowVerification ?? null,
+                    cptp_channel_verification: passProof.cptpEquivalence ?? null,
+                  }
+                : undefined,
             })
           : null
 
@@ -891,6 +930,49 @@ export function IdeWorkbench() {
     lastRunSnapshot.seed !== seed ||
     lastRunSnapshot.noiseKey !== noiseKey
 
+  const tierDecision = useMemo(
+    () =>
+      classifyExecutionTier(source, {
+        filename: activeCircuit.filename,
+        shots,
+        seed,
+        noiseProfile: WORKER_NOISE[noiseKey],
+        deepQecCliChecked: deepQecRequested,
+        hardwareTrueChecked: hardwareRequested,
+      }),
+    [source, activeCircuit.filename, shots, seed, noiseKey, deepQecRequested, hardwareRequested],
+  )
+
+  const workbenchContext = useMemo(
+    () =>
+      buildWorkbenchContextSnapshot({
+        activeFile: activeCircuit.filename,
+        activeSource: source,
+        compiled: compiledPreview,
+        simResult,
+        receiptSha256: receiptBundle?.receipt.receipt_sha256 ?? null,
+        isResultStale,
+        noiseModel: WORKER_NOISE[noiseKey],
+        shots,
+        seed,
+        deepQecRequested,
+        hardwareRequested,
+      }),
+    [
+      activeCircuit.filename,
+      source,
+      compiledPreview,
+      simResult,
+      receiptBundle,
+      isResultStale,
+      noiseKey,
+      shots,
+      seed,
+      deepQecRequested,
+      hardwareRequested,
+    ],
+  )
+
   const handleIncludeCurrentReceiptInLedger = useCallback(() => {
     if (!receiptBundle) return
     const ledger = sessionLedgerRef.current
@@ -1258,6 +1340,17 @@ export function IdeWorkbench() {
           )}
           {compiledPreview.ok && (
             <span className="ml-auto flex items-center gap-1.5 text-slate-300">
+              {tierDecision.isDynamicCptp && (
+                <button
+                  type="button"
+                  data-testid="dynamic-cptp-plane-badge"
+                  onClick={() => setCliModalOpen(true)}
+                  title={`${tierDecision.dynamicReasons.join(" · ")} — runs natively in browser (≤${MAX_QUBITS}Q) or click to stage in osiris-cli Tier 2`}
+                  className="rounded border border-violet-500/40 bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-violet-200 hover:bg-violet-500/25"
+                >
+                  DYNAMIC CPTP
+                </button>
+              )}
               <span>
                 {compiledPreview.numQubits}q · depth {compiledPreview.metrics.depth} · 2Q{" "}
                 {compiledPreview.metrics.twoQubitGates}
@@ -1493,6 +1586,12 @@ export function IdeWorkbench() {
             initialWorkspaceId={workspaceId}
             externalPrompt={externalPrompt}
             onClearExternalPrompt={() => setExternalPrompt(null)}
+            workbenchContext={workbenchContext}
+            onRefreshSimulation={() =>
+              runSimulation(source, activeCircuit.filename, shots, noiseKey, undefined, seed, activeCircuit.id)
+            }
+            onOpenCliModal={() => setCliModalOpen(true)}
+            onToggleDiffLens={() => setDiffViewOpen((prev) => !prev)}
             onApplyPatch={(updatedContent, summary) => {
               setSource(updatedContent)
               runSimulation(updatedContent, activeCircuit.filename, shots, noiseKey, summary, seed, activeCircuit.id)

@@ -25,12 +25,35 @@
  *
  * Erasable TypeScript, relative `.ts` imports only, so `node --test` can load it.
  */
+import { BACKEND_ASSUMPTIONS } from "../config/backend-assumptions.ts"
+import { jcsSha256Hex } from "../osiris/jcs.ts"
 import { compileSource, createSeededRng, type GateOp } from "./engine.ts"
 import { cloneOp, emitOpenQasm3, opsFromGates, type CircuitOp } from "./circuit-ops.ts"
-import { checkEquivalence, type EquivalenceVerdict } from "./equivalence.ts"
+import {
+  buildCompositionalWindowReport,
+  checkCptpChannelEquivalence,
+  checkEquivalence,
+  type CompositionalWindowReport,
+  type CptpEquivalenceVerdict,
+  type EquivalenceVerdict,
+  type LocalWindowCertificate,
+  MAX_CPTP_QUBITS,
+  MAX_LOCAL_WINDOW_QUBITS,
+  verifyLocalWindow,
+} from "./equivalence.ts"
+import {
+  degreeCenteredLayoutPath,
+  estimateRoutingSwapsWithPlacement,
+  heavyHexPatch,
+  nativeTwoQubitCount,
+  twoQubitInteractions,
+  type CouplingMap,
+} from "./routing.ts"
 
 export type PassName = "cancel-inverses" | "fuse-rotations" | "commute-schedule"
 export const PASS_NAMES: readonly PassName[] = ["cancel-inverses", "fuse-rotations", "commute-schedule"]
+
+export type PassSearchTopology = "logical" | "heavy_hex" | "qccd"
 
 export const PASS_DESCRIPTIONS: Record<PassName, string> = {
   "cancel-inverses": "Remove adjacent gate pairs whose product is the identity",
@@ -40,6 +63,12 @@ export const PASS_DESCRIPTIONS: Record<PassName, string> = {
 
 const TWO_PI = 2 * Math.PI
 const EPS = 1e-12
+
+function sameCondition(a: CircuitOp, b: CircuitOp): boolean {
+  if (!a.condition && !b.condition) return true
+  if (!a.condition || !b.condition) return false
+  return a.condition.expr === b.condition.expr
+}
 
 // ── cancel-inverses ─────────────────────────────────────────────────────────────────────────────
 
@@ -58,6 +87,7 @@ function sameWires(a: CircuitOp, b: CircuitOp): boolean {
 }
 
 export function isInversePair(a: CircuitOp, b: CircuitOp): boolean {
+  if (!sameCondition(a, b)) return false
   if (a.op === b.op && SELF_INVERSE.has(a.op)) return sameWires(a, b)
   return INVERSE_PAIR[a.op] === b.op && a.qubits[0] === b.qubits[0]
 }
@@ -77,21 +107,50 @@ function adjacentPredecessor(stacks: number[][], g: CircuitOp, ops: readonly (Ci
   return prev && prev.qubits.length === g.qubits.length ? p : -1
 }
 
-export function cancelAdjacentInverses(ops: readonly CircuitOp[]): CircuitOp[] {
+export function cancelAdjacentInversesWithCerts(
+  ops: readonly CircuitOp[],
+  stepStart = 0,
+): { ops: CircuitOp[]; certificates: LocalWindowCertificate[] } {
   const kept: (CircuitOp | null)[] = ops.map(cloneOp)
   const stacks: number[][] = []
+  const certificates: LocalWindowCertificate[] = []
+
   for (let i = 0; i < kept.length; i++) {
     const g = kept[i] as CircuitOp
     const p = adjacentPredecessor(stacks, g, kept)
     if (p >= 0 && isInversePair(kept[p] as CircuitOp, g)) {
-      kept[p] = null
-      kept[i] = null
-      for (const q of g.qubits) stacks[q].pop()
-      continue
+      const prevOp = kept[p] as CircuitOp
+      const unconditionedBefore: CircuitOp[] = [
+        { op: prevOp.op, qubits: [...prevOp.qubits], params: [...prevOp.params] },
+        { op: g.op, qubits: [...g.qubits], params: [...g.params] },
+      ]
+      const cert = verifyLocalWindow(
+        stepStart + certificates.length,
+        "cancel-inverses",
+        unconditionedBefore,
+        [],
+        [p, i],
+        [p, p - 1],
+      )
+      // Gate-level rollback if local window verification fails
+      if (cert.verified) {
+        certificates.push(cert)
+        kept[p] = null
+        kept[i] = null
+        for (const q of g.qubits) stacks[q].pop()
+        continue
+      }
     }
     for (const q of g.qubits) (stacks[q] ??= []).push(i)
   }
-  return kept.filter((g): g is CircuitOp => g !== null)
+  return {
+    ops: kept.filter((g): g is CircuitOp => g !== null),
+    certificates,
+  }
+}
+
+export function cancelAdjacentInverses(ops: readonly CircuitOp[]): CircuitOp[] {
+  return cancelAdjacentInversesWithCerts(ops, 0).ops
 }
 
 // ── fuse-rotations ──────────────────────────────────────────────────────────────────────────────
@@ -128,6 +187,7 @@ function phaseGate(qubit: number, angle: number): CircuitOp | null {
 
 /** The fused gate; null when the pair is the identity (up to global phase); undefined when not fusable. */
 export function fusePair(a: CircuitOp, b: CircuitOp): CircuitOp | null | undefined {
+  if (a.condition || b.condition) return undefined
   if ((a.op === "rz" || a.op === "rx" || a.op === "ry") && a.op === b.op && a.qubits[0] === b.qubits[0]) {
     const angle = wrapAngle(a.params[0] + b.params[0])
     return angle === 0 ? null : { op: a.op, qubits: [a.qubits[0]], params: [angle] }
@@ -142,28 +202,53 @@ export function fusePair(a: CircuitOp, b: CircuitOp): CircuitOp | null | undefin
   return undefined
 }
 
-export function fuseRotations(ops: readonly CircuitOp[]): CircuitOp[] {
+export function fuseRotationsWithCerts(
+  ops: readonly CircuitOp[],
+  stepStart = 0,
+): { ops: CircuitOp[]; certificates: LocalWindowCertificate[] } {
   const out: (CircuitOp | null)[] = ops.map(cloneOp)
   const stacks: number[][] = []
+  const certificates: LocalWindowCertificate[] = []
+
   for (let i = 0; i < out.length; i++) {
     const g = out[i] as CircuitOp
     const p = adjacentPredecessor(stacks, g, out)
     if (p >= 0) {
-      const fused = fusePair(out[p] as CircuitOp, g)
+      const prevOp = out[p] as CircuitOp
+      const fused = fusePair(prevOp, g)
       if (fused !== undefined) {
-        out[i] = null
-        if (fused === null) {
-          out[p] = null
-          for (const q of g.qubits) stacks[q].pop()
-        } else {
-          out[p] = fused
+        const afterSlice = fused === null ? [] : [fused]
+        const cert = verifyLocalWindow(
+          stepStart + certificates.length,
+          "fuse-rotations",
+          [prevOp, g],
+          afterSlice,
+          [p, i],
+          fused === null ? [p, p - 1] : [p, p],
+        )
+        if (cert.verified) {
+          certificates.push(cert)
+          out[i] = null
+          if (fused === null) {
+            out[p] = null
+            for (const q of g.qubits) stacks[q].pop()
+          } else {
+            out[p] = fused
+          }
+          continue
         }
-        continue
       }
     }
     for (const q of g.qubits) (stacks[q] ??= []).push(i)
   }
-  return out.filter((g): g is CircuitOp => g !== null)
+  return {
+    ops: out.filter((g): g is CircuitOp => g !== null),
+    certificates,
+  }
+}
+
+export function fuseRotations(ops: readonly CircuitOp[]): CircuitOp[] {
+  return fuseRotationsWithCerts(ops, 0).ops
 }
 
 // ── commute-schedule ────────────────────────────────────────────────────────────────────────────
@@ -173,6 +258,7 @@ const Z1 = new Set<GateOp>(["z", "s", "sdg", "t", "tdg", "rz", "p"])
 const X1 = new Set<GateOp>(["x", "rx", "sx"])
 
 function axisOn(g: CircuitOp, q: number): Axis {
+  if (g.condition || g.op === "measure" || g.op === "reset") return "G"
   const idx = g.qubits.indexOf(q)
   if (g.qubits.length === 1) return Z1.has(g.op) ? "Z" : X1.has(g.op) ? "X" : "G"
   if (g.op === "cz" || g.op === "rzz") return "Z"
@@ -191,25 +277,67 @@ export function opsCommute(a: CircuitOp, b: CircuitOp): boolean {
   return true
 }
 
-export function commuteSchedule(ops: readonly CircuitOp[]): CircuitOp[] {
+function clbitsWrittenBy(g: CircuitOp): number[] {
+  if (g.op !== "measure") return []
+  return [g.flatClbit !== undefined ? g.flatClbit : g.qubits[0]]
+}
+
+function clbitsReadBy(g: CircuitOp): number[] {
+  if (!g.condition) return []
+  return g.condition.checks.map((c) => c.bit)
+}
+
+export function commuteScheduleWithCerts(
+  ops: readonly CircuitOp[],
+  stepStart = 0,
+): { ops: CircuitOp[]; certificates: LocalWindowCertificate[] } {
   const n = ops.length
   const succs: number[][] = ops.map(() => [])
   const indeg = new Array<number>(n).fill(0)
   const onWire: number[][] = []
+  const clbitWriters = new Map<number, number[]>()
+  const clbitReaders = new Map<number, number[]>()
+
+  const addDep = (from: number, to: number, seen: Set<number>) => {
+    if (from === to || seen.has(from)) return
+    seen.add(from)
+    succs[from].push(to)
+    indeg[to]++
+  }
+
   for (let j = 0; j < n; j++) {
     const seen = new Set<number>()
     for (const q of ops[j].qubits) {
       for (const i of onWire[q] ?? []) {
         if (seen.has(i)) continue
-        seen.add(i)
         if (!opsCommute(ops[i], ops[j])) {
-          succs[i].push(j)
-          indeg[j]++
+          addDep(i, j, seen)
         }
       }
     }
+    // Classical feed-forward RAW, WAR, and WAW causal dependencies across distinct qubit wires
+    for (const cRead of clbitsReadBy(ops[j])) {
+      for (const writerIdx of clbitWriters.get(cRead) ?? []) {
+        addDep(writerIdx, j, seen)
+      }
+      const list = clbitReaders.get(cRead) ?? []
+      list.push(j)
+      clbitReaders.set(cRead, list)
+    }
+    for (const cWrite of clbitsWrittenBy(ops[j])) {
+      for (const prevWriter of clbitWriters.get(cWrite) ?? []) {
+        addDep(prevWriter, j, seen)
+      }
+      for (const prevReader of clbitReaders.get(cWrite) ?? []) {
+        addDep(prevReader, j, seen)
+      }
+      const list = clbitWriters.get(cWrite) ?? []
+      list.push(j)
+      clbitWriters.set(cWrite, list)
+    }
     for (const q of ops[j].qubits) (onWire[q] ??= []).push(j)
   }
+
   // Longest remaining dependency chain (successors always have larger indices).
   const height = new Array<number>(n).fill(1)
   for (let i = n - 1; i >= 0; i--) for (const s of succs[i]) height[i] = Math.max(height[i], height[s] + 1)
@@ -234,15 +362,81 @@ export function commuteSchedule(ops: readonly CircuitOp[]): CircuitOp[] {
     }
     ready = ready.filter((r) => !chosen.has(r)).concat(released)
   }
-  return order.map((i) => cloneOp(ops[i]))
+
+  // Certify every wire-sharing inversion (i < j in input, scheduled j before i) on its local k<=5 subspace
+  const posInOrder = new Int32Array(n)
+  for (let k = 0; k < n; k++) posInOrder[order[k]] = k
+
+  const certificates: LocalWindowCertificate[] = []
+  for (let i = 0; i < n; i++) {
+    const opI = ops[i]
+    if (opI.op === "measure" || opI.op === "reset" || opI.condition) continue
+    for (let j = i + 1; j < n; j++) {
+      if (posInOrder[i] <= posInOrder[j]) continue
+      const opJ = ops[j]
+      if (opJ.op === "measure" || opJ.op === "reset" || opJ.condition) continue
+      const sharesWire = opI.qubits.some((q) => opJ.qubits.includes(q))
+      if (!sharesWire) continue
+      const unionSize = new Set([...opI.qubits, ...opJ.qubits]).size
+      if (unionSize <= MAX_LOCAL_WINDOW_QUBITS) {
+        const cert = verifyLocalWindow(
+          stepStart + certificates.length,
+          "commute-schedule",
+          [opI, opJ],
+          [opJ, opI],
+          [i, j],
+          [posInOrder[j], posInOrder[i]],
+        )
+        if (!cert.verified) {
+          // Gate-level rollback to unpermuted input if any commutation fails local unitary check
+          return { ops: ops.map(cloneOp), certificates: [] }
+        }
+        certificates.push(cert)
+      }
+    }
+  }
+
+  return {
+    ops: order.map((i) => cloneOp(ops[i])),
+    certificates,
+  }
 }
 
-// ── pipeline and seeded search ──────────────────────────────────────────────────────────────────
+export function commuteSchedule(ops: readonly CircuitOp[]): CircuitOp[] {
+  return commuteScheduleWithCerts(ops, 0).ops
+}
+
+// ── pipeline, hardware-aware topology fitness, and seeded search ────────────────────────────────
+
+export function applyPassWithCerts(
+  ops: readonly CircuitOp[],
+  pass: PassName,
+  stepStart = 0,
+): { ops: CircuitOp[]; certificates: LocalWindowCertificate[] } {
+  if (pass === "cancel-inverses") return cancelAdjacentInversesWithCerts(ops, stepStart)
+  if (pass === "fuse-rotations") return fuseRotationsWithCerts(ops, stepStart)
+  return commuteScheduleWithCerts(ops, stepStart)
+}
 
 export function applyPass(ops: readonly CircuitOp[], pass: PassName): CircuitOp[] {
-  if (pass === "cancel-inverses") return cancelAdjacentInverses(ops)
-  if (pass === "fuse-rotations") return fuseRotations(ops)
-  return commuteSchedule(ops)
+  return applyPassWithCerts(ops, pass, 0).ops
+}
+
+export function applyPassesWithCertificates(
+  ops: readonly CircuitOp[],
+  passes: readonly PassName[],
+): { ops: CircuitOp[]; report: CompositionalWindowReport } {
+  let cur = ops.map(cloneOp)
+  const allCerts: LocalWindowCertificate[] = []
+  for (const p of passes) {
+    const res = applyPassWithCerts(cur, p, allCerts.length)
+    cur = res.ops
+    allCerts.push(...res.certificates)
+  }
+  return {
+    ops: cur,
+    report: buildCompositionalWindowReport(allCerts),
+  }
 }
 
 export function applyPasses(ops: readonly CircuitOp[], passes: readonly PassName[]): CircuitOp[] {
@@ -256,6 +450,12 @@ export const FIXED_PIPELINE: readonly PassName[] = ["cancel-inverses", "fuse-rot
 export const FITNESS_FORMULA =
   "fitness = 10·N2q + 20·N3q + depth + 0.01·Nops (lower is better; every count is measured by compileSource on the emitted OpenQASM 3.0)"
 
+export const HEAVY_HEX_FITNESS_FORMULA =
+  "C_hw(heavy_hex) = Σ -ln(1 - ε_g) + 3·ε_2q·N_swaps + α_xtalk·N_parallel_2q + (t_crit / T2_eff) [IBM Heron r2 3×9 heavy-hex preset]"
+
+export const QCCD_FITNESS_FORMULA =
+  "C_hw(qccd) = Σ -ln(1 - ε_g) + β_shuttle·N_zone_switches + β_split·N_split_merge + (t_crit / T2_eff) [QCCD all-to-all trapped-ion preset]"
+
 export interface MeasuredMetrics {
   depth: number
   totalOps: number
@@ -265,8 +465,249 @@ export interface MeasuredMetrics {
   measurements: number
 }
 
+export interface HardwareFitnessBreakdown {
+  architecture: "heavy_hex" | "qccd"
+  device_id: string
+  coupling_map_sha256: string
+  routing_seed: number
+  post_routing_metrics: {
+    native_1q_count: number
+    native_2q_count: number
+    inserted_swaps: number
+    shuttle_ops: number
+    split_merge_ops: number
+    critical_path_ns: number
+    estimated_process_fidelity: number
+    total_hw_cost: number
+  }
+}
+
 export function fitnessOf(m: MeasuredMetrics): number {
   return Number((10 * m.twoQubitGates + 20 * m.threeQubitGates + m.depth + 0.01 * m.totalOps).toFixed(4))
+}
+
+let cachedHeavyHex: { map: CouplingMap; sha256: string; allPairsDist: Int32Array } | null = null
+
+function getHeavyHexTopologyCache(): { map: CouplingMap; sha256: string; allPairsDist: Int32Array } {
+  if (cachedHeavyHex) return cachedHeavyHex
+  const { rows, cols } = BACKEND_ASSUMPTIONS.heron_r2_heavy_hex.coupling
+  const map = heavyHexPatch(rows, cols)
+  const sha = jcsSha256Hex({ label: map.label, numQubits: map.numQubits, edges: map.edges })
+  const V = map.numQubits
+  const dist = new Int32Array(V * V).fill(999)
+  for (let s = 0; s < V; s++) {
+    dist[s * V + s] = 0
+    const q = [s]
+    let head = 0
+    while (head < q.length) {
+      const u = q[head++]
+      const du = dist[s * V + u]
+      for (const v of map.adjacency[u]) {
+        if (dist[s * V + v] > du + 1) {
+          dist[s * V + v] = du + 1
+          q.push(v)
+        }
+      }
+    }
+  }
+  cachedHeavyHex = { map, sha256: sha, allPairsDist: dist }
+  return cachedHeavyHex
+}
+
+const QCCD_COUPLING_SHA256 = jcsSha256Hex({ architecture: "qccd_all_to_all", connectivity: "complete_graph" })
+
+function countDecomposed1Q(ops: readonly CircuitOp[]): number {
+  let n1 = 0
+  for (const g of ops) {
+    if (g.op === "ccx") n1 += 9 // 2 H + 4 T + 3 Tdg in Nielsen & Chuang Fig. 4.9
+    else if (g.op === "rzz") n1 += 1
+    else if (g.qubits.length === 1 && g.op !== "measure" && g.op !== "reset") n1++
+  }
+  return n1
+}
+
+/**
+ * Tier-1 fast surrogate hardware cost `C_proxy` evaluated in `O(G)` without running full BFS SWAP insertion.
+ */
+export function computeHardwareSurrogateCost(
+  ops: readonly CircuitOp[],
+  metrics: MeasuredMetrics,
+  numQubits: number,
+  topology: "heavy_hex" | "qccd",
+): number {
+  if (topology === "heavy_hex") {
+    const heron = BACKEND_ASSUMPTIONS.heron_r2_heavy_hex
+    const p1 = heron.p1.value
+    const p2 = heron.p2.value
+    const pm = heron.pm.value
+    const { map, allPairsDist } = getHeavyHexTopologyCache()
+    const V = map.numQubits
+    const layout = numQubits <= V ? degreeCenteredLayoutPath(map, ops, numQubits) : []
+    const n1 = countDecomposed1Q(ops)
+    let cost = -n1 * Math.log(1 - p1) - metrics.measurements * Math.log(1 - pm)
+    for (const g of ops) {
+      for (const [u, v] of twoQubitInteractions(g)) {
+        const d =
+          layout.length > Math.max(u, v)
+            ? allPairsDist[layout[u] * V + layout[v]]
+            : Math.min(8, Math.abs(u - v))
+        cost += (1 + 2.2 * Math.max(0, d - 1)) * -Math.log(1 - p2)
+      }
+    }
+    cost += metrics.depth * 0.00018
+    return Number(cost.toFixed(6))
+  }
+
+  // QCCD Trapped-Ion surrogate: all-to-all (0 SWAPs), penalizes consecutive non-overlapping 2Q zone switches
+  const qccd = BACKEND_ASSUMPTIONS.qccd_all_to_all
+  const p1 = qccd.p1.value
+  const p2 = qccd.p2.value
+  const pm = qccd.pm.value
+  const n1 = countDecomposed1Q(ops)
+  const base2Q = nativeTwoQubitCount(ops, qccd.decomposition)
+  let zoneSwitches = 0
+  let prevPairKey = ""
+  for (const g of ops) {
+    const pairs = twoQubitInteractions(g)
+    for (const [a, b] of pairs) {
+      const key = a < b ? `${a}:${b}` : `${b}:${a}`
+      if (prevPairKey && prevPairKey !== key) zoneSwitches++
+      prevPairKey = key
+    }
+  }
+  const cost =
+    -n1 * Math.log(1 - p1) +
+    -base2Q * Math.log(1 - p2) +
+    -metrics.measurements * Math.log(1 - pm) +
+    zoneSwitches * 0.00045 +
+    metrics.depth * 0.00012
+  return Number(cost.toFixed(6))
+}
+
+/**
+ * Tier-2 exact post-routing hardware lowering and Effective Log-Infidelity Cost `C_hw` for top-K elites
+ * and RFC 8785 receipt recording.
+ */
+export function computeExactHardwareFitness(
+  ops: readonly CircuitOp[],
+  metrics: MeasuredMetrics,
+  numQubits: number,
+  topology: "heavy_hex" | "qccd",
+  routingSeed: number,
+): HardwareFitnessBreakdown {
+  const resets = ops.filter((g) => g.op === "reset").length
+  const conditionalOps = ops.filter((g) => g.condition !== undefined).length
+
+  if (topology === "heavy_hex") {
+    const heron = BACKEND_ASSUMPTIONS.heron_r2_heavy_hex
+    const { map, sha256 } = getHeavyHexTopologyCache()
+    const routing = estimateRoutingSwapsWithPlacement(ops, numQubits, map, "degree_centered")
+    const insertedSwaps = routing.ok ? routing.swaps : Math.max(0, numQubits - 2) * 2
+    const native1q = countDecomposed1Q(ops)
+    const logicalNative2q = nativeTwoQubitCount(ops, heron.decomposition)
+    const native2q = logicalNative2q + 3 * insertedSwaps
+
+    // Spectator parallel-2Q crosstalk estimate: excess 2Q density per layer
+    const parallel2qLayers = Math.max(0, logicalNative2q - metrics.depth)
+    const p1 = heron.p1.value
+    const p2 = heron.p2.value
+    const pm = heron.pm.value
+
+    // Superconducting timing model: ~32 ns 1Q, ~68 ns 2Q ECR/CZ, ~680 ns readout/feed-forward, T2_eff ~ 180_000 ns
+    const criticalPathNs =
+      metrics.depth * 68 + insertedSwaps * 204 + metrics.measurements * 650 + resets * 500 + (conditionalOps > 0 ? 450 : 0)
+    const decoherenceCost = (criticalPathNs / 180_000) * Math.min(numQubits, 8) * 0.12
+    const gateLogInfidelity =
+      -native1q * Math.log(1 - p1) - native2q * Math.log(1 - p2) - metrics.measurements * Math.log(1 - pm)
+    const crosstalkCost = parallel2qLayers * (0.15 * p2)
+    const totalHwCost = Number((gateLogInfidelity + crosstalkCost + decoherenceCost).toFixed(6))
+    const estFidelity = Number(Math.exp(-totalHwCost).toFixed(6))
+
+    return {
+      architecture: "heavy_hex",
+      device_id: `heron_r2_preset_${BACKEND_ASSUMPTIONS.asOf.replace(/-/g, "_")}`,
+      coupling_map_sha256: sha256,
+      routing_seed: routingSeed,
+      post_routing_metrics: {
+        native_1q_count: native1q,
+        native_2q_count: native2q,
+        inserted_swaps: insertedSwaps,
+        shuttle_ops: 0,
+        split_merge_ops: 0,
+        critical_path_ns: criticalPathNs,
+        estimated_process_fidelity: estFidelity,
+        total_hw_cost: totalHwCost,
+      },
+    }
+  }
+
+  // QCCD Trapped-Ion exact zone-shuttling & split/merge model
+  const qccd = BACKEND_ASSUMPTIONS.qccd_all_to_all
+  const native1q = countDecomposed1Q(ops)
+  let native2q = 0
+  for (const g of ops) {
+    if (g.op === "cx" || g.op === "cz" || g.op === "rzz") native2q += 1
+    else if (g.op === "ccx") native2q += 6
+    // Note: QCCD executes logical SWAP via physical ion junction swap / relabeling (0 entangling 2Q gates)
+  }
+
+  let shuttleOps = 0
+  let splitMergeOps = 0
+  let activeZone: [number, number] | null = null
+  for (const g of ops) {
+    if (g.op === "swap") {
+      shuttleOps += 1
+      continue
+    }
+    const pairs = twoQubitInteractions(g)
+    for (const [a, b] of pairs) {
+      const lo = Math.min(a, b)
+      const hi = Math.max(a, b)
+      if (!activeZone) {
+        activeZone = [lo, hi]
+        shuttleOps += 1
+      } else if (activeZone[0] !== lo || activeZone[1] !== hi) {
+        const sharesIon = activeZone[0] === lo || activeZone[0] === hi || activeZone[1] === lo || activeZone[1] === hi
+        splitMergeOps += sharesIon ? 2 : 1
+        shuttleOps += 1
+        activeZone = [lo, hi]
+      }
+    }
+  }
+
+  const p1 = qccd.p1.value
+  const p2 = qccd.p2.value
+  const pm = qccd.pm.value
+  // Trapped-ion timing: ~25 us 1Q, ~220 us 2Q, ~180 us shuttle/split, T2_eff ~ 2.5 s (2_500_000_000 ns)
+  const criticalPathNs =
+    metrics.depth * 140_000 +
+    shuttleOps * 110_000 +
+    splitMergeOps * 95_000 +
+    metrics.measurements * 350_000 +
+    resets * 120_000
+  const decoherenceCost = (criticalPathNs / 2_500_000_000) * Math.min(numQubits, 8)
+  const phononHeatingCost = splitMergeOps * 0.00025 + shuttleOps * 0.0001
+  const gateLogInfidelity =
+    -native1q * Math.log(1 - p1) - native2q * Math.log(1 - p2) - metrics.measurements * Math.log(1 - pm)
+  const totalHwCost = Number((gateLogInfidelity + phononHeatingCost + decoherenceCost).toFixed(6))
+  const estFidelity = Number(Math.exp(-totalHwCost).toFixed(6))
+
+  return {
+    architecture: "qccd",
+    device_id: `qccd_all_to_all_preset_${BACKEND_ASSUMPTIONS.asOf.replace(/-/g, "_")}`,
+    coupling_map_sha256: QCCD_COUPLING_SHA256,
+    routing_seed: routingSeed,
+    post_routing_metrics: {
+      native_1q_count: native1q,
+      native_2q_count: native2q,
+      inserted_swaps: 0,
+      shuttle_ops: shuttleOps,
+      split_merge_ops: splitMergeOps,
+      critical_path_ns: criticalPathNs,
+      estimated_process_fidelity: estFidelity,
+      total_hw_cost: totalHwCost,
+    },
+  }
 }
 
 export interface PassCandidate {
@@ -275,6 +716,7 @@ export interface PassCandidate {
   fitness: number
   qasm: string
   ops: CircuitOp[]
+  hardwareBreakdown?: HardwareFitnessBreakdown
 }
 
 export interface PassSearchOptions {
@@ -284,6 +726,8 @@ export interface PassSearchOptions {
   maxGenomeLength?: number
   /** Skip the search for circuits with more operations than this (the passes are O(n²) in the worst case). */
   maxOps?: number
+  /** Target topology scoring mode: `"logical"` (default), `"heavy_hex"` (Heron r2), or `"qccd"` (Trapped-Ion). */
+  topology?: PassSearchTopology
 }
 
 export interface PassSearchResult {
@@ -293,6 +737,7 @@ export interface PassSearchResult {
   seed: number
   population: number
   generations: number
+  topology: PassSearchTopology
   fitnessFormula: string
   baseline: PassCandidate | null
   fixedPipeline: PassCandidate | null
@@ -300,12 +745,21 @@ export interface PassSearchResult {
   bestFoundInGeneration: number
   evaluations: number
   equivalence: EquivalenceVerdict | null
+  localWindowVerification?: CompositionalWindowReport | null
+  cptpEquivalence?: CptpEquivalenceVerdict | null
   skippedReason?: string
 }
 
 export const DEFAULT_SEARCH_SEED = 20261130
 
-function measuredFrom(m: { depth: number; totalOps: number; oneQubitGates: number; twoQubitGates: number; threeQubitGates: number; measurements: number }): MeasuredMetrics {
+function measuredFrom(m: {
+  depth: number
+  totalOps: number
+  oneQubitGates: number
+  twoQubitGates: number
+  threeQubitGates: number
+  measurements: number
+}): MeasuredMetrics {
   return {
     depth: m.depth,
     totalOps: m.totalOps,
@@ -328,35 +782,73 @@ export function searchPassOrderings(source: string, options: PassSearchOptions =
   const generations = Math.max(1, options.generations ?? 10)
   const maxLen = Math.max(1, options.maxGenomeLength ?? 6)
   const maxOps = options.maxOps ?? 1500
+  const topology: PassSearchTopology = options.topology ?? "logical"
+  const formula =
+    topology === "heavy_hex"
+      ? HEAVY_HEX_FITNESS_FORMULA
+      : topology === "qccd"
+        ? QCCD_FITNESS_FORMULA
+        : FITNESS_FORMULA
+
   const empty: PassSearchResult = {
     ok: false,
     numQubits: 0,
     seed,
     population,
     generations,
-    fitnessFormula: FITNESS_FORMULA,
+    topology,
+    fitnessFormula: formula,
     baseline: null,
     fixedPipeline: null,
     best: null,
     bestFoundInGeneration: 0,
     evaluations: 0,
     equivalence: null,
+    localWindowVerification: null,
+    cptpEquivalence: null,
   }
 
   const compiled = compileSource(source)
   if (!compiled.ok) {
-    return { ...empty, error: compiled.diagnostics.map((d) => `Line ${d.line}: ${d.message}`).join("; ") || "Compilation failed" }
+    return {
+      ...empty,
+      error: compiled.diagnostics.map((d) => `Line ${d.line}: ${d.message}`).join("; ") || "Compilation failed",
+    }
   }
   const n = compiled.numQubits
   const baseOps = opsFromGates(compiled.gates)
   const baseMetrics = measuredFrom(compiled.metrics)
-  const baseline: PassCandidate = { passes: [], metrics: baseMetrics, fitness: fitnessOf(baseMetrics), qasm: compiled.openqasm3, ops: baseOps }
+  const baseHw =
+    topology !== "logical" ? computeExactHardwareFitness(baseOps, baseMetrics, n, topology, seed) : undefined
+  const baseline: PassCandidate = {
+    passes: [],
+    metrics: baseMetrics,
+    fitness: baseHw ? baseHw.post_routing_metrics.total_hw_cost : fitnessOf(baseMetrics),
+    qasm: compiled.openqasm3,
+    ops: baseOps,
+    ...(baseHw ? { hardwareBreakdown: baseHw } : {}),
+  }
 
   if (baseOps.length > maxOps) {
-    return { ...empty, ok: true, numQubits: n, baseline, best: baseline, skippedReason: `${baseOps.length} operations exceeds the ${maxOps}-operation search limit` }
+    return {
+      ...empty,
+      ok: true,
+      numQubits: n,
+      baseline,
+      best: baseline,
+      skippedReason: `${baseOps.length} operations exceeds the ${maxOps}-operation search limit`,
+    }
   }
 
   const cache = new Map<string, PassCandidate>()
+  const promoteExactHardware = (cand: PassCandidate): PassCandidate => {
+    if (topology === "logical" || cand.hardwareBreakdown) return cand
+    const hw = computeExactHardwareFitness(cand.ops, cand.metrics, n, topology, seed)
+    cand.hardwareBreakdown = hw
+    cand.fitness = hw.post_routing_metrics.total_hw_cost
+    return cand
+  }
+
   const evaluate = (passes: PassName[]): PassCandidate => {
     const key = passes.join(">")
     const hit = cache.get(key)
@@ -364,9 +856,17 @@ export function searchPassOrderings(source: string, options: PassSearchOptions =
     const ops = applyPasses(baseOps, passes)
     const qasm = emitOpenQasm3(n, ops)
     const re = compileSource(qasm)
-    if (!re.ok) throw new Error(`optimised circuit failed to re-compile (${key}): ${re.diagnostics.map((d) => d.message).join("; ")}`)
+    if (!re.ok) {
+      throw new Error(
+        `optimised circuit failed to re-compile (${key}): ${re.diagnostics.map((d) => d.message).join("; ")}`,
+      )
+    }
     const metrics = measuredFrom(re.metrics)
-    const cand: PassCandidate = { passes: [...passes], metrics, fitness: fitnessOf(metrics), qasm, ops }
+    const fitness =
+      topology === "logical"
+        ? fitnessOf(metrics)
+        : computeHardwareSurrogateCost(ops, metrics, n, topology)
+    const cand: PassCandidate = { passes: [...passes], metrics, fitness, qasm, ops }
     cache.set(key, cand)
     return cand
   }
@@ -377,16 +877,23 @@ export function searchPassOrderings(source: string, options: PassSearchOptions =
     const randomPass = () => PASS_NAMES[randInt(PASS_NAMES.length)]
     const randomGenome = (): PassName[] => Array.from({ length: 1 + randInt(maxLen) }, randomPass)
 
-    const fixedPipeline = evaluate([...FIXED_PIPELINE])
+    const fixedPipeline = promoteExactHardware(evaluate([...FIXED_PIPELINE]))
     let pop: PassName[][] = [[...FIXED_PIPELINE]]
     while (pop.length < population) pop.push(randomGenome())
 
-    let best = fixedPipeline
+    let best = better(baseline, fixedPipeline) ? baseline : fixedPipeline
     let bestGen = 0
+    const TOP_K_EXACT = 5
     for (let gen = 0; gen < generations; gen++) {
-      const scored = pop.map(evaluate).sort((a, b) => (better(a, b) ? -1 : better(b, a) ? 1 : 0))
+      const proxyScored = pop.map(evaluate).sort((a, b) => (better(a, b) ? -1 : better(b, a) ? 1 : 0))
+      if (topology !== "logical") {
+        for (let k = 0; k < Math.min(TOP_K_EXACT, proxyScored.length); k++) {
+          promoteExactHardware(proxyScored[k])
+        }
+      }
+      const scored = proxyScored.sort((a, b) => (better(a, b) ? -1 : better(b, a) ? 1 : 0))
       if (better(scored[0], best)) {
-        best = scored[0]
+        best = promoteExactHardware(scored[0])
         bestGen = gen
       }
       if (gen === generations - 1) break
@@ -412,20 +919,30 @@ export function searchPassOrderings(source: string, options: PassSearchOptions =
       pop = next
     }
 
+    promoteExactHardware(best)
+    const { report: localWindowVerification } = applyPassesWithCertificates(baseOps, best.passes)
     const equivalence = checkEquivalence(baseOps, best.ops, n)
+    const cptpEquivalence =
+      equivalence.status === "UNVERIFIED" && n <= MAX_CPTP_QUBITS
+        ? checkCptpChannelEquivalence(baseOps, best.ops, n)
+        : null
+
     return {
       ok: true,
       numQubits: n,
       seed,
       population,
       generations,
-      fitnessFormula: FITNESS_FORMULA,
+      topology,
+      fitnessFormula: formula,
       baseline,
       fixedPipeline,
       best,
       bestFoundInGeneration: bestGen,
       evaluations: cache.size,
       equivalence,
+      localWindowVerification,
+      cptpEquivalence,
     }
   } catch (err) {
     return { ...empty, numQubits: n, baseline, error: err instanceof Error ? err.message : "Pass search failed" }

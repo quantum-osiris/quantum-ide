@@ -3,6 +3,13 @@ import "server-only"
 import { createHash } from "node:crypto"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { compileSource, QUANTUM_TEMPLATES, simulateSource, type NoiseConfig } from "@/lib/quantum/engine"
+import { ADAPTIVE_QEC_SOURCE } from "@/lib/quantum/adaptive-qec"
+import {
+  ADAPTIVE_QEC_DYNAMIC_QASM_SOURCE,
+  ADAPTIVE_QEC_MULTIROUND_QASM_SOURCE,
+  LAFLAMME_513_DNA_SOURCE,
+  LAFLAMME_513_QASM_SOURCE,
+} from "@/lib/quantum/laflamme-513"
 import {
   assertSafeTenantWorkspacePath,
   buildCliArgv,
@@ -17,6 +24,11 @@ import { computeArtifactDigest, DEFAULT_WORKSPACE_ROOT, dispatchWorkerCli } from
 export type { CliRunResult, CliStreamChunk }
 
 const BUILTIN_FILES: Record<string, string> = {
+  "adaptive_qec.dna": ADAPTIVE_QEC_SOURCE,
+  "adaptive_qec_dynamic.qasm": ADAPTIVE_QEC_DYNAMIC_QASM_SOURCE,
+  "adaptive_qec_multiround.qasm": ADAPTIVE_QEC_MULTIROUND_QASM_SOURCE,
+  "laflamme_513.dna": LAFLAMME_513_DNA_SOURCE,
+  "laflamme_513_dynamic.qasm": LAFLAMME_513_QASM_SOURCE,
   "bell.dna": QUANTUM_TEMPLATES[0]?.source ?? "",
   "bell_state.dna": QUANTUM_TEMPLATES[0]?.source ?? "",
   "scratch.dna": QUANTUM_TEMPLATES[0]?.source ?? "",

@@ -1,9 +1,10 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Check,
   ChevronDown,
   ChevronRight,
@@ -11,6 +12,7 @@ import {
   Cpu,
   ListTree,
   LogIn,
+  Play,
   RotateCcw,
   Send,
   ShieldAlert,
@@ -30,6 +32,13 @@ import {
   summarizeDiffStats,
 } from "@/lib/osiris/diff-hunks"
 import { lineDiff } from "@/lib/osiris/editor-model"
+import {
+  buildWorkbenchContextSnapshot,
+  formatWorkbenchSnapshotForPrompt,
+  generateDynamicPrompts,
+  type WorkbenchContextSnapshot,
+} from "@/lib/osiris/workbench-context"
+import { sha256Hex } from "@/lib/quantum/engine"
 import { OsirisMarkdown } from "./osiris-markdown"
 import type { DiscoveredCopilotModel } from "@/lib/osiris/capabilities"
 import {
@@ -155,6 +164,7 @@ interface PatchOutput {
   filePath: string
   summary: string
   updatedContent: string
+  baseSourceSha256?: string | null
 }
 
 interface QpuGateOutput {
@@ -201,6 +211,10 @@ export function OsirisCopilotPanel({
   externalPrompt,
   onClearExternalPrompt,
   onApplyPatch,
+  workbenchContext,
+  onRefreshSimulation,
+  onOpenCliModal,
+  onToggleDiffLens,
   initialOrgId = "",
   initialWorkspaceId = "",
 }: {
@@ -209,10 +223,15 @@ export function OsirisCopilotPanel({
   externalPrompt?: string | null
   onClearExternalPrompt?: () => void
   onApplyPatch?: (updatedContent: string, summary: string) => void
+  workbenchContext?: WorkbenchContextSnapshot
+  onRefreshSimulation?: () => void
+  onOpenCliModal?: () => void
+  onToggleDiffLens?: () => void
   initialOrgId?: string
   initialWorkspaceId?: string
 }) {
   const [authStatus, setAuthStatus] = useState<"checking" | "guest" | "authenticated">("checking")
+  const turnSeqRef = useRef(0)
   const [orgId, setOrgId] = useState(initialOrgId)
   const [workspaceId, setWorkspaceId] = useState(initialWorkspaceId)
   const [input, setInput] = useState("")
@@ -394,11 +413,25 @@ export function OsirisCopilotPanel({
     }
   }
 
+  const effectiveContext = useMemo(
+    () => workbenchContext ?? buildWorkbenchContextSnapshot({ activeFile, activeSource }),
+    [workbenchContext, activeFile, activeSource],
+  )
+  const telemetrySummary = useMemo(
+    () => formatWorkbenchSnapshotForPrompt(effectiveContext),
+    [effectiveContext],
+  )
+  const dynamicChips = useMemo(
+    () => generateDynamicPrompts(effectiveContext),
+    [effectiveContext],
+  )
+
   const copilot = useOsirisCopilot({
     orgId: effectiveOrgId,
     workspaceId: effectiveWorkspaceId,
     activeFile,
     activeSource,
+    workbenchTelemetrySummary: telemetrySummary,
     selectedModel: activeModelOption
       ? { provider: activeModelOption.provider, modelId: activeModelOption.modelId }
       : null,
@@ -432,7 +465,7 @@ export function OsirisCopilotPanel({
       activeFile,
       activeSource,
     })
-    const turnId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+    const turnId = `local-${Date.now()}-${++turnSeqRef.current}`
     setLocalTurns((prev) => [...prev, { id: turnId, turn }])
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("osiris:onboarding-step", { detail: { step: "usedCopilot" } }))
@@ -568,8 +601,9 @@ export function OsirisCopilotPanel({
 
         {!isAuthenticated && authStatus !== "checking" ? (
           <p className="text-[11px] text-muted-foreground leading-relaxed">
-            Sign in to use OSIRIS Copilot for circuit refactoring, QEC review, and research synthesis. Tier 1 browser
-            compilation &amp; simulation work immediately without an account.
+            Sign in to use OSIRIS Copilot cloud LLMs, BYOK models, and cloud{" "}
+            <code className="font-mono">osiris-cli</code> workers. Local Governed Engine &amp; Tier 1 browser
+            compilation/simulation work immediately without an account.
           </p>
         ) : isAuthenticated ? (
           <div className="space-y-2">
@@ -649,6 +683,76 @@ export function OsirisCopilotPanel({
             </div>
           </div>
         ) : null}
+
+        {/* Live Reactive Workbench Telemetry Bar */}
+        <div
+          data-testid="copilot-workbench-context-bar"
+          className="flex flex-wrap items-center justify-between gap-1.5 rounded border border-[#1d2a40] bg-[#070b13] px-2 py-1 font-mono text-[10px]"
+        >
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            <span
+              className={`rounded px-1.5 py-0.5 font-semibold ${
+                effectiveContext.astSummary.parseSuccess
+                  ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                  : "bg-red-500/15 text-red-300 border border-red-500/35"
+              }`}
+            >
+              {effectiveContext.astSummary.parseSuccess
+                ? "PARSE OK"
+                : `AST ERR (${effectiveContext.diagnostics.length})`}
+            </span>
+            <span className="text-slate-300 truncate">
+              {effectiveContext.astSummary.qubitCount}Q · d={effectiveContext.astSummary.gateCounts.depth} · 2Q=
+              {effectiveContext.astSummary.gateCounts.n2q}
+              {effectiveContext.astSummary.gateCounts.n3q > 0
+                ? ` · 3Q=${effectiveContext.astSummary.gateCounts.n3q}`
+                : ""}
+            </span>
+            <span
+              className={`rounded px-1.5 py-0.5 ${
+                effectiveContext.tierRouting.plane === "tier2_osiris_cli"
+                  ? "bg-amber-500/15 text-amber-200 border border-amber-500/35"
+                  : effectiveContext.tierRouting.plane === "tier1_browser_dynamic_cptp"
+                    ? "bg-violet-500/15 text-violet-200 border border-violet-500/35"
+                    : "bg-cyan-500/10 text-cyan-200 border border-cyan-500/30"
+              }`}
+            >
+              {effectiveContext.tierRouting.plane === "tier2_osiris_cli"
+                ? "TIER-2 CLI"
+                : effectiveContext.tierRouting.plane === "tier1_browser_dynamic_cptp"
+                  ? "DYNAMIC CPTP"
+                  : "TIER-1 UNITARY"}
+            </span>
+          </div>
+          <div className="flex items-center gap-1">
+            {effectiveContext.simulation.isStale && onRefreshSimulation && (
+              <button
+                type="button"
+                data-testid="copilot-refresh-stale-run-btn"
+                onClick={onRefreshSimulation}
+                className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-200 hover:bg-amber-500/25"
+                title="Re-run browser simulation on the edited buffer"
+              >
+                <Play className="h-2.5 w-2.5" />
+                Refresh Run
+              </button>
+            )}
+            {(effectiveContext.tierRouting.isDynamicCptp ||
+              effectiveContext.tierRouting.tier === "tier2_osiris_cli") &&
+              onOpenCliModal && (
+                <button
+                  type="button"
+                  data-testid="copilot-stage-cli-btn"
+                  onClick={onOpenCliModal}
+                  className="inline-flex items-center gap-1 rounded border border-cyan-500/40 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] text-cyan-200 hover:bg-cyan-500/20"
+                  title={effectiveContext.tierRouting.suggestedCliCommand}
+                >
+                  <Terminal className="h-2.5 w-2.5" />
+                  osiris-cli
+                </button>
+              )}
+          </div>
+        </div>
       </div>
 
       {/* Actionable error banner */}
@@ -750,35 +854,37 @@ export function OsirisCopilotPanel({
               </p>
             )}
             <div className="space-y-1.5">
-              <div className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
-                Quick Starter Prompts
+              <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
+                <span>Live AST-Anchored Actions</span>
+                <span className="text-cyan-400/90">{effectiveContext.fileName}</span>
               </div>
-              {COPILOT_STARTER_PROMPTS.map((prompt) => (
+              {dynamicChips.map((chip) => (
                 <button
-                  key={prompt}
+                  key={chip.id}
                   type="button"
                   disabled={isStreaming}
-                  data-testid={
-                    prompt.startsWith("Explain this circuit") ? "copilot-starter-explain-optimize" : undefined
-                  }
+                  data-testid={chip.testId}
                   onClick={() => {
                     onClearExternalPrompt?.()
                     setInput("")
                     setPromptsForcedOpen(false)
                     if (
-                      prompt.startsWith("Explain this circuit") ||
+                      chip.preferLocalEngine ||
                       !isAuthenticated ||
                       modelStatus?.source === "deterministic_fallback"
                     ) {
-                      runLocalDeterministicTurn(prompt)
+                      runLocalDeterministicTurn(chip.prompt)
                       return
                     }
-                    void copilot.sendMessage({ text: prompt })
+                    void copilot.sendMessage({ text: chip.prompt })
                   }}
                   className="w-full rounded-md border border-cyan-500/30 bg-cyan-500/5 px-2.5 py-2 text-left text-[11px] text-slate-200 transition hover:border-cyan-400/60 hover:bg-cyan-500/15 disabled:cursor-not-allowed disabled:opacity-45"
                 >
-                  <Sparkles className="mr-1.5 inline h-3 w-3 text-cyan-400" aria-hidden="true" />
-                  {prompt}
+                  <span className="mr-1.5 inline-flex items-center gap-1 rounded border border-cyan-400/35 bg-cyan-950/60 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide text-cyan-300">
+                    <Sparkles className="h-2.5 w-2.5 text-cyan-400" aria-hidden="true" />
+                    {chip.badge}
+                  </span>
+                  <span>{chip.label}</span>
                 </button>
               ))}
             </div>
@@ -926,6 +1032,17 @@ export function OsirisCopilotPanel({
                           <Columns2 className="h-3 w-3" />
                           Side-by-Side
                         </button>
+                        {onToggleDiffLens && (
+                          <button
+                            type="button"
+                            onClick={onToggleDiffLens}
+                            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-slate-400 hover:text-cyan-200"
+                            title="Toggle Workbench 3-Way .dna ↔ QASM Lens"
+                          >
+                            <ArrowLeftRight className="h-3 w-3" />
+                            3-Way Lens
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -1161,12 +1278,22 @@ export function OsirisCopilotPanel({
 
                   if (isPatchOutput(output)) {
                     const diff = lineDiff(activeSource, output.updatedContent)
+                    const diffStats = summarizeDiffStats(diff)
+                    const splitRows = buildSideBySideRows(activeSource, output.updatedContent)
                     const decision = appliedKeys[partKey]
+                    const undoSource = undoSnapshots[partKey]
+                    const diffMode = diffModeByKey[partKey] ?? (diffStats.isFullReplacement ? "split" : "unified")
                     const compileInfo = (output as unknown as { compile?: { ok?: boolean; stderr?: string } }).compile
                     const compileFailed = Boolean(compileInfo && compileInfo.ok === false)
+                    const currentBufferSha = sha256Hex(activeSource)
+                    const baseMismatch = Boolean(
+                      output.baseSourceSha256 &&
+                        output.baseSourceSha256 !== currentBufferSha &&
+                        decision !== "applied",
+                    )
                     return (
                       <div key={idx} className="space-y-2 rounded border border-cyan-800/60 bg-cyan-950/20 p-2">
-                        <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-cyan-300">
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-cyan-300">
                           <span>Tier 2 Patch · {output.filePath}</span>
                           {compileFailed ? (
                             <span className="rounded bg-red-950/80 px-1.5 py-0.5 text-[10px] uppercase text-red-300">
@@ -1181,52 +1308,166 @@ export function OsirisCopilotPanel({
                           )}
                         </div>
                         <p className="text-[11px] text-muted-foreground">{output.summary}</p>
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-slate-400">
+                          <span>
+                            {output.baseSourceSha256 ? (
+                              <>
+                                Bound SHA-256: <code>{output.baseSourceSha256.slice(0, 12)}…</code> ·{" "}
+                              </>
+                            ) : null}
+                            <span className="text-rose-300">-{diffStats.removedCount}</span> /{" "}
+                            <span className="text-emerald-300">+{diffStats.addedCount}</span>
+                          </span>
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setDiffModeByKey((p) => ({ ...p, [partKey]: "unified" }))}
+                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] ${
+                                diffMode === "unified"
+                                  ? "bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
+                                  : "text-slate-400 hover:text-slate-200"
+                              }`}
+                            >
+                              <ListTree className="h-3 w-3" />
+                              Hunks
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDiffModeByKey((p) => ({ ...p, [partKey]: "split" }))}
+                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] ${
+                                diffMode === "split"
+                                  ? "bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
+                                  : "text-slate-400 hover:text-slate-200"
+                              }`}
+                            >
+                              <Columns2 className="h-3 w-3" />
+                              Side-by-Side
+                            </button>
+                            {onToggleDiffLens && (
+                              <button
+                                type="button"
+                                onClick={onToggleDiffLens}
+                                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-slate-400 hover:text-cyan-200"
+                              >
+                                <ArrowLeftRight className="h-3 w-3" />
+                                3-Way Lens
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        {baseMismatch && (
+                          <div
+                            role="alert"
+                            data-testid="copilot-patch-stale-warning"
+                            className="rounded border border-amber-500/50 bg-amber-950/40 p-2 text-[11px] text-amber-200"
+                          >
+                            <strong>STALE PATCH BLOCKED:</strong> Editor buffer changed since this patch was proposed (
+                            <code>{output.baseSourceSha256?.slice(0, 12)}…</code> ≠{" "}
+                            <code>{currentBufferSha.slice(0, 12)}…</code>).
+                          </div>
+                        )}
                         {compileFailed && compileInfo?.stderr && (
                           <div className="rounded border border-red-800/50 bg-red-950/30 p-1.5 font-mono text-[10px] text-red-300">
                             {compileInfo.stderr.trim()}
                           </div>
                         )}
-                        <pre className="max-h-40 overflow-auto rounded bg-background/80 p-1.5 font-mono text-[11px]">
-                          {diff.map((line, li) => (
-                            <div
-                              key={li}
-                              className={
-                                line.kind === "add"
-                                  ? "bg-emerald-950/60 text-emerald-300"
-                                  : line.kind === "remove"
-                                    ? "bg-red-950/60 text-red-300"
-                                    : "text-muted-foreground"
-                              }
-                            >
-                              {line.kind === "add" ? "+ " : line.kind === "remove" ? "- " : "  "}
-                              {line.text}
-                            </div>
-                          ))}
-                        </pre>
-                        {!decision && (
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              disabled={compileFailed}
-                              onClick={() => {
-                                if (compileFailed) return
-                                onApplyPatch?.(output.updatedContent, output.summary)
-                                setAppliedKeys((p) => ({ ...p, [partKey]: "applied" }))
-                              }}
-                              className="inline-flex items-center gap-1 rounded bg-emerald-700 px-2 py-1 text-[11px] font-medium text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40"
-                            >
-                              <Check className="h-3 w-3" />
-                              Apply patch
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setAppliedKeys((p) => ({ ...p, [partKey]: "rejected" }))}
-                              className="rounded border border-border px-2 py-1 text-[11px] hover:bg-muted"
-                            >
-                              Reject
-                            </button>
+                        {diffMode === "split" ? (
+                          <div className="max-h-44 overflow-auto rounded border border-[#1a2436] bg-[#070a10] font-mono text-[10px]">
+                            {splitRows.slice(0, 32).map((row, ri) => (
+                              <div key={ri} className="grid grid-cols-2 divide-x divide-[#182234]">
+                                <div
+                                  className={`truncate px-1.5 py-0.5 ${
+                                    row.left?.kind === "remove" ? "bg-red-950/55 text-red-300" : "text-slate-500"
+                                  }`}
+                                >
+                                  {row.left
+                                    ? `${String(row.left.lineNo).padStart(2, " ")} ${row.left.kind === "remove" ? "-" : " "} ${row.left.text}`
+                                    : ""}
+                                </div>
+                                <div
+                                  className={`truncate px-1.5 py-0.5 ${
+                                    row.right?.kind === "add" ? "bg-emerald-950/55 text-emerald-300" : "text-slate-400"
+                                  }`}
+                                >
+                                  {row.right
+                                    ? `${String(row.right.lineNo).padStart(2, " ")} ${row.right.kind === "add" ? "+" : " "} ${row.right.text}`
+                                    : ""}
+                                </div>
+                              </div>
+                            ))}
                           </div>
+                        ) : (
+                          <pre className="max-h-44 overflow-auto rounded bg-background/80 p-1.5 font-mono text-[11px]">
+                            {diff.map((line, li) => (
+                              <div
+                                key={li}
+                                className={
+                                  line.kind === "add"
+                                    ? "bg-emerald-950/60 text-emerald-300"
+                                    : line.kind === "remove"
+                                      ? "bg-red-950/60 text-red-300"
+                                      : "text-muted-foreground"
+                                }
+                              >
+                                {line.kind === "add" ? "+ " : line.kind === "remove" ? "- " : "  "}
+                                {line.text}
+                              </div>
+                            ))}
+                          </pre>
                         )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          {decision !== "applied" ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={compileFailed || baseMismatch}
+                                onClick={() => {
+                                  if (compileFailed) return
+                                  if (output.baseSourceSha256 && output.baseSourceSha256 !== sha256Hex(activeSource)) {
+                                    return
+                                  }
+                                  setUndoSnapshots((prev) => ({ ...prev, [partKey]: activeSource }))
+                                  onApplyPatch?.(output.updatedContent, output.summary)
+                                  setAppliedKeys((p) => ({ ...p, [partKey]: "applied" }))
+                                }}
+                                className="inline-flex items-center gap-1 rounded bg-emerald-700 px-2 py-1 text-[11px] font-medium text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40"
+                              >
+                                <Check className="h-3 w-3" />
+                                Apply Patch &amp; Simulate
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setAppliedKeys((p) => ({ ...p, [partKey]: "rejected" }))}
+                                className="rounded border border-border px-2 py-1 text-[11px] hover:bg-muted"
+                              >
+                                Reject
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <span className="rounded bg-emerald-950/60 px-2 py-1 font-mono text-[10px] text-emerald-300">
+                                APPLIED TO EDITOR
+                              </span>
+                              {undoSource !== undefined && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onApplyPatch?.(undoSource, "Reverted Copilot patch")
+                                    setAppliedKeys((prev) => {
+                                      const next = { ...prev }
+                                      delete next[partKey]
+                                      return next
+                                    })
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-200 hover:bg-amber-500/20"
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  Undo Patch
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
                       </div>
                     )
                   }
@@ -1338,7 +1579,6 @@ export function OsirisCopilotPanel({
       <form onSubmit={handleSubmit} className="flex gap-1.5 border-t border-border pt-2">
         <input
           type="text"
-          disabled={!isAuthenticated}
           value={effectiveInput}
           onChange={(e) => {
             onClearExternalPrompt?.()
@@ -1347,7 +1587,7 @@ export function OsirisCopilotPanel({
           placeholder={
             isAuthenticated
               ? "Ask OSIRIS Copilot to compile, simulate, or patch..."
-              : "Sign in at /auth to chat with OSIRIS Copilot..."
+              : "Ask OSIRIS Local Engine to optimize, synthesize QEC, or repair AST..."
           }
           aria-label="OSIRIS Copilot prompt"
           className="flex-1 rounded border border-border bg-background px-2.5 py-1.5 text-xs focus:outline-none disabled:opacity-50"
@@ -1366,7 +1606,7 @@ export function OsirisCopilotPanel({
         ) : (
           <button
             type="submit"
-            disabled={!isAuthenticated || !effectiveInput.trim()}
+            disabled={!effectiveInput.trim()}
             aria-label="Send message"
             className="rounded bg-primary px-2.5 py-1.5 text-xs text-primary-foreground disabled:opacity-40"
           >

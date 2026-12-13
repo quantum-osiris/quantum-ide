@@ -45,6 +45,10 @@ import {
   toolOptimizeCircuit,
   toolVerifyEquivalence,
 } from "@/lib/osiris/copilot-tools"
+import {
+  buildWorkbenchContextSnapshot,
+  formatWorkbenchSnapshotForPrompt,
+} from "@/lib/osiris/workbench-context"
 import { computeArtifactDigest } from "@/lib/osiris/cli-worker-client"
 import { cloudModelsDisabled, copilotSourceHeader, describeProviderError } from "@/lib/osiris/capabilities"
 import { sha256Utf8 } from "@/lib/osiris/run-inputs"
@@ -80,6 +84,7 @@ const CopilotRequestSchema = z.object({
   projectId: OptionalUuidOrEmpty,
   activeFile: z.string().max(256).optional(),
   activeSource: z.string().max(50_000).optional(),
+  workbenchTelemetrySummary: z.string().max(8_000).optional(),
   provider: z.enum(["auto", "anthropic", "openai", "mistral", "google", "ollama", "gateway"]).optional(),
   modelId: z.string().max(120).optional(),
   messages: z.array(z.unknown()).min(1).max(60),
@@ -176,7 +181,7 @@ export async function POST(request: NextRequest) {
   }
 
   let { orgId, workspaceId, projectId } = parsed.data
-  const { activeFile, activeSource, messages, provider, modelId } = parsed.data
+  const { activeFile, activeSource, workbenchTelemetrySummary, messages, provider, modelId } = parsed.data
 
   if (!orgId || !workspaceId) {
     try {
@@ -502,9 +507,20 @@ export async function POST(request: NextRequest) {
     ].join("\n")
   }
 
+  const liveTelemetryBlock =
+    workbenchTelemetrySummary?.trim() ||
+    (activeSource?.trim()
+      ? formatWorkbenchSnapshotForPrompt(
+          buildWorkbenchContextSnapshot({
+            activeFile: activeFile || "active_circuit.qasm",
+            activeSource,
+          }),
+        )
+      : "")
+
   // Send the circuit whenever there is one; a missing filename must not silently drop the source.
-  const contextBlock = activeFile || activeSource?.trim() || precomputedSimSummary
-    ? `\n\nActive IDE file: ${activeFile || "bitflip_qec.qasm"}\n\`\`\`\n${activeSource ?? ""}\n\`\`\`${precomputedSimSummary}`
+  const contextBlock = activeFile || activeSource?.trim() || precomputedSimSummary || liveTelemetryBlock
+    ? `\n\nActive IDE file: ${activeFile || "bitflip_qec.qasm"}\n\`\`\`\n${activeSource ?? ""}\n\`\`\`${liveTelemetryBlock ? `\n${liveTelemetryBlock}` : ""}${precomputedSimSummary}`
     : ""
 
   const supportsTools =
@@ -725,6 +741,7 @@ export async function POST(request: NextRequest) {
             governanceTier: 2,
             filePath,
             summary,
+            baseSourceSha256: activeSource ? sha256Utf8(activeSource) : null,
             updatedContent: validation.source,
             proposalSourceSha256: validation.sourceSha256,
             noiseModel: requestedNoiseModel,
