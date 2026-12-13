@@ -1,0 +1,56 @@
+// DNA-Lang Adaptive QEC: bit-flip repetition code with syndrome-dependent (Toffoli) correction.
+// Data qubits q0..q2, syndrome ancillas q3 (checks q0,q1) and q4 (checks q1,q2).
+organism AdaptiveQEC {
+  gene prepare(theta) on d {
+    fold(theta) d;
+  }
+  gene encode() on d0, d1, d2 {
+    bond d0, d1;
+    bond d0, d2;
+  }
+  gene inject_error() on d {
+    flip d;
+  }
+  // One parity check as a self-contained H-CZ-H gadget (equivalent to CX d -> a).
+  gene zcheck() on d, a {
+    helix a;
+    cz d, a;
+    helix a;
+  }
+  // Syndrome 11: the middle data qubit flipped.
+  gene correct_middle() on a0, a1, t {
+    toffoli a0, a1, t;
+  }
+  // Syndrome (s=1, n=0): flip t only when s is set and n is clear.
+  gene correct_edge() on s, n, t {
+    flip n;
+    toffoli s, n, t;
+    flip n;
+  }
+  gene decode(theta) on d0, d1, d2 {
+    bond d0, d2;
+    bond d0, d1;
+    fold(-theta) d0;
+  }
+  gene readout() on d0, d1, d2, a0, a1 {
+    cleave d0 -> m0;
+    cleave d1 -> m1;
+    cleave d2 -> m2;
+    cleave a0 -> s0;
+    cleave a1 -> s1;
+  }
+  genome {
+    prepare(pi/3) @ [0];
+    encode() @ [0, 1, 2];
+    inject_error() @ [1];
+    zcheck() @ [0, 3];
+    zcheck() @ [1, 3];
+    zcheck() @ [1, 4];
+    zcheck() @ [2, 4];
+    correct_middle() @ [3, 4, 1];
+    correct_edge() @ [3, 4, 0];
+    correct_edge() @ [4, 3, 2];
+    decode(pi/3) @ [0, 1, 2];
+    readout() @ [0, 1, 2, 3, 4];
+  }
+}

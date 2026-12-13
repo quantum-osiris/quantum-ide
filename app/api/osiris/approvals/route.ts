@@ -27,6 +27,13 @@ import {
   QuantinuumTargetSchema,
   quantinuumApprovalArgsHash,
 } from "@/lib/osiris/providers/quantinuum"
+import {
+  GITHUB_PR_EXPORT_COMMAND,
+  GitHubBranchSchema,
+  GitHubRepoSchema,
+  SafeArtifactStemSchema,
+  githubPrExportApprovalArgsHash,
+} from "@/lib/osiris/github-sync"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -70,11 +77,23 @@ const QuantinuumApprovalSchema = z.object({
   }),
 })
 
+const GitHubPrExportApprovalSchema = z.object({
+  orgId: z.string().uuid(),
+  githubPrExport: z.object({
+    repo: GitHubRepoSchema,
+    baseBranch: GitHubBranchSchema.default("main"),
+    headBranch: GitHubBranchSchema,
+    artifactBasePath: SafeArtifactStemSchema,
+    receiptSha256: z.string().regex(/^[0-9a-f]{64}$/),
+  }),
+})
+
 const ApprovalRequestSchema = z.union([
   CliApprovalSchema,
   ZenodoApprovalSchema,
   CouncilApprovalSchema,
   QuantinuumApprovalSchema,
+  GitHubPrExportApprovalSchema,
 ])
 
 function jsonNoStore(body: unknown, status = 200) {
@@ -115,15 +134,18 @@ export async function POST(request: NextRequest) {
   const zenodoReq = "zenodoPublish" in data ? data.zenodoPublish : null
   const councilReq = "councilRun" in data ? data.councilRun : null
   const quantinuumReq = "quantinuumSubmit" in data ? data.quantinuumSubmit : null
+  const githubPrReq = "githubPrExport" in data ? data.githubPrExport : null
   const cliCmd = "command" in data ? data.command : null
-  const tier = zenodoReq || councilReq || quantinuumReq ? 3 : COMMAND_TIERS[cliCmd!.cmd]
+  const tier = zenodoReq || councilReq || quantinuumReq || githubPrReq ? 3 : COMMAND_TIERS[cliCmd!.cmd]
   const commandName = zenodoReq
     ? ZENODO_PUBLISH_COMMAND
     : councilReq
       ? COUNCIL_APPROVAL_COMMAND
       : quantinuumReq
         ? QUANTINUUM_APPROVAL_COMMAND
-        : cliCmd!.cmd
+        : githubPrReq
+          ? GITHUB_PR_EXPORT_COMMAND
+          : cliCmd!.cmd
 
   const { data: membership } = await supabase
     .from("organization_members")
@@ -160,7 +182,9 @@ export async function POST(request: NextRequest) {
       ? councilApprovalArgsHash({ orgId, ...councilReq })
       : quantinuumReq
         ? quantinuumApprovalArgsHash({ orgId, ...quantinuumReq })
-        : hashCommandArgs(cliCmd!)
+        : githubPrReq
+          ? githubPrExportApprovalArgsHash(githubPrReq)
+          : hashCommandArgs(cliCmd!)
 
   const { token, claims } = issueApprovalToken(
     {

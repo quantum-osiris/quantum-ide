@@ -14,7 +14,6 @@ import { ADAPTIVE_QEC_SOURCE } from "../lib/quantum/adaptive-qec.ts"
 import { opsFromGates } from "../lib/quantum/circuit-ops.ts"
 import { compileSource, sha256Hex, simulateSource } from "../lib/quantum/engine.ts"
 import {
-  buildCompositionalWindowReport,
   checkCptpChannelEquivalence,
   computeCertificatesMerkleRoot,
   verifyLocalWindow,

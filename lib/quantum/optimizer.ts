@@ -39,6 +39,7 @@ import {
   type LocalWindowCertificate,
   MAX_CPTP_QUBITS,
   MAX_LOCAL_WINDOW_QUBITS,
+  replayLocalWindowCertificates,
   verifyLocalWindow,
 } from "./equivalence.ts"
 import {
@@ -107,6 +108,14 @@ function adjacentPredecessor(stacks: number[][], g: CircuitOp, ops: readonly (Ci
   return prev && prev.qubits.length === g.qubits.length ? p : -1
 }
 
+function countNonNullBefore(arr: readonly (CircuitOp | null)[], limit: number): number {
+  let count = 0
+  for (let k = 0; k < limit; k++) {
+    if (arr[k] !== null) count++
+  }
+  return count
+}
+
 export function cancelAdjacentInversesWithCerts(
   ops: readonly CircuitOp[],
   stepStart = 0,
@@ -124,14 +133,19 @@ export function cancelAdjacentInversesWithCerts(
         { op: prevOp.op, qubits: [...prevOp.qubits], params: [...prevOp.params] },
         { op: g.op, qubits: [...g.qubits], params: [...g.params] },
       ]
+      const liveP = countNonNullBefore(kept, p)
+      const liveI = countNonNullBefore(kept, i)
       const cert = verifyLocalWindow(
         stepStart + certificates.length,
         "cancel-inverses",
         unconditionedBefore,
         [],
-        [p, i],
-        [p, p - 1],
+        [liveP, liveI],
+        [liveP, liveP - 1],
       )
+      if (prevOp.condition && cert.ops_before) {
+        cert.ops_before = cert.ops_before.map((o) => ({ ...o, condition: prevOp.condition }))
+      }
       // Gate-level rollback if local window verification fails
       if (cert.verified) {
         certificates.push(cert)
@@ -218,13 +232,15 @@ export function fuseRotationsWithCerts(
       const fused = fusePair(prevOp, g)
       if (fused !== undefined) {
         const afterSlice = fused === null ? [] : [fused]
+        const liveP = countNonNullBefore(out, p)
+        const liveI = countNonNullBefore(out, i)
         const cert = verifyLocalWindow(
           stepStart + certificates.length,
           "fuse-rotations",
           [prevOp, g],
           afterSlice,
-          [p, i],
-          fused === null ? [p, p - 1] : [p, p],
+          [liveP, liveI],
+          fused === null ? [liveP, liveP - 1] : [liveP, liveP],
         )
         if (cert.verified) {
           certificates.push(cert)
@@ -363,41 +379,54 @@ export function commuteScheduleWithCerts(
     ready = ready.filter((r) => !chosen.has(r)).concat(released)
   }
 
-  // Certify every wire-sharing inversion (i < j in input, scheduled j before i) on its local k<=5 subspace
-  const posInOrder = new Int32Array(n)
-  for (let k = 0; k < n; k++) posInOrder[order[k]] = k
-
+  // Sequentially bubble `working` into `order` and emit an exact adjacent LocalWindowCertificate
+  // for every wire-sharing inversion on its local k<=5 subspace (rolling back if any step fails).
+  const working = ops.map((op, origIdx) => ({ op: cloneOp(op), origIdx }))
   const certificates: LocalWindowCertificate[] = []
-  for (let i = 0; i < n; i++) {
-    const opI = ops[i]
-    if (opI.op === "measure" || opI.op === "reset" || opI.condition) continue
-    for (let j = i + 1; j < n; j++) {
-      if (posInOrder[i] <= posInOrder[j]) continue
-      const opJ = ops[j]
-      if (opJ.op === "measure" || opJ.op === "reset" || opJ.condition) continue
-      const sharesWire = opI.qubits.some((q) => opJ.qubits.includes(q))
-      if (!sharesWire) continue
-      const unionSize = new Set([...opI.qubits, ...opJ.qubits]).size
-      if (unionSize <= MAX_LOCAL_WINDOW_QUBITS) {
+
+  for (let targetPos = 0; targetPos < n; targetPos++) {
+    const wantOrig = order[targetPos]
+    let curPos = targetPos
+    while (curPos < n && working[curPos].origIdx !== wantOrig) curPos++
+    for (let m = curPos - 1; m >= targetPos; m--) {
+      const left = working[m]
+      const right = working[m + 1]
+      const sharesWire = left.op.qubits.some((q) => right.op.qubits.includes(q))
+      if (sharesWire) {
+        if (
+          left.op.op === "measure" ||
+          left.op.op === "reset" ||
+          left.op.condition ||
+          right.op.op === "measure" ||
+          right.op.op === "reset" ||
+          right.op.condition
+        ) {
+          return { ops: ops.map(cloneOp), certificates: [] }
+        }
+        const unionSize = new Set([...left.op.qubits, ...right.op.qubits]).size
+        if (unionSize > MAX_LOCAL_WINDOW_QUBITS) {
+          return { ops: ops.map(cloneOp), certificates: [] }
+        }
         const cert = verifyLocalWindow(
           stepStart + certificates.length,
           "commute-schedule",
-          [opI, opJ],
-          [opJ, opI],
-          [i, j],
-          [posInOrder[j], posInOrder[i]],
+          [left.op, right.op],
+          [right.op, left.op],
+          [m, m + 1],
+          [m, m + 1],
         )
         if (!cert.verified) {
-          // Gate-level rollback to unpermuted input if any commutation fails local unitary check
           return { ops: ops.map(cloneOp), certificates: [] }
         }
         certificates.push(cert)
       }
+      working[m] = right
+      working[m + 1] = left
     }
   }
 
   return {
-    ops: order.map((i) => cloneOp(ops[i])),
+    ops: working.map((w) => w.op),
     certificates,
   }
 }
@@ -920,7 +949,11 @@ export function searchPassOrderings(source: string, options: PassSearchOptions =
     }
 
     promoteExactHardware(best)
-    const { report: localWindowVerification } = applyPassesWithCertificates(baseOps, best.passes)
+    const { report: rawWindowReport } = applyPassesWithCertificates(baseOps, best.passes)
+    const replayCheck = replayLocalWindowCertificates(baseOps, best.ops, n, rawWindowReport)
+    const localWindowVerification: CompositionalWindowReport = replayCheck.ok
+      ? rawWindowReport
+      : { ...rawWindowReport, all_windows_verified: false }
     const equivalence = checkEquivalence(baseOps, best.ops, n)
     const cptpEquivalence =
       equivalence.status === "UNVERIFIED" && n <= MAX_CPTP_QUBITS

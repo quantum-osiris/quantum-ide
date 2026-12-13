@@ -377,19 +377,36 @@ function IntegrationsContent() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         cache: "no-store",
-        body: JSON.stringify({ action: "test", orgId: orgId.trim(), provider }),
+        body: JSON.stringify({ action: "test", live: true, orgId: orgId.trim(), provider }),
       })
       const data = (await res.json().catch(() => null)) as {
         ok?: boolean
         keyFingerprint?: string
         expired?: boolean
+        liveVerified?: boolean
+        accountLabel?: string | null
+        environment?: string | null
+        scopesHeader?: string | null
         error?: string
       } | null
       if (!res.ok || !data?.ok) {
         setErrorMsg(data?.error ?? `${name} credential check failed${data?.expired ? " (token expired)" : ""}.`)
         return
       }
-      setStatusMsg(`${name} vault secret verified (fingerprint ${data.keyFingerprint ?? "ok"}).`)
+      if (data.liveVerified) {
+        const extra = [
+          data.accountLabel ? `account ${data.accountLabel}` : null,
+          data.environment ? `env ${data.environment}` : null,
+          data.scopesHeader ? `scopes [${data.scopesHeader}]` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+        setStatusMsg(
+          `${name} live upstream API verified (fingerprint ${data.keyFingerprint ?? "ok"}${extra ? ` · ${extra}` : ""}).`,
+        )
+      } else {
+        setStatusMsg(`${name} vault secret verified (fingerprint ${data.keyFingerprint ?? "ok"}).`)
+      }
     } finally {
       setBusyProvider(null)
     }

@@ -23,6 +23,8 @@ const UpsertKeySchema = z.object({
   provider: ProviderEnum,
   label: z.string().min(1).max(80).optional(),
   apiKey: z.string().min(8).max(4096).optional(),
+  live: z.boolean().default(true),
+  zenodoEnvironment: z.enum(["production", "sandbox"]).optional(),
   config: z
     .object({
       defaultTarget: z.string().max(40).optional(),
@@ -31,6 +33,115 @@ const UpsertKeySchema = z.object({
     })
     .optional(),
 })
+
+const PatchIntegrationSchema = z.object({
+  orgId: z.string().uuid(),
+  provider: ProviderEnum,
+  label: z.string().min(1).max(80).optional(),
+  config: z
+    .object({
+      defaultTarget: z.string().max(40).optional(),
+      maxShots: z.number().int().min(1).max(10_000).optional(),
+      maxHqc: z.number().min(0).max(500).optional(),
+    })
+    .optional(),
+})
+
+const OSIRIS_OUTBOUND_UA = "OSIRIS-Quantum-IDE/1.0 (+https://www.quantumagentlab.com)"
+
+async function runLiveProviderProbe(
+  provider: string,
+  token: string,
+  zenodoEnvironment?: "production" | "sandbox",
+): Promise<{
+  attempted: boolean
+  liveOk: boolean
+  accountLabel?: string | null
+  environment?: string | null
+  scopesHeader?: string | null
+  upstreamStatus?: number | null
+  error?: string | null
+}> {
+  if (provider === "github") {
+    try {
+      const res = await fetch("https://api.github.com/user", {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github+json",
+          "X-GitHub-Api-Version": "2022-11-28",
+          "User-Agent": OSIRIS_OUTBOUND_UA,
+        },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8_000),
+      })
+      if (!res.ok) {
+        return {
+          attempted: true,
+          liveOk: false,
+          upstreamStatus: res.status,
+          error: `GitHub API rejected credential (HTTP ${res.status}).`,
+        }
+      }
+      const userJson = (await res.json().catch(() => null)) as { login?: string } | null
+      return {
+        attempted: true,
+        liveOk: true,
+        accountLabel: typeof userJson?.login === "string" ? `@${userJson.login}` : null,
+        scopesHeader: res.headers.get("x-oauth-scopes"),
+        upstreamStatus: res.status,
+      }
+    } catch {
+      return {
+        attempted: true,
+        liveOk: false,
+        error: "Could not reach GitHub API within timeout.",
+      }
+    }
+  }
+
+  if (provider === "zenodo") {
+    const envs: Array<"production" | "sandbox"> = zenodoEnvironment
+      ? [zenodoEnvironment]
+      : ["production", "sandbox"]
+    let lastStatus: number | null = null
+    for (const env of envs) {
+      const base = env === "sandbox" ? "https://sandbox.zenodo.org" : "https://zenodo.org"
+      try {
+        const res = await fetch(`${base}/api/deposit/depositions?size=1`, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/json",
+            "User-Agent": OSIRIS_OUTBOUND_UA,
+          },
+          cache: "no-store",
+          signal: AbortSignal.timeout(8_000),
+        })
+        lastStatus = res.status
+        if (res.ok) {
+          return {
+            attempted: true,
+            liveOk: true,
+            environment: env,
+            upstreamStatus: res.status,
+          }
+        }
+      } catch {
+        // try next environment if unspecified
+      }
+    }
+    return {
+      attempted: true,
+      liveOk: false,
+      upstreamStatus: lastStatus,
+      error:
+        lastStatus !== null
+          ? `Zenodo API rejected token (HTTP ${lastStatus}).`
+          : "Could not reach Zenodo API within timeout.",
+    }
+  }
+
+  return { attempted: false, liveOk: true }
+}
 
 const RevokeSchema = z.object({
   orgId: z.string().uuid(),
@@ -106,7 +217,7 @@ export async function POST(request: NextRequest) {
     return jsonNoStore({ error: "Invalid integration request", details: parsed.error.flatten() }, 400)
   }
 
-  const { action, orgId, provider, label, apiKey, config } = parsed.data
+  const { action, orgId, provider, label, apiKey, live, zenodoEnvironment, config } = parsed.data
 
   const { data: membership } = await supabase
     .from("organization_members")
@@ -141,12 +252,58 @@ export async function POST(request: NextRequest) {
         typeof row.expires_at === "string" && Number.isFinite(Date.parse(row.expires_at))
           ? Date.parse(row.expires_at) <= Date.now()
           : false
+      const vaultValid = decrypted.length >= 8 && !expired
+      if (!vaultValid) {
+        return jsonNoStore({
+          ok: false,
+          provider,
+          authKind: row.auth_kind,
+          keyFingerprint: row.key_fingerprint,
+          expired,
+          error: expired ? "Stored token has expired; rotate or reconnect OAuth." : "Stored secret is malformed.",
+          checkedAt: new Date().toISOString(),
+        })
+      }
+
+      if (live && (provider === "github" || provider === "zenodo")) {
+        const probe = await runLiveProviderProbe(provider, decrypted, zenodoEnvironment)
+        if (probe.attempted && !probe.liveOk) {
+          return jsonNoStore(
+            {
+              ok: false,
+              provider,
+              authKind: row.auth_kind,
+              keyFingerprint: row.key_fingerprint,
+              expired,
+              liveVerified: false,
+              upstreamStatus: probe.upstreamStatus ?? null,
+              error: probe.error ?? `${provider} live upstream verification failed.`,
+              checkedAt: new Date().toISOString(),
+            },
+            502,
+          )
+        }
+        return jsonNoStore({
+          ok: true,
+          provider,
+          authKind: row.auth_kind,
+          keyFingerprint: row.key_fingerprint,
+          expired: false,
+          liveVerified: probe.attempted && probe.liveOk,
+          accountLabel: probe.accountLabel ?? null,
+          environment: probe.environment ?? null,
+          scopesHeader: probe.scopesHeader ?? null,
+          checkedAt: new Date().toISOString(),
+        })
+      }
+
       return jsonNoStore({
-        ok: decrypted.length >= 8 && !expired,
+        ok: true,
         provider,
         authKind: row.auth_kind,
         keyFingerprint: row.key_fingerprint,
         expired,
+        liveVerified: false,
         checkedAt: new Date().toISOString(),
       })
     } catch {
@@ -236,4 +393,69 @@ export async function DELETE(request: NextRequest) {
 
   if (error) return jsonNoStore({ error: error.message }, 500)
   return jsonNoStore({ ok: true, revoked: provider })
+}
+
+export async function PATCH(request: NextRequest) {
+  const supabase = await workspaceClient({ writable: true })
+  if (!supabase) {
+    return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
+  }
+
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser()
+  if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
+
+  const rawText = await request.text().catch(() => "")
+  if (Buffer.byteLength(rawText, "utf8") > MAX_INTEGRATION_BODY_BYTES) {
+    return jsonNoStore({ error: "Payload exceeds maximum size limit" }, 413)
+  }
+
+  let body: unknown
+  try {
+    body = JSON.parse(rawText)
+  } catch {
+    return jsonNoStore({ error: "Invalid JSON body" }, 400)
+  }
+
+  const parsed = PatchIntegrationSchema.safeParse(body)
+  if (!parsed.success) {
+    return jsonNoStore({ error: "Invalid integration update payload", details: parsed.error.flatten() }, 400)
+  }
+
+  const { orgId, provider, label, config } = parsed.data
+  const { data: membership } = await supabase
+    .from("organization_members")
+    .select("role")
+    .eq("org_id", orgId)
+    .eq("user_id", user.id)
+    .single()
+
+  if (!membership || !["owner", "admin"].includes(membership.role)) {
+    return jsonNoStore({ error: "Forbidden: owner or admin role required" }, 403)
+  }
+
+  const ssoBlocked = await enforceOrgSsoSession(supabase, orgId)
+  if (ssoBlocked) return jsonNoStore(ssoBlocked, 403)
+
+  const updates: Record<string, unknown> = {
+    updated_at: new Date().toISOString(),
+  }
+  if (label !== undefined) updates.label = label
+  if (config !== undefined) updates.config = config
+
+  const { data: updated, error: patchErr } = await supabase
+    .from("tenant_provider_secrets")
+    .update(updates)
+    .eq("org_id", orgId)
+    .eq("provider", provider)
+    .is("revoked_at", null)
+    .select("id, provider, auth_kind, label, key_fingerprint, config, updated_at")
+    .maybeSingle()
+
+  if (patchErr) return jsonNoStore({ error: patchErr.message }, 500)
+  if (!updated) return jsonNoStore({ error: "No active credential found for this provider" }, 404)
+
+  return jsonNoStore({ ok: true, integration: updated })
 }
