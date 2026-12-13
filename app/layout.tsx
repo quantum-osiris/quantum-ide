@@ -80,7 +80,7 @@ export default function RootLayout({
           </main>
           <SiteFooter />
         </ToastProvider>
-        <Analytics />
+        {(process.env.VERCEL === "1" || Boolean(process.env.NEXT_PUBLIC_VERCEL_ENV)) && <Analytics />}
       </body>
     </html>
   )

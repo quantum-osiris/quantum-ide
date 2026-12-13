@@ -118,9 +118,81 @@ export interface RoutingEstimate {
   swapEdges?: Array<[number, number]>
 }
 
+function simulateSwapsForLayout(
+  map: CouplingMap,
+  interactions: ReadonlyArray<[number, number]>,
+  initialLayout: readonly number[],
+): { ok: boolean; swaps: number; finalLayout: number[]; swapEdges: Array<[number, number]> } {
+  const l2p = [...initialLayout]
+  const p2l = new Map<number, number>()
+  l2p.forEach((p, l) => p2l.set(p, l))
+  let swaps = 0
+  const swapEdges: Array<[number, number]> = []
+
+  for (let idx = 0; idx < interactions.length; idx++) {
+    const [a, b] = interactions[idx]
+    let guard = 0
+    for (;;) {
+      const path = bfsPath(map, l2p[a], l2p[b])
+      if (path.length === 0) {
+        return { ok: false, swaps, finalLayout: l2p, swapEdges }
+      }
+      if (path.length <= 2) break
+
+      // SABRE-style 4-gate lookahead tie-breaker: decide whether moving `a` toward `b` (path[0]->path[1])
+      // or moving `b` toward `a` (path[last]->path[last-1]) keeps upcoming partners closer.
+      let moveB = false
+      if (idx + 1 < interactions.length) {
+        const candA = path[1]
+        const candB = path[path.length - 2]
+        let scoreMoveA = 0
+        let scoreMoveB = 0
+        const limit = Math.min(interactions.length, idx + 5)
+        for (let k = idx + 1; k < limit; k++) {
+          const [u, v] = interactions[k]
+          const w = 1 / (k - idx)
+          if (u === a || v === a) {
+            const partner = u === a ? v : a === v ? u : v
+            scoreMoveA += w * bfsPath(map, candA, l2p[partner]).length
+            scoreMoveB += w * bfsPath(map, l2p[a], l2p[partner]).length
+          }
+          if (u === b || v === b) {
+            const partner = u === b ? v : u
+            scoreMoveA += w * bfsPath(map, l2p[b], l2p[partner]).length
+            scoreMoveB += w * bfsPath(map, candB, l2p[partner]).length
+          }
+        }
+        if (scoreMoveB + 1e-9 < scoreMoveA) moveB = true
+      }
+
+      const movingLogical = moveB ? b : a
+      const from = moveB ? path[path.length - 1] : path[0]
+      const to = moveB ? path[path.length - 2] : path[1]
+      const occupant = p2l.get(to)
+      l2p[movingLogical] = to
+      p2l.set(to, movingLogical)
+      if (occupant !== undefined) {
+        l2p[occupant] = from
+        p2l.set(from, occupant)
+      } else {
+        p2l.delete(from)
+      }
+      swaps++
+      swapEdges.push([from, to])
+      if (++guard > map.numQubits) {
+        return { ok: false, swaps, finalLayout: l2p, swapEdges }
+      }
+    }
+  }
+  return { ok: true, swaps, finalLayout: l2p, swapEdges }
+}
+
 /**
- * Builds an interaction-degree-centered initial layout on the coupling map: places the highest-interaction
- * logical qubit on a central degree-3 hub node and assigns remaining logical qubits via BFS by interaction affinity.
+ * Builds an interaction-degree-centered initial layout on the coupling map:
+ * - For `numQubits <= 6`, exhaustively searches all `numQubits!` placements across both the central
+ *   degree-3 T-hub neighborhood and the linear snake chain to minimize exact post-routing SWAPs.
+ * - For `numQubits > 6`, places the highest-interaction logical qubit on a central degree-3 hub node
+ *   and greedily assigns remaining logical qubits to adjacent physical sites maximizing interaction affinity.
  */
 export function degreeCenteredLayoutPath(map: CouplingMap, ops: readonly CircuitOp[], numQubits: number): number[] {
   const degOrder = Array.from({ length: map.numQubits }, (_, p) => p).sort((a, b) => {
@@ -145,19 +217,102 @@ export function degreeCenteredLayoutPath(map: CouplingMap, ops: readonly Circuit
     }
   }
 
+  const interactions: Array<[number, number]> = []
+  const pairWeight = Array.from({ length: numQubits }, () => new Int32Array(numQubits))
   const logicalWeight = new Array<number>(numQubits).fill(0)
   for (const g of ops) {
     for (const [a, b] of twoQubitInteractions(g)) {
-      if (a < numQubits) logicalWeight[a]++
-      if (b < numQubits) logicalWeight[b]++
+      if (a < numQubits && b < numQubits) {
+        interactions.push([a, b])
+        logicalWeight[a]++
+        logicalWeight[b]++
+        pairWeight[a][b]++
+        pairWeight[b][a]++
+      }
     }
   }
+
+  // Exact placement search for <= 6 qubits across hub T-tree & linear path patches (<= 2 * 720 fast evaluations)
+  if (numQubits >= 2 && numQubits <= 6 && interactions.length > 0 && bfsPhysical.length >= numQubits) {
+    const candidateSiteSets: number[][] = [bfsPhysical.slice(0, numQubits)]
+    if (map.layoutPath.length >= numQubits) {
+      candidateSiteSets.push(map.layoutPath.slice(0, numQubits))
+    }
+
+    let bestLayout = bfsPhysical.slice(0, numQubits)
+    let bestSwaps = Number.POSITIVE_INFINITY
+
+    const perm = Array.from({ length: numQubits }, (_, i) => i)
+    const evalAllPerms = (sites: readonly number[]) => {
+      const used = new Uint8Array(numQubits)
+      const cur = new Array<number>(numQubits).fill(0)
+      const dfs = (depth: number) => {
+        if (bestSwaps === 0) return
+        if (depth === numQubits) {
+          const sim = simulateSwapsForLayout(map, interactions, cur)
+          if (sim.ok && sim.swaps < bestSwaps) {
+            bestSwaps = sim.swaps
+            bestLayout = [...cur]
+          }
+          return
+        }
+        for (let i = 0; i < numQubits; i++) {
+          if (used[i]) continue
+          used[i] = 1
+          cur[perm[depth]] = sites[i]
+          dfs(depth + 1)
+          used[i] = 0
+        }
+      }
+      dfs(0)
+    }
+
+    for (const sites of candidateSiteSets) {
+      evalAllPerms(sites)
+      if (bestSwaps === 0) break
+    }
+    return bestLayout
+  }
+
+  // Affinity-guided greedy placement for > 6 qubits
   const logicalOrder = Array.from({ length: numQubits }, (_, l) => l).sort(
     (a, b) => logicalWeight[b] - logicalWeight[a] || a - b,
   )
-  const l2p = new Array<number>(numQubits).fill(0)
-  for (let rank = 0; rank < numQubits; rank++) {
-    l2p[logicalOrder[rank]] = bfsPhysical[rank] ?? rank
+  const l2p = new Array<number>(numQubits).fill(-1)
+  const occupied = new Set<number>()
+  const frontier = new Set<number>([startHub])
+
+  for (const lq of logicalOrder) {
+    if (frontier.size === 0) {
+      for (const p of bfsPhysical) {
+        if (!occupied.has(p)) {
+          frontier.add(p)
+          break
+        }
+      }
+    }
+    let bestSite = -1
+    let bestCost = Number.POSITIVE_INFINITY
+    for (const site of frontier) {
+      let cost = 0
+      for (let prevL = 0; prevL < numQubits; prevL++) {
+        if (l2p[prevL] === -1 || pairWeight[lq][prevL] === 0) continue
+        cost += pairWeight[lq][prevL] * Math.max(0, bfsPath(map, site, l2p[prevL]).length - 2)
+      }
+      // Prefer higher-degree physical sites on ties
+      cost -= map.adjacency[site].length * 0.01
+      if (cost < bestCost) {
+        bestCost = cost
+        bestSite = site
+      }
+    }
+    if (bestSite < 0) bestSite = bfsPhysical.find((p) => !occupied.has(p)) ?? 0
+    l2p[lq] = bestSite
+    occupied.add(bestSite)
+    frontier.delete(bestSite)
+    for (const nbr of map.adjacency[bestSite]) {
+      if (!occupied.has(nbr)) frontier.add(nbr)
+    }
   }
   return l2p
 }
@@ -184,6 +339,34 @@ export function estimateRoutingSwapsWithPlacement(
     mode === "degree_centered"
       ? degreeCenteredLayoutPath(map, ops, numQubits)
       : map.layoutPath.slice(0, numQubits)
+
+  if (mode === "degree_centered") {
+    const interactions: Array<[number, number]> = []
+    for (const g of ops) {
+      for (const [a, b] of twoQubitInteractions(g)) interactions.push([a, b])
+    }
+    const res = simulateSwapsForLayout(map, interactions, initialLayout)
+    if (!res.ok) {
+      return {
+        ok: false,
+        reason: "coupling map is disconnected or routing did not converge",
+        swaps: res.swaps,
+        interactions: interactions.length,
+        finalLayout: res.finalLayout,
+        initialLayout,
+        swapEdges: res.swapEdges,
+      }
+    }
+    return {
+      ok: true,
+      swaps: res.swaps,
+      interactions: interactions.length,
+      finalLayout: res.finalLayout,
+      initialLayout,
+      swapEdges: res.swapEdges,
+    }
+  }
+
   const l2p = [...initialLayout]
   const p2l = new Map<number, number>()
   l2p.forEach((p, l) => p2l.set(p, l))

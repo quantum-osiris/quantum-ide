@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
-import { ArrowRight, CheckCircle2, Loader2, QrCode, ShieldAlert, ShieldCheck } from "lucide-react"
+import { ArrowRight, CheckCircle2, ExternalLink, FileSearch, Loader2, QrCode, ShieldAlert, ShieldCheck } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -41,6 +41,67 @@ export default function VerifyPage() {
     report: ReceiptVerificationReport
     bundle: EvidenceReceiptBundleV2 | null
   } | null>(null)
+  const [doiQuery, setDoiQuery] = useState("")
+  const [doiBusy, setDoiBusy] = useState(false)
+  const [doiError, setDoiError] = useState("")
+  const [doiResult, setDoiResult] = useState<{
+    ok: boolean
+    doi: string
+    environment: "production" | "sandbox"
+    recordId: number
+    recordUrl: string
+    metadata: {
+      title: string
+      publicationDate: string | null
+      creators: Array<{ name: string; affiliation: string | null }>
+      uploadType: string | null
+      license: string | null
+    }
+    files: Array<{ key: string; size: number; checksum: string | null }>
+    capsuleVerification: {
+      kind: "OSIRIS_RECEIPT_V2" | "OSIRIS_PROVENANCE_V1" | "ARCHIVAL_RECORD_NO_EMBEDDED_RECEIPT"
+      integrityVerified: boolean | null
+      receiptSha256: string | null
+      payloadIntegrity: string | null
+      hardwareProvenance: string | null
+      manifestSha256: string | null
+    }
+    ledgerCrossRef: {
+      curatedLedgerId: string | null
+      curatedTitle: string | null
+      curatedVerdict: string | null
+      curatedEvidenceClass: string | null
+      publicProofDispositionId: string | null
+    }
+    disclaimer: string
+  } | null>(null)
+
+  async function resolveZenodoDoi(targetDoi?: string) {
+    const query = (targetDoi ?? doiQuery).trim()
+    if (!query) {
+      setDoiError("Enter a Zenodo DOI (e.g. 10.5281/zenodo.24293756).")
+      return
+    }
+    if (targetDoi) setDoiQuery(targetDoi)
+    setDoiError("")
+    setDoiResult(null)
+    setDoiBusy(true)
+    try {
+      const res = await fetch(`/api/verify/zenodo?doi=${encodeURIComponent(query)}`, {
+        cache: "no-store",
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data?.ok) {
+        setDoiError(data?.error ?? `Could not resolve Zenodo DOI (${res.status}).`)
+        return
+      }
+      setDoiResult(data)
+    } catch {
+      setDoiError("Zenodo resolver endpoint could not be reached.")
+    } finally {
+      setDoiBusy(false)
+    }
+  }
 
   useEffect(() => {
     const parseHash = () => {
@@ -84,6 +145,35 @@ export default function VerifyPage() {
     const b = readBundle(text)
     if (!b.ok) {
       setError(b.error)
+      return
+    }
+    const candidate = b.body as Record<string, unknown>
+    if (
+      candidate.bundle_version === "osiris.evidence-bundle.v2" ||
+      candidate.schema_version === "osiris.evidence-receipt.v2"
+    ) {
+      const report = verifyEvidenceReceiptBundle(text)
+      const parsedBundle =
+        candidate.bundle_version === "osiris.evidence-bundle.v2"
+          ? (candidate as unknown as EvidenceReceiptBundleV2)
+          : null
+      setHashFullVerify({ report, bundle: parsedBundle })
+      const ok = report.ok && report.dimensions.payload_integrity === "INTEGRITY_VERIFIED"
+      setView({
+        verified: ok,
+        status: report.dimensions.payload_integrity,
+        statusText: ok
+          ? "RFC 8785 (JCS) canonical preimage and SHA-256 digests verified independently."
+          : report.errors.join(" ") || "RFC 8785 digest verification failed.",
+        checks: report.checks.map((chk) => ({
+          name: chk.field,
+          label: `${chk.field} (${chk.computed.slice(0, 16)}…)`,
+          state: chk.match ? "MATCH" : "MISMATCH",
+        })),
+        error: ok ? "" : report.errors.join("; "),
+        disclaimer: report.disclaimer,
+        experimentId: report.computed_receipt_sha256,
+      })
       return
     }
     setBusy(true)
@@ -287,6 +377,119 @@ export default function VerifyPage() {
         </div>
       </section>
 
+      {/* Zenodo DOI & Evidence Capsule Resolver */}
+      <section
+        aria-label="Zenodo DOI and Evidence Capsule Resolver"
+        data-testid="zenodo-doi-resolver-card"
+        className="mt-6 rounded-lg border border-border bg-card/40 p-4 space-y-3"
+      >
+        <div className="space-y-1">
+          <h2 className="text-base font-semibold">Resolve a Zenodo DOI &amp; Evidence Capsule</h2>
+          <p className="text-xs text-muted-foreground">
+            Inspect live Zenodo archival metadata, attached artifact checksums, and recomputed RFC 8785 / provenance
+            digests for <code className="font-mono">10.5281/zenodo.*</code> or sandbox{" "}
+            <code className="font-mono">10.5072/zenodo.*</code> records without fabricating unrecorded receipts.
+          </p>
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            void resolveZenodoDoi()
+          }}
+          className="flex flex-col sm:flex-row gap-2"
+        >
+          <Input
+            value={doiQuery}
+            onChange={(e) => setDoiQuery(e.target.value)}
+            placeholder="10.5281/zenodo.24293756"
+            aria-label="Zenodo DOI or record URL"
+            data-testid="zenodo-doi-input"
+            className="font-mono text-xs"
+          />
+          <Button
+            type="submit"
+            variant="outline"
+            disabled={doiBusy || !doiQuery.trim()}
+            data-testid="zenodo-doi-resolve-btn"
+            className="gap-1.5 bg-transparent shrink-0"
+          >
+            {doiBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileSearch className="h-3.5 w-3.5" />}
+            Resolve DOI
+          </Button>
+        </form>
+        {doiError && (
+          <p role="alert" className="rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+            {doiError}
+          </p>
+        )}
+        {doiResult && (
+          <div
+            data-testid="zenodo-doi-result-panel"
+            className="space-y-3 rounded-lg border border-cyan-500/30 bg-[#080e1a] p-3.5 text-xs"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="space-y-0.5">
+                <div className="font-semibold text-slate-100">{doiResult.metadata.title}</div>
+                <div className="font-mono text-[11px] text-slate-400">
+                  DOI: <code className="text-cyan-300">{doiResult.doi}</code> · Env:{" "}
+                  <span className="uppercase">{doiResult.environment}</span>
+                  {doiResult.metadata.publicationDate ? ` · Published ${doiResult.metadata.publicationDate}` : ""}
+                  {doiResult.metadata.license ? ` · License ${doiResult.metadata.license}` : ""}
+                </div>
+              </div>
+              <a
+                href={doiResult.recordUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded border border-cyan-500/40 bg-cyan-500/10 px-2 py-1 font-mono text-[10px] text-cyan-200 hover:bg-cyan-500/20"
+              >
+                Open on Zenodo <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
+              <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-slate-300">
+                Capsule Type: {doiResult.capsuleVerification.kind}
+              </span>
+              {doiResult.capsuleVerification.integrityVerified === true && (
+                <span className="rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-300">
+                  CAPSULE DIGEST VERIFIED
+                </span>
+              )}
+              {doiResult.capsuleVerification.integrityVerified === false && (
+                <span className="rounded border border-rose-500/40 bg-rose-500/15 px-1.5 py-0.5 font-semibold text-rose-300">
+                  CAPSULE DIGEST MISMATCH
+                </span>
+              )}
+              {doiResult.ledgerCrossRef.curatedLedgerId && (
+                <span className="rounded border border-cyan-500/40 bg-cyan-500/10 px-1.5 py-0.5 text-cyan-200">
+                  OSIRIS Ledger: {doiResult.ledgerCrossRef.curatedVerdict} ({doiResult.ledgerCrossRef.curatedEvidenceClass})
+                </span>
+              )}
+            </div>
+
+            {doiResult.files.length > 0 && (
+              <div className="space-y-1 border-t border-[#1a2436] pt-2 font-mono text-[11px]">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                  Archived Record Artifacts ({doiResult.files.length})
+                </div>
+                <ul className="space-y-1">
+                  {doiResult.files.slice(0, 8).map((f) => (
+                    <li key={f.key} className="flex flex-wrap items-center justify-between gap-2 text-slate-300">
+                      <span className="text-cyan-200">{f.key}</span>
+                      <span className="text-slate-400">
+                        {(f.size / 1024).toFixed(1)} KiB{f.checksum ? ` · ${f.checksum}` : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <p className="text-[11px] text-slate-400">{doiResult.disclaimer}</p>
+          </div>
+        )}
+      </section>
+
       {/* Published Evidence Ledger (open by default so reviewers can audit DOIs and QEC-001 immediately) */}
       <section className="mt-8 rounded-lg border border-border bg-card/40 p-5 space-y-6">
         <div className="space-y-1">
@@ -358,14 +561,23 @@ export default function VerifyPage() {
                     </td>
                     <td className="py-2.5 font-mono text-[11px] whitespace-nowrap">
                       {rec.doi ? (
-                        <a
-                          href={`https://doi.org/${encodeURIComponent(rec.doi)}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-cyan-400 hover:underline"
-                        >
-                          {rec.doi}
-                        </a>
+                        <div className="space-y-1">
+                          <a
+                            href={`https://doi.org/${encodeURIComponent(rec.doi)}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="block text-cyan-400 hover:underline"
+                          >
+                            {rec.doi}
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => void resolveZenodoDoi(rec.doi!)}
+                            className="rounded border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] text-cyan-200 hover:bg-cyan-500/20"
+                          >
+                            Inspect Capsule
+                          </button>
+                        </div>
                       ) : (
                         <span className="text-muted-foreground">—</span>
                       )}

@@ -1,0 +1,93 @@
+// DNA-Lang v2 [[5,1,3]] Laflamme Perfect Code: suppresses arbitrary single-qubit X, Y, and Z errors.
+// Uses 5 data qubits (q[0..4]) + 1 recycled syndrome ancilla (q[5]) with 0-2Q classical feed-forward.
+organism LaflammePerfect513 {
+  qubits 6
+  syndromes 4
+  readouts 5
+
+  // Arbitrary Bloch-sphere superposition testing both bit-flip (X) and phase-flip (Z) preservation
+  gene prepare(theta, phi) [q0] {
+    fold(theta) q0
+    twist(phi) q0
+  }
+
+  // Exact 9-2Q Clifford isometric encoder for cyclic stabilizers XZZXI, IXZZX, XIXZZ, ZXIXZ
+  gene encode_513() [d0, d1, d2, d3, d4] {
+    phase_flip d0
+    bond d0, d1
+    bond d0, d4
+    helix d1
+    helix d2
+    helix d3
+    helix d4
+    phase_flip d1
+    phase_flip d4
+    cz d1, d3
+    cz d2, d3
+    cz d2, d4
+    bond d1, d0
+    bond d2, d0
+    bond d3, d0
+    bond d4, d0
+  }
+
+  // Weight-4 cyclic stabilizer check: X_a Z_b Z_c X_d -> s[slot]
+  gene measure_xzzx(slot) [anc, qa, qb, qc, qd] {
+    helix anc
+    bond anc, qa
+    cz anc, qb
+    cz anc, qc
+    bond anc, qd
+    helix anc
+    cleave anc -> s[slot]
+  }
+
+  // Deliberate full-depolarizing Pauli-Y fault injection (XZ = -iY)
+  gene inject_depolarizing_fault() [target] {
+    flip target
+    phase_flip target
+  }
+
+  // Complete 15-syndrome classical feed-forward lookup table (0 two-qubit gates)
+  // Bit weight: S = s[0] + 2*s[1] + 4*s[2] + 8*s[3]
+  gene feedforward_decode() [d0, d1, d2, d3, d4] {
+    // Pauli-X errors
+    when (s == 0b1000) { flip d0 }
+    when (s == 0b0001) { flip d1 }
+    when (s == 0b0011) { flip d2 }
+    when (s == 0b0110) { flip d3 }
+    when (s == 0b1100) { flip d4 }
+
+    // Pauli-Z errors
+    when (s == 0b0101) { phase_flip d0 }
+    when (s == 0b1010) { phase_flip d1 }
+    when (s == 0b0100) { phase_flip d2 }
+    when (s == 0b1001) { phase_flip d3 }
+    when (s == 0b0010) { phase_flip d4 }
+
+    // Pauli-Y errors (combined X + Z recovery)
+    when (s == 0b1101) { flip d0; phase_flip d0 }
+    when (s == 0b1011) { flip d1; phase_flip d1 }
+    when (s == 0b0111) { flip d2; phase_flip d2 }
+    when (s == 0b1111) { flip d3; phase_flip d3 }
+    when (s == 0b1110) { flip d4; phase_flip d4 }
+  }
+
+  genome {
+    prepare(pi/3, pi/5) @ [0]
+    encode_513() @ [0, 1, 2, 3, 4]
+
+    inject_depolarizing_fault() @ [2]
+
+    // Cyclic index rotation measures all 4 stabilizers with one reusable gene
+    measure_xzzx(0) @ [5, 0, 1, 2, 3]; recycle @ [5]
+    measure_xzzx(1) @ [5, 1, 2, 3, 4]; recycle @ [5]
+    measure_xzzx(2) @ [5, 2, 3, 4, 0]; recycle @ [5]
+    measure_xzzx(3) @ [5, 3, 4, 0, 1]; recycle @ [5]
+
+    feedforward_decode() @ [0, 1, 2, 3, 4]
+    inverse(encode_513)() @ [0, 1, 2, 3, 4]
+    inverse(prepare)(pi/3, pi/5) @ [0]
+    readout() @ [0, 1, 2, 3, 4]
+  }
+}

@@ -1542,7 +1542,7 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
 
     // 6. `if (...) { ... }` or `if (...) <single_stmt>`
     if (/^if\s*\(/i.test(t)) {
-      let pos = t.indexOf("(")
+      const pos = t.indexOf("(")
       let pDepth = 0
       let closeParen = -1
       for (let i = pos; i < t.length; i++) {
@@ -2022,18 +2022,26 @@ function finalizeCompiledCircuit(
         }
       }
     }
-    let nextSlot = maxFlatBit + 1
-    for (const ins of rawInstructions) {
-      if (ins.condition) {
-        for (const chk of ins.condition.checks) {
-          if (chk.reg !== "c") {
-            const key = `${chk.reg}:${chk.bit}`
-            if (!flatSlotByRegBit.has(key)) {
-              flatSlotByRegBit.set(key, nextSlot++)
-            }
-          }
-        }
+    const nonCNamedBits: Array<{ reg: string; bit: number }> = []
+    const seenKeys = new Set<string>()
+    const collectNamed = (reg: string, bit: number) => {
+      if (reg === "c") return
+      const key = `${reg}:${bit}`
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key)
+        nonCNamedBits.push({ reg, bit })
       }
+    }
+    for (const ins of rawInstructions) {
+      if (ins.clReg) collectNamed(ins.clReg.reg, ins.clReg.bit)
+      if (ins.condition) {
+        for (const chk of ins.condition.checks) collectNamed(chk.reg, chk.bit)
+      }
+    }
+    nonCNamedBits.sort((a, b) => a.reg.localeCompare(b.reg) || a.bit - b.bit)
+    let nextSlot = maxFlatBit + 1
+    for (const item of nonCNamedBits) {
+      flatSlotByRegBit.set(`${item.reg}:${item.bit}`, nextSlot++)
     }
     maxFlatBit = Math.max(maxFlatBit, nextSlot - 1)
   }

@@ -39,6 +39,11 @@ import {
   checkCptpChannelEquivalence,
   checkEquivalence,
 } from "../quantum/equivalence.ts"
+import {
+  CANONICAL_QEC_NOISE_REGIMES,
+  evaluateLaflamme513BreakEven,
+  evaluateRepetitionBreakEven,
+} from "../quantum/qec-breakeven.ts"
 import { buildLineMap } from "../quantum/line-map.ts"
 import {
   type MeasuredMetrics,
@@ -735,31 +740,46 @@ export function runDeterministicCopilotTurn(params: {
     }
   }
 
-  // ── Track C: Multi-Round Syndrome Break-Even Sweep (R = 1..3) ──
+  // ── Track C: Multi-Round Syndrome Break-Even Sweep (R = 1..5, Duration-Matched Baselines) ──
   if (isMultiRoundBreakevenPrompt(prompt)) {
     const baseSha = sha256Hex(activeSource)
     const baseComp = compileSource(activeSource)
     const mrComp = compileSource(ADAPTIVE_QEC_MULTIROUND_QASM_SOURCE)
-    const regimes = [
-      { label: "QCCD Trapped-Ion", noise: { depolarizing1Q: 0.0001, depolarizing2Q: 0.001, readoutError: 0.002 } },
-      { label: "Heron r2 Heavy-Hex", noise: { depolarizing1Q: 0.0005, depolarizing2Q: 0.004, readoutError: 0.01 } },
-    ] as const
+    const isLaflammeActive =
+      /laflamme|513|measure_xzzx/i.test(activeFile) || /LaflammePerfect513|encode_513/i.test(activeSource)
+
+    const sweepReports = CANONICAL_QEC_NOISE_REGIMES.map((regime) =>
+      isLaflammeActive
+        ? evaluateLaflamme513BreakEven(regime, { maxRounds: 5, shots: 256, seed: 20261213 })
+        : evaluateRepetitionBreakEven(regime, { maxRounds: 5, finalRoundMode: "hardware_feedforward" }),
+    )
 
     const tableRows: string[] = []
-    for (const reg of regimes) {
-      const sim1 = simulateSource(ADAPTIVE_QEC_DYNAMIC_QASM_SOURCE, { shots: 512, seed: 42, noise: reg.noise })
-      const sim3 = simulateSource(ADAPTIVE_QEC_MULTIROUND_QASM_SOURCE, { shots: 512, seed: 42, noise: reg.noise })
-      const rec1 = Object.entries(sim1.counts).reduce((acc, [bs, c]) => (bs.slice(-3) === "000" ? acc + c : acc), 0) / 512
-      const rec3 = Object.entries(sim3.counts).reduce((acc, [bs, c]) => (bs.slice(-3) === "000" ? acc + c : acc), 0) / 512
+    for (const rep of sweepReports) {
+      const p1 = rep.points[0]
+      const p3 = rep.points[2] ?? rep.points[rep.points.length - 1]
+      const p5 = rep.points[4] ?? rep.points[rep.points.length - 1]
+      const verdict = rep.anyBreakEven
+        ? `BREAK-EVEN (R=${rep.points.filter((p) => p.breakEvenAchieved).map((p) => p.rounds).join(",")})`
+        : "NULL (below threshold)"
+      const ciTag = p3.ci95 ? ` [${(p3.ci95[0] * 100).toFixed(1)}–${(p3.ci95[1] * 100).toFixed(1)}%]` : ""
       tableRows.push(
-        `| ${reg.label} | ${((1 - rec1) * 100).toFixed(2)}% | ${((1 - rec3) * 100).toFixed(2)}% | \`ro=${(reg.noise.readoutError * 100).toFixed(1)}%\` floor |`,
+        `| ${rep.regime.label} | ${(p1.encodedLer * 100).toFixed(2)}% (vs ${(p1.unencodedLer * 100).toFixed(2)}%) | ${(p3.encodedLer * 100).toFixed(2)}%${ciTag} (vs ${(p3.unencodedLer * 100).toFixed(2)}%) | ${(p5.encodedLer * 100).toFixed(2)}% (vs ${(p5.unencodedLer * 100).toFixed(2)}%) | **${verdict}** |`,
       )
     }
 
     toolCalls.push({
       tool: "sweep_qec_breakeven",
-      inputSummary: "rounds=1..3, regimes=[QCCD, Heron r2], shots=512",
-      output: { multiRoundQubits: mrComp.numQubits, resets: mrComp.metrics.resets, twoQubitGates: mrComp.metrics.twoQubitGates },
+      inputSummary: `code=${isLaflammeActive ? "laflamme_513_dynamic" : "repetition_3q_dynamic"}, rounds=1..5, duration_matched=true`,
+      output: {
+        code: sweepReports[0].code,
+        evaluationMethod: sweepReports[0].evaluationMethod,
+        regimes: sweepReports.map((r) => ({
+          id: r.regime.id,
+          anyBreakEven: r.anyBreakEven,
+          points: r.points,
+        })),
+      },
     })
 
     const beforeMetrics = baseComp.ok
@@ -799,11 +819,11 @@ export function runDeterministicCopilotTurn(params: {
     return {
       prompt,
       replyText: [
-        `### Multi-Round Dynamic Syndrome Sweep & Readout Break-Even (\`SIMULATED\`, \`hardware=false\`)`,
-        `| Noise Regime | R=1 Logical Error | R=3 Logical Error | Bottleneck |`,
-        `| --- | --- | --- | --- |`,
+        `### Multi-Round QEC Logical-Error-Rate Sweep (\`R = 1..5\` vs. Duration-Matched Unencoded Baseline · \`SIMULATED\`, \`hardware=false\`)`,
+        `| Noise Regime | R=1 Encoded (vs. Raw) | R=3 Encoded (vs. Raw) | R=5 Encoded (vs. Raw) | Break-Even Verdict |`,
+        `| --- | --- | --- | --- | --- |`,
         ...tableRows,
-        `- **Readout Confusion Floor:** Mid-circuit bit-flip rate \`ε_meas\` bounds hardware feed-forward at \`LER >= 2·ε_meas\` on the final round unless software majority-vote post-decoding is used.`,
+        ...sweepReports[0].scientificCaveats.map((c) => `- **Scientific Caveat:** ${c}`),
         `- **3-Round Template Ready:** Review the \`for int r in [0:2]\` OpenQASM 3.0 patch below to test 3-round ancilla recycling directly in the Workbench.`,
       ].join("\n"),
       toolCalls,
