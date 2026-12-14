@@ -3,6 +3,16 @@ export const signInPath = `${workspacePath}/sign-in`
 export const developerPath = "/mission-control/developer"
 export const authPath = "/auth"
 
+/**
+ * Public read-only guest workspace views: Multi-QPU Decision/Benchmark Matrix (/ide-platform/terminal)
+ * and QCCD / Nexus Governance Console snapshot (/ide-platform/quantinuum).
+ * Mutating or compute-spending actions remain gated behind /api/** auth and inline sign-in CTAs.
+ */
+export const publicGuestWorkspacePaths = [
+  "/ide-platform/terminal",
+  "/ide-platform/quantinuum",
+] as const
+
 const protectedPagePrefixes = [
   workspacePath,
   developerPath,
@@ -13,6 +23,14 @@ const protectedPagePrefixes = [
 export function isProtectedWorkspacePath(pathname: string) {
   // Keep the legacy Mission Control form reachable while newer sign-in flows use /auth.
   if (pathname === signInPath || pathname.startsWith(`${signInPath}/`)) return false
+
+  if (
+    publicGuestWorkspacePaths.some(
+      (guestPath) => pathname === guestPath || pathname.startsWith(`${guestPath}/`),
+    )
+  ) {
+    return false
+  }
 
   return protectedPagePrefixes.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),

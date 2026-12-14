@@ -24,30 +24,24 @@ import { GlassCard } from "@/components/ui/glass-card"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { COMPANY } from "@/content/company"
+import {
+  formatHypothesisBadges,
+  ledgerErrataRecords,
+  ledgerVerdictLabel,
+  requireLedgerRecord,
+} from "@/lib/quantum/workspace-data"
 
 // Contact details come from content/company.ts (single source; owner confirmation pending there).
 const CONTACT_EMAIL = COMPANY.contactEmail
 const CONTACT_PHONE_DISPLAY = COMPANY.contactPhoneDisplay
 const CONTACT_PHONE_E164 = COMPANY.contactPhoneE164
 
-const PUBLISHED_HARDWARE_RECORDS = [
-  {
-    code: "HP-004 / 004B",
-    title: "Joint-Stabilizer High-Dimensional Entanglement Certification",
-    summary:
-      "585,728 shots across ibm_marrakesh & ibm_fez (156Q Heron r2). Nine-basis stabilizer tomography & F_joint > 0.5 witness certifying d_S ≥ 3 (F_joint = 0.6334 / 0.7307; E_F ≥ 1.147 ebits).",
-    doi: "10.5281/zenodo.24287505",
-    status: "SUPPORTED",
-  },
-  {
-    code: "QEC-001",
-    title: "Multi-Round Syndrome Scaling & Space-Time MWPM Decoding on ibm_fez",
-    summary:
-      "393,216 shots (d ∈ {3,5,7}, R ∈ {1,3,5,7}). Monotonic per-cycle ε_L suppression across all 8 curves (R=7 Λ(3→7)=3.75× in Z, 8.69× in X). QEC-H1 & H2 passed; QEC-H3 defect ceiling not met on phase_flip_x (0.1265–0.1284 > 0.1200).",
-    doi: "10.5281/zenodo.24293756",
-    status: "SUPPORTED (H1, H2); H3 not met",
-  },
-] as const
+const HP004_RECORD = requireLedgerRecord("10.5281/zenodo.24287505")
+const QEC001_RECORD = requireLedgerRecord("10.5281/zenodo.24293756")
+const PUBLISHED_HARDWARE_RECORDS = [HP004_RECORD, QEC001_RECORD] as const
+const ERRATA_RECORDS = ledgerErrataRecords()
+
+const GENERAL_INQUIRY_SCOPE = "General Inquiry / Custom Scope"
 
 const ENGAGEMENT_OPTIONS = [
   {
@@ -96,7 +90,13 @@ export default function ConsultingPage() {
   const [senderName, setSenderName] = useState("")
   const [organization, setOrganization] = useState("")
   const [notes, setNotes] = useState("")
+  const [customBriefOverride, setCustomBriefOverride] = useState<string | null>(null)
   const [copiedField, setCopiedField] = useState<"email" | "phone" | "brief" | null>(null)
+
+  const selectScope = (nextScope: string) => {
+    setSelectedScope(nextScope)
+    setCustomBriefOverride(null)
+  }
 
   const copyValue = (field: "email" | "phone" | "brief", value: string) => {
     if (typeof navigator !== "undefined" && navigator.clipboard) {
@@ -106,8 +106,15 @@ export default function ConsultingPage() {
     window.setTimeout(() => setCopiedField((prev) => (prev === field ? null : prev)), 1800)
   }
 
-  const composedBrief = [
-    `Hi Devin — reaching out regarding: ${selectedScope}`,
+  const matchedOption = ENGAGEMENT_OPTIONS.find((opt) => opt.title === selectedScope)
+  const boundScopeBadgeLabel = matchedOption
+    ? `${matchedOption.code} · ${matchedOption.title}`
+    : selectedScope === GENERAL_INQUIRY_SCOPE
+      ? GENERAL_INQUIRY_SCOPE
+      : `Custom Scope · ${selectedScope || GENERAL_INQUIRY_SCOPE}`
+
+  const autoComposedBrief = [
+    `Hi Devin — reaching out regarding: ${selectedScope || GENERAL_INQUIRY_SCOPE}`,
     senderName.trim() ? `Name: ${senderName.trim()}` : null,
     organization.trim() ? `Organization: ${organization.trim()}` : null,
     notes.trim() ? `Context: ${notes.trim()}` : null,
@@ -116,8 +123,10 @@ export default function ConsultingPage() {
     .filter(Boolean)
     .join("\n")
 
+  const composedBrief = customBriefOverride ?? autoComposedBrief
+
   const mailtoHref = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(
-    `Quantum Consulting Inquiry — ${selectedScope}`,
+    `Quantum Consulting Inquiry — ${selectedScope || GENERAL_INQUIRY_SCOPE}`,
   )}&body=${encodeURIComponent(composedBrief)}`
 
   const smsHref = `sms:${CONTACT_PHONE_E164}?body=${encodeURIComponent(composedBrief)}`
@@ -162,24 +171,20 @@ export default function ConsultingPage() {
                   github.com/quantum-osiris
                   <ExternalLink className="h-3 w-3 opacity-70" />
                 </a>
-                <a
-                  href="https://doi.org/10.5281/zenodo.24287505"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-md border border-[#25344f] bg-[#0b1220] px-2.5 py-1.5 font-mono text-emerald-300 hover:border-emerald-500/50"
-                >
-                  Zenodo HP-004 (DOI 24287505)
-                  <ExternalLink className="h-3 w-3 opacity-70" />
-                </a>
-                <a
-                  href="https://doi.org/10.5281/zenodo.24293756"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-md border border-[#25344f] bg-[#0b1220] px-2.5 py-1.5 font-mono text-emerald-300 hover:border-emerald-500/50"
-                >
-                  Zenodo QEC-001 (DOI 24293756)
-                  <ExternalLink className="h-3 w-3 opacity-70" />
-                </a>
+                {PUBLISHED_HARDWARE_RECORDS.map((rec) =>
+                  rec.doi ? (
+                    <a
+                      key={rec.id}
+                      href={`https://doi.org/${encodeURIComponent(rec.doi)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-[#25344f] bg-[#0b1220] px-2.5 py-1.5 font-mono text-emerald-300 hover:border-emerald-500/50"
+                    >
+                      Zenodo {rec.shortCode ?? rec.id} (DOI {rec.doi.split(".").pop()})
+                      <ExternalLink className="h-3 w-3 opacity-70" />
+                    </a>
+                  ) : null,
+                )}
               </div>
 
               <div className="flex flex-wrap gap-2 pt-1">
@@ -300,28 +305,81 @@ export default function ConsultingPage() {
             </p>
           </div>
           <div className="grid gap-4 md:grid-cols-2">
-            {PUBLISHED_HARDWARE_RECORDS.map((rec) => (
-              <GlassCard key={rec.code} depth={2} className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Badge variant="outline" className="font-mono text-xs border-emerald-500/40 text-emerald-300">
-                    {rec.code} · HARDWARE
-                  </Badge>
-                  <span className="font-mono text-[11px] text-slate-300">{rec.status}</span>
-                </div>
-                <h3 className="text-sm font-semibold text-slate-100">{rec.title}</h3>
-                <p className="text-xs text-slate-300 leading-relaxed">{rec.summary}</p>
-                <a
-                  href={`https://doi.org/${encodeURIComponent(rec.doi)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 font-mono text-xs text-cyan-400 hover:underline pt-1"
-                >
-                  DOI: {rec.doi}
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              </GlassCard>
-            ))}
+            {PUBLISHED_HARDWARE_RECORDS.map((rec) => {
+              const verdict = ledgerVerdictLabel(rec)
+              const hypothesisBadges = formatHypothesisBadges(rec)
+              const verdictTone = rec.verdict === "SUPPORTED" ? "text-emerald-300" : "text-amber-300"
+              return (
+                <GlassCard key={rec.id} depth={2} className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Badge variant="outline" className="font-mono text-xs border-emerald-500/40 text-emerald-300">
+                      {rec.shortCode ?? rec.id} · {rec.evidenceTag ?? "HARDWARE"}
+                    </Badge>
+                    <span
+                      className={`font-mono text-[11px] ${verdictTone}`}
+                      data-testid={`consulting-verdict-${rec.id}`}
+                    >
+                      {verdict}
+                    </span>
+                  </div>
+                  {hypothesisBadges && (
+                    <div
+                      className="flex flex-wrap items-center gap-1 font-mono"
+                      aria-label={`Hypothesis outcomes: ${hypothesisBadges}`}
+                    >
+                      {(rec.hypotheses ?? []).map((h) => (
+                        <span
+                          key={h.id}
+                          className={`rounded border px-1.5 py-0.5 text-[10px] ${
+                            h.outcome === "PASS"
+                              ? "border-emerald-500/40 text-emerald-300"
+                              : "border-rose-500/40 text-rose-300"
+                          }`}
+                        >
+                          {h.id} {h.outcome === "PASS" ? "✓" : "✗"}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <h3 className="text-sm font-semibold text-slate-100">{rec.title}</h3>
+                  <div className="font-mono text-[11px] text-slate-400">
+                    {rec.shots.toLocaleString()} shots{rec.shotsBreakdown ? ` (${rec.shotsBreakdown})` : ""} ·{" "}
+                    {rec.backend}
+                  </div>
+                  <p className="text-xs text-slate-300 leading-relaxed">{rec.summary}</p>
+                  <p className="font-mono text-[11px] text-slate-300">{rec.metrics}</p>
+                  {rec.doi && (
+                    <a
+                      href={`https://doi.org/${encodeURIComponent(rec.doi)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-mono text-xs text-cyan-400 hover:underline pt-1"
+                    >
+                      DOI: {rec.doi}
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                </GlassCard>
+              )
+            })}
           </div>
+          {ERRATA_RECORDS.length > 0 && (
+            <p className="text-xs text-slate-400">
+              Null results and formal errata withdrawals (
+              {ERRATA_RECORDS.map((errata, idx) => (
+                <span key={errata.id}>
+                  {idx > 0 ? "; " : ""}
+                  <code className="font-mono">{errata.doi ?? errata.id}</code> · {ledgerVerdictLabel(errata)} ·{" "}
+                  {errata.shots.toLocaleString()} shots
+                </span>
+              ))}
+              ) are preserved transparently on the{" "}
+              <Link href="/verify" className="text-cyan-400 hover:underline">
+                Published Evidence Ledger
+              </Link>
+              .
+            </p>
+          )}
         </section>
 
         {/* Designed Architecture Pillars */}
@@ -414,7 +472,7 @@ export default function ConsultingPage() {
                   <Button
                     size="sm"
                     variant={selected ? "default" : "outline"}
-                    onClick={() => setSelectedScope(opt.title)}
+                    onClick={() => selectScope(opt.title)}
                     className={selected ? "bg-cyan-500 text-slate-950 hover:bg-cyan-400" : "bg-transparent"}
                   >
                     {selected ? "Selected for Inquiry" : "Select This Scope"}
@@ -423,17 +481,91 @@ export default function ConsultingPage() {
               )
             })}
           </div>
+
+          {/* General Inquiry / Custom Scope Toggle Option alongside Options A, B, C */}
+          <div
+            className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 transition ${
+              selectedScope === GENERAL_INQUIRY_SCOPE
+                ? "border-cyan-400/70 bg-cyan-500/10"
+                : "border-[#1d2a42] bg-[#0b101b]"
+            }`}
+          >
+            <div className="space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline" className="font-mono text-xs border-cyan-500/40 text-cyan-300">
+                  Custom / Advisory
+                </Badge>
+                <span className="text-sm font-semibold text-slate-100">{GENERAL_INQUIRY_SCOPE}</span>
+              </div>
+              <p className="text-xs text-slate-400">
+                Exploring a custom QEC/compiler sprint, architecture review, research partnership, or full-time
+                engineering role instead of a pre-packaged sprint? Select this option to start an open-scoped brief.
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              data-testid="select-general-inquiry-scope"
+              variant={selectedScope === GENERAL_INQUIRY_SCOPE ? "default" : "outline"}
+              onClick={() => selectScope(GENERAL_INQUIRY_SCOPE)}
+              className={
+                selectedScope === GENERAL_INQUIRY_SCOPE
+                  ? "bg-cyan-500 text-slate-950 hover:bg-cyan-400"
+                  : "bg-transparent"
+              }
+            >
+              {selectedScope === GENERAL_INQUIRY_SCOPE ? "Selected for Inquiry" : GENERAL_INQUIRY_SCOPE}
+            </Button>
+          </div>
         </section>
 
         {/* Quick Inquiry Composer (Direct SMS / Email — Zero Form Friction) */}
         <section className="rounded-xl border border-[#1d2a42] bg-[#0b101b] p-5 sm:p-6 space-y-4">
-          <div>
-            <h2 className="text-lg font-semibold">Start a Conversation (Text or Email)</h2>
-            <p className="text-xs text-slate-400">
-              Compose a quick brief below to open a pre-filled SMS to{" "}
-              <strong className="text-slate-200">{CONTACT_PHONE_DISPLAY}</strong> or email to{" "}
-              <strong className="text-slate-200">{CONTACT_EMAIL}</strong>.
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold">Start a Conversation (Text or Email)</h2>
+              <p className="text-xs text-slate-400">
+                Compose a quick brief below to open a pre-filled SMS to{" "}
+                <strong className="text-slate-200">{CONTACT_PHONE_DISPLAY}</strong> or email to{" "}
+                <strong className="text-slate-200">{CONTACT_EMAIL}</strong>.
+              </p>
+            </div>
+            <div
+              className="flex flex-wrap items-center gap-1.5"
+              role="group"
+              aria-label="Quick scope selector"
+            >
+              {ENGAGEMENT_OPTIONS.map((opt) => {
+                const active = selectedScope === opt.title
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => selectScope(opt.title)}
+                    className={`rounded-md border px-2 py-1 font-mono text-[11px] transition ${
+                      active
+                        ? "border-cyan-400/70 bg-cyan-500/20 text-cyan-200"
+                        : "border-[#223049] bg-[#070a10] text-slate-300 hover:border-cyan-500/40"
+                    }`}
+                  >
+                    {opt.code}
+                  </button>
+                )
+              })}
+              <button
+                type="button"
+                aria-pressed={selectedScope === GENERAL_INQUIRY_SCOPE}
+                onClick={() => selectScope(GENERAL_INQUIRY_SCOPE)}
+                className={`rounded-md border px-2 py-1 font-mono text-[11px] transition ${
+                  selectedScope === GENERAL_INQUIRY_SCOPE
+                    ? "border-cyan-400/70 bg-cyan-500/20 text-cyan-200"
+                    : "border-[#223049] bg-[#070a10] text-slate-300 hover:border-cyan-500/40"
+                }`}
+              >
+                {GENERAL_INQUIRY_SCOPE}
+              </button>
+            </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-3">
@@ -453,20 +585,55 @@ export default function ConsultingPage() {
             />
             <Input
               value={selectedScope}
-              onChange={(e) => setSelectedScope(e.target.value)}
+              onChange={(e) => selectScope(e.target.value)}
               aria-label="Selected consulting scope"
               className="bg-[#070a10] border-[#223049] text-xs font-mono"
             />
           </div>
 
           <Textarea
-            rows={3}
+            rows={2}
             placeholder="Optional context (target QPU backend, timeline, QEC or governance requirements)..."
             aria-label="Additional context"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             className="bg-[#070a10] border-[#223049] text-xs"
           />
+
+          {/* Editable Preview Box of Generated Inquiry Brief */}
+          <div className="rounded-lg border border-cyan-500/30 bg-[#070a10] p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
+                  Inquiry Brief Preview (Editable)
+                </span>
+                <Badge
+                  variant="outline"
+                  data-testid="bound-scope-indicator"
+                  className="border-cyan-500/40 bg-cyan-500/10 font-mono text-[11px] text-cyan-200"
+                >
+                  Bound Scope: {boundScopeBadgeLabel}
+                </Badge>
+              </div>
+              {customBriefOverride !== null && (
+                <button
+                  type="button"
+                  onClick={() => setCustomBriefOverride(null)}
+                  className="font-mono text-[11px] text-cyan-400 hover:underline"
+                >
+                  Reset to generated brief
+                </button>
+              )}
+            </div>
+            <Textarea
+              rows={4}
+              data-testid="inquiry-brief-preview"
+              aria-label="Editable inquiry brief preview"
+              value={composedBrief}
+              onChange={(e) => setCustomBriefOverride(e.target.value)}
+              className="bg-[#0b101b] border-[#223049] font-mono text-xs leading-relaxed text-slate-200"
+            />
+          </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <a href={smsHref}>

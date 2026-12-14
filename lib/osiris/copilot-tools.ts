@@ -72,6 +72,7 @@ import {
   shouldTriggerCliHandoff,
 } from "./capsule.ts"
 import { isBitFlipQecPrompt, synthesizeBitFlipQecProposal } from "./copilot-circuit.ts"
+import { searchLocalLedgerPriorArt } from "./research-radar.ts"
 
 export type CopilotToolName =
   | "parse_ast"
@@ -88,6 +89,7 @@ export type CopilotToolName =
   | "lower_dynamic_feedforward"
   | "sweep_qec_breakeven"
   | "benchmark_topology"
+  | "search_local_ledger"
   | "repair_ast"
 
 export interface CopilotToolCallRecord<T = unknown> {
@@ -490,6 +492,13 @@ function isMultiRoundBreakevenPrompt(prompt: string): boolean {
 
 function isTopologyBenchmarkPrompt(prompt: string): boolean {
   return /\b(compare.*heavy[- ]?hex.*qccd|heavy[- ]?hex\s+swap.*qccd|stress[- ]?test\s+\|)\b/i.test(prompt)
+}
+
+function isPriorArtPrompt(prompt: string): boolean {
+  const hasCodeEdit =
+    /\b(optimize|patch|refactor|rewrite|repair|fix|synthesize|add\s+3-qubit|simulate|replace)\b/i.test(prompt)
+  if (hasCodeEdit) return false
+  return /\b(zenodo|prior\s+art|related\s+(?:zenodo\s+)?papers|github\s+repos|citations?|bibtex)\b/i.test(prompt)
 }
 
 function attemptDeterministicAstRepair(source: string): string | null {
@@ -1007,6 +1016,31 @@ export function runDeterministicCopilotTurn(params: {
       toolCalls,
       patch,
       equivalenceClassification: eqVerdict.classification,
+    }
+  }
+
+  // ── Track E: Deterministic Offline Local Ledger Prior Art ──
+  if (isPriorArtPrompt(prompt)) {
+    const ledgerItems = searchLocalLedgerPriorArt(`${prompt} ${activeFile}`, 4)
+    toolCalls.push({
+      tool: "search_local_ledger",
+      inputSummary: `${activeFile} (${ledgerItems.length} pinned ledger DOIs)`,
+      output: { provenance: "LOCAL_LEDGER", items: ledgerItems },
+    })
+    const bulletLines = ledgerItems.map(
+      (item) =>
+        `- **[${item.title}](${item.url})**${item.doi ? ` · DOI \`${item.doi}\`` : ""} — ${item.summary}`,
+    )
+    return {
+      prompt,
+      replyText: [
+        `### Verified Local Evidence Ledger Prior Art (\`${activeFile}\`)`,
+        ...bulletLines,
+        `- *Sign in or use the **Research Radar** tab to run live Two-Pass REST queries against \`zenodo.org/api/records\` (**VERIFIED ZENODO API**) and \`api.github.com/search/repositories\` (**VERIFIED GITHUB API**).*`,
+      ].join("\n"),
+      toolCalls,
+      patch: null,
+      equivalenceClassification: null,
     }
   }
 

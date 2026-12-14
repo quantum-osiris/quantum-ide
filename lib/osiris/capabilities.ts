@@ -67,7 +67,14 @@ export function classifyModelFamily(modelId: string, provider?: string): Discove
   if (lower.includes("gemma")) return "gemma"
   if (lower.includes("qwen")) return "qwen"
   if (provider === "anthropic" || lower.includes("claude")) return "claude"
-  if (provider === "openai" || lower.includes("gpt") || lower.startsWith("o3")) return "openai"
+  if (
+    provider === "openai" ||
+    lower.includes("gpt") ||
+    lower.startsWith("o1") ||
+    lower.startsWith("o3") ||
+    lower.startsWith("o4")
+  )
+    return "openai"
   return "other"
 }
 

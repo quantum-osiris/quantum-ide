@@ -23,6 +23,7 @@ import {
 } from "@/lib/quantum/decision-matrix"
 import type { RoutingPlacementMode } from "@/lib/quantum/routing"
 import { runSimulationJob } from "@/lib/quantum/sim-client"
+import { formatComputeMs } from "@/lib/workbench/format-duration"
 import { EvidenceBadge } from "./evidence-badge"
 import { HeavyHexMiniMap } from "./heavy-hex-minimap"
 
@@ -569,7 +570,7 @@ export function DecisionMatrixPanel({
           </div>
           {runInfo && (
             <div data-testid="decision-matrix-executor">
-              Executor: {runInfo.executor} · {runInfo.computeMs.toFixed(0)} ms
+              Executor: {runInfo.executor} · {formatComputeMs(runInfo.computeMs)}
               {runInfo.fallbackReason ? ` · fallback: ${runInfo.fallbackReason}` : ""}
             </div>
           )}

@@ -1,0 +1,44 @@
+{
+  "schema": "osiris.phase7.release-gate-report.v1",
+  "generated_at": "2026-12-14T12:14:13.077Z",
+  "gates": {
+    "G0_source_provenance": {
+      "disposition": "IMPLEMENTED_VERIFIED",
+      "detail": "HEAD 261be42c3806783e7abe6f0af3bfe33a8d148513 + dirty patch sha256 bound into every receipt via verification_extension.source_snapshot"
+    },
+    "G1_build_dependency_qualification": {
+      "disposition": "IMPLEMENTED_VERIFIED",
+      "detail": "tsc --noEmit clean; pnpm lint 0 errors (183 warnings, 181 pre-existing); pnpm-lock.yaml sha256 47f6cd09...; no new dependencies"
+    },
+    "G2_unit_integration_regression": {
+      "disposition": "IMPLEMENTED_VERIFIED",
+      "detail": "node 531/531 pass; python 60/60 (worker 10, planner 27, verifier 23); clean-room reproduction of the 574 baseline at snapshot time"
+    },
+    "G3_mathematical_scientific_correctness": {
+      "disposition": "IMPLEMENTED_VERIFIED",
+      "detail": "tests/phase7-independent-math.test.mjs: independent statevector/Pauli/instrument oracle matches production within statistics; CPTP channel equivalence max|dJ|=3.3e-16; unitary-only equivalence correctly refuted for dynamic circuits"
+    },
+    "G4_governance_adversarial_resistance": {
+      "disposition": "IMPLEMENTED_VERIFIED",
+      "detail": "30 adversarial tests across phase56/phase7 suites; all rejections fail closed"
+    },
+    "G5_genuine_execution_receipts": {
+      "disposition": "IMPLEMENTED_VERIFIED",
+      "detail": "3 genuine v2 receipts (see EVIDENCE-MANIFEST.json) from real simulateSource runs, dual-verified TS+Python; placeholders quarantined and rejected"
+    },
+    "G6_end_to_end_functional": {
+      "disposition": "IMPLEMENTED_VERIFIED",
+      "detail": "e2e test: compile -> route -> simulate -> receipt -> verify, real interfaces, shot conservation checked"
+    },
+    "G7_execution_class_release_qualification": {
+      "disposition": "QUARANTINED",
+      "detail": "PHYSICAL_QPU release qualification not performed — no hardware authorized/executed; hardware paths fail closed; Node Alpha BLOCKED (device absent)"
+    }
+  },
+  "publication": {
+    "mint_pr_inspected": "app/api/integrations/zenodo/mint-pr/route.ts",
+    "enforcement": "gate (lib/osiris/zenodo-release-gate.ts) blocks hardware receipts unless G2/G4/G5 pass; token compared timing-safe against env; no ZENODO_ACCESS_TOKEN -> 503 explicit failure; no DOI minted this phase",
+    "ship_script_inspected": "scripts/ship-advantage-claims.mjs — emits EvidenceReceiptBundleV2 only, refuses to overwrite non-empty receipts, labels CLASSICAL_SIMULATOR / hardware=false"
+  },
+  "content_sha256": "1098e040528cff88b225dd73af1f8dd18b39c0206dbd7ba305d461a2df41daa1"
+}

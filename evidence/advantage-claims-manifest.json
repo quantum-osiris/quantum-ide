@@ -1,0 +1,761 @@
+{
+  "capsule": "OSIRIS-ADVANTAGE-CLAIMS-v1",
+  "git_commit": "261be42c3806783e7abe6f0af3bfe33a8d148513",
+  "source_snapshot": {
+    "git_commit": "261be42c3806783e7abe6f0af3bfe33a8d148513",
+    "dirty_patch_sha256": "3a8678bc664a3c2febd67feaab6e0e883ed0c780a156b0c86882b8d8ef08fb3d",
+    "dirty_file_count": 76
+  },
+  "execution_label": "CLASSICAL_SIMULATOR",
+  "hardware": false,
+  "capsules": [
+    {
+      "slug": "adaptive-qec-dynamic-2q-reduction",
+      "receipt": "evidence/adaptive-qec-dynamic-2q-reduction.c66d4076.receipt.json",
+      "sha256": "c66d4076d652fb8ec6185c88974c544fbf605cf300e2e6378eff053e291e0d52",
+      "claim": {
+        "schema_version": "osiris.advantage-claim.v1",
+        "repo": "quantum-osiris/quantum-ide",
+        "git_commit": "261be42c3806783e7abe6f0af3bfe33a8d148513",
+        "created_at": "2026-12-14T12:00:09.609Z",
+        "execution_label": "CLASSICAL_SIMULATOR",
+        "hardware": false,
+        "scientific_validity": "NOT_ESTABLISHED_BY_RECEIPT",
+        "receipt": "evidence/adaptive-qec-dynamic-2q-reduction.c66d4076.receipt.json",
+        "receipt_sha256": "c66d4076d652fb8ec6185c88974c544fbf605cf300e2e6378eff053e291e0d52",
+        "qasm_sha256": "3e37b2eac0049b94c1ed73f92d334f4f8293424daa5cc625cb4762629521b0f9",
+        "claim_id": "CLAIM-1",
+        "title": "Dynamic feed-forward QEC reduces modeled post-routing 2Q gates vs coherent Toffoli correction on every topology (all-to-all -69.2%, heavy-hex -60.0%, qccd -69.2%)",
+        "evidence_class": "MODELED",
+        "data_qubits": 3,
+        "seed": 20261130,
+        "shots": 1024,
+        "metrics": {
+          "coherent_logical": {
+            "twoQubitGates": 8,
+            "threeQubitGates": 3,
+            "decomposed_2q_all_to_all": 26
+          },
+          "dynamic_logical": {
+            "twoQubitGates": 8,
+            "threeQubitGates": 0,
+            "decomposed_2q_all_to_all": 8
+          },
+          "rows": [
+            {
+              "topology": "all_to_all_logical",
+              "coherent": 26,
+              "dynamic": 8,
+              "reduction": 0.6923
+            },
+            {
+              "topology": "heavy_hex_heron_r2",
+              "coherent": 50,
+              "dynamic": 20,
+              "reduction": 0.6
+            },
+            {
+              "topology": "qccd_all_to_all",
+              "coherent": 26,
+              "dynamic": 8,
+              "reduction": 0.6923
+            }
+          ],
+          "heavy_hex_backend": {
+            "architecture": "heavy_hex",
+            "device_id": "heron_r2_preset_2026_11_30",
+            "coupling_map_sha256": "65728b35080d08a6af2bacfe28d49ca1225547077f597b6549e136d6b4c2050b",
+            "routing_seed": 20261130,
+            "post_routing_metrics": {
+              "native_1q_count": 10,
+              "native_2q_count": 20,
+              "inserted_swaps": 4,
+              "shuttle_ops": 0,
+              "split_merge_ops": 0,
+              "critical_path_ns": 5332,
+              "estimated_process_fidelity": 0.811799,
+              "total_hw_cost": 0.208503
+            }
+          }
+        },
+        "verification": {
+          "mode": "choi_cptp_channel",
+          "status": "EQUIVALENT",
+          "classification": "CPTP_CHANNEL_EQUIVALENT",
+          "kraus_branches_ref": 4,
+          "kraus_branches_compiled": 4,
+          "max_delta_choi": 3.3306690738754696e-16,
+          "process_fidelity": 1,
+          "tolerance_threshold": 1e-12
+        },
+        "scientific_caveats": [
+          "Gate counts are modeled post-routing estimates, not hardware measurements.",
+          "Measurement latency and feed-forward classical delay can offset gate savings on real hardware.",
+          "CPTP equivalence proves the dynamic channel matches the coherent channel on the 3-qubit logical subspace; it is not evidence of fault tolerance."
+        ]
+      }
+    },
+    {
+      "slug": "qec-breakeven-sweep-r1-5",
+      "receipt": "evidence/qec-breakeven-sweep-r1-5.a922fd3f.receipt.json",
+      "sha256": "a922fd3fb032a0d9cd8006266b2e4bff547b6afbda4c94b1efbe53e64d5d6c07",
+      "claim": {
+        "schema_version": "osiris.advantage-claim.v1",
+        "repo": "quantum-osiris/quantum-ide",
+        "git_commit": "261be42c3806783e7abe6f0af3bfe33a8d148513",
+        "created_at": "2026-12-14T12:00:10.133Z",
+        "execution_label": "CLASSICAL_SIMULATOR",
+        "hardware": false,
+        "scientific_validity": "NOT_ESTABLISHED_BY_RECEIPT",
+        "receipt": "evidence/qec-breakeven-sweep-r1-5.a922fd3f.receipt.json",
+        "receipt_sha256": "a922fd3fb032a0d9cd8006266b2e4bff547b6afbda4c94b1efbe53e64d5d6c07",
+        "qasm_sha256": "3e37b2eac0049b94c1ed73f92d334f4f8293424daa5cc625cb4762629521b0f9",
+        "claim_id": "CLAIM-2",
+        "title": "QEC break-even: encoded LER vs duration-matched unencoded baseline, R = 1..5, three named noise regimes",
+        "evidence_class": "SIMULATED",
+        "data_qubits": 3,
+        "seed": 20261213,
+        "shots": 512,
+        "metrics": {
+          "sweeps": [
+            {
+              "regime_id": "heron_r2_heavy_hex",
+              "regime_label": "Near-Term Superconducting (Heron r2 Heavy-Hex)",
+              "noise": {
+                "p1q": 0.0003,
+                "p2q": 0.0035,
+                "eMeas": 0.012,
+                "pReset": 0.005,
+                "pIdle": 0.002
+              },
+              "repetition_3q_dynamic": {
+                "code": "repetition_3q_dynamic",
+                "regime": {
+                  "id": "heron_r2_heavy_hex",
+                  "label": "Near-Term Superconducting (Heron r2 Heavy-Hex)",
+                  "p1q": 0.0003,
+                  "p2q": 0.0035,
+                  "eMeas": 0.012,
+                  "pReset": 0.005,
+                  "pIdle": 0.002,
+                  "repetition2qPerRound": 6
+                },
+                "evaluationMethod": "exact_density_matrix_32x32",
+                "finalRoundMode": "hardware_feedforward",
+                "shotsPerPoint": null,
+                "seed": 0,
+                "points": [
+                  {
+                    "rounds": 1,
+                    "unencodedLer": 0.006395,
+                    "encodedLer": 0.055647,
+                    "netGain": -0.049252,
+                    "breakEvenAchieved": false,
+                    "nullResult": true
+                  },
+                  {
+                    "rounds": 2,
+                    "unencodedLer": 0.012318,
+                    "encodedLer": 0.076203,
+                    "netGain": -0.063884,
+                    "breakEvenAchieved": false,
+                    "nullResult": true
+                  },
+                  {
+                    "rounds": 3,
+                    "unencodedLer": 0.018171,
+                    "encodedLer": 0.087356,
+                    "netGain": -0.069185,
+                    "breakEvenAchieved": false,
+                    "nullResult": true
+                  },
+                  {
+                    "rounds": 4,
+                    "unencodedLer": 0.023953,
+                    "encodedLer": 0.098228,
+                    "netGain": -0.074276,
+                    "breakEvenAchieved": false,
+                    "nullResult": true
+                  },
+                  {
+                    "rounds": 5,
+                    "unencodedLer": 0.029665,
+                    "encodedLer": 0.108796,
+                    "netGain": -0.079131,
+                    "breakEvenAchieved": false,
+                    "nullResult": true
+                  }
+                ],
+                "anyBreakEven": false,
+                "scientificCaveats": [
+                  "3-qubit repetition code protects only against weight-1 X bit-flips; isotropic depolarizing Z phase-flips accumulate unmitigated.",
+                  "Mid-circuit readout confusion eMeas bounds final-round hardware feed-forward LER from below by ~2*eMeas.",
+                  "Ideal recovery or modeled break-even under simplified depolarizing noise is not evidence of hardware fault tolerance."
+                ]
+              },
+              "laflamme_513_dynamic": {
+                "code": "laflamme_513_dynamic",
+                "regime": {
+                  "id": "heron_r2_heavy_hex",
+                  "label": "Near-Term Superconducting (Heron r2 Heavy-Hex)",
+                  "p1q": 0.0003,
+                  "p2q": 0.0035,
+                  "eMeas": 0.012,
+                  "pReset": 0.005,
+                  "pIdle": 0.002,
+                  "repetition2qPerRound": 6
+                },
+                "evaluationMethod": "seeded_monte_carlo_trajectories",
+                "finalRoundMode": "hardware_feedforward",
+                "shotsPerPoint": 512,
+                "seed": 20261213,
+                "points": [
+                  {
+                    "rounds": 1,
+                    "unencodedLer": 0.010392,
+                    "encodedLer": 0.175781,
+                    "netGain": -0.165389,
+                    "breakEvenAchieved": false,
+                    "nullResult": true,
+                    "ci95": [
+                      0.14526,
+                      0.211131
+                    ]
+                  },
+                  {
+                    "rounds": 2,
+                    "unencodedLer": 0.020184,
+                    "encodedLer": 0.234375,
+                    "netGain": -0.214191,
+                    "breakEvenAchieved": false,
+                    "nullResult": true,
+                    "ci95": [
+                      0.199744,
+                      0.272962
+                    ]
+                  },
+                  {
+                    "rounds": 3,
+                    "unencodedLer": 0.02978,
+                    "encodedLer": 0.207031,
+                    "netGain": -0.177251,
+                    "breakEvenAchieved": false,
+                    "nullResult": true,
+                    "ci95": [
+                      0.17418,
+                      0.244246
+                    ]
+                  },
+                  {
+                    "rounds": 4,
+                    "unencodedLer": 0.039185,
+                    "encodedLer": 0.230469,
+                    "netGain": -0.191284,
+                    "breakEvenAchieved": false,
+                    "nullResult": true,
+                    "ci95": [
+                      0.196079,
+                      0.268873
+                    ]
+                  },
+                  {
+                    "rounds": 5,
+                    "unencodedLer": 0.048401,
+                    "encodedLer": 0.251953,
+                    "netGain": -0.203552,
+                    "breakEvenAchieved": false,
+                    "nullResult": true,
+                    "ci95": [
+                      0.216291,
+                      0.29131
+                    ]
+                  }
+                ],
+                "anyBreakEven": false,
+                "scientificCaveats": [
+                  "Unflagged single-ancilla weight-4 XZZXI extraction is susceptible to weight-2 hook errors when a mid-gadget ancilla X fault propagates onto two data qubits; adding a flag ancilla is required for strict O(p^2) fault tolerance.",
+                  "Circuit-level encoding/decoding overhead (18 two-qubit Clifford gates) dominates at low round counts unless physical p2q and eMeas are deep in the sub-threshold regime (hence null break-even results on near-term noise profiles are expected and preserved)."
+                ]
+              }
+            },
+            {
+              "regime_id": "qccd_trapped_ion",
+              "regime_label": "Low-Error QCCD Trapped-Ion (All-to-All)",
+              "noise": {
+                "p1q": 0.00005,
+                "p2q": 0.001,
+                "eMeas": 0.0015,
+                "pReset": 0.0008,
+                "pIdle": 0.0004
+              },
+              "repetition_3q_dynamic": {
+                "code": "repetition_3q_dynamic",
+                "regime": {
+                  "id": "qccd_trapped_ion",
+                  "label": "Low-Error QCCD Trapped-Ion (All-to-All)",
+                  "p1q": 0.00005,
+                  "p2q": 0.001,
+                  "eMeas": 0.0015,
+                  "pReset": 0.0008,
+                  "pIdle": 0.0004,
+                  "repetition2qPerRound": 4
+                },
+                "evaluationMethod": "exact_density_matrix_32x32",
+                "finalRoundMode": "hardware_feedforward",
+                "shotsPerPoint": null,
+                "seed": 0,
+                "points": [
+                  {
+                    "rounds": 1,
+                    "unencodedLer": 0.001666,
+                    "encodedLer": 0.010046,
+                    "netGain": -0.00838,
+                    "breakEvenAchieved": false,
+                    "nullResult": true
+                  },
+                  {
+                    "rounds": 2,
+                    "unencodedLer": 0.003261,
+                    "encodedLer": 0.013921,
+                    "netGain": -0.01066,
+                    "breakEvenAchieved": false,
+                    "nullResult": true
+                  },
+                  {
+                    "rounds": 3,
+                    "unencodedLer": 0.004851,
+                    "encodedLer": 0.016208,
+                    "netGain": -0.011358,
+                    "breakEvenAchieved": false,
+                    "nullResult": true
+                  },
+                  {
+                    "rounds": 4,
+                    "unencodedLer": 0.006435,
+                    "encodedLer": 0.018484,
+                    "netGain": -0.012049,
+                    "breakEvenAchieved": false,
+                    "nullResult": true
+                  },
+                  {
+                    "rounds": 5,
+                    "unencodedLer": 0.008015,
+                    "encodedLer": 0.020747,
+                    "netGain": -0.012732,
+                    "breakEvenAchieved": false,
+                    "nullResult": true
+                  }
+                ],
+                "anyBreakEven": false,
+                "scientificCaveats": [
+                  "3-qubit repetition code protects only against weight-1 X bit-flips; isotropic depolarizing Z phase-flips accumulate unmitigated.",
+                  "Mid-circuit readout confusion eMeas bounds final-round hardware feed-forward LER from below by ~2*eMeas.",
+                  "Ideal recovery or modeled break-even under simplified depolarizing noise is not evidence of hardware fault tolerance."
+                ]
+              },
+              "laflamme_513_dynamic": {
+                "code": "laflamme_513_dynamic",
+                "regime": {
+                  "id": "qccd_trapped_ion",
+                  "label": "Low-Error QCCD Trapped-Ion (All-to-All)",
+                  "p1q": 0.00005,
+                  "p2q": 0.001,
+                  "eMeas": 0.0015,
+                  "pReset": 0.0008,
+                  "pIdle": 0.0004,
+                  "repetition2qPerRound": 4
+                },
+                "evaluationMethod": "seeded_monte_carlo_trajectories",
+                "finalRoundMode": "hardware_feedforward",
+                "shotsPerPoint": 512,
+                "seed": 20261213,
+                "points": [
+                  {
+                    "rounds": 1,
+                    "unencodedLer": 0.002466,
+                    "encodedLer": 0.023438,
+                    "netGain": -0.020971,
+                    "breakEvenAchieved": false,
+                    "nullResult": true,
+                    "ci95": [
+                      0.013457,
+                      0.040516
+                    ]
+                  },
+                  {
+                    "rounds": 2,
+                    "unencodedLer": 0.004855,
+                    "encodedLer": 0.048828,
+                    "netGain": -0.043974,
+                    "breakEvenAchieved": false,
+                    "nullResult": true,
+                    "ci95": [
+                      0.033289,
+                      0.071087
+                    ]
+                  },
+                  {
+                    "rounds": 3,
+                    "unencodedLer": 0.007231,
+                    "encodedLer": 0.054688,
+                    "netGain": -0.047456,
+                    "breakEvenAchieved": false,
+                    "nullResult": true,
+                    "ci95": [
+                      0.038104,
+                      0.077903
+                    ]
+                  },
+                  {
+                    "rounds": 4,
+                    "unencodedLer": 0.009596,
+                    "encodedLer": 0.050781,
+                    "netGain": -0.041185,
+                    "breakEvenAchieved": false,
+                    "nullResult": true,
+                    "ci95": [
+                      0.034887,
+                      0.073366
+                    ]
+                  },
+                  {
+                    "rounds": 5,
+                    "unencodedLer": 0.01195,
+                    "encodedLer": 0.058594,
+                    "netGain": -0.046643,
+                    "breakEvenAchieved": false,
+                    "nullResult": true,
+                    "ci95": [
+                      0.041348,
+                      0.082413
+                    ]
+                  }
+                ],
+                "anyBreakEven": false,
+                "scientificCaveats": [
+                  "Unflagged single-ancilla weight-4 XZZXI extraction is susceptible to weight-2 hook errors when a mid-gadget ancilla X fault propagates onto two data qubits; adding a flag ancilla is required for strict O(p^2) fault tolerance.",
+                  "Circuit-level encoding/decoding overhead (18 two-qubit Clifford gates) dominates at low round counts unless physical p2q and eMeas are deep in the sub-threshold regime (hence null break-even results on near-term noise profiles are expected and preserved)."
+                ]
+              }
+            },
+            {
+              "regime_id": "sub_threshold_target",
+              "regime_label": "Sub-Threshold Fault-Tolerant Target",
+              "noise": {
+                "p1q": 0.00001,
+                "p2q": 0.0002,
+                "eMeas": 0.0003,
+                "pReset": 0.0002,
+                "pIdle": 0.0001
+              },
+              "repetition_3q_dynamic": {
+                "code": "repetition_3q_dynamic",
+                "regime": {
+                  "id": "sub_threshold_target",
+                  "label": "Sub-Threshold Fault-Tolerant Target",
+                  "p1q": 0.00001,
+                  "p2q": 0.0002,
+                  "eMeas": 0.0003,
+                  "pReset": 0.0002,
+                  "pIdle": 0.0001,
+                  "repetition2qPerRound": 4
+                },
+                "evaluationMethod": "exact_density_matrix_32x32",
+                "finalRoundMode": "hardware_feedforward",
+                "shotsPerPoint": null,
+                "seed": 0,
+                "points": [
+                  {
+                    "rounds": 1,
+                    "unencodedLer": 0.000347,
+                    "encodedLer": 0.002073,
+                    "netGain": -0.001726,
+                    "breakEvenAchieved": false,
+                    "nullResult": true
+                  },
+                  {
+                    "rounds": 2,
+                    "unencodedLer": 0.00068,
+                    "encodedLer": 0.002967,
+                    "netGain": -0.002287,
+                    "breakEvenAchieved": false,
+                    "nullResult": true
+                  },
+                  {
+                    "rounds": 3,
+                    "unencodedLer": 0.001013,
+                    "encodedLer": 0.003461,
+                    "netGain": -0.002449,
+                    "breakEvenAchieved": false,
+                    "nullResult": true
+                  },
+                  {
+                    "rounds": 4,
+                    "unencodedLer": 0.001345,
+                    "encodedLer": 0.003955,
+                    "netGain": -0.00261,
+                    "breakEvenAchieved": false,
+                    "nullResult": true
+                  },
+                  {
+                    "rounds": 5,
+                    "unencodedLer": 0.001678,
+                    "encodedLer": 0.004449,
+                    "netGain": -0.002771,
+                    "breakEvenAchieved": false,
+                    "nullResult": true
+                  }
+                ],
+                "anyBreakEven": false,
+                "scientificCaveats": [
+                  "3-qubit repetition code protects only against weight-1 X bit-flips; isotropic depolarizing Z phase-flips accumulate unmitigated.",
+                  "Mid-circuit readout confusion eMeas bounds final-round hardware feed-forward LER from below by ~2*eMeas.",
+                  "Ideal recovery or modeled break-even under simplified depolarizing noise is not evidence of hardware fault tolerance."
+                ]
+              },
+              "laflamme_513_dynamic": {
+                "code": "laflamme_513_dynamic",
+                "regime": {
+                  "id": "sub_threshold_target",
+                  "label": "Sub-Threshold Fault-Tolerant Target",
+                  "p1q": 0.00001,
+                  "p2q": 0.0002,
+                  "eMeas": 0.0003,
+                  "pReset": 0.0002,
+                  "pIdle": 0.0001,
+                  "repetition2qPerRound": 4
+                },
+                "evaluationMethod": "seeded_monte_carlo_trajectories",
+                "finalRoundMode": "hardware_feedforward",
+                "shotsPerPoint": 512,
+                "seed": 20261213,
+                "points": [
+                  {
+                    "rounds": 1,
+                    "unencodedLer": 0.000547,
+                    "encodedLer": 0.007813,
+                    "netGain": -0.007266,
+                    "breakEvenAchieved": false,
+                    "nullResult": true,
+                    "ci95": [
+                      0.003042,
+                      0.019913
+                    ]
+                  },
+                  {
+                    "rounds": 2,
+                    "unencodedLer": 0.001079,
+                    "encodedLer": 0.019531,
+                    "netGain": -0.018452,
+                    "breakEvenAchieved": false,
+                    "nullResult": true,
+                    "ci95": [
+                      0.010643,
+                      0.035576
+                    ]
+                  },
+                  {
+                    "rounds": 3,
+                    "unencodedLer": 0.001612,
+                    "encodedLer": 0.013672,
+                    "netGain": -0.01206,
+                    "breakEvenAchieved": false,
+                    "nullResult": true,
+                    "ci95": [
+                      0.006638,
+                      0.027949
+                    ]
+                  },
+                  {
+                    "rounds": 4,
+                    "unencodedLer": 0.002143,
+                    "encodedLer": 0.011719,
+                    "netGain": -0.009576,
+                    "breakEvenAchieved": false,
+                    "nullResult": true,
+                    "ci95": [
+                      0.005382,
+                      0.025328
+                    ]
+                  },
+                  {
+                    "rounds": 5,
+                    "unencodedLer": 0.002674,
+                    "encodedLer": 0.019531,
+                    "netGain": -0.016857,
+                    "breakEvenAchieved": false,
+                    "nullResult": true,
+                    "ci95": [
+                      0.010643,
+                      0.035576
+                    ]
+                  }
+                ],
+                "anyBreakEven": false,
+                "scientificCaveats": [
+                  "Unflagged single-ancilla weight-4 XZZXI extraction is susceptible to weight-2 hook errors when a mid-gadget ancilla X fault propagates onto two data qubits; adding a flag ancilla is required for strict O(p^2) fault tolerance.",
+                  "Circuit-level encoding/decoding overhead (18 two-qubit Clifford gates) dominates at low round counts unless physical p2q and eMeas are deep in the sub-threshold regime (hence null break-even results on near-term noise profiles are expected and preserved)."
+                ]
+              }
+            }
+          ]
+        },
+        "scientific_caveats": [
+          "3-qubit repetition code protects only against weight-1 X bit-flips; isotropic depolarizing Z phase-flips accumulate unmitigated.",
+          "Mid-circuit readout confusion eMeas bounds final-round hardware feed-forward LER from below by ~2*eMeas.",
+          "Ideal recovery or modeled break-even under simplified depolarizing noise is not evidence of hardware fault tolerance.",
+          "Break-even points are simulator estimates under simplified depolarizing/readout noise; they are not hardware fault-tolerance evidence.",
+          "Null results (no break-even at any R in 1..5) are published as null results."
+        ]
+      }
+    },
+    {
+      "slug": "laflamme-513-perfect-code",
+      "receipt": "evidence/laflamme-513-perfect-code.ac072938.receipt.json",
+      "sha256": "ac0729382a25cfd418b68c239593f3a4b1854386900b6aab5af85276b5491ba0",
+      "claim": {
+        "schema_version": "osiris.advantage-claim.v1",
+        "repo": "quantum-osiris/quantum-ide",
+        "git_commit": "261be42c3806783e7abe6f0af3bfe33a8d148513",
+        "created_at": "2026-12-14T12:00:10.169Z",
+        "execution_label": "CLASSICAL_SIMULATOR",
+        "hardware": false,
+        "scientific_validity": "NOT_ESTABLISHED_BY_RECEIPT",
+        "receipt": "evidence/laflamme-513-perfect-code.ac072938.receipt.json",
+        "receipt_sha256": "ac0729382a25cfd418b68c239593f3a4b1854386900b6aab5af85276b5491ba0",
+        "qasm_sha256": null,
+        "claim_id": "CLAIM-3",
+        "title": "[[5,1,3]] Laflamme perfect code corrects all 15 single-qubit Pauli faults (16/16 cases incl. no-fault control) with zero 2Q recovery gates",
+        "evidence_class": "SIMULATED",
+        "data_qubits": 5,
+        "seed": 42,
+        "shots": 128,
+        "metrics": {
+          "cases": [
+            {
+              "faultLabel": "No-fault control",
+              "pauli": "I",
+              "targetQubit": null,
+              "recoveredShare": 1,
+              "passed": true
+            },
+            {
+              "faultLabel": "X on q[0]",
+              "pauli": "X",
+              "targetQubit": 0,
+              "recoveredShare": 1,
+              "passed": true
+            },
+            {
+              "faultLabel": "X on q[1]",
+              "pauli": "X",
+              "targetQubit": 1,
+              "recoveredShare": 1,
+              "passed": true
+            },
+            {
+              "faultLabel": "X on q[2]",
+              "pauli": "X",
+              "targetQubit": 2,
+              "recoveredShare": 1,
+              "passed": true
+            },
+            {
+              "faultLabel": "X on q[3]",
+              "pauli": "X",
+              "targetQubit": 3,
+              "recoveredShare": 1,
+              "passed": true
+            },
+            {
+              "faultLabel": "X on q[4]",
+              "pauli": "X",
+              "targetQubit": 4,
+              "recoveredShare": 1,
+              "passed": true
+            },
+            {
+              "faultLabel": "Y on q[0]",
+              "pauli": "Y",
+              "targetQubit": 0,
+              "recoveredShare": 1,
+              "passed": true
+            },
+            {
+              "faultLabel": "Y on q[1]",
+              "pauli": "Y",
+              "targetQubit": 1,
+              "recoveredShare": 1,
+              "passed": true
+            },
+            {
+              "faultLabel": "Y on q[2]",
+              "pauli": "Y",
+              "targetQubit": 2,
+              "recoveredShare": 1,
+              "passed": true
+            },
+            {
+              "faultLabel": "Y on q[3]",
+              "pauli": "Y",
+              "targetQubit": 3,
+              "recoveredShare": 1,
+              "passed": true
+            },
+            {
+              "faultLabel": "Y on q[4]",
+              "pauli": "Y",
+              "targetQubit": 4,
+              "recoveredShare": 1,
+              "passed": true
+            },
+            {
+              "faultLabel": "Z on q[0]",
+              "pauli": "Z",
+              "targetQubit": 0,
+              "recoveredShare": 1,
+              "passed": true
+            },
+            {
+              "faultLabel": "Z on q[1]",
+              "pauli": "Z",
+              "targetQubit": 1,
+              "recoveredShare": 1,
+              "passed": true
+            },
+            {
+              "faultLabel": "Z on q[2]",
+              "pauli": "Z",
+              "targetQubit": 2,
+              "recoveredShare": 1,
+              "passed": true
+            },
+            {
+              "faultLabel": "Z on q[3]",
+              "pauli": "Z",
+              "targetQubit": 3,
+              "recoveredShare": 1,
+              "passed": true
+            },
+            {
+              "faultLabel": "Z on q[4]",
+              "pauli": "Z",
+              "targetQubit": 4,
+              "recoveredShare": 1,
+              "passed": true
+            }
+          ],
+          "recovered_cases": 16,
+          "total_cases": 16,
+          "recovery_stage_2q_gates": 0,
+          "coherent_recovery_baseline_2q_estimate": "240-420 CX (15 four-controlled Pauli gates x 16-28 CX each)"
+        },
+        "scientific_caveats": [
+          "Single unflagged ancilla per weight-4 stabilizer: a mid-extraction ancilla fault can propagate a weight-2 hook error beyond the distance-3 radius; flagged-ancilla construction is required for true fault tolerance.",
+          "Ideal noiseless simulation; no hardware execution (hardware=false)."
+        ]
+      }
+    }
+  ],
+  "manifest_rfc8785_sha256": "859e1c5249cd6b42e325ab1bf0cb2a3b7245eb1c6806004d51c122a3527b4b78"
+}

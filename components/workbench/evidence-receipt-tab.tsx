@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react"
 import {
   AlertTriangle,
+  BookOpen,
   Check,
   CheckCircle2,
   Copy,
@@ -16,6 +17,7 @@ import {
   Upload,
 } from "lucide-react"
 import { useEscapeKey } from "@/hooks/use-escape-key"
+import { OsirisZenodoPublishModal } from "./osiris-zenodo-publish-modal"
 import {
   buildQrMatrix,
   deriveCanonicalExecutionClass,
@@ -35,6 +37,10 @@ export interface EvidenceReceiptTabProps {
   isStale: boolean
   sessionLedger: EvidenceLedger
   onIncludeInLedger: () => void
+  activeFile?: string
+  activeSource?: string
+  defaultOrgId?: string
+  defaultProjectId?: string
 }
 
 function dimensionBadgeClass(value: string): string {
@@ -64,12 +70,17 @@ export function EvidenceReceiptTab({
   isStale,
   sessionLedger,
   onIncludeInLedger,
+  activeFile = "circuit.qasm",
+  activeSource,
+  defaultOrgId = "",
+  defaultProjectId = "",
 }: EvidenceReceiptTabProps) {
   const [copiedField, setCopiedField] = useState<string | null>(null)
   const [importJsonText, setImportJsonText] = useState("")
   const [showImporter, setShowImporter] = useState(false)
   const [showQrShare, setShowQrShare] = useState(false)
   const [importedReport, setImportedReport] = useState<ReceiptVerificationReport | null>(null)
+  const [zenodoModalOpen, setZenodoModalOpen] = useState(false)
   const [externalGateModal, setExternalGateModal] = useState<"zenodo" | "github" | null>(null)
   useEscapeKey(externalGateModal !== null, () => setExternalGateModal(null))
 
@@ -209,6 +220,16 @@ export function EvidenceReceiptTab({
               Append to Session Ledger
             </button>
           )}
+
+          <button
+            type="button"
+            data-testid="archive-zenodo-sandbox-btn"
+            onClick={() => setZenodoModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+            Archive Receipt → Zenodo Sandbox
+          </button>
 
           <button
             type="button"
@@ -614,11 +635,11 @@ export function EvidenceReceiptTab({
           <button
             type="button"
             data-testid="mint-zenodo-doi-btn"
-            onClick={() => setExternalGateModal("zenodo")}
-            className="inline-flex items-center gap-1.5 rounded border border-slate-700 bg-slate-900/80 px-2.5 py-1.5 font-mono text-[11px] text-slate-300 hover:border-amber-500/50"
+            onClick={() => setZenodoModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded border border-amber-500/40 bg-slate-900/80 px-2.5 py-1.5 font-mono text-[11px] text-amber-200 hover:border-amber-400"
           >
             <Lock className="h-3 w-3 text-amber-400" />
-            Mint Zenodo DOI (Sandbox Gated)
+            Archive Receipt → Zenodo Sandbox
           </button>
           <button
             type="button"
@@ -664,6 +685,16 @@ export function EvidenceReceiptTab({
           </div>
         </div>
       )}
+
+      <OsirisZenodoPublishModal
+        open={zenodoModalOpen}
+        onClose={() => setZenodoModalOpen(false)}
+        activeFile={activeFile}
+        activeSource={activeSource ?? canonicalPreimage}
+        defaultOrgId={defaultOrgId}
+        defaultProjectId={defaultProjectId}
+        receiptSha256={rcpt.receipt_sha256}
+      />
     </div>
   )
 }

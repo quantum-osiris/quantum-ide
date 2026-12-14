@@ -1,14 +1,19 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { CheckCircle2, Cpu, FlaskConical, ShieldAlert, ShieldCheck } from "lucide-react"
+import { ArrowLeftRight, CheckCircle2, Cpu, FlaskConical, GitBranch, ShieldAlert, ShieldCheck } from "lucide-react"
 import {
   PASS_DESCRIPTIONS,
   searchPassOrderings,
   type PassCandidate,
   type PassSearchTopology,
 } from "@/lib/quantum/optimizer"
-import { runAdaptiveQecDemo } from "@/lib/quantum/adaptive-qec"
+import {
+  ADAPTIVE_QEC_FAULT_OPTIONS,
+  buildAdaptiveQecSourceForFault,
+  runAdaptiveQecFaultComparison,
+  type AdaptiveQecFaultTarget,
+} from "@/lib/quantum/adaptive-qec"
 import { EvidenceBadge } from "./evidence-badge"
 
 const TOPOLOGY_OPTIONS: ReadonlyArray<{ id: PassSearchTopology; label: string }> = [
@@ -49,12 +54,29 @@ function MetricsRow({
   )
 }
 
+export interface PassSearchActionPayload {
+  qasm: string
+  passes: string[]
+  depthBefore: number
+  depthAfter: number
+  candidate: PassCandidate
+}
+
 /**
- * Seeded search over orderings of three deterministic, unitary-preserving passes. Preview only: the editor
- * is never changed from here. Supports logical gate-count scoring as well as Heavy-Hex & QCCD hardware topologies,
+ * Seeded search over orderings of three deterministic, unitary-preserving passes. Preview only until
+ * explicitly promoted via [Open in 3-Way Lens Diff] or [Fork Optimized QASM to Workspace].
+ * Supports logical gate-count scoring as well as Heavy-Hex & QCCD hardware topologies,
  * compositional local-window certificates (Merkle root), and CPTP Choi-matrix equivalence for dynamic circuits.
  */
-export function PassSearchPanel({ source }: { source: string }) {
+export function PassSearchPanel({
+  source,
+  onOpenInThreeWayDiff,
+  onForkOptimizedToWorkspace,
+}: {
+  source: string
+  onOpenInThreeWayDiff?: (payload: PassSearchActionPayload) => void
+  onForkOptimizedToWorkspace?: (payload: PassSearchActionPayload) => void
+}) {
   const [topology, setTopology] = useState<PassSearchTopology>("logical")
   const result = useMemo(() => searchPassOrderings(source, { topology }), [source, topology])
   if (!result.ok) {
@@ -208,13 +230,60 @@ export function PassSearchPanel({ source }: { source: string }) {
               .join("; ")}
             . The search is a seeded genetic search over pass orderings; its initial population includes the fixed pipeline.
           </p>
-          {best && (
-            <details className="rounded-md border border-[#182234] bg-[#070a10]">
-              <summary className="cursor-pointer px-2 py-1 text-[11px] text-slate-300">
-                Optimized OpenQASM 3.0 (preview only; the editor is not changed)
-              </summary>
-              <pre className="max-h-56 overflow-auto px-2 pb-2 font-mono text-[11px] text-slate-200">{best.qasm}</pre>
-            </details>
+          {best && base && (
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#182234] bg-[#090e18] px-2.5 py-1.5">
+                <span className="text-[11px] text-slate-300">
+                  Optimized OpenQASM 3.0 (preview only; the editor is not changed)
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {onOpenInThreeWayDiff && (
+                    <button
+                      type="button"
+                      data-testid="pass-search-open-diff-btn"
+                      onClick={() =>
+                        onOpenInThreeWayDiff({
+                          qasm: best.qasm,
+                          passes: best.passes,
+                          depthBefore: base.metrics.depth,
+                          depthAfter: best.metrics.depth,
+                          candidate: best,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 font-sans text-[11px] font-medium text-cyan-100 transition hover:bg-cyan-500/25"
+                    >
+                      <ArrowLeftRight className="h-3 w-3 text-cyan-300" aria-hidden="true" />
+                      Open in 3-Way Lens Diff
+                    </button>
+                  )}
+                  {onForkOptimizedToWorkspace && (
+                    <button
+                      type="button"
+                      data-testid="pass-search-fork-qasm-btn"
+                      onClick={() =>
+                        onForkOptimizedToWorkspace({
+                          qasm: best.qasm,
+                          passes: best.passes,
+                          depthBefore: base.metrics.depth,
+                          depthAfter: best.metrics.depth,
+                          candidate: best,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-sans text-[11px] font-semibold text-emerald-100 transition hover:bg-emerald-500/25"
+                    >
+                      <GitBranch className="h-3 w-3 text-emerald-300" aria-hidden="true" />
+                      Fork Optimized QASM to Workspace
+                    </button>
+                  )}
+                </div>
+              </div>
+              <details className="rounded-md border border-[#182234] bg-[#070a10]">
+                <summary className="cursor-pointer px-2 py-1 text-[11px] text-slate-400 hover:text-slate-200">
+                  Show emitted OpenQASM 3.0 ({best.passes.join(" → ") || "identity"} · depth {best.metrics.depth})
+                </summary>
+                <pre className="max-h-56 overflow-auto px-2 pb-2 font-mono text-[11px] text-slate-200">{best.qasm}</pre>
+              </details>
+            </div>
           )}
         </>
       )}
@@ -223,14 +292,74 @@ export function PassSearchPanel({ source }: { source: string }) {
 }
 
 /** Injected-error run and matched control, both ideal, same seed and shots. MEASURED by the engine. */
-export function AdaptiveQecPanel() {
-  const demo = useMemo(() => runAdaptiveQecDemo(1024, 42), [])
+export function AdaptiveQecPanel({
+  shots = 1024,
+  seed = 42,
+  onSyncFaultToEditor,
+}: {
+  shots?: number
+  seed?: number
+  onSyncFaultToEditor?: (updatedSource: string, faultLabel: string) => void
+} = {}) {
+  const [faultTarget, setFaultTarget] = useState<AdaptiveQecFaultTarget>("x_q1")
+  const demo = useMemo(
+    () => runAdaptiveQecFaultComparison(faultTarget, shots, seed),
+    [faultTarget, shots, seed],
+  )
+  const activeOption =
+    ADAPTIVE_QEC_FAULT_OPTIONS.find((o) => o.id === faultTarget) ?? ADAPTIVE_QEC_FAULT_OPTIONS[2]
+
   return (
     <div className="border-t border-[#182234] p-3 space-y-2 text-xs" data-testid="adaptive-qec-panel">
-      <div className="flex items-center gap-1.5 font-semibold text-slate-100">
-        Syndrome-dependent correction: injected error vs matched control
-        <EvidenceBadge label="MEASURED" />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-100">
+          Syndrome-dependent correction: injected error vs matched control
+          <EvidenceBadge label="MEASURED" />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="font-mono text-[10px] text-slate-400">Inject Fault:</span>
+          <div
+            role="group"
+            aria-label="Injected fault target for syndrome verification"
+            data-testid="adaptive-qec-fault-selector"
+            className="inline-flex flex-wrap items-center rounded-md border border-[#223049] bg-[#070a10] p-0.5 font-mono text-[10px]"
+          >
+            {ADAPTIVE_QEC_FAULT_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                data-testid={`fault-target-${opt.id}`}
+                aria-pressed={faultTarget === opt.id}
+                onClick={() => setFaultTarget(opt.id)}
+                className={`rounded px-2 py-0.5 transition ${
+                  faultTarget === opt.id
+                    ? opt.id === "z_q1"
+                      ? "border border-amber-500/50 bg-amber-500/20 text-amber-200"
+                      : "border border-cyan-500/40 bg-cyan-500/20 text-cyan-200"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                {opt.shortLabel}
+              </button>
+            ))}
+          </div>
+          {onSyncFaultToEditor && (
+            <button
+              type="button"
+              data-testid="sync-fault-to-editor-btn"
+              onClick={() =>
+                onSyncFaultToEditor(buildAdaptiveQecSourceForFault(faultTarget), activeOption.shortLabel)
+              }
+              className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200"
+              title="Load this fault target directly into the active adaptive_qec.dna editor buffer"
+            >
+              Load in Editor
+            </button>
+          )}
+        </div>
       </div>
+
       {!demo.ok ? (
         <p className="text-red-300">Demo did not run: {demo.error}</p>
       ) : (
@@ -239,7 +368,13 @@ export function AdaptiveQecPanel() {
             <div key={arm.label} className="rounded-md border border-[#1d2b42] bg-[#090e18] p-2 font-mono text-[11px] text-slate-300">
               <div className="mb-1 font-sans text-xs font-semibold text-slate-100">{arm.label}</div>
               <div>syndrome (q4 q3): {arm.dominantSyndrome}</div>
-              <div>data qubits recovered to |000⟩: {(arm.dataRecoveredShare * 100).toFixed(1)}% of {arm.shots} shots</div>
+              <div>
+                data qubits recovered to |000⟩:{" "}
+                <span className={arm.dataRecoveredShare < 0.99 ? "text-amber-300 font-semibold" : "text-emerald-300"}>
+                  {(arm.dataRecoveredShare * 100).toFixed(1)}%
+                </span>{" "}
+                of {arm.shots} shots
+              </div>
               <div className="truncate">
                 counts:{" "}
                 {Object.entries(arm.counts)
@@ -252,8 +387,8 @@ export function AdaptiveQecPanel() {
         </div>
       )}
       <p className="text-[11px] text-slate-500">
-        Ideal simulation, seed {demo.seed}, bitstrings q4…q0. Correction is coherent (Toffoli-controlled by the syndrome ancillas); the
-        compiler has no classical feed-forward. The control is the same organism without the inject_error call.
+        {demo.faultNote} Ideal simulation, seed {demo.seed}, bitstrings q4…q0. Correction is coherent (Toffoli-controlled by the syndrome
+        ancillas). The control is the same organism without the inject_error call.
       </p>
     </div>
   )

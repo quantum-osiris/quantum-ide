@@ -337,13 +337,14 @@ export function generateDynamicPrompts(ctx: WorkbenchContextSnapshot): CopilotPr
 
     // 3. Coherent Toffoli (ccx) -> Dynamic Mid-Circuit Feed-Forward Lowering & Choi CPTP Proof
     if (n3q > 0) {
-      const effectiveDecomposed2Q = n2q + n3q * 6
+      const toffoliDecomposedCx = n3q * 6
+      const effectiveDecomposed2Q = n2q + toffoliDecomposedCx
       chips.push({
         id: "lower-toffoli-to-dynamic-feedforward",
         badge: "DYNAMIC LOWERING",
-        label: `Replace ${n3q}× Toffoli (${effectiveDecomposed2Q} native 2Q) with dynamic mid-circuit feed-forward & prove Choi CPTP`,
+        label: `Replace ${n3q}× Toffoli (${toffoliDecomposedCx} Toffoli CX; ${effectiveDecomposed2Q} total 2Q) with dynamic mid-circuit feed-forward & prove Choi CPTP`,
         prompt:
-          `Rewrite ${ctx.fileName} to replace coherent Toffoli (ccx) recovery with OpenQASM 3.0 mid-circuit syndrome measurement and classical feed-forward, ` +
+          `Rewrite ${ctx.fileName} to replace coherent Toffoli (ccx) recovery (${toffoliDecomposedCx} Toffoli CX; ${effectiveDecomposed2Q} total 2Q) with OpenQASM 3.0 mid-circuit syndrome measurement and classical feed-forward, ` +
           `compare Heavy-Hex vs. QCCD 2Q gate savings, and verify Choi-matrix CPTP channel equivalence.`,
         priority: 90,
         preferLocalEngine: true,

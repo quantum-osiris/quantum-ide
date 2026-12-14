@@ -8,6 +8,7 @@ import {
   Briefcase,
   Cpu,
   Dna,
+  FolderKanban,
   GitBranch,
   LogIn,
   LogOut,
@@ -27,22 +28,34 @@ import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-
 /** Exactly four primary anchors (Phase 1 navigation contract; tests/nav-contract.test.mjs). */
 export const PRIMARY_NAV_ITEMS = [
   { href: "/", label: "Workbench", icon: Cpu, activePrefixes: [] as string[] },
-  { href: "/ide-platform/terminal", label: "Benchmarks", icon: BarChart3, activePrefixes: ["/ide-platform/terminal"] },
-  { href: "/verify", label: "Verify & Ledger", icon: ShieldCheck, activePrefixes: ["/verify"] },
-  { href: "/consulting", label: "Consulting & Pilots", icon: Briefcase, activePrefixes: ["/consulting"] },
+  {
+    href: "/ide-platform/terminal",
+    label: "Benchmarks",
+    icon: BarChart3,
+    activePrefixes: ["/ide-platform/terminal", "/benchmarks"] as string[],
+  },
+  { href: "/verify", label: "Verify & Ledger", icon: ShieldCheck, activePrefixes: ["/verify"] as string[] },
+  { href: "/consulting", label: "Consulting & Pilots", icon: Briefcase, activePrefixes: ["/consulting"] as string[] },
 ] as const
 
 /** Every destination that used to be in the top bar stays reachable from the utility cluster. */
 export const UTILITY_NAV_ITEMS = [
+  { href: "/mission-control", label: "Council & Tasks", short: "Council & Tasks", icon: FolderKanban },
   { href: "/ide-platform/marketplace", label: "Templates & Marketplace", short: "Marketplace", icon: Puzzle },
-  { href: "/ide-platform/integrations", label: "GitHub & Zenodo Integrations", short: "Integrations", icon: GitBranch },
-  { href: "/ide-platform/quantinuum", label: "QCCD / Nexus Console", short: "QCCD / Nexus", icon: Server },
-  { href: "/ide-platform/settings", label: "Settings", short: "Settings", icon: Settings },
+  {
+    href: "/ide-platform/integrations",
+    label: "GitHub, Zenodo & BYOK Integrations",
+    short: "Integrations",
+    icon: GitBranch,
+  },
+  { href: "/ide-platform/quantinuum", label: "QCCD / Nexus Governance Console", short: "QCCD / Nexus", icon: Server },
+  { href: "/ide-platform/settings", label: "BYOK & Settings", short: "Settings", icon: Settings },
 ] as const
 
-function isRouteActive(pathname: string, href: string): boolean {
+function isRouteActive(pathname: string, href: string, activePrefixes: readonly string[] = []): boolean {
   if (href === "/") return pathname === "/"
-  return pathname === href || pathname.startsWith(`${href}/`)
+  if (pathname === href || pathname.startsWith(`${href}/`)) return true
+  return activePrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
 }
 
 export function TopNav() {
@@ -134,11 +147,12 @@ export function TopNav() {
           <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-1 ml-1">
             {PRIMARY_NAV_ITEMS.map((item) => {
               const Icon = item.icon
-              const active = isRouteActive(pathname, item.href)
+              const active = isRouteActive(pathname, item.href, item.activePrefixes)
               return (
                 <Link
                   key={item.href}
                   href={item.href}
+                  title={item.label}
                   aria-current={active ? "page" : undefined}
                   className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                     active
@@ -198,7 +212,7 @@ export function TopNav() {
                       }`}
                     >
                       <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span className="hidden 2xl:inline">{item.short}</span>
+                      <span className="sr-only 2xl:not-sr-only">{item.short}</span>
                     </Link>
                   </TooltipTrigger>
                   <TooltipContent sideOffset={6}>{item.label}</TooltipContent>
@@ -210,6 +224,7 @@ export function TopNav() {
           <Link
             href={authHref}
             title={userLabel ? "Open Workspace Overview" : "Sign In or Create Account"}
+            aria-label={userLabel ? `Open Workspace Overview (${userLabel})` : "Sign In or Create Account"}
             className="inline-flex items-center gap-1.5 rounded-md bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
           >
             {userLabel ? (
@@ -277,11 +292,12 @@ export function TopNav() {
           <nav aria-label="Primary navigation (menu)" className="space-y-1">
             {PRIMARY_NAV_ITEMS.map((item) => {
               const Icon = item.icon
-              const active = isRouteActive(pathname, item.href)
+              const active = isRouteActive(pathname, item.href, item.activePrefixes)
               return (
                 <Link
                   key={item.href}
                   href={item.href}
+                  title={item.label}
                   onClick={closeMenu}
                   aria-current={active ? "page" : undefined}
                   className={`flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
@@ -301,6 +317,8 @@ export function TopNav() {
                 <Link
                   key={item.href}
                   href={item.href}
+                  title={item.label}
+                  aria-label={item.label}
                   onClick={closeMenu}
                   className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-slate-300 hover:bg-slate-800/70 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                 >

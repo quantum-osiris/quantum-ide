@@ -2,14 +2,58 @@
 
 import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
-import { BookOpen, Copy, ExternalLink, FileJson, GitBranch, LogIn, Search, Sparkles } from "lucide-react"
+import {
+  AlertTriangle,
+  BookOpen,
+  Copy,
+  Database,
+  ExternalLink,
+  FileJson,
+  GitBranch,
+  LogIn,
+  Search,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import {
   formatBibtex,
   formatManifestEntry,
+  provenanceBadgeLabel,
+  resolveResearchItemProvenance,
+  searchLocalLedgerPriorArt,
   type DecomposedResearchQueries,
   type ResearchItem,
+  type ResearchProvenance,
 } from "@/lib/osiris/research-radar"
+
+function provenanceBadgeClasses(provenance: ResearchProvenance): {
+  cls: string
+  tooltip: string
+} {
+  switch (provenance) {
+    case "VERIFIED_ZENODO_API":
+      return {
+        cls: "border-emerald-500/40 bg-emerald-950/55 text-emerald-200",
+        tooltip: "Fetched live from Zenodo REST API (zenodo.org/api/records)",
+      }
+    case "VERIFIED_GITHUB_API":
+      return {
+        cls: "border-emerald-500/40 bg-emerald-950/55 text-emerald-200",
+        tooltip: "Fetched live from GitHub Search REST API (api.github.com/search/repositories)",
+      }
+    case "LOCAL_LEDGER":
+      return {
+        cls: "border-violet-500/40 bg-violet-950/55 text-violet-200",
+        tooltip: "Resolved from pinned OSIRIS Published Evidence Ledger (VERIFIED_EVIDENCE_LEDGER)",
+      }
+    case "UNVERIFIED_MODEL_CITATION":
+      return {
+        cls: "border-amber-500/45 bg-amber-950/55 text-amber-200",
+        tooltip: "Model citation not verified against live Zenodo/GitHub REST APIs or local ledger",
+      }
+  }
+}
 
 export function OsirisResearchRadarPanel({
   activeFile,
@@ -99,9 +143,15 @@ export function OsirisResearchRadarPanel({
   const effectiveOrgId = orgId.trim() || initialOrgId.trim()
   const isAuthenticated = authStatus === "authenticated"
 
+  const loadLocalLedgerFallback = useCallback(() => {
+    const ledgerHits = searchLocalLedgerPriorArt(`${query} ${activeFile}`, 5)
+    setItems(ledgerHits)
+    setError(null)
+  }, [query, activeFile])
+
   const runSearch = useCallback(async () => {
     if (!isAuthenticated) {
-      setError("Sign in at /auth to scan Zenodo DOIs and GitHub repositories.")
+      setError("Sign in at /auth to scan live Zenodo DOIs and GitHub repositories.")
       return
     }
     setLoading(true)
@@ -131,7 +181,19 @@ export function OsirisResearchRadarPanel({
       }
       setResolvedQuery(data?.query ?? null)
       setDecomposed(data?.decomposedQueries ?? null)
-      setItems(Array.isArray(data?.combined) ? data.combined : [])
+      const combined = Array.isArray(data?.combined) ? data.combined : []
+      if (combined.length > 0) {
+        setItems(
+          combined.map((it) => ({
+            ...it,
+            provenance:
+              it.provenance ??
+              (it.source === "zenodo" ? "VERIFIED_ZENODO_API" : "VERIFIED_GITHUB_API"),
+          })),
+        )
+      } else {
+        setItems(searchLocalLedgerPriorArt(data?.query ?? query, 4))
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error contacting Research Radar")
     } finally {
@@ -174,15 +236,15 @@ export function OsirisResearchRadarPanel({
   }
 
   return (
-    <div className="flex h-full flex-col gap-3 text-xs">
+    <div className="flex h-full min-w-0 flex-col gap-3 overflow-hidden text-xs">
       <div className="space-y-2 rounded-md border border-border bg-muted/20 p-2.5">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 font-semibold">
-            <BookOpen className="h-3.5 w-3.5 text-primary" />
-            <span>Similar Research &amp; Prior Art (Two-Pass RRF)</span>
+          <div className="flex min-w-0 items-center gap-1.5 font-semibold">
+            <BookOpen className="h-3.5 w-3.5 shrink-0 text-primary" />
+            <span className="truncate">Similar Research &amp; Prior Art (Two-Pass RRF)</span>
           </div>
           {isAuthenticated ? (
-            <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
+            <label className="flex shrink-0 items-center gap-1 text-[10px] text-muted-foreground">
               <input
                 type="checkbox"
                 checked={autoScan}
@@ -193,7 +255,7 @@ export function OsirisResearchRadarPanel({
           ) : authStatus !== "checking" ? (
             <Link
               href="/auth"
-              className="inline-flex items-center gap-1 rounded bg-cyan-500 px-2 py-0.5 text-[10px] font-semibold text-slate-950 hover:bg-cyan-400"
+              className="inline-flex shrink-0 items-center gap-1 rounded bg-cyan-500 px-2 py-0.5 text-[10px] font-semibold text-slate-950 hover:bg-cyan-400"
             >
               <LogIn className="h-3 w-3" />
               Sign in
@@ -201,7 +263,7 @@ export function OsirisResearchRadarPanel({
           ) : null}
         </div>
 
-        <div className="flex gap-1.5">
+        <div className="flex min-w-0 gap-1.5">
           <input
             type="text"
             value={query}
@@ -211,9 +273,9 @@ export function OsirisResearchRadarPanel({
             placeholder={
               isAuthenticated
                 ? "Keywords (Canonical Physics + OSIRIS/DNA-Lang two-pass)"
-                : "Sign in to search Zenodo & GitHub prior art"
+                : "Sign in to search live Zenodo & GitHub prior art"
             }
-            className="flex-1 rounded border border-border bg-background px-2 py-1 text-[11px] disabled:opacity-50"
+            className="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1 text-[11px] disabled:opacity-50"
           />
           <button
             type="button"
@@ -221,17 +283,35 @@ export function OsirisResearchRadarPanel({
             onClick={() => {
               void runSearch()
             }}
-            className="inline-flex items-center gap-1 rounded bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground disabled:opacity-40"
+            className="inline-flex shrink-0 items-center gap-1 rounded bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground disabled:opacity-40"
           >
             <Search className="h-3 w-3" />
             {loading ? "Scanning..." : "Scan"}
           </button>
         </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] text-muted-foreground">
+          <span>
+            Provenance badges:{" "}
+            <code className="font-mono text-emerald-300">VERIFIED ZENODO/GITHUB API</code> ·{" "}
+            <code className="font-mono text-violet-300">LOCAL LEDGER</code>
+          </span>
+          <button
+            type="button"
+            data-testid="radar-load-local-ledger-btn"
+            onClick={loadLocalLedgerFallback}
+            className="inline-flex items-center gap-1 rounded border border-violet-500/35 bg-violet-950/35 px-1.5 py-0.5 font-mono text-[10px] text-violet-200 hover:bg-violet-900/45"
+          >
+            <Database className="h-2.5 w-2.5" aria-hidden="true" />
+            Browse Local Ledger
+          </button>
+        </div>
+
         {resolvedQuery && (
           <div className="space-y-0.5 font-mono text-[10px] text-muted-foreground">
-            <p>Pass 1 (Physics): {decomposed?.canonicalQuery ?? resolvedQuery}</p>
+            <p className="break-words">Pass 1 (Physics): {decomposed?.canonicalQuery ?? resolvedQuery}</p>
             {decomposed?.strippedProprietaryTerms?.length ? (
-              <p className="text-cyan-400/90">
+              <p className="break-words text-cyan-400/90">
                 Pass 2 (Ecosystem): OSIRIS / DNA-Lang scoped ({decomposed.strippedProprietaryTerms.join(", ")} isolated)
               </p>
             ) : null}
@@ -240,31 +320,39 @@ export function OsirisResearchRadarPanel({
         {error && <p className="text-[11px] text-destructive">{error}</p>}
       </div>
 
-      <div className="flex-1 space-y-2 overflow-auto pr-1">
+      <div className="flex-1 min-h-0 space-y-2 overflow-auto pr-1">
         {items.length === 0 && !loading && (
           <p className="text-muted-foreground leading-relaxed">
             {isAuthenticated
-              ? "Click Scan to retrieve matching Zenodo DOIs and GitHub repositories using Two-Pass RRF."
-              : "Sign in to search Zenodo papers, datasets, and GitHub quantum reference implementations."}
+              ? "Click Scan to retrieve live Zenodo DOIs and GitHub repositories (badged VERIFIED ZENODO API / VERIFIED GITHUB API), or Browse Local Ledger for pinned OSIRIS DOIs."
+              : "Sign in to search live Zenodo & GitHub APIs, or click Browse Local Ledger to inspect pinned OSIRIS Evidence Ledger DOIs."}
           </p>
         )}
 
         {items.map((item) => {
           const isEcosystem = item.matchedPass === "ecosystem" || item.matchedPass === "both"
+          const provenance = resolveResearchItemProvenance(item)
+          const provStyle = provenanceBadgeClasses(provenance)
+          const provLabel = provenanceBadgeLabel(provenance)
+
           return (
-            <div key={item.id} className="space-y-1.5 rounded-md border border-border bg-card/70 p-2.5">
+            <div
+              key={item.id}
+              data-testid="research-radar-item"
+              className="space-y-1.5 rounded-md border border-border bg-card/70 p-2.5"
+            >
               <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-1.5">
+                <div className="flex min-w-0 items-start gap-1.5">
                   {item.source === "zenodo" ? (
-                    <BookOpen className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+                    <BookOpen className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyan-400" />
                   ) : (
-                    <GitBranch className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                    <GitBranch className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
                   )}
                   <a
                     href={item.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="font-medium hover:underline"
+                    className="break-words font-medium hover:underline"
                   >
                     {item.title}
                   </a>
@@ -274,16 +362,31 @@ export function OsirisResearchRadarPanel({
                   target="_blank"
                   rel="noreferrer"
                   aria-label={`Open ${item.title}`}
-                  className="text-muted-foreground hover:text-foreground"
+                  className="shrink-0 text-muted-foreground hover:text-foreground"
                 >
                   <ExternalLink className="h-3 w-3" />
                 </a>
               </div>
 
-              <p className="text-[11px] text-muted-foreground">{item.summary}</p>
+              <p className="break-words text-[11px] text-muted-foreground">{item.summary}</p>
 
-              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-muted-foreground">
-                <span className="uppercase">{item.source}</span>
+              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
+                <span
+                  data-testid="research-provenance-badge"
+                  data-provenance={provenance}
+                  title={provStyle.tooltip}
+                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${provStyle.cls}`}
+                >
+                  {provenance === "UNVERIFIED_MODEL_CITATION" ? (
+                    <AlertTriangle className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                  ) : provenance === "LOCAL_LEDGER" ? (
+                    <Database className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ShieldCheck className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{provLabel}</span>
+                </span>
+
                 <span
                   className={
                     isEcosystem
@@ -328,7 +431,7 @@ export function OsirisResearchRadarPanel({
                     type="button"
                     onClick={() =>
                       onCiteInEditor(
-                        `// Experiment Brief Citation (${item.source.toUpperCase()}): ${item.title}${item.doi ? ` · DOI ${item.doi}` : ""} · ${item.url}`,
+                        `// Experiment Brief Citation [${provLabel}]: ${item.title}${item.doi ? ` · DOI ${item.doi}` : ""} · ${item.url}`,
                       )
                     }
                     className="rounded border border-cyan-500/35 bg-cyan-500/10 px-2 py-0.5 text-[10px] text-cyan-200 hover:bg-cyan-500/20"
@@ -350,7 +453,7 @@ export function OsirisResearchRadarPanel({
                     type="button"
                     onClick={() =>
                       onAskCopilot(
-                        `Compare my active file (${activeFile}) against "${item.title}" (${item.doi ? `DOI ${item.doi}` : item.url}): ${item.summary}`,
+                        `Compare my active file (${activeFile}) against "${item.title}" [${provLabel}] (${item.doi ? `DOI ${item.doi}` : item.url}): ${item.summary}`,
                       )
                     }
                     className="inline-flex items-center gap-1 rounded border border-primary/40 bg-primary/10 px-2 py-0.5 text-[10px] text-primary hover:bg-primary/20"

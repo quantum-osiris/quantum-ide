@@ -6,7 +6,15 @@
  * Uses only erasable TypeScript so `node --test` and API routes can import it directly.
  */
 
+import { VERIFIED_EVIDENCE_LEDGER, findLedgerRecord } from "../quantum/workspace-data.ts"
+
 export type ResearchPassSource = "ecosystem" | "canonical" | "both"
+
+export type ResearchProvenance =
+  | "VERIFIED_ZENODO_API"
+  | "VERIFIED_GITHUB_API"
+  | "LOCAL_LEDGER"
+  | "UNVERIFIED_MODEL_CITATION"
 
 export interface ResearchItem {
   id: string
@@ -22,6 +30,12 @@ export interface ResearchItem {
   resourceType?: string
   matchedPass?: ResearchPassSource
   rrfScore?: number
+  provenance?: ResearchProvenance
+}
+
+export interface VerifiedCitationContext {
+  zenodoKeys: Set<string>
+  githubRepoKeys: Set<string>
 }
 
 export interface ActiveCircuitRadarContext {
@@ -285,6 +299,12 @@ export function fuseRankedResearchItems(opts: {
     if (existing) {
       existing.score += addScore
       existing.inEcosystem = true
+      if (
+        rawItem.provenance === "VERIFIED_ZENODO_API" ||
+        rawItem.provenance === "VERIFIED_GITHUB_API"
+      ) {
+        existing.item.provenance = rawItem.provenance
+      }
     } else {
       merged.set(key, {
         item: { ...rawItem },
@@ -302,6 +322,12 @@ export function fuseRankedResearchItems(opts: {
     if (existing) {
       existing.score += addScore
       existing.inCanonical = true
+      if (
+        rawItem.provenance === "VERIFIED_ZENODO_API" ||
+        rawItem.provenance === "VERIFIED_GITHUB_API"
+      ) {
+        existing.item.provenance = rawItem.provenance
+      }
     } else {
       merged.set(key, {
         item: { ...rawItem },
@@ -385,6 +411,7 @@ export async function fetchZenodoRecords(
         .slice(0, 4),
       publishedAt: hit.metadata?.publication_date,
       resourceType: hit.metadata?.resource_type?.type ?? "publication",
+      provenance: "VERIFIED_ZENODO_API",
     }))
   } catch {
     return []
@@ -441,6 +468,7 @@ async function fetchGitHubReposWithStatus(
       language: repo.language,
       publishedAt: repo.updated_at,
       resourceType: "repository",
+      provenance: "VERIFIED_GITHUB_API",
     }))
     return { status: res.status, items }
   } catch {
@@ -602,11 +630,167 @@ export function formatBibtex(item: ResearchItem): string {
   return lines.join("\n")
 }
 
+export function provenanceBadgeLabel(provenance: ResearchProvenance): string {
+  switch (provenance) {
+    case "VERIFIED_ZENODO_API":
+      return "VERIFIED ZENODO API"
+    case "VERIFIED_GITHUB_API":
+      return "VERIFIED GITHUB API"
+    case "LOCAL_LEDGER":
+      return "LOCAL LEDGER"
+    case "UNVERIFIED_MODEL_CITATION":
+      return "UNVERIFIED MODEL CITATION"
+  }
+}
+
+export function extractZenodoDoiOrRecordKey(raw?: string | null): string | null {
+  if (!raw) return null
+  const trimmed = raw.trim()
+  const doiMatch = /\b(10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+)\b/.exec(trimmed)
+  if (doiMatch) {
+    return doiMatch[1].replace(/[.,;:)\]]+$/, "").toLowerCase()
+  }
+  const recMatch = /zenodo\.org\/records\/(\d+)/i.exec(trimmed)
+  if (recMatch) {
+    return `10.5281/zenodo.${recMatch[1]}`
+  }
+  return null
+}
+
+export function extractGithubRepoKey(rawUrl?: string | null): string | null {
+  if (!rawUrl) return null
+  try {
+    const u = new URL(rawUrl.trim())
+    if (u.hostname.toLowerCase() !== "github.com") return null
+    const parts = u.pathname.split("/").filter(Boolean)
+    if (parts.length < 2) return null
+    const owner = parts[0].toLowerCase()
+    const repo = parts[1].replace(/\.git$/i, "").toLowerCase()
+    const reserved = new Set(["settings", "login", "orgs", "topics", "search", "marketplace", "notifications"])
+    if (reserved.has(owner)) return null
+    return `${owner}/${repo}`
+  } catch {
+    return null
+  }
+}
+
+export function resolveResearchItemProvenance(
+  item: Pick<ResearchItem, "source" | "provenance" | "doi" | "url">,
+): ResearchProvenance {
+  if (item.provenance) return item.provenance
+  const doiKey = extractZenodoDoiOrRecordKey(item.doi ?? item.url)
+  if (doiKey && findLedgerRecord(doiKey)) return "LOCAL_LEDGER"
+  return "UNVERIFIED_MODEL_CITATION"
+}
+
+export function buildVerifiedCitationContext(items: readonly ResearchItem[]): VerifiedCitationContext {
+  const zenodoKeys = new Set<string>()
+  const githubRepoKeys = new Set<string>()
+  for (const item of items) {
+    const prov = item.provenance
+    if (prov === "VERIFIED_ZENODO_API") {
+      if (item.doi) zenodoKeys.add(item.doi.trim().toLowerCase())
+      const fromUrl = extractZenodoDoiOrRecordKey(item.url)
+      if (fromUrl) zenodoKeys.add(fromUrl)
+      if (item.url) zenodoKeys.add(item.url.trim().toLowerCase().replace(/\/+$/, ""))
+    } else if (prov === "VERIFIED_GITHUB_API") {
+      const ghKey = extractGithubRepoKey(item.url)
+      if (ghKey) githubRepoKeys.add(ghKey)
+      if (item.title.includes("/")) githubRepoKeys.add(item.title.trim().toLowerCase())
+    }
+  }
+  return { zenodoKeys, githubRepoKeys }
+}
+
+/**
+ * Classifies external research / repository citation URLs in Markdown responses:
+ * - `VERIFIED_ZENODO_API` / `VERIFIED_GITHUB_API` when matched against live REST API results
+ * - `LOCAL_LEDGER` when matched against `VERIFIED_EVIDENCE_LEDGER`
+ * - `UNVERIFIED_MODEL_CITATION` for external DOIs, Zenodo/arXiv papers, or GitHub repos not backed by either
+ * - `null` for internal routes or non-citation URLs
+ */
+export function classifyCitationUrlProvenance(
+  href: string,
+  verifiedCtx?: VerifiedCitationContext | null,
+): ResearchProvenance | null {
+  const raw = (href ?? "").trim()
+  if (!raw || raw.startsWith("/") || raw.startsWith("#")) return null
+  let parsed: URL
+  try {
+    parsed = new URL(raw)
+  } catch {
+    return null
+  }
+  const host = parsed.hostname.toLowerCase()
+  const isZenodoOrDoi =
+    host === "zenodo.org" ||
+    host === "www.zenodo.org" ||
+    host === "sandbox.zenodo.org" ||
+    host === "doi.org" ||
+    host === "dx.doi.org"
+  const isArxiv = host === "arxiv.org" || host === "www.arxiv.org"
+  const ghKey = extractGithubRepoKey(raw)
+
+  if (!isZenodoOrDoi && !isArxiv && !ghKey) return null
+
+  if (ghKey) {
+    if (verifiedCtx?.githubRepoKeys.has(ghKey)) return "VERIFIED_GITHUB_API"
+    return "UNVERIFIED_MODEL_CITATION"
+  }
+
+  const doiKey = extractZenodoDoiOrRecordKey(raw)
+  const normUrl = raw.toLowerCase().replace(/\/+$/, "")
+  if (
+    verifiedCtx &&
+    ((doiKey && verifiedCtx.zenodoKeys.has(doiKey)) || verifiedCtx.zenodoKeys.has(normUrl))
+  ) {
+    return "VERIFIED_ZENODO_API"
+  }
+  if (doiKey && findLedgerRecord(doiKey)) {
+    return "LOCAL_LEDGER"
+  }
+  return "UNVERIFIED_MODEL_CITATION"
+}
+
+/**
+ * Deterministic offline / local-ledger search over `VERIFIED_EVIDENCE_LEDGER` records with DOIs.
+ * Every returned record is explicitly tagged `provenance: "LOCAL_LEDGER"`.
+ */
+export function searchLocalLedgerPriorArt(query?: string, limit = 5): ResearchItem[] {
+  const keywords = extractCoreKeywords(query?.trim() || "qec stabilizer heavy-hex", 6).map((w) =>
+    w.toLowerCase(),
+  )
+  const scored = VERIFIED_EVIDENCE_LEDGER.filter((r) => Boolean(r.doi)).map((rec, idx) => {
+    const hay = `${rec.id} ${rec.shortCode ?? ""} ${rec.title} ${rec.zenodoTitle ?? ""} ${rec.summary} ${rec.metrics} ${rec.backend}`.toLowerCase()
+    let hits = 0
+    for (const kw of keywords) {
+      if (hay.includes(kw)) hits += 1
+    }
+    return { rec, score: hits * 10 - idx }
+  })
+  return scored
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map(({ rec }) => ({
+      id: `ledger:${rec.id}`,
+      source: "zenodo" as const,
+      title: rec.zenodoTitle ?? rec.title,
+      summary: `${rec.summary} [${rec.verdictLabel ?? rec.verdict}]`,
+      url: `https://doi.org/${rec.doi}`,
+      doi: rec.doi,
+      publishedAt: "2026",
+      resourceType: "publication",
+      matchedPass: "ecosystem" as const,
+      provenance: "LOCAL_LEDGER" as const,
+    }))
+}
+
 export function formatManifestEntry(item: ResearchItem): string {
   return JSON.stringify(
     {
       id: item.id,
       source: item.source,
+      provenance: resolveResearchItemProvenance(item),
       title: item.title,
       ...(item.doi ? { doi: item.doi } : {}),
       url: item.url,

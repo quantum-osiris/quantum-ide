@@ -14,6 +14,7 @@ import {
   Code2,
   Cpu,
   Dna,
+  FolderKanban,
   Home,
   LayoutDashboard,
   Menu,
@@ -32,9 +33,10 @@ const sidebarItems = [
   { icon: Code2, label: "Genome Editor", href: "/ide-platform/editor", shortcut: "E" },
   { icon: Terminal, label: "Terminal & Benchmarks", href: "/ide-platform/terminal", shortcut: "T" },
   { icon: Cpu, label: "QCCD / Nexus Governance", href: "/ide-platform/quantinuum", shortcut: "Q" },
+  { icon: FolderKanban, label: "Council & Tasks", href: "/mission-control", shortcut: "C" },
   { icon: LayoutDashboard, label: "Templates", href: "/ide-platform/templates", shortcut: "L" },
   { icon: Puzzle, label: "Template Registry", href: "/ide-platform/marketplace", shortcut: "M" },
-  { icon: Plug, label: "Integrations", href: "/ide-platform/integrations", shortcut: "I" },
+  { icon: Plug, label: "GitHub, Zenodo & BYOK Integrations", href: "/ide-platform/integrations", shortcut: "I" },
   { icon: ShieldCheck, label: "Verify & Ledger", href: "/verify", shortcut: "V" },
   { icon: Book, label: "Docs", href: "/docs", shortcut: "?" },
   { icon: Settings, label: "Settings", href: "/ide-platform/settings", shortcut: "," },
@@ -98,6 +100,8 @@ export function IDESidebar() {
                   const linkContent = (
                     <Link
                       href={item.href}
+                      title={item.label}
+                      aria-label={item.label}
                       className={cn(
                         "flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-all",
                         isActive
@@ -106,7 +110,7 @@ export function IDESidebar() {
                         collapsed && "justify-center px-2",
                       )}
                     >
-                      <ItemIcon className={cn("h-4 w-4 shrink-0", isActive && "text-primary")} />
+                      <ItemIcon className={cn("h-4 w-4 shrink-0", isActive && "text-primary")} aria-hidden="true" />
                       {!collapsed && (
                         <>
                           <span className="flex-1 truncate">{item.label}</span>

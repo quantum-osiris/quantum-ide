@@ -1,26 +1,44 @@
 "use client"
 
 import { useMemo, useRef, useState } from "react"
-import { ArrowLeftRight } from "lucide-react"
+import { ArrowLeftRight, GitBranch, X } from "lucide-react"
+import { buildSideBySideRows } from "@/lib/osiris/diff-hunks"
 import type { CompileResult } from "@/lib/quantum/engine"
 import { buildLineMap } from "@/lib/quantum/line-map"
 
 type Active = { side: "source" | "qasm"; line: number } | null
 
+export interface PassComparisonPreview {
+  qasm: string
+  label: string
+  passes: string[]
+  depthBefore: number
+  depthAfter: number
+}
+
 /**
  * Side-by-side editor source ↔ lowered OpenQASM 3.0, both from the real compiler (compileSource).
  * Mappings come from CompiledGate.line; nothing is inferred from text similarity.
+ * Also supports comparing baseline lowered OpenQASM 3.0 against a verified PassSearchPanel QASM candidate.
  */
 export function DnaQasmDiffView({
   source,
   compiled,
   externalSourceLine = null,
+  activeLineRange = null,
   onSelectSourceLine,
+  comparisonQasm = null,
+  onClearComparisonQasm,
+  onForkComparisonQasm,
 }: {
   source: string
   compiled: CompileResult
   externalSourceLine?: number | null
+  activeLineRange?: { startLine: number; endLine: number } | null
   onSelectSourceLine?: (line: number | null) => void
+  comparisonQasm?: PassComparisonPreview | null
+  onClearComparisonQasm?: () => void
+  onForkComparisonQasm?: (qasm: string) => void
 }) {
   const lineMap = useMemo(() => buildLineMap(compiled), [compiled])
   const [hover, setHover] = useState<Active>(null)
@@ -35,6 +53,13 @@ export function DnaQasmDiffView({
   const { srcHi, qasmHi } = useMemo(() => {
     const srcHi = new Set<number>()
     const qasmHi = new Set<number>()
+    if (!hover && activeLineRange) {
+      for (let ln = activeLineRange.startLine; ln <= activeLineRange.endLine; ln++) {
+        srcHi.add(ln)
+        for (const q of lineMap.sourceToQasm.get(ln) ?? []) qasmHi.add(q)
+      }
+      return { srcHi, qasmHi }
+    }
     if (active?.side === "source") {
       srcHi.add(active.line)
       for (const q of lineMap.sourceToQasm.get(active.line) ?? []) qasmHi.add(q)
@@ -44,11 +69,16 @@ export function DnaQasmDiffView({
       if (s !== undefined) srcHi.add(s)
     }
     return { srcHi, qasmHi }
-  }, [active, lineMap])
+  }, [active, hover, activeLineRange, lineMap])
 
   const sourceLines = source.split("\n")
   const qasmLines = compiled.ok ? compiled.openqasm3.split("\n") : []
   const leftTitle = compiled.language === "dna-lang" ? "DNA-Lang source (.dna)" : "OpenQASM source"
+
+  const passDiffRows = useMemo(() => {
+    if (!comparisonQasm || !compiled.ok) return null
+    return buildSideBySideRows(compiled.openqasm3.trimEnd(), comparisonQasm.qasm.trimEnd())
+  }, [comparisonQasm, compiled])
 
   const syncScroll = (from: "left" | "right") => {
     if (syncing.current && syncing.current !== from) return
@@ -114,6 +144,115 @@ export function DnaQasmDiffView({
         {gutter}
         {body}
       </button>
+    )
+  }
+
+  if (comparisonQasm && passDiffRows && compiled.ok) {
+    return (
+      <div className="border-t border-[#182234]" data-testid="dna-qasm-diff-view">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0a0f1a] px-3 py-1.5 text-[11px] font-mono text-slate-300">
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <ArrowLeftRight className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+            <span>
+              3-Way Lens Pass Diff: Baseline Lowered OpenQASM 3.0 ↔{" "}
+              <strong className="text-emerald-300">{comparisonQasm.label}</strong> (depth {comparisonQasm.depthBefore} →{" "}
+              {comparisonQasm.depthAfter})
+            </span>
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onForkComparisonQasm && (
+              <button
+                type="button"
+                data-testid="lens-fork-optimized-btn"
+                onClick={() => onForkComparisonQasm(comparisonQasm.qasm)}
+                className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-sans text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+              >
+                <GitBranch className="h-3 w-3" aria-hidden="true" />
+                Fork Optimized QASM to Workspace
+              </button>
+            )}
+            {onClearComparisonQasm && (
+              <button
+                type="button"
+                data-testid="lens-clear-pass-diff-btn"
+                onClick={onClearComparisonQasm}
+                className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-sans text-[11px] text-slate-300 hover:border-slate-500"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+                Back to .dna ↔ QASM Map
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#182234]">
+          <div>
+            <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-slate-400 bg-[#0b111c]">
+              Baseline Lowered OpenQASM 3.0 (depth {comparisonQasm.depthBefore})
+            </div>
+            <div
+              ref={leftRef}
+              onScroll={() => syncScroll("left")}
+              className="relative max-h-[22rem] overflow-auto bg-[#070a10] py-1"
+              data-testid="diff-pass-baseline-pane"
+            >
+              {passDiffRows.map((row, idx) => (
+                <div
+                  key={idx}
+                  className={`flex font-mono text-[11px] leading-5 ${
+                    row.left?.kind === "remove"
+                      ? "bg-rose-500/15 text-rose-200"
+                      : row.left
+                        ? "text-slate-300"
+                        : "bg-slate-900/40 text-slate-700"
+                  }`}
+                >
+                  <span className="w-9 shrink-0 select-none pr-2 text-right text-slate-500">
+                    {row.left ? row.left.lineNo : ""}
+                  </span>
+                  <span className="w-4 shrink-0 select-none text-center text-rose-400">
+                    {row.left?.kind === "remove" ? "−" : " "}
+                  </span>
+                  <span className="whitespace-pre pr-3">{row.left ? row.left.text || " " : " "}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-emerald-300 bg-[#0b111c]">
+              Optimized OpenQASM 3.0 ({comparisonQasm.passes.join(" → ") || "identity"} · depth {comparisonQasm.depthAfter})
+            </div>
+            <div
+              ref={rightRef}
+              onScroll={() => syncScroll("right")}
+              className="relative max-h-[22rem] overflow-auto bg-[#070a10] py-1"
+              data-testid="diff-pass-optimized-pane"
+            >
+              {passDiffRows.map((row, idx) => (
+                <div
+                  key={idx}
+                  className={`flex font-mono text-[11px] leading-5 ${
+                    row.right?.kind === "add"
+                      ? "bg-emerald-500/15 text-emerald-200"
+                      : row.right
+                        ? "text-slate-200"
+                        : "bg-slate-900/40 text-slate-700"
+                  }`}
+                >
+                  <span className="w-9 shrink-0 select-none pr-2 text-right text-slate-500">
+                    {row.right ? row.right.lineNo : ""}
+                  </span>
+                  <span className="w-4 shrink-0 select-none text-center text-emerald-400">
+                    {row.right?.kind === "add" ? "+" : " "}
+                  </span>
+                  <span className="whitespace-pre pr-3">{row.right ? row.right.text || " " : " "}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
     )
   }
 

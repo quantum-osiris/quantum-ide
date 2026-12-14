@@ -76,6 +76,7 @@ export async function GET() {
   const mistralModelId = process.env.OSIRIS_MISTRAL_MODEL?.trim() || "codestral-latest"
 
   if (hasMistral) {
+    const mistralSource = tenantByok?.mistral ? "tenant_byok" : "platform_env"
     availableModels.push({
       id: `mistral:${mistralModelId}`,
       provider: "mistral",
@@ -83,9 +84,21 @@ export async function GET() {
       label: `Mistral (${mistralModelId})`,
       family: "mistral",
       supportsTools: true,
-      source: tenantByok?.mistral ? "tenant_byok" : "platform_env",
+      source: mistralSource,
       verified: true,
     })
+    if (mistralModelId !== "mistral-large-latest") {
+      availableModels.push({
+        id: "mistral:mistral-large-latest",
+        provider: "mistral",
+        modelId: "mistral-large-latest",
+        label: "Mistral (mistral-large-latest · Reasoning)",
+        family: "mistral",
+        supportsTools: true,
+        source: mistralSource,
+        verified: true,
+      })
+    }
   }
 
   const hasGoogle =
@@ -154,31 +167,52 @@ export async function GET() {
   }
 
   if (!noCloud && Boolean(process.env.ANTHROPIC_API_KEY?.trim() || tenantByok?.anthropic)) {
-    const modelId = process.env.OSIRIS_ANTHROPIC_MODEL?.trim() || "claude-sonnet-4-5"
-    availableModels.push({
-      id: `anthropic:${modelId}`,
-      provider: "anthropic",
-      modelId,
-      label: `Anthropic (${modelId})`,
-      family: "claude",
-      supportsTools: true,
-      source: tenantByok?.anthropic ? "tenant_byok" : "platform_env",
-      verified: true,
-    })
+    const anthropicSource = tenantByok?.anthropic ? "tenant_byok" : "platform_env"
+    const primaryAnthropic = process.env.OSIRIS_ANTHROPIC_MODEL?.trim() || "claude-sonnet-4-5"
+    const anthropicRoster: Array<{ modelId: string; label: string }> = [
+      { modelId: primaryAnthropic, label: `Anthropic (${primaryAnthropic})` },
+      ...(primaryAnthropic !== "claude-opus-4-5"
+        ? [{ modelId: "claude-opus-4-5", label: "Anthropic (claude-opus-4-5 · Deep Reasoning)" }]
+        : []),
+    ]
+    for (const entry of anthropicRoster) {
+      availableModels.push({
+        id: `anthropic:${entry.modelId}`,
+        provider: "anthropic",
+        modelId: entry.modelId,
+        label: entry.label,
+        family: "claude",
+        supportsTools: true,
+        source: anthropicSource,
+        verified: true,
+      })
+    }
   }
 
   if (!noCloud && Boolean(process.env.OPENAI_API_KEY?.trim() || tenantByok?.openai)) {
-    const modelId = process.env.OSIRIS_OPENAI_MODEL?.trim() || "gpt-4o"
-    availableModels.push({
-      id: `openai:${modelId}`,
-      provider: "openai",
-      modelId,
-      label: `OpenAI (${modelId})`,
-      family: "openai",
-      supportsTools: true,
-      source: tenantByok?.openai ? "tenant_byok" : "platform_env",
-      verified: true,
-    })
+    const openAiSource = tenantByok?.openai ? "tenant_byok" : "platform_env"
+    const configuredOpenAi = process.env.OSIRIS_OPENAI_MODEL?.trim()
+    const openAiRoster: Array<{ modelId: string; label: string }> = [
+      ...(configuredOpenAi && !["gpt-4.1", "o4-mini", "o3-mini", "gpt-4o"].includes(configuredOpenAi)
+        ? [{ modelId: configuredOpenAi, label: `OpenAI (${configuredOpenAi})` }]
+        : []),
+      { modelId: "gpt-4.1", label: "OpenAI (gpt-4.1 · Coding & Tools)" },
+      { modelId: "o4-mini", label: "OpenAI (o4-mini · Fast Reasoning)" },
+      { modelId: "o3-mini", label: "OpenAI (o3-mini · Reasoning)" },
+      { modelId: "gpt-4o", label: "OpenAI (gpt-4o)" },
+    ]
+    for (const entry of openAiRoster) {
+      availableModels.push({
+        id: `openai:${entry.modelId}`,
+        provider: "openai",
+        modelId: entry.modelId,
+        label: entry.label,
+        family: "openai",
+        supportsTools: true,
+        source: openAiSource,
+        verified: true,
+      })
+    }
   }
 
   if (availableModels.length > 0) {

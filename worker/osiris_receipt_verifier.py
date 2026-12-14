@@ -297,6 +297,80 @@ def extract_receipt_v2_preimage(receipt: dict[str, Any]) -> dict[str, Any]:
     return {k: receipt[k] for k in keys if k in receipt}
 
 
+# ── Fail-closed PHYSICAL_QPU release gate (audit G2/G4/G5) ─────────────────────
+
+MIN_HARDWARE_SHOTS = 4096
+MIN_HARDWARE_TRIALS = 5
+_BACKEND_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$")
+# Broker/device aliases that must never be accepted as a physical backend id (G2).
+BROKER_ALIAS_DENYLIST = {"quantum", "cpu", "gpu", "mps", "sim", "simulator", "mock", "test"}
+
+
+def validate_hardware_release_requirements(receipt: dict[str, Any], bundle_extension: Any = None) -> list[str]:
+    """Violations (empty = pass) for receipts claiming PHYSICAL_QPU execution.
+
+    Mirrors lib/quantum/evidence-receipt.ts validateHardwareReleaseRequirements:
+    statistical power minimums (G4), explicit physical backend id + provider job
+    lineage (G2/G3), and dual depth/routing/DD telemetry (G5). Execution-class
+    impersonation (hardware flag vs HARDWARE_VERIFIED class disagreeing) is rejected.
+    SIMULATED / MODELED / ESTIMATED receipts are exempt (backward compatible).
+    `bundle_extension` is the bundle-level verification_extension sidecar.
+    """
+    violations: list[str] = []
+    executor = receipt.get("executor")
+    executor = executor if isinstance(executor, dict) else {}
+    params = receipt.get("execution_parameters")
+    params = params if isinstance(params, dict) else {}
+    ext = bundle_extension if isinstance(bundle_extension, dict) else None
+    hw_flag = executor.get("hardware") is True
+    hw_class = receipt.get("evidence_class") == "HARDWARE_VERIFIED"
+    if not hw_flag and not hw_class:
+        return violations
+    if hw_flag != hw_class:
+        violations.append(
+            "Execution-class mismatch: executor.hardware and evidence_class=HARDWARE_VERIFIED must agree (impersonation rejected)."
+        )
+    shots = params.get("shots")
+    if not isinstance(shots, int) or isinstance(shots, bool) or shots < MIN_HARDWARE_SHOTS:
+        violations.append(f"PHYSICAL_QPU requires shots >= {MIN_HARDWARE_SHOTS} (got {shots!r}).")
+    trials = params.get("trials")
+    if not isinstance(trials, int) or isinstance(trials, bool) or trials < MIN_HARDWARE_TRIALS:
+        violations.append(f"PHYSICAL_QPU requires trials >= {MIN_HARDWARE_TRIALS} (got {trials!r}).")
+    ci = params.get("bootstrap_ci95")
+    if (
+        not isinstance(ci, list)
+        or len(ci) != 2
+        or not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in ci)
+        or not ci[1] > ci[0]
+    ):
+        violations.append("PHYSICAL_QPU requires a non-degenerate bootstrap_ci95 [lower, upper] (non-zero trial variance).")
+    p = params.get("permutation_p_value")
+    if not isinstance(p, (int, float)) or isinstance(p, bool) or not 0 <= p <= 1:
+        violations.append("PHYSICAL_QPU requires permutation_p_value in [0, 1] against the matched baseline.")
+    job_id = params.get("provider_job_id")
+    if not isinstance(job_id, str) or not job_id:
+        violations.append("PHYSICAL_QPU requires provider_job_id (job & shot lineage, G3).")
+    backend_id = params.get("backend_id")
+    if (
+        not isinstance(backend_id, str)
+        or not _BACKEND_ID_RE.match(backend_id)
+        or backend_id.lower() in BROKER_ALIAS_DENYLIST
+    ):
+        violations.append("PHYSICAL_QPU requires an explicit physical backend_id (opaque broker aliases rejected, G2).")
+    rd = ext.get("routing_depth") if ext is not None else None
+    if not isinstance(rd, dict):
+        violations.append("PHYSICAL_QPU requires verification_extension.routing_depth telemetry (G5).")
+    else:
+        for f in ("logical_depth", "physical_depth", "physical_2q_gates", "swap_count"):
+            v = rd.get(f)
+            if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or v < 0:
+                violations.append(f"routing_depth.{f} must be a non-negative finite number.")
+        dd = rd.get("dd_sequence")
+        if not isinstance(dd, str) or not dd:
+            violations.append('routing_depth.dd_sequence must be a non-empty string (use "NONE" when no DD was applied).')
+    return violations
+
+
 # ── Dual-Version Receipt Bundle Verifier ──────────────────────────────────────
 
 
@@ -738,8 +812,12 @@ def verify_evidence_receipt_bundle(
         else "SIMULATION_ONLY"
     )
 
+    # Fail-closed PHYSICAL_QPU release requirements (G2/G4/G5); SIMULATED receipts exempt.
+    hw_violations = validate_hardware_release_requirements(receipt, parsed.get("verification_extension"))
+    errors.extend(hw_violations)
+
     return {
-        "ok": payload_integrity == "INTEGRITY_VERIFIED" and signature_validity != "SIGNATURE_INVALID" and ledger_inclusion != "INCLUSION_MISMATCH",
+        "ok": payload_integrity == "INTEGRITY_VERIFIED" and signature_validity != "SIGNATURE_INVALID" and ledger_inclusion != "INCLUSION_MISMATCH" and not hw_violations,
         "detected_version": "v2-rfc8785",
         "dimensions": {
             "payload_integrity": payload_integrity,

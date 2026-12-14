@@ -3,6 +3,19 @@ import Link from "next/link"
 import { ArrowRight, ExternalLink, Github, ShieldCheck } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  formatHypothesisBadges,
+  ledgerErrataRecords,
+  ledgerVerdictLabel,
+  requireLedgerRecord,
+} from "@/lib/quantum/workspace-data"
+
+const FEATURED_HARDWARE_RECORDS = [
+  requireLedgerRecord("10.5281/zenodo.24287505"),
+  requireLedgerRecord("10.5281/zenodo.24293756"),
+]
+
+const ERRATA_RECORDS = ledgerErrataRecords()
 
 export const metadata: Metadata = {
   title: "About",
@@ -28,47 +41,73 @@ export default function AboutPage() {
         <section className="space-y-3 text-sm text-slate-300 leading-relaxed">
           <h2 className="text-lg font-semibold text-slate-100">Published Hardware Datasets</h2>
           <p>
-            Our primary empirical artifacts are two pre-registered IBM Heron r2 hardware records archived on Zenodo with
-            raw bitstring counts, calibration snapshots, job IDs, and SHA-256 checksums:
+            Our primary empirical artifacts are pre-registered IBM Heron r2 hardware records archived on Zenodo with raw
+            bitstring counts, calibration snapshots, job IDs, and SHA-256 checksums:
           </p>
           <ul className="space-y-2 text-xs font-mono">
-            <li className="rounded-lg border border-border bg-card/50 p-3 space-y-1">
-              <div className="text-emerald-300 font-semibold">
-                HP-004 / 004B — Joint-Stabilizer High-Dimensional Entanglement Certification (SUPPORTED)
-              </div>
-              <div className="text-slate-300">
-                585,728 shots across ibm_marrakesh &amp; ibm_fez · Nine-basis stabilizer tomography &amp; F_joint &gt;
-                0.5 witness ·{" "}
-                <a
-                  href="https://doi.org/10.5281/zenodo.24287505"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-cyan-400 hover:underline inline-flex items-center gap-1"
-                >
-                  10.5281/zenodo.24287505 <ExternalLink className="h-3 w-3" />
-                </a>
-              </div>
-            </li>
-            <li className="rounded-lg border border-border bg-card/50 p-3 space-y-1">
-              <div className="text-amber-300 font-semibold">
-                QEC-001 — Multi-Round Repetition Syndrome Scaling on ibm_fez (SUPPORTED H1, H2; H3 not met)
-              </div>
-              <div className="text-slate-300">
-                393,216 shots (d ∈ {"{3,5,7}"}, R ∈ {"{1,3,5,7}"}) · R=7 Λ(3→7) = 3.75× (Z) / 8.69× (X) ·{" "}
-                <a
-                  href="https://doi.org/10.5281/zenodo.24293756"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-cyan-400 hover:underline inline-flex items-center gap-1"
-                >
-                  10.5281/zenodo.24293756 <ExternalLink className="h-3 w-3" />
-                </a>
-              </div>
-            </li>
+            {FEATURED_HARDWARE_RECORDS.map((rec) => {
+              const verdict = ledgerVerdictLabel(rec)
+              const hypothesisBadges = formatHypothesisBadges(rec)
+              const tone = rec.verdict === "SUPPORTED" ? "text-emerald-300" : "text-amber-300"
+              return (
+                <li key={rec.id} className="rounded-lg border border-border bg-card/50 p-3 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className={`${tone} font-semibold`}>
+                      {rec.shortCode ?? rec.id} — {rec.title}
+                    </span>
+                    <span className={`${tone} text-[11px]`} data-testid={`about-verdict-${rec.id}`}>
+                      {verdict}
+                    </span>
+                  </div>
+                  {hypothesisBadges && (
+                    <div className="flex flex-wrap items-center gap-1" aria-label={`Hypothesis outcomes: ${hypothesisBadges}`}>
+                      {(rec.hypotheses ?? []).map((h) => (
+                        <span
+                          key={h.id}
+                          className={`rounded border px-1.5 py-0.5 text-[10px] ${
+                            h.outcome === "PASS"
+                              ? "border-emerald-500/40 text-emerald-300"
+                              : "border-rose-500/40 text-rose-300"
+                          }`}
+                        >
+                          {h.id} {h.outcome === "PASS" ? "✓" : "✗"}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="text-slate-300">
+                    {rec.shots.toLocaleString()} shots{rec.shotsBreakdown ? ` (${rec.shotsBreakdown})` : ""} ·{" "}
+                    {rec.backend} · {rec.metrics}
+                    {rec.doi && (
+                      <>
+                        {" "}
+                        ·{" "}
+                        <a
+                          href={`https://doi.org/${encodeURIComponent(rec.doi)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-cyan-400 hover:underline inline-flex items-center gap-1"
+                        >
+                          {rec.doi} <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </>
+                    )}
+                  </div>
+                </li>
+              )
+            })}
           </ul>
           <p className="text-xs text-slate-400">
-            Null results, errata withdrawals (including <code className="font-mono">10.5281/zenodo.22870279</code>),
-            and refuted legacy claims are preserved transparently on the{" "}
+            Null results, errata withdrawals (including{" "}
+            {ERRATA_RECORDS.map((errata, idx) => (
+              <span key={errata.id}>
+                {idx > 0 ? "; " : ""}
+                <code className="font-mono">{errata.doi ?? errata.id}</code> — {ledgerVerdictLabel(errata)},{" "}
+                {errata.shots.toLocaleString()} shots{errata.shotsBreakdown ? ` (${errata.shotsBreakdown})` : ""} on{" "}
+                {errata.backend}
+              </span>
+            ))}
+            ), and refuted legacy claims are preserved transparently on the{" "}
             <Link href="/verify" className="text-cyan-400 hover:underline">
               Published Evidence Ledger
             </Link>

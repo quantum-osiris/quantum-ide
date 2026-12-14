@@ -6,6 +6,7 @@ interface CircuitDiagramProps {
   numQubits: number
   gates: CompiledGate[]
   activeSourceLine?: number | null
+  activeLineRange?: { startLine: number; endLine: number } | null
   onSelectSourceLine?: (line: number | null) => void
 }
 
@@ -51,6 +52,7 @@ export function CircuitDiagram({
   numQubits,
   gates,
   activeSourceLine = null,
+  activeLineRange = null,
   onSelectSourceLine,
 }: CircuitDiagramProps) {
   if (numQubits < 1) return null
@@ -65,10 +67,13 @@ export function CircuitDiagram({
 
   const yOf = (q: number) => topPad + q * rowHeight
   const xOf = (c: number) => leftPad + c * colWidth + colWidth / 2
+  const isGateHighlighted = (line: number) =>
+    (activeSourceLine !== null && line === activeSourceLine) ||
+    (activeLineRange !== null && line >= activeLineRange.startLine && line <= activeLineRange.endLine)
   const hiCols = new Set<number>()
-  if (activeSourceLine !== null) {
+  if (activeSourceLine !== null || activeLineRange !== null) {
     for (const g of gates) {
-      if (g.line === activeSourceLine) hiCols.add(g.column)
+      if (isGateHighlighted(g.line)) hiCols.add(g.column)
     }
   }
 
@@ -122,7 +127,7 @@ export function CircuitDiagram({
         {/* Gates */}
         {gates.map((g, idx) => {
           const x = xOf(g.column)
-          const isPinned = activeSourceLine !== null && g.line === activeSourceLine
+          const isPinned = isGateHighlighted(g.line)
           const clickProps = onSelectSourceLine
             ? {
                 style: { cursor: "pointer" as const },

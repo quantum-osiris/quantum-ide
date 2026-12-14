@@ -52,6 +52,7 @@ jobs:
       - name: Run Python PR quantum circuit & RFC 8785 verifier regression suite
         run: |
           python3 -B -m unittest tests/test_verify_osiris_pr.py
+          python3 -B -m unittest tests/test_phase56_receipts.py
           python3 scripts/ci/verify_osiris_pr.py
 
       - name: TypeScript type check

@@ -84,7 +84,7 @@ ${INJECT_ERROR_CALL}    zcheck() @ [0, 3];
 export const ADAPTIVE_QEC_CONTROL_SOURCE = ADAPTIVE_QEC_SOURCE.replace(INJECT_ERROR_CALL, "")
 
 export interface AdaptiveQecArm {
-  label: "injected X on q1" | "control (no injected error)"
+  label: string
   shots: number
   counts: Record<string, number>
   /** Share of shots in which all three data qubits read 0 (the logical state was recovered). */
@@ -101,7 +101,65 @@ export interface AdaptiveQecDemo {
   error?: string
 }
 
-function arm(label: AdaptiveQecArm["label"], source: string, shots: number, seed: number): AdaptiveQecArm | string {
+export type AdaptiveQecFaultTarget = "none" | "x_q0" | "x_q1" | "x_q2" | "z_q1"
+
+export const ADAPTIVE_QEC_FAULT_OPTIONS: ReadonlyArray<{
+  id: AdaptiveQecFaultTarget
+  shortLabel: string
+  armLabel: string
+  expectedSyndrome: string
+  op: "none" | "x" | "z"
+  qubits: number[]
+  note: string
+}> = [
+  {
+    id: "none",
+    shortLabel: "None",
+    armLabel: "injected fault: none (baseline)",
+    expectedSyndrome: "00",
+    op: "none",
+    qubits: [],
+    note: "Zero fault injected: syndrome 00 and 100% logical recovery.",
+  },
+  {
+    id: "x_q0",
+    shortLabel: "X on q0",
+    armLabel: "injected X on q0",
+    expectedSyndrome: "01",
+    op: "x",
+    qubits: [0],
+    note: "Edge bit-flip on q0 triggers syndrome 01 (s1=0, s0=1) and correct_edge() @ [3, 4, 0] recovers 100%.",
+  },
+  {
+    id: "x_q1",
+    shortLabel: "X on q1",
+    armLabel: "injected X on q1",
+    expectedSyndrome: "11",
+    op: "x",
+    qubits: [1],
+    note: "Middle bit-flip on q1 flips both Z0Z1 and Z1Z2 checks (syndrome 11); correct_middle() @ [3, 4, 1] recovers 100%.",
+  },
+  {
+    id: "x_q2",
+    shortLabel: "X on q2",
+    armLabel: "injected X on q2",
+    expectedSyndrome: "10",
+    op: "x",
+    qubits: [2],
+    note: "Edge bit-flip on q2 triggers syndrome 10 (s1=1, s0=0) and correct_edge() @ [4, 3, 2] recovers 100%.",
+  },
+  {
+    id: "z_q1",
+    shortLabel: "Z on q1",
+    armLabel: "injected Z on q1 (unprotected phase fault)",
+    expectedSyndrome: "00",
+    op: "z",
+    qubits: [1],
+    note: "Negative control: Z phase error commutes with Z-parity checks (syndrome 00) and corrupts the pi/3 superposition (d_Z = 1).",
+  },
+]
+
+function arm(label: string, source: string, shots: number, seed: number): AdaptiveQecArm | string {
   const sim = simulateSource(source, { shots, seed, noise: { depolarizing1Q: 0, depolarizing2Q: 0, readoutError: 0 } })
   if (!sim.ok) return sim.compile.diagnostics.map((d) => d.message).join("; ") || "simulation rejected"
   let recovered = 0
@@ -131,6 +189,45 @@ export function runAdaptiveQecDemo(shots = 1024, seed = 42): AdaptiveQecDemo {
     return { ok: false, seed, arms: [], error: typeof injected === "string" ? injected : (control as string) }
   }
   return { ok: true, seed, arms: [injected, control] }
+}
+
+/** Build an AdaptiveQEC DNA-Lang buffer matching the chosen fault target while keeping comments/structure intact. */
+export function buildAdaptiveQecSourceForFault(faultTarget: AdaptiveQecFaultTarget): string {
+  if (faultTarget === "x_q1") return ADAPTIVE_QEC_SOURCE
+  if (faultTarget === "none") return ADAPTIVE_QEC_CONTROL_SOURCE
+  if (faultTarget === "x_q0") return ADAPTIVE_QEC_SOURCE.replace(INJECT_ERROR_CALL, "    inject_error() @ [0];\n")
+  if (faultTarget === "x_q2") return ADAPTIVE_QEC_SOURCE.replace(INJECT_ERROR_CALL, "    inject_error() @ [2];\n")
+  // z_q1: switch inject_error body from `flip d;` to `zflip d;` on q1
+  return ADAPTIVE_QEC_SOURCE.replace("  gene inject_error() on d {\n    flip d;\n  }", "  gene inject_error() on d {\n    zflip d;\n  }")
+}
+
+/** Interactive fault-target comparison against matched no-fault control (all values MEASURED by simulateSource). */
+export function runAdaptiveQecFaultComparison(
+  faultTarget: AdaptiveQecFaultTarget,
+  shots = 1024,
+  seed = 42,
+): AdaptiveQecDemo & { faultTarget: AdaptiveQecFaultTarget; faultNote: string } {
+  const meta = ADAPTIVE_QEC_FAULT_OPTIONS.find((o) => o.id === faultTarget) ?? ADAPTIVE_QEC_FAULT_OPTIONS[2]
+  const treatmentSource = buildAdaptiveQecSourceForFault(meta.id)
+  const injected = arm(meta.armLabel, treatmentSource, shots, seed)
+  const control = arm("control (no injected error)", ADAPTIVE_QEC_CONTROL_SOURCE, shots, seed)
+  if (typeof injected === "string" || typeof control === "string") {
+    return {
+      ok: false,
+      seed,
+      faultTarget: meta.id,
+      faultNote: meta.note,
+      arms: [],
+      error: typeof injected === "string" ? injected : (control as string),
+    }
+  }
+  return {
+    ok: true,
+    seed,
+    faultTarget: meta.id,
+    faultNote: meta.note,
+    arms: [injected, control],
+  }
 }
 
 // ── Phase 2 Comprehensive Scientific & Negative-Control Validation Suite ──────

@@ -66,6 +66,31 @@ export interface ReceiptExecutionParameters {
     dephasing: number
     readout: number
   }
+  /** PHYSICAL_QPU receipts only: provider job id binding this receipt to a backend job. */
+  provider_job_id?: string
+  /** PHYSICAL_QPU receipts only: explicit physical backend identifier (e.g. ibm_*, H2-1, Helios-1). Opaque broker aliases like "quantum" are rejected. */
+  backend_id?: string
+  /** PHYSICAL_QPU receipts only: independent trial count (>= MIN_HARDWARE_TRIALS). */
+  trials?: number
+  /** PHYSICAL_QPU receipts only: 95% bootstrap confidence interval over trials. */
+  bootstrap_ci95?: [number, number]
+  /** PHYSICAL_QPU receipts only: permutation p-value against the matched baseline. */
+  permutation_p_value?: number
+}
+
+/** Physical-QPU release minimums (G4 statistical power). Simulator receipts are exempt. */
+export const MIN_HARDWARE_SHOTS = 4096
+export const MIN_HARDWARE_TRIALS = 5
+
+/** Dual depth / routing / dynamical-decoupling telemetry required on PHYSICAL_QPU receipts (G5). */
+export interface RoutingDepthTelemetry {
+  logical_depth: number
+  physical_depth: number
+  physical_2q_gates: number
+  swap_count: number
+  /** DD sequence identifier, or "NONE" when no dynamical decoupling was applied. */
+  dd_sequence: string
+  topology?: string
 }
 
 export interface ReceiptOutputDigest {
@@ -119,11 +144,26 @@ export interface EvidenceReceiptV2 extends EvidenceReceiptV2Preimage {
   ledger_proof: ReceiptLedgerProof
 }
 
+/**
+ * Reproducible binding of a receipt to the exact execution source tree.
+ * `git_commit` alone is insufficient when the tree has uncommitted
+ * modifications: `dirty_patch_sha256` is the SHA-256 of the canonical
+ * `git diff` patch (LF-normalized), `dirty_file_count` the number of
+ * modified/untracked entries it covers.
+ */
+export interface SourceSnapshot {
+  git_commit: string
+  dirty_patch_sha256: string
+  dirty_file_count: number
+}
+
 export interface ReceiptVerificationExtensionV2 {
   schema_version: "dna-lang.provenance-extension.v2"
   local_window_verification?: CompositionalWindowReport | null
   cptp_channel_verification?: CptpEquivalenceVerdict | null
   target_backend?: HardwareFitnessBreakdown | null
+  routing_depth?: RoutingDepthTelemetry | null
+  source_snapshot?: SourceSnapshot | null
 }
 
 export interface EvidenceReceiptBundleV2 {
@@ -146,6 +186,10 @@ export interface BuildReceiptV2Options {
   signature?: ReceiptSignatureBlock
   ledgerProof?: ReceiptLedgerProof
   verificationExtension?: Omit<ReceiptVerificationExtensionV2, "schema_version">
+  /** G5 dual depth / routing / DD telemetry, attached to the verification extension. */
+  routingDepth?: RoutingDepthTelemetry
+  /** Extra execution parameters merged over the simulator defaults (trials, provider_job_id, ...). */
+  executionOverrides?: Partial<ReceiptExecutionParameters>
 }
 
 // ── Legacy v1 Canonical Computation (Preserved Byte-for-Byte) ─────────────────
@@ -333,6 +377,7 @@ export function buildEvidenceReceiptV2(
         dephasing: sim.noise.depolarizing2Q,
         readout: sim.noise.readoutError,
       },
+      ...(options.executionOverrides ?? {}),
     },
     output_digest: outputDigest,
     output_sha256: outputSha256,
@@ -375,8 +420,20 @@ export function buildEvidenceReceiptV2(
         ...(options.verificationExtension.target_backend !== undefined
           ? { target_backend: options.verificationExtension.target_backend }
           : {}),
+        ...(options.verificationExtension.routing_depth !== undefined
+          ? { routing_depth: options.verificationExtension.routing_depth }
+          : {}),
+        ...(options.verificationExtension.source_snapshot !== undefined
+          ? { source_snapshot: options.verificationExtension.source_snapshot }
+          : {}),
+        ...(options.routingDepth !== undefined ? { routing_depth: options.routingDepth } : {}),
       }
-    : undefined
+    : options.routingDepth !== undefined
+      ? {
+          schema_version: "dna-lang.provenance-extension.v2",
+          routing_depth: options.routingDepth,
+        }
+      : undefined
   const extSha = extPayload ? jcsSha256Hex(extPayload) : undefined
 
   return {
@@ -546,6 +603,83 @@ const RECEIPT_DISCLAIMER =
 
 function isPlainObj(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === "object" && !Array.isArray(v)
+}
+
+/**
+ * Fail-closed PHYSICAL_QPU release gate (audit G4/G5/G2).
+ *
+ * Returns a list of violations (empty = pass). Any receipt whose executor claims
+ * `hardware: true` or whose `evidence_class` is `HARDWARE_VERIFIED` must carry:
+ *   - shots >= MIN_HARDWARE_SHOTS, trials >= MIN_HARDWARE_TRIALS with a non-degenerate
+ *     95% bootstrap CI and a permutation p-value in [0, 1] (statistical power, G4),
+ *   - a provider job id and an explicit physical backend id (opaque aliases such as
+ *     the BlueQubit "quantum" broker string are rejected, G2),
+ *   - complete routing/depth/DD telemetry in the verification extension (G5),
+ *   - consistent execution class: hardware flag and HARDWARE_VERIFIED class must
+ *     agree (execution-class impersonation is rejected).
+ * SIMULATED / MODELED / ESTIMATED receipts are exempt (backward compatible).
+ */
+export function validateHardwareReleaseRequirements(
+  receipt: object,
+  bundleExtension?: unknown,
+): string[] {
+  const violations: string[] = []
+  const r = receipt as { evidence_class?: unknown; executor?: unknown; execution_parameters?: unknown }
+  const executor = isPlainObj(r.executor) ? r.executor : {}
+  const params = isPlainObj(r.execution_parameters) ? r.execution_parameters : {}
+  const ext = isPlainObj(bundleExtension) ? bundleExtension : null
+  const hwFlag = executor.hardware === true
+  const hwClass = r.evidence_class === "HARDWARE_VERIFIED"
+  if (!hwFlag && !hwClass) return violations
+  if (hwFlag !== hwClass) {
+    violations.push(
+      "Execution-class mismatch: executor.hardware and evidence_class=HARDWARE_VERIFIED must agree (impersonation rejected).",
+    )
+  }
+  const shots = params.shots
+  if (typeof shots !== "number" || !Number.isInteger(shots) || shots < MIN_HARDWARE_SHOTS) {
+    violations.push(`PHYSICAL_QPU requires shots >= ${MIN_HARDWARE_SHOTS} (got ${String(shots)}).`)
+  }
+  const trials = params.trials
+  if (typeof trials !== "number" || !Number.isInteger(trials) || trials < MIN_HARDWARE_TRIALS) {
+    violations.push(`PHYSICAL_QPU requires trials >= ${MIN_HARDWARE_TRIALS} (got ${String(trials)}).`)
+  }
+  const ci = params.bootstrap_ci95
+  if (
+    !Array.isArray(ci) ||
+    ci.length !== 2 ||
+    typeof ci[0] !== "number" ||
+    typeof ci[1] !== "number" ||
+    !(ci[1] > ci[0])
+  ) {
+    violations.push("PHYSICAL_QPU requires a non-degenerate bootstrap_ci95 [lower, upper] (non-zero trial variance).")
+  }
+  const p = params.permutation_p_value
+  if (typeof p !== "number" || !(p >= 0 && p <= 1)) {
+    violations.push("PHYSICAL_QPU requires permutation_p_value in [0, 1] against the matched baseline.")
+  }
+  const jobId = params.provider_job_id
+  if (typeof jobId !== "string" || jobId.length === 0) {
+    violations.push("PHYSICAL_QPU requires provider_job_id (job & shot lineage, G3).")
+  }
+  const backendId = params.backend_id
+  if (typeof backendId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$/.test(backendId)) {
+    violations.push("PHYSICAL_QPU requires an explicit physical backend_id (opaque broker aliases rejected, G2).")
+  }
+  const rd = ext && isPlainObj(ext.routing_depth) ? ext.routing_depth : null
+  if (!rd) {
+    violations.push("PHYSICAL_QPU requires verification_extension.routing_depth telemetry (G5).")
+  } else {
+    for (const f of ["logical_depth", "physical_depth", "physical_2q_gates", "swap_count"] as const) {
+      if (typeof rd[f] !== "number" || !Number.isFinite(rd[f]) || (rd[f] as number) < 0) {
+        violations.push(`routing_depth.${f} must be a non-negative finite number.`)
+      }
+    }
+    if (typeof rd.dd_sequence !== "string" || rd.dd_sequence.length === 0) {
+      violations.push("routing_depth.dd_sequence must be a non-empty string (use \"NONE\" when no DD was applied).")
+    }
+  }
+  return violations
 }
 
 /**
@@ -999,8 +1133,14 @@ export function verifyEvidenceReceiptBundle(
         ? "HARDWARE_UNVERIFIED"
         : "SIMULATION_ONLY"
 
+  // 9. Fail-closed PHYSICAL_QPU release requirements (G4 power + G5 depth/routing/DD lineage).
+  // Any receipt claiming hardware execution must satisfy the full power/lineage gate;
+  // SIMULATED receipts are exempt and keep their existing contract.
+  const hardwareReleaseViolations = validateHardwareReleaseRequirements(typedReceipt, parsed.verification_extension)
+  for (const v of hardwareReleaseViolations) errors.push(v)
+
   return {
-    ok: payloadIntegrity === "INTEGRITY_VERIFIED" && signatureValidity !== "SIGNATURE_INVALID" && ledgerInclusion !== "INCLUSION_MISMATCH",
+    ok: payloadIntegrity === "INTEGRITY_VERIFIED" && signatureValidity !== "SIGNATURE_INVALID" && ledgerInclusion !== "INCLUSION_MISMATCH" && hardwareReleaseViolations.length === 0,
     detected_version: "v2-rfc8785",
     dimensions: {
       payload_integrity: payloadIntegrity,
