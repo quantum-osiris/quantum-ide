@@ -250,7 +250,10 @@ export async function resolveCopilotModel(
 
   const envGateway = process.env.AI_GATEWAY_API_KEY?.trim()
   if (envGateway && (!requestedProvider || requestedProvider === "gateway")) {
-    const modelId = process.env.OSIRIS_COPILOT_MODEL?.trim() || "anthropic/claude-sonnet-4.5"
+    const modelId =
+      (requestedProvider === "gateway" && requestedModelId) ||
+      process.env.OSIRIS_COPILOT_MODEL?.trim() ||
+      "anthropic/claude-sonnet-4.5"
     return {
       model: modelId as unknown as LanguageModel,
       provider: "gateway",

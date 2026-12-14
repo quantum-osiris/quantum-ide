@@ -1,12 +1,15 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
+import Link from "next/link"
 import {
   AlertTriangle,
   Check,
   CheckCircle2,
   Copy,
   Download,
+  ExternalLink,
+  KeyRound,
   Lock,
   Radio,
   Terminal,
@@ -23,11 +26,17 @@ import {
   type ReceiptVerificationReport,
   verifyEvidenceReceiptBundle,
 } from "@/lib/quantum/evidence-receipt"
+import {
+  buildHashLockedCliCommand,
+  HARDWARE_TARGET_BACKENDS,
+  type HardwareTargetBackendId,
+} from "@/lib/workbench/preflight-readiness"
 import { useEscapeKey } from "@/hooks/use-escape-key"
 
 export interface RunInCliModalProps {
   open: boolean
   onClose: () => void
+  filename?: string
   source: string
   qasm?: string
   templateId?: string | null
@@ -40,11 +49,14 @@ export interface RunInCliModalProps {
   }
   hardwareRequested: boolean
   deepQecRequested: boolean
+  defaultBackend?: HardwareTargetBackendId
+  defaultMatchedControl?: boolean
 }
 
 export function RunInCliModal({
   open,
   onClose,
+  filename = "circuit.qasm",
   source,
   qasm,
   templateId,
@@ -53,6 +65,8 @@ export function RunInCliModal({
   noise,
   hardwareRequested,
   deepQecRequested,
+  defaultBackend = "ibm_fez",
+  defaultMatchedControl = true,
 }: RunInCliModalProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const [pairingCode, setPairingCode] = useState("")
@@ -60,6 +74,16 @@ export function RunInCliModal({
   const [loopbackProbe, setLoopbackProbe] = useState<"checking" | "online" | "offline">("checking")
   const [importedResultJson, setImportedResultJson] = useState("")
   const [importedReceiptReport, setImportedReceiptReport] = useState<ReceiptVerificationReport | null>(null)
+  const [selectedBackend, setSelectedBackend] = useState<HardwareTargetBackendId>(defaultBackend)
+  const [includeMatchedControl, setIncludeMatchedControl] = useState<boolean>(defaultMatchedControl)
+
+  useEffect(() => {
+    setSelectedBackend(defaultBackend)
+  }, [defaultBackend])
+
+  useEffect(() => {
+    setIncludeMatchedControl(defaultMatchedControl)
+  }, [defaultMatchedControl])
 
   useEffect(() => {
     if (!open) return
@@ -101,6 +125,17 @@ export function RunInCliModal({
   )
 
   const cliCommands = useMemo(() => formatCapsuleCliCommand(capsule), [capsule])
+  const hashLockedNpxCommand = useMemo(
+    () =>
+      buildHashLockedCliCommand({
+        filename,
+        backend: selectedBackend,
+        shots,
+        sourceSha256: capsule.request.source_sha256,
+        includeMatchedControl,
+      }),
+    [filename, selectedBackend, shots, capsule.request.source_sha256, includeMatchedControl],
+  )
   const policyVerify = useMemo(
     () => verifyExecutionCapsule(capsule, { nowIso: "2026-11-30T00:05:00.000Z" }),
     [capsule],
@@ -326,6 +361,93 @@ export function RunInCliModal({
             <div className="flex items-center justify-between gap-2">
               <span className="text-slate-400">qasm_sha256:</span>
               <code className="break-all text-slate-300">{capsule.request.qasm_sha256}</code>
+            </div>
+          </div>
+
+          {/* Zero-Trust Hash-Locked Hardware / CLI Dispatch & BYOK Cloud Vault Connection */}
+          <div
+            data-testid="hardware-dispatch-paths-card"
+            className="space-y-2.5 rounded-lg border border-amber-500/35 bg-slate-900/70 p-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-amber-200">
+                <KeyRound className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                <span>Governed Hardware &amp; CLI Dispatch (Zero Auto-Charge)</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Link
+                  href="/ide-platform/settings"
+                  data-testid="byok-vault-settings-link"
+                  className="inline-flex items-center gap-1 rounded border border-cyan-500/40 bg-cyan-500/15 px-2 py-1 font-mono text-[10px] font-semibold text-cyan-100 hover:bg-cyan-500/25"
+                >
+                  Connect BYOK QPU Keys in Vault
+                  <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+                </Link>
+                <Link
+                  href="/ide-platform/quantinuum"
+                  className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[10px] text-slate-300 hover:border-cyan-500/40"
+                >
+                  QCCD / Nexus Console
+                  <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-slate-300">
+              <label className="flex items-center gap-1.5">
+                <span className="text-slate-400">Target QPU:</span>
+                <select
+                  value={selectedBackend}
+                  aria-label="Target hardware QPU backend"
+                  data-testid="cli-target-backend-select"
+                  onChange={(e) => setSelectedBackend(e.target.value as HardwareTargetBackendId)}
+                  className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-100"
+                >
+                  {HARDWARE_TARGET_BACKENDS.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex items-center gap-1.5 text-[10px] text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={includeMatchedControl}
+                  onChange={(e) => setIncludeMatchedControl(e.target.checked)}
+                />
+                <span>Include matched zero-noise / no-fault reference control</span>
+              </label>
+            </div>
+
+            <div className="space-y-1">
+              <div className="text-[10px] text-slate-400">
+                Hash-locked local CLI handoff (verifies active buffer SHA-256 before submitting to your own QPU credentials):
+              </div>
+              <div className="flex items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950 px-2.5 py-2 font-mono text-[11px]">
+                <code data-testid="hash-locked-npx-cli-command" className="break-all text-amber-200">
+                  {hashLockedNpxCommand}
+                </code>
+                <button
+                  type="button"
+                  data-testid="copy-npx-cli-command-btn"
+                  onClick={() => copyText("npx", hashLockedNpxCommand)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] text-slate-200 hover:border-slate-500"
+                >
+                  {copiedKey === "npx" ? (
+                    <>
+                      <Check className="h-3 w-3 text-emerald-400" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3 w-3" />
+                      Copy
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
 

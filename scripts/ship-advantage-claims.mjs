@@ -26,12 +26,13 @@
  */
 
 import { execFileSync } from "node:child_process"
-import { mkdirSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs"
 import path from "node:path"
 
 import { ADAPTIVE_QEC_SOURCE } from "../lib/quantum/adaptive-qec.ts"
 import { opsFromGates } from "../lib/quantum/circuit-ops.ts"
-import { compileSource, sha256Hex } from "../lib/quantum/engine.ts"
+import { compileSource, sha256Hex, simulateSource } from "../lib/quantum/engine.ts"
+import { buildEvidenceReceiptV2 } from "../lib/quantum/evidence-receipt.ts"
 import { checkCptpChannelEquivalence } from "../lib/quantum/equivalence.ts"
 import { searchPassOrderings } from "../lib/quantum/optimizer.ts"
 import {
@@ -44,56 +45,80 @@ import {
   LAFLAMME_513_DNA_SOURCE,
   runLaflamme513ValidationSuite,
 } from "../lib/quantum/laflamme-513.ts"
-import { jcsSha256Hex } from "../lib/osiris/jcs.ts"
+import { jcsCanonicalize, jcsSha256Hex } from "../lib/osiris/jcs.ts"
 
 const ROOT = path.resolve(import.meta.dirname, "..")
 const SEED = 20261130
 const SHOTS = 1024
 
 let gitSha = "unknown"
+let dirtyPatchSha256 = "unknown"
+let dirtyFileCount = 0
 try {
-  gitSha = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim()
+  gitSha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim()
+  // Canonical patch digest binds uncommitted working-tree modifications to the
+  // receipts: a base commit hash alone does not identify dirty execution code.
+  const patch = execFileSync("git", ["diff", "--binary"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+  dirtyPatchSha256 = sha256Hex(patch)
+  dirtyFileCount = execFileSync("git", ["status", "--short"], { cwd: ROOT, encoding: "utf8" })
+    .split("\n").filter((l) => l.trim().length > 0).length
 } catch {
-  // not a git checkout — receipts still mint, commit field stays "unknown"
+  // not a git checkout — receipts still mint, snapshot fields stay "unknown"
 }
+const sourceSnapshot = { git_commit: gitSha, dirty_patch_sha256: dirtyPatchSha256, dirty_file_count: dirtyFileCount }
 
 function assert(cond, message) {
   if (!cond) throw new Error(`acceptance failed: ${message}`)
 }
 
-/** Mint an RFC 8785 receipt and write the full capsule to disk. */
-function writeCapsule({ slug, dna, qasm, baselineQasm, payload }) {
+/**
+ * Run a genuine local simulation of the claim circuit and mint an
+ * `osiris.evidence-bundle.v2` receipt (EvidenceReceiptBundleV2, RFC 8785 JCS
+ * canonical serialization — no parallel "osiris.rfc8785.v1" wrapper schema).
+ *
+ * Every receipt derives from an actual `simulateSource` execution event.
+ * Existing non-empty receipt files are never overwritten (tamper-evident);
+ * zero-byte historical placeholders may be replaced by the genuine artifact.
+ */
+function writeCapsule({ slug, dna, qasm, baselineQasm, payload, simOptions, verificationExtension, routingDepth }) {
   for (const dir of ["circuits", "qasm", "evidence"]) mkdirSync(path.join(ROOT, dir), { recursive: true })
 
-  const enriched = {
-    schema_version: "osiris.advantage-claim.v1",
-    canonicalization: "RFC-8785-JCS",
-    repo: "quantum-osiris/quantum-ide",
-    git_commit: gitSha,
-    created_at: new Date().toISOString(),
-    execution_label: "CLASSICAL_SIMULATOR",
-    hardware: false,
-    scientific_validity: "NOT_ESTABLISHED_BY_RECEIPT",
-    ...payload,
-  }
-  if (qasm) {
-    enriched.qasm_path = `qasm/${slug}.qasm`
-    enriched.qasm_sha256 = sha256Hex(qasm)
-  }
-  if (dna) enriched.source_sha256 = sha256Hex(dna)
+  // Genuine execution event: local statevector simulation, CLASSICAL_SIMULATOR.
+  const sim = simulateSource(dna, { shots: simOptions?.shots ?? SHOTS, seed: simOptions?.seed ?? SEED })
+  const bundle = buildEvidenceReceiptV2(sim, {
+    source: dna,
+    executionMode: "ui-thread-ts",
+    verificationExtension: { ...(verificationExtension ?? {}), source_snapshot: sourceSnapshot },
+    routingDepth,
+  })
 
-  const receiptSha = jcsSha256Hex(enriched)
+  const receiptSha = bundle.receipt.receipt_sha256
   const short = receiptSha.slice(0, 8)
   const receiptFile = `evidence/${slug}.${short}.receipt.json`
+  const receiptPath = path.join(ROOT, receiptFile)
+  if (existsSync(receiptPath) && statSync(receiptPath).size > 0) {
+    throw new Error(`refusing to overwrite existing non-empty receipt ${receiptFile}`)
+  }
+  writeFileSync(receiptPath, jcsCanonicalize(bundle) + "\n")
 
   if (dna) writeFileSync(path.join(ROOT, "circuits", `${slug}.dna`), dna)
   if (qasm) writeFileSync(path.join(ROOT, "qasm", `${slug}.qasm`), qasm)
   if (baselineQasm) writeFileSync(path.join(ROOT, "qasm", `${slug}.baseline.qasm`), baselineQasm)
-  writeFileSync(
-    path.join(ROOT, receiptFile),
-    JSON.stringify({ schema: "osiris.rfc8785.v1", sha256: receiptSha, payload: enriched }, null, 2) + "\n",
-  )
-  return { slug, receipt: receiptFile, sha256: receiptSha }
+
+  const claim = {
+    schema_version: "osiris.advantage-claim.v1",
+    repo: "quantum-osiris/quantum-ide",
+    git_commit: gitSha,
+    created_at: bundle.receipt.created_at,
+    execution_label: "CLASSICAL_SIMULATOR",
+    hardware: false,
+    scientific_validity: "NOT_ESTABLISHED_BY_RECEIPT",
+    receipt: receiptFile,
+    receipt_sha256: receiptSha,
+    qasm_sha256: qasm ? sha256Hex(qasm) : null,
+    ...payload,
+  }
+  return { slug, receipt: receiptFile, sha256: receiptSha, claim }
 }
 
 // ── Claim 1: dynamic feed-forward vs coherent Toffoli, 2Q-gate reduction + CPTP ──
@@ -140,11 +165,28 @@ function claim1() {
   assert(cptp.max_delta_choi !== null && cptp.max_delta_choi < 1e-12, `max |ΔJ| too large: ${cptp.max_delta_choi}`)
 
   const slug = "adaptive-qec-dynamic-2q-reduction"
+  const insertedSwaps = hhDynamic.best?.hardwareBreakdown?.post_routing_metrics?.inserted_swaps ?? 0
   const capsule = writeCapsule({
     slug,
     dna: ADAPTIVE_QEC_SOURCE,
     qasm: ADAPTIVE_QEC_DYNAMIC_QASM_SOURCE,
     baselineQasm: coherent.openqasm3,
+    simOptions: { shots: SHOTS, seed: SEED },
+    verificationExtension: {
+      cptp_channel_verification: cptp,
+      target_backend: hhDynamic.best?.hardwareBreakdown ?? null,
+    },
+    // G5 telemetry: logical depth from the measured compile, physical depth estimated
+    // as logical depth + 2 CNOT per inserted SWAP (documented estimator), physical
+    // 2Q/SWAP counts from the measured post-routing metrics. No DD applied.
+    routingDepth: {
+      logical_depth: dynamic.metrics.depth,
+      physical_depth: dynamic.metrics.depth + 2 * insertedSwaps,
+      physical_2q_gates: hhDynamic.best?.hardwareBreakdown?.post_routing_metrics?.native_2q_count ?? dynamic.metrics.twoQubitGates,
+      swap_count: insertedSwaps,
+      dd_sequence: "NONE",
+      topology: "heavy_hex_heron_r2",
+    },
     payload: {
       claim_id: "CLAIM-1",
       title: "Dynamic feed-forward QEC reduces modeled post-routing 2Q gates vs coherent Toffoli correction on every topology (all-to-all -69.2%, heavy-hex -60.0%, qccd -69.2%)",
@@ -194,6 +236,7 @@ function claim2() {
     slug,
     dna: ADAPTIVE_QEC_SOURCE,
     qasm: ADAPTIVE_QEC_DYNAMIC_QASM_SOURCE,
+    simOptions: { shots: 512, seed: 20261213 },
     payload: {
       claim_id: "CLAIM-2",
       title: "QEC break-even: encoded LER vs duration-matched unencoded baseline, R = 1..5, three named noise regimes",
@@ -232,6 +275,7 @@ function claim3() {
   const capsule = writeCapsule({
     slug,
     dna: LAFLAMME_513_DNA_SOURCE,
+    simOptions: { shots: 128, seed: 42 },
     payload: {
       claim_id: "CLAIM-3",
       title: "[[5,1,3]] Laflamme perfect code corrects all 15 single-qubit Pauli faults (16/16 cases incl. no-fault control) with zero 2Q recovery gates",
@@ -262,6 +306,7 @@ const results = [claim1(), claim2(), claim3()]
 const manifest = {
   capsule: "OSIRIS-ADVANTAGE-CLAIMS-v1",
   git_commit: gitSha,
+  source_snapshot: sourceSnapshot,
   execution_label: "CLASSICAL_SIMULATOR",
   hardware: false,
   capsules: results.map((r) => r.capsule),

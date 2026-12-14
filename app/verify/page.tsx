@@ -25,7 +25,17 @@ import {
   QEC001_PER_CYCLE_SCALING_ROWS,
   QEC001_R7_DECODER_ROWS,
   VERIFIED_EVIDENCE_LEDGER,
+  findLedgerRecord,
+  formatHypothesisBadges,
+  ledgerVerdictLabel,
+  qec001R7HeadlineMetrics,
+  requireLedgerRecord,
 } from "@/lib/quantum/workspace-data"
+
+// Single source of truth: every QEC-001 disposition on this page comes from the ledger record.
+const QEC001_RECORD = requireLedgerRecord("QEC-001")
+const QEC001_DOI = QEC001_RECORD.doi ?? "10.5281/zenodo.24293756"
+const QEC001_HEADLINE = qec001R7HeadlineMetrics()
 
 /** Paste a PQA verification bundle; `POST /api/pqa/verify` decides. This page decides nothing. */
 export default function VerifyPage() {
@@ -364,7 +374,10 @@ export default function VerifyPage() {
         </form>
         {lookupError && <p className="text-xs text-amber-300">{lookupError}</p>}
         <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 text-xs text-muted-foreground">
-          <span>Preview the sample unsigned SHA-256 integrity record and SVG badge (simulated, hardware=false):</span>
+          <span>
+            Preview the sample unsigned SHA-256 integrity record and SVG badge (5Q repetition-syndrome static fixture,
+            simulated, hardware=false):
+          </span>
           <Button
             type="button"
             size="sm"
@@ -373,6 +386,23 @@ export default function VerifyPage() {
             className="gap-1.5 text-xs"
           >
             Inspect sample proof (simulated) <ArrowRight className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span>
+            Compare with a hardware-attested record: {QEC001_RECORD.shortCode} on {QEC001_RECORD.backend} ·{" "}
+            {QEC001_RECORD.shots.toLocaleString()} shots · {ledgerVerdictLabel(QEC001_RECORD)} (Zenodo archive with job
+            ID and SHA-256 manifest):
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            data-testid="inspect-hardware-attested-record"
+            onClick={() => void resolveZenodoDoi(QEC001_DOI)}
+            className="gap-1.5 text-xs bg-transparent border-emerald-500/40 text-emerald-300"
+          >
+            Inspect hardware-attested record ({QEC001_RECORD.shortCode}) <ArrowRight className="h-3.5 w-3.5" />
           </Button>
         </div>
       </section>
@@ -464,6 +494,11 @@ export default function VerifyPage() {
               {doiResult.ledgerCrossRef.curatedLedgerId && (
                 <span className="rounded border border-cyan-500/40 bg-cyan-500/10 px-1.5 py-0.5 text-cyan-200">
                   OSIRIS Ledger: {doiResult.ledgerCrossRef.curatedVerdict} ({doiResult.ledgerCrossRef.curatedEvidenceClass})
+                  {(() => {
+                    const rec = findLedgerRecord(doiResult.ledgerCrossRef.curatedLedgerId ?? "")
+                    const badges = rec ? formatHypothesisBadges(rec) : ""
+                    return badges ? ` · ${badges}` : ""
+                  })()}
                 </span>
               )}
             </div>
@@ -538,11 +573,20 @@ export default function VerifyPage() {
                     </td>
                     <td className="py-2.5 pr-3 space-y-1">
                       <div className="font-semibold text-foreground">{rec.title}</div>
+                      {rec.zenodoTitle && rec.zenodoTitle !== rec.title && (
+                        <div className="text-[11px] text-slate-400">
+                          Zenodo title{rec.zenodoVersion ? ` (v${rec.zenodoVersion})` : ""}: <em>{rec.zenodoTitle}</em>
+                        </div>
+                      )}
+                      {rec.zenodoTitle && rec.zenodoTitle === rec.title && rec.zenodoVersion && (
+                        <div className="text-[11px] text-slate-400">Matches Zenodo record title (v{rec.zenodoVersion})</div>
+                      )}
                       <p className="text-[11px] text-muted-foreground leading-relaxed">{rec.summary}</p>
                     </td>
-                    <td className="py-2.5 pr-3 font-mono whitespace-nowrap">
+                    <td className="py-2.5 pr-3 font-mono">
                       <span
-                        className={
+                        data-testid={`ledger-verdict-${rec.id}`}
+                        className={`whitespace-nowrap ${
                           rec.verdict === "SUPPORTED"
                             ? "text-emerald-300"
                             : rec.verdict === "PARTIAL"
@@ -550,14 +594,35 @@ export default function VerifyPage() {
                               : rec.verdict === "NULL"
                                 ? "text-slate-300"
                                 : "text-rose-300"
-                        }
+                        }`}
                       >
-                        {rec.verdictLabel ?? rec.verdict}
+                        {ledgerVerdictLabel(rec)}
                       </span>
+                      {rec.hypotheses && rec.hypotheses.length > 0 && (
+                        <div className="mt-1 flex flex-wrap gap-1" aria-label={`Hypothesis outcomes: ${formatHypothesisBadges(rec)}`}>
+                          {rec.hypotheses.map((h) => (
+                            <span
+                              key={h.id}
+                              title={h.scope ? `${h.id} (${h.scope}): ${h.outcome}` : `${h.id}: ${h.outcome}`}
+                              className={`rounded border px-1 py-0.5 text-[10px] ${
+                                h.outcome === "PASS"
+                                  ? "border-emerald-500/40 text-emerald-300"
+                                  : "border-rose-500/40 text-rose-300"
+                              }`}
+                            >
+                              {h.id} {h.outcome === "PASS" ? "✓" : "✗"}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </td>
                     <td className="py-2.5 pr-3 font-mono text-[11px] text-muted-foreground">
                       <div>{rec.backend}</div>
-                      {rec.shots > 0 && <div>{rec.shots.toLocaleString()} shots</div>}
+                      {rec.shots > 0 && (
+                        <div>
+                          {rec.shots.toLocaleString()} shots{rec.shotsBreakdown ? ` (${rec.shotsBreakdown})` : ""}
+                        </div>
+                      )}
                     </td>
                     <td className="py-2.5 font-mono text-[11px] whitespace-nowrap">
                       {rec.doi ? (
@@ -599,15 +664,19 @@ export default function VerifyPage() {
               Job <code className="font-mono">dbtl2vb2kf8s73c9a0d0</code> · 393,216 total shots (16,384 pooled shots
               per cell, zero postselection, pre-submission calibration priors) ·{" "}
               <a
-                href="https://doi.org/10.5281/zenodo.24293756"
+                href={`https://doi.org/${QEC001_DOI}`}
                 target="_blank"
                 rel="noreferrer"
                 className="text-cyan-400 hover:underline font-mono"
               >
-                10.5281/zenodo.24293756
+                {QEC001_DOI}
               </a>
-              . <strong>Status:</strong> QEC-H1 SUPPORTED, QEC-H2 SUPPORTED, QEC-H3 NOT MET on{" "}
-              <code className="font-mono">phase_flip_x</code> defect ceiling (0.1265–0.1284 &gt; 0.1200; localized{" "}
+              . <strong>Status:</strong>{" "}
+              <span className="font-mono text-amber-300" data-testid="qec001-verdict-label">
+                {ledgerVerdictLabel(QEC001_RECORD)}
+              </span>{" "}
+              ({formatHypothesisBadges(QEC001_RECORD)}) — QEC-H3 defect ceiling not met on{" "}
+              <code className="font-mono">phase_flip_x</code> (0.1265–0.1284 &gt; 0.1200; localized{" "}
               <code className="font-mono">q107</code> T2 = 18.17 µs hotspot).
             </p>
           </div>
@@ -657,7 +726,9 @@ export default function VerifyPage() {
                   <th className="py-1.5 pr-3">Distance d</th>
                   <th className="py-1.5 pr-3">MWPM P_L (Errors)</th>
                   <th className="py-1.5 pr-3">Majority P_L (Errors)</th>
-                  <th className="py-1.5 pr-3">MWPM vs majority</th>
+                  <th className="py-1.5 pr-3" title="Majority P_L ÷ MWPM P_L at the same (d, R): a decoder comparison, not code-distance scaling">
+                    Decoder gain (MWPM vs majority)
+                  </th>
                   <th className="py-1.5">Mean Defect p̄_det (&lt;0.12 H3)</th>
                 </tr>
               </thead>
@@ -677,6 +748,15 @@ export default function VerifyPage() {
               </tbody>
             </table>
           </div>
+          <p className="text-[11px] text-muted-foreground leading-relaxed" data-testid="decoder-vs-distance-note">
+            <strong>Two different suppression numbers.</strong> <em>Decoder gain</em> compares space-time MWPM with
+            final-round majority vote at a fixed (d, R) — e.g. {QEC001_HEADLINE.decoderGainZ.toFixed(2)}× for{" "}
+            <code className="font-mono">bit_flip_z</code> and {QEC001_HEADLINE.decoderGainX.toFixed(2)}× for{" "}
+            <code className="font-mono">phase_flip_x</code> at d = 7, R = 7. <em>Distance scaling</em> Λ(3→7) compares
+            MWPM per-cycle ε_L at d = 3 against d = 7 (table above): at R = 7, Λ(3→7) ={" "}
+            {QEC001_HEADLINE.lambda3to7Z.toFixed(2)}× in Z and {QEC001_HEADLINE.lambda3to7X.toFixed(2)}× in X — the
+            figures quoted on /consulting and /about.
+          </p>
         </div>
       </section>
     </div>

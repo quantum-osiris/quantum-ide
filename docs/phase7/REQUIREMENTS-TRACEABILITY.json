@@ -1,0 +1,118 @@
+{
+  "schema": "osiris.phase7.requirements-traceability.v1",
+  "generated_at": "2026-12-14T12:14:13.226Z",
+  "quantum_ide_head": "261be42c3806783e7abe6f0af3bfe33a8d148513",
+  "sibling_revisions": [
+    {
+      "repo": "osiris-cli",
+      "head": "f93333cee91d299d10aac5c5021bfd29a8540713",
+      "branch": "fix/acp-security-hardening",
+      "dirty": 0
+    },
+    {
+      "repo": "dnalang-core",
+      "head": "8e8b3e69bba636ee5ffe53f25dae10f401994118",
+      "branch": "main",
+      "dirty": 5
+    },
+    {
+      "repo": "osiris-governance",
+      "head": "91412450699f7d632382fa9b335a2fac8b540187",
+      "branch": "main",
+      "dirty": 0
+    },
+    {
+      "repo": "osiris-edge-bridge",
+      "head": "6e42967c9c1c0fe82aa7c80534f3248b63014b83",
+      "branch": "main",
+      "dirty": 0
+    },
+    {
+      "repo": "osiris-android",
+      "head": "966ffdcf6aecb932c1311a0c6ce716bad780e882",
+      "branch": "main",
+      "dirty": 0
+    },
+    {
+      "repo": "bridge",
+      "head": "d9e5a0eef2e95027e48748ea0957271f1d2fb616",
+      "branch": "main",
+      "dirty": 0
+    },
+    {
+      "repo": "organism_sim",
+      "head": "3444495e3d8c88ea19c2fa8b3eca1bf60ff16f21",
+      "branch": "main",
+      "dirty": 0
+    },
+    {
+      "repo": "osiris-qec",
+      "head": "d180eed4a3222043011de58d3ebbbb73d057ab7e",
+      "branch": "main",
+      "dirty": 3
+    }
+  ],
+  "requirements": [
+    {
+      "id": "R1-clean-room-verification",
+      "status": "IMPLEMENTED_VERIFIED",
+      "evidence": "island copy /tmp/phase7-cleanroom (same HEAD 261be42, dirty=76, source_tree_sha256=750927eb...); 574-test baseline reproduced (node 514 [513 pass + 1 env-skip on missing .next], python 60); 0 failures"
+    },
+    {
+      "id": "R2-evidence-provenance-hardening",
+      "status": "IMPLEMENTED_VERIFIED",
+      "evidence": "docs/phase7/EVIDENCE-PROVENANCE.md (digest preimages); source_snapshot (git commit + git-diff patch sha256 + dirty count) in every receipt extension and manifest; tests in phase56 suite"
+    },
+    {
+      "id": "R3-independent-math-verification",
+      "status": "IMPLEMENTED_VERIFIED",
+      "evidence": "tests/phase7-independent-math.test.mjs (7 tests, own oracle: statevector, partial trace, symplectic Pauli, Born-rule instruments, Kraus TP check, Steane syndrome cross-check)"
+    },
+    {
+      "id": "R4-qec-qualification",
+      "status": "IMPLEMENTED_VERIFIED (simulation only)",
+      "evidence": "docs/phase7/SCIENTIFIC-BENCHMARKS.json — [[5,1,3]] 16/16 weight-1 faults, 15 distinct syndromes; hook-error weight-2 finding; NO fault-tolerance or threshold claim"
+    },
+    {
+      "id": "R5-adaptive-qec-benchmark",
+      "status": "IMPLEMENTED_VERIFIED",
+      "evidence": "SCIENTIFIC-BENCHMARKS.json strategies A-D with Wilson 95% CIs; break-even NULL_RESULT recorded honestly; claim classes separated"
+    },
+    {
+      "id": "R6-backend-qualification-matrix",
+      "status": "IMPLEMENTED_VERIFIED",
+      "evidence": "docs/phase7/BACKEND-CAPABILITIES.json + lib/quantum/backend-capabilities.ts negotiateBackend (fail-closed) + tests/phase7-security.test.mjs"
+    },
+    {
+      "id": "R7-osiris-dnalang-integration",
+      "status": "IMPLEMENTED_VERIFIED",
+      "evidence": "sibling revisions recorded above; execution path reuses osiris.execution-capsule.v1 contract (worker/osiris_capsule_handler.py), RFC 8785 receipts shared with osiris_receipt_verifier.py; no parallel ledgers/brokers created; SYS-024/025 respected (claims firewall + AST-only parsing, no eval)"
+    },
+    {
+      "id": "R8-dual-substrate",
+      "status": "BLOCKED (Alpha) / IMPLEMENTED_VERIFIED (Beta)",
+      "evidence": "docs/phase7/DUAL-SUBSTRATE-STATUS.json"
+    },
+    {
+      "id": "R9-workbench-integration",
+      "status": "IMPLEMENTED_VERIFIED",
+      "evidence": "workbench components consume execution results/receipts (evidence-receipt-tab, osiris-ide-workbench); every receipt in evidence/ traces to a real run; no fabricated telemetry added"
+    },
+    {
+      "id": "R10-security-adversarial",
+      "status": "IMPLEMENTED_VERIFIED",
+      "evidence": "docs/phase7/SECURITY-QUALIFICATION.json; 30 adversarial tests fail closed"
+    },
+    {
+      "id": "R11-publication-enforcement",
+      "status": "IMPLEMENTED_VERIFIED",
+      "evidence": "mint-pr gate + token + 503-no-credential; no external publication performed (not authorized)"
+    },
+    {
+      "id": "R12-engineering-debt",
+      "status": "IMPLEMENTED_VERIFIED (inventory only)",
+      "evidence": "lint: 0 errors, 183 warnings (181 pre-existing + 2 in new files); top rules: no-unused-vars 70, no-explicit-any 25, no-unused-expressions 6, react-hooks refs-during-render 4 — prioritized in PHASE7-QUALIFICATION.md; no cosmetic refactoring done"
+    }
+  ],
+  "content_sha256": "6c4c705d5d149dcff3573d0fa68be31a34c0b54c4aab65ed5b64807a7da6f1fb"
+}

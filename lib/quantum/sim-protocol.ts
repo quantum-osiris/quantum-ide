@@ -13,6 +13,7 @@ import {
   type DecisionMatrixError,
   type DecisionMatrixResult,
 } from "./decision-matrix.ts"
+import { verifyCodeProposal, type CodeProposalVerification } from "../osiris/code-proposal-verify.ts"
 
 export const EXECUTOR_WORKER = "Web Worker (TypeScript)"
 export const EXECUTOR_UI_THREAD = "UI thread (TypeScript fallback)"
@@ -21,10 +22,14 @@ export type SimExecutor = typeof EXECUTOR_WORKER | typeof EXECUTOR_UI_THREAD
 export type SimJob =
   | { kind: "simulate"; source: string; shots: number; seed: number; noise: NoiseConfig }
   | { kind: "matrix"; source: string; shots: number; seed: number; overrides?: CalibrationOverrides }
+  /** Deterministic gate for a Copilot code proposal (`source`) against the active buffer (`baseSource`). */
+  | { kind: "verify_proposal"; source: string; baseSource: string }
 
 export type SimJobResult<J extends SimJob> = J extends { kind: "simulate" }
   ? SimulationResult
-  : DecisionMatrixResult | DecisionMatrixError
+  : J extends { kind: "verify_proposal" }
+    ? CodeProposalVerification
+    : DecisionMatrixResult | DecisionMatrixError
 
 export interface SimRequest {
   id: number
@@ -35,7 +40,10 @@ export type SimResponse =
   | { id: number; ok: true; result: unknown; computeMs: number }
   | { id: number; ok: false; error: string }
 
-export function runSimJob(job: SimJob): SimulationResult | DecisionMatrixResult | DecisionMatrixError {
+export function runSimJob(
+  job: SimJob,
+): SimulationResult | DecisionMatrixResult | DecisionMatrixError | CodeProposalVerification {
   if (job.kind === "simulate") return simulateSource(job.source, { shots: job.shots, seed: job.seed, noise: job.noise })
+  if (job.kind === "verify_proposal") return verifyCodeProposal(job.baseSource, job.source)
   return computeDecisionMatrix({ source: job.source, shots: job.shots, seed: job.seed, overrides: job.overrides })
 }

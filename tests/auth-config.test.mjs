@@ -2,6 +2,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { resolveBrowserSupabaseConfig } from "../lib/osiris-hosted-workspace/browser-config.ts"
+import { isProtectedWorkspacePath } from "../lib/osiris-hosted-workspace/config.ts"
 import {
   describeAuthError,
   isInvalidApiKeyError,
@@ -47,4 +48,16 @@ test("invalid API key errors become a misconfiguration message", () => {
   assert.equal(describeAuthError({ message: "Invalid API key" }), MISCONFIGURED_KEY_MESSAGE)
   assert.match(describeAuthError({ message: "Invalid login credentials" }), /Invalid email or password/)
   assert.equal(describeAuthError({ message: "Email not confirmed" }), "Email not confirmed")
+})
+
+test("read-only guest views (/ide-platform/terminal, /ide-platform/quantinuum, /benchmarks) are public while tenant workspace pages stay protected", () => {
+  assert.equal(isProtectedWorkspacePath("/benchmarks"), false)
+  assert.equal(isProtectedWorkspacePath("/ide-platform/terminal"), false)
+  assert.equal(isProtectedWorkspacePath("/ide-platform/quantinuum"), false)
+  assert.equal(isProtectedWorkspacePath("/ide-platform"), true)
+  assert.equal(isProtectedWorkspacePath("/ide-platform/editor"), true)
+  assert.equal(isProtectedWorkspacePath("/ide-platform/integrations"), true)
+  assert.equal(isProtectedWorkspacePath("/ide-platform/settings"), true)
+  assert.equal(isProtectedWorkspacePath("/mission-control/workspace"), true)
+  assert.equal(isProtectedWorkspacePath("/mission-control/developer"), true)
 })

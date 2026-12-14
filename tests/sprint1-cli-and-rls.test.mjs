@@ -63,13 +63,19 @@ test("S1-01: apikey.json is untracked, hardcoded Supabase ref is removed, and pr
     "/mission-control/workspace",
     "/mission-control/workspace/projects/123",
     "/mission-control/developer",
+    "/ide-platform",
     "/ide-platform/editor",
+    "/ide-platform/integrations",
+    "/ide-platform/settings",
     "/workspace/project/123",
   ]) {
     assert.equal(isProtectedWorkspacePath(route), true, `${route} must require authentication`)
   }
   for (const route of [
     "/auth",
+    "/benchmarks",
+    "/ide-platform/terminal",
+    "/ide-platform/quantinuum",
     "/mission-control/workspace/sign-in",
     "/mission-control",
     "/api/osiris/auth/providers",

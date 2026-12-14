@@ -19,7 +19,8 @@ test("AUDIT-P0: evidence ledger accurately classifies Zenodo 22870279 (NULL erra
   assert.ok(errata, "22870279 record present")
   assert.equal(errata.verdict, "NULL")
   assert.match(errata.title, /Errata.*Null Result on ibm_kingston/i)
-  assert.equal(errata.shots, 20000)
+  assert.equal(errata.shots, 60000)
+  assert.equal(errata.shotsBreakdown, "3 circuits × 20,000 shots")
 
   const stack = VERIFIED_EVIDENCE_LEDGER.find((r) => r.doi === "10.5281/zenodo.22862567")
   assert.ok(stack, "22862567 record present")

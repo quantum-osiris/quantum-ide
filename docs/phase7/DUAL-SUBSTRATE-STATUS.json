@@ -1,0 +1,33 @@
+{
+  "schema": "osiris.phase7.dual-substrate-status.v1",
+  "generated_at": "2026-12-14T12:14:13.069Z",
+  "node_beta": {
+    "identity": "Windows 11 / WSL2 x86_64 (Ubuntu 26.04.1, kernel 6.18.58.1-microsoft-standard-WSL2)",
+    "gpu": "NVIDIA GeForce RTX 5070 Ti Laptop GPU (nvidia-smi visible)",
+    "runtimes": {
+      "node": "v22.23.5",
+      "python": "3.14.4",
+      "pnpm": "10.34.9"
+    },
+    "role": "primary compile/simulate/verify substrate",
+    "qualification": "IMPLEMENTED_VERIFIED — all 591 tests executed here (node 531, python 60)"
+  },
+  "node_alpha": {
+    "identity": "Samsung Galaxy Z Fold 8 / Android ARM64 / Termux — device not present in this session",
+    "qualification": "BLOCKED — no tests executed on the device; no Node Alpha execution is claimed anywhere in this phase",
+    "required_for": [
+      "authenticated node discovery",
+      "substrate capability advertisement",
+      "bounded execution leases",
+      "fencing tokens",
+      "cancellation/timeout",
+      "duplicate-execution prevention",
+      "artifact transfer verification",
+      "offline operation",
+      "disconnect recovery",
+      "evidence synchronization"
+    ],
+    "existing_infrastructure": "worker/osiris_capsule_handler.py loopback bridge (127.0.0.1:8788, pairing code, Ed25519-signed capsules) + worker/osiris_cli_worker.py job dirs with fencing/duplicate protection — reused, not duplicated"
+  },
+  "content_sha256": "1902fe470703cfc97a8ec68c30c6b75e7de1e4977ec114d8fca11351ef5d99e7"
+}

@@ -1,0 +1,74 @@
+{
+  "schema": "osiris.phase7.security-qualification.v1",
+  "generated_at": "2026-12-14T12:14:13.066Z",
+  "execution_class": "CLASSICAL_SIMULATOR",
+  "tests": "tests/phase7-security.test.mjs (10) + tests/phase56-evidence-adversarial.test.mjs (20) + tests/test_phase56_receipts.py (16)",
+  "cases": [
+    {
+      "id": "forged-authorization-token",
+      "result": "REJECTED",
+      "detail": "hardware receipt + forged token -> BLOCKED (zenodo gate; timing-safe env token compare in mint-pr route)"
+    },
+    {
+      "id": "expired-authorization",
+      "result": "REJECTED",
+      "detail": "capsule with expires_at in the past -> allowed_to_execute=false (capsule handler verify)"
+    },
+    {
+      "id": "unauthorized-backend-dispatch",
+      "result": "REJECTED",
+      "detail": "device=quantum without OSIRIS_HARDWARE_AUTHORIZED/BLUEQUBIT_API_KEY -> exit 3 HARDWARE_NOT_AUTHORIZED; alias backend id -> ANOM-UNKNOWN-BACKEND"
+    },
+    {
+      "id": "receipt-substitution",
+      "result": "REJECTED",
+      "detail": "receipt bound to different source bytes -> DIGEST_MISMATCH"
+    },
+    {
+      "id": "source-revision-mismatch",
+      "result": "REJECTED",
+      "detail": "forged capsule source_sha256/qasm_sha256/capsule_sha256 -> CAPSULE_DIGEST_MISMATCH / SOURCE_DIGEST_MISMATCH"
+    },
+    {
+      "id": "evidence-replay",
+      "result": "REPLAY-SAFE",
+      "detail": "content-addressed run id: identical request returns replayed=true, never re-executes; nonce replay covered by capsule handler seen_nonces"
+    },
+    {
+      "id": "execution-class-escalation",
+      "result": "REJECTED",
+      "detail": "hardware=true without G2/G4/G5 -> verifier errors; impersonation (class vs flag mismatch) rejected; claims firewall fixes hardware=false for simulator runs"
+    },
+    {
+      "id": "model-generated-execution-bypass",
+      "result": "REJECTED",
+      "detail": "models propose only; execution requires signed capsule / operator token; mint-pr requires signed approval + credential; no model path mints evidence"
+    },
+    {
+      "id": "malformed-circuit-input",
+      "result": "REJECTED",
+      "detail": "unknown gates / oversized qubit counts -> compile diagnostics, no execution"
+    },
+    {
+      "id": "resource-exhaustion",
+      "result": "BOUNDED",
+      "detail": "shots clamped to MAX_SHOTS_EXACT/MAX_SHOTS_TRAJECTORY; compile capped at MAX_COMPILE_QUBITS; worker MAX_INPUT_BYTES"
+    },
+    {
+      "id": "publication-without-credentials",
+      "result": "EXPLICIT-FAILURE",
+      "detail": "mint-pr returns 503 ZENODO_CREDENTIALS_NOT_CONFIGURED after gate; never reports success without verified provider response"
+    },
+    {
+      "id": "cross-node-identity-impersonation",
+      "result": "NOT_IMPLEMENTED",
+      "detail": "Node Alpha device unavailable in this environment; no claim made — see DUAL-SUBSTRATE-STATUS.json"
+    },
+    {
+      "id": "empty/malformed/tampered/unsupported-receipt",
+      "result": "REJECTED",
+      "detail": "0-byte placeholder -> MALFORMED_PAYLOAD; tampered counts -> DIGEST_MISMATCH; osiris.rfc8785.v1 wrapper -> UNSUPPORTED_SCHEMA"
+    }
+  ],
+  "content_sha256": "35c16edc517324eb959f19373c015aa7a4ceef33d89892d5abd51f8774c2ffde"
+}

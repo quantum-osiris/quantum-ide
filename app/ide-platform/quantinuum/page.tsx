@@ -429,10 +429,10 @@ export default function QuantinuumDashboardPage() {
           <div className="space-y-1.5">
             <Badge className="bg-cyan-500/15 text-cyan-300 border-cyan-500/30">
               <Cpu className="h-3 w-3 mr-1" />
-              Quantinuum Nexus · QCCD Governance Console
+              QCCD / Nexus Governance Console
             </Badge>
             <h1 className="text-3xl font-bold tracking-tight">
-              Quantinuum Nexus Governance &amp; Job Dashboard
+              QCCD / Nexus Governance &amp; Job Console
             </h1>
             <p className="text-sm text-muted-foreground max-w-2xl">
               Manage AES-256-GCM Nexus credentials, monitor H2-1 / H2-2 / Helios target availability,
@@ -441,7 +441,13 @@ export default function QuantinuumDashboardPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Link href="/ide-platform/integrations">
+            <Link
+              href={
+                authState === "authenticated"
+                  ? "/ide-platform/integrations"
+                  : "/auth?next=%2Fide-platform%2Fintegrations"
+              }
+            >
               <Button variant="outline" size="sm" className="gap-1.5">
                 <KeyRound className="h-3.5 w-3.5" />
                 Manage QPU Vault
@@ -458,7 +464,7 @@ export default function QuantinuumDashboardPage() {
                 </Button>
               </a>
             ) : (
-              <Link href="/auth?next=/ide-platform/quantinuum">
+              <Link href="/auth?next=%2Fide-platform%2Fquantinuum">
                 <QuantumButton size="sm" variant="compliance">
                   <LogIn className="h-3.5 w-3.5 mr-1.5" />
                   Sign In to Connect Quantinuum Nexus
@@ -470,15 +476,18 @@ export default function QuantinuumDashboardPage() {
 
         {/* Read-only Guest Preview Banner */}
         {authState === "guest" && (
-          <div className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+          <div
+            data-testid="quantinuum-guest-banner"
+            className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-sm"
+          >
             <div className="flex items-center gap-2.5 text-cyan-100">
               <Shield className="h-4 w-4 text-cyan-400 shrink-0" />
               <span>
-                Viewing read-only Quantinuum Nexus preview. Sign in to connect your organization&apos;s
-                encrypted Nexus API key, dispatch jobs, and export signed audit CSVs.
+                Viewing read-only QCCD Governance Console snapshot. Sign in to connect BYOK keys or dispatch cloud jobs,
+                save organization HQC budget policies, and export signed audit CSVs.
               </span>
             </div>
-            <Link href="/auth?next=/ide-platform/quantinuum">
+            <Link href="/auth?next=%2Fide-platform%2Fquantinuum">
               <Button size="sm" variant="secondary" className="gap-1.5">
                 <LogIn className="h-3.5 w-3.5" />
                 Sign In to Connect Quantinuum Nexus
@@ -634,7 +643,7 @@ export default function QuantinuumDashboardPage() {
                 </div>
               </div>
 
-              {canWriteGov && (
+              {canWriteGov ? (
                 <Button
                   size="sm"
                   className="w-full"
@@ -643,6 +652,16 @@ export default function QuantinuumDashboardPage() {
                 >
                   {savingGov ? "Saving Caps…" : "Save Org Budget Caps"}
                 </Button>
+              ) : (
+                authState !== "authenticated" && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Read-only policy snapshot.{" "}
+                    <Link href="/auth?next=%2Fide-platform%2Fquantinuum" className="text-cyan-400 hover:underline">
+                      Sign in
+                    </Link>{" "}
+                    as an organization admin to save org policy caps.
+                  </p>
+                )
               )}
               {govMessage && <p className="text-xs text-emerald-400">{govMessage}</p>}
             </div>
@@ -776,13 +795,13 @@ export default function QuantinuumDashboardPage() {
             </div>
 
             {/* Tier 3 Approval Drawer */}
-            {targetInfo.tier === 3 && (
+            {targetInfo.tier === 3 && authState === "authenticated" && (
               <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 space-y-2 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold text-amber-200">
                     Tier 3 Hardware Dispatch Confirmation ({selectedTarget})
                   </span>
-                  {canApproveTier3 && authState === "authenticated" && (
+                  {canApproveTier3 && (
                     <Button
                       size="sm"
                       variant="outline"
@@ -809,38 +828,66 @@ export default function QuantinuumDashboardPage() {
               </div>
             )}
 
-            {/* Action Buttons */}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={submitting}
-                onClick={() => void dispatchJob("H2-1SC")}
+            {/* Action Buttons: authenticated dispatch vs read-only guest gate */}
+            {authState === "authenticated" ? (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={submitting}
+                  onClick={() => void dispatchJob("H2-1SC")}
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 mr-1.5 text-cyan-400" />
+                  Run Free H2-1SC Syntax Check
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={submitting || overShotCap}
+                  onClick={() =>
+                    void dispatchJob(selectedTarget === "Helios" || selectedTarget === "Helios-E" ? "Helios-E" : "H2-1E")
+                  }
+                >
+                  <Cpu className="h-3.5 w-3.5 mr-1.5 text-amber-400" />
+                  Run QCCD Emulation
+                </Button>
+                <QuantumButton
+                  size="sm"
+                  variant="compliance"
+                  disabled={submitting || targetInfo.tier !== 3 || overShotCap || overHqcCap}
+                  onClick={() => void dispatchJob(selectedTarget)}
+                >
+                  <Lock className="h-3.5 w-3.5 mr-1.5" />
+                  Request Tier 3 Hardware Dispatch
+                </QuantumButton>
+              </div>
+            ) : (
+              <div
+                data-testid="quantinuum-dispatch-guest-gate"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-cyan-500/30 bg-cyan-500/10 p-3 text-xs"
               >
-                <ShieldCheck className="h-3.5 w-3.5 mr-1.5 text-cyan-400" />
-                Run Free H2-1SC Syntax Check
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={submitting || overShotCap}
-                onClick={() =>
-                  void dispatchJob(selectedTarget === "Helios" || selectedTarget === "Helios-E" ? "Helios-E" : "H2-1E")
-                }
-              >
-                <Cpu className="h-3.5 w-3.5 mr-1.5 text-amber-400" />
-                Run QCCD Emulation
-              </Button>
-              <QuantumButton
-                size="sm"
-                variant="compliance"
-                disabled={submitting || targetInfo.tier !== 3 || overShotCap || overHqcCap}
-                onClick={() => void dispatchJob(selectedTarget)}
-              >
-                <Lock className="h-3.5 w-3.5 mr-1.5" />
-                Request Tier 3 Hardware Dispatch
-              </QuantumButton>
-            </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void dispatchJob("H2-1SC")}
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5 mr-1.5 text-cyan-400" />
+                    Preview Free H2-1SC Estimate (Local)
+                  </Button>
+                  <span className="text-cyan-100">
+                    Sign in to connect BYOK keys or dispatch cloud jobs (QCCD emulation &amp; Tier 3 hardware).
+                  </span>
+                </div>
+                <Link href="/auth?next=%2Fide-platform%2Fquantinuum">
+                  <Button size="sm" className="gap-1.5">
+                    <LogIn className="h-3.5 w-3.5" />
+                    Sign In
+                  </Button>
+                </Link>
+              </div>
+            )}
 
             {dispatchOutput && (
               <div className="rounded-md border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 font-mono text-xs text-cyan-200">

@@ -61,16 +61,35 @@ export interface ResearchOpportunity {
   projectId?: string
 }
 
+/** Outcome of one pre-registered hypothesis inside a ledger record (rendered as `H1 ✓ · H2 ✓ · H3 ✗`). */
+export interface HypothesisOutcome {
+  id: string
+  outcome: "PASS" | "FAIL"
+  /** Optional short scope note, e.g. "DD" or "encoding". */
+  scope?: string
+}
+
 export interface EvidenceRecord {
   id: string
+  /** Short display code used on /consulting, /about and /verify (e.g. "QEC-001"). */
+  shortCode?: string
   title: string
+  /** Verbatim title of the deposited Zenodo record (checked against the public Zenodo API). */
+  zenodoTitle?: string
+  /** Zenodo record version the entry was checked against. */
+  zenodoVersion?: string
   verdict: "SUPPORTED" | "PARTIAL" | "NULL" | "REFUTED"
   verdictLabel?: string
+  /** Per-hypothesis outcomes for PARTIAL records; the single source for sub-badges on every route. */
+  hypotheses?: HypothesisOutcome[]
   evidenceClass: "HARDWARE_ATTESTED" | "SIMULATED_BENCHMARK" | "FALSIFIED_QUARANTINED"
   evidenceTag?: "HARDWARE" | "SIMULATED" | "REGISTER"
   doi?: string
   backend: string
+  /** Total shots across all circuits in the record. */
   shots: number
+  /** How the total decomposes (e.g. "3 circuits × 20,000 shots"), as stated in the deposit. */
+  shotsBreakdown?: string
   summary: string
   metrics: string
 }
@@ -92,63 +111,99 @@ export interface TeamFinding {
 export const VERIFIED_EVIDENCE_LEDGER: EvidenceRecord[] = [
   {
     id: "HP-004-004B",
+    shortCode: "HP-004 / 004B",
+    zenodoTitle:
+      "Dual-Processor Certification of Schmidt Number >= 3 and >1-Ebit Entanglement of Formation in Hayden-Preskill Recovery via Layout-Locked Nine-Basis Stabilizer Tomography on Heavy-Hex Superconducting Processors (OSIRIS-HP-004 & HP-004B, v2.0)",
+    zenodoVersion: "2.0.0",
     title: "Joint-Stabilizer High-Dimensional Entanglement Certification (HP-004 / 004B)",
     verdict: "SUPPORTED",
     verdictLabel: "SUPPORTED",
     evidenceClass: "HARDWARE_ATTESTED",
     evidenceTag: "HARDWARE",
     doi: "10.5281/zenodo.24287505",
-    backend: "ibm_marrakesh & ibm_fez (156Q Heron r2)",
+    backend: "ibm_marrakesh & ibm_fez (156Q Heron r2; jobs dbti1fbsbsbs73cb2vu0, dbtj61bnlcms73ajc380)",
     shots: 585728,
+    shotsBreakdown: "2 processors × 286 circuits × 1,024 shots",
     summary:
       "Pre-registered nine-basis stabilizer tomography and F_joint > 0.5 witness certifying Schmidt number d_S ≥ 3 across two independent processors and Terhal–Vollbrecht entanglement of formation above 1 ebit.",
     metrics: "F_joint = 0.6334 (marrakesh), 0.7307 (fez vs 0.5000 d_S≤2 bound); E_F ≥ 1.147 ebits (95% LCL 1.124 ebits)",
   },
   {
     id: "QEC-001",
+    shortCode: "QEC-001",
     title: "Multi-Round Syndrome Scaling & Space-Time MWPM Suppression (QEC-001)",
+    zenodoTitle:
+      "Sub-Threshold Multi-Round Repetition-Code Logical Error Scaling and Real-Time Suppression of a Localized T2 Hotspot Across Code Distances d in {3, 5, 7} on a Heavy-Hex Superconducting Processor (OSIRIS-QEC-001)",
+    zenodoVersion: "1.0.0",
     verdict: "PARTIAL",
     verdictLabel: "SUPPORTED (H1, H2); H3 not met",
+    hypotheses: [
+      { id: "H1", outcome: "PASS" },
+      { id: "H2", outcome: "PASS" },
+      { id: "H3", outcome: "FAIL" },
+    ],
     evidenceClass: "HARDWARE_ATTESTED",
     evidenceTag: "HARDWARE",
     doi: "10.5281/zenodo.24293756",
     backend: "ibm_fez (156Q Heron r2, job dbtl2vb2kf8s73c9a0d0)",
     shots: 393216,
+    shotsBreakdown: "192 circuits × 2,048 shots",
     summary:
       "Monotonic per-cycle logical error suppression across all 8 (basis, R) curves (d ∈ {3,5,7}, R ∈ {1,3,5,7}). QEC-H1 and QEC-H2 passed; QEC-H3 failed its pre-registered 0.1200 defect ceiling in phase_flip_x at R=7 (0.1265–0.1284, traced to localized q107 T2 = 18.17 µs hotspot).",
     metrics: "R=7 per-cycle ε_L: bit_flip_z 0.00731→0.00195 (Λ(3→7)=3.75×); phase_flip_x 0.02301→0.00265 (Λ(3→7)=8.69×); MWPM vs majority 7.22× (Z) / 4.86× (X)",
   },
   {
     id: "XTOP-005",
+    shortCode: "XTOP-005",
+    // 10.5281/zenodo.24425627 is the concept DOI; it resolves to the latest version (v1.1.0, 10.5281/zenodo.24426216).
+    zenodoTitle:
+      "Dynamical decoupling, not error detection, protects an idle quantum register on heavy-hex: a preregistered code-space Hayden-Preskill test on IBM Heron r2, and a validated design for Quantinuum H2",
+    zenodoVersion: "1.1.0",
     title: "Code-Space Hayden–Preskill Recovery: [[4,2,2]]-Encoded Idle Reference vs Staggered XY4 Decoupling (XTOP-005)",
     verdict: "PARTIAL",
     verdictLabel: "SUPPORTED (DD: H2, H3); encoding (H1, H4) not supported",
+    hypotheses: [
+      { id: "H1", outcome: "FAIL", scope: "encoding" },
+      { id: "H2", outcome: "PASS", scope: "DD" },
+      { id: "H3", outcome: "PASS", scope: "DD" },
+      { id: "H4", outcome: "FAIL", scope: "encoding" },
+    ],
     evidenceClass: "HARDWARE_ATTESTED",
     evidenceTag: "HARDWARE",
     doi: "10.5281/zenodo.24425627",
     backend: "ibm_marrakesh (156Q Heron r2, job dc0uhdts2omc7389tmt0)",
     shots: 216000,
+    shotsBreakdown: "216 circuits × 1,000 shots",
     summary:
       "Preregistered (10.5281/zenodo.24425416) 4-arm factorial, 216 circuits × 1,000 shots, 63 QPU s. Staggered native-gate XY4 raised two-pair Bell fidelity by 0.10–0.18 at a 20 µs idle window (4/4 DD tests supported, Holm α = 0.01); the [[4,2,2]]-encoded reference did not help. FakeMarrakesh simulation predicted the opposite on both counts. Includes a 72-circuit Quantinuum H2-1 design (1,336 HQC for the decisive comparison).",
     metrics: "L=1, 20 µs: F = 0.164 bare · 0.286 bare+XY4 · 0.111 encoded · 0.246 encoded+XY4 (encoded arms post-selected, 33–36% kept)",
   },
   {
     id: "ERRATA-KINGSTON-40Q",
+    shortCode: "ERRATA-KINGSTON-40Q",
+    // Title, version, backend, job and shots match the public Zenodo record and its deposited
+    // dansntf8gn2s739n32e0.meta.json / .counts.json (3 pubs: P0_replication, P1_ghz_control, P2_chain_mapped).
     title:
-      "Re-execution and Errata for 'Hardware-Verified 1,000,000x Quantum Error Suppression via 40-Qubit Tesseract Resonance': Null Result on ibm_kingston",
+      'Re-execution and Errata for "Hardware-Verified 1,000,000x Quantum Error Suppression via 40-Qubit Tesseract Resonance": Null Result on ibm_kingston, September 2026',
+    zenodoTitle:
+      'Re-execution and Errata for "Hardware-Verified 1,000,000x Quantum Error Suppression via 40-Qubit Tesseract Resonance": Null Result on ibm_kingston, September 2026',
+    zenodoVersion: "2.0.0",
     verdict: "NULL",
     verdictLabel: "NULL (ERRATA / WITHDRAWN)",
     evidenceClass: "HARDWARE_ATTESTED",
     evidenceTag: "HARDWARE",
     doi: "10.5281/zenodo.22870279",
-    backend: "ibm_kingston (20,000 shots/circuit)",
-    shots: 20000,
+    backend: "ibm_kingston (156Q Heron r2, job dansntf8gn2s739n32e0)",
+    shots: 60000,
+    shotsBreakdown: "3 circuits × 20,000 shots",
     summary:
-      "Controlled re-execution on ibm_kingston returning a null result that formally withdraws the earlier '1,000,000x Quantum Error Suppression via 40-Qubit Tesseract Resonance' claims.",
-    metrics: "Null result — earlier claims formally withdrawn; preserved transparently in the public evidence ledger",
+      "Obsoletes 10.5281/zenodo.18209071: its 10⁶× suppression, 0.99999 fidelity and 0.3843 'noise floor' were placeholder values, not measurements, and the circuit contains no error-correction mechanism. Re-executed on ibm_kingston (2026-09-20) with a θ = 0 GHZ-40 control and a nearest-neighbour chain-mapped control; the θ = 51.7° rotation gives no advantage over θ = 0.",
+    metrics:
+      "Classical fidelity: deposited circuit (θ = 51.7°, 166 2Q gates) 0.050 · GHZ-40 control (θ = 0, same routing) 0.045 · chain-mapped (39 2Q gates) 0.164; routing overhead is the dominant loss",
   },
   {
     id: "DNALANG-STACK-2026-09",
+    shortCode: "DNALANG-STACK",
     title: "dnalang stack 2026-09-20: dnalang-core, organism_sim, bridge — Pre-Registered Results",
     verdict: "PARTIAL",
     verdictLabel: "PARTIAL (SIMULATION ONLY)",
@@ -163,6 +218,7 @@ export const VERIFIED_EVIDENCE_LEDGER: EvidenceRecord[] = [
   },
   {
     id: "QKERNEL-GENOMICS-V2",
+    shortCode: "QKERNEL-GENOMICS",
     title: "Pre-Registered Quantum-Kernel vs Classical Genotype Benchmark",
     verdict: "NULL",
     verdictLabel: "NULL",
@@ -176,6 +232,7 @@ export const VERIFIED_EVIDENCE_LEDGER: EvidenceRecord[] = [
   },
   {
     id: "FIREWALL-THETA-LOCK",
+    shortCode: "FIREWALL-THETA-LOCK",
     title: "Legacy 51.843° Resonance Angle & Synthetic Consciousness Metrics",
     verdict: "REFUTED",
     verdictLabel: "REFUTED",
@@ -188,6 +245,53 @@ export const VERIFIED_EVIDENCE_LEDGER: EvidenceRecord[] = [
     metrics: "QUARANTINED — blocked from compiler defaults, telemetry bars, and scientific claims",
   },
 ]
+
+/** Look up a ledger record by id, short code or DOI (case-insensitive). */
+export function findLedgerRecord(
+  key: string,
+  ledger: readonly EvidenceRecord[] = VERIFIED_EVIDENCE_LEDGER,
+): EvidenceRecord | undefined {
+  const k = key.trim().toLowerCase()
+  return ledger.find(
+    (r) => r.id.toLowerCase() === k || r.shortCode?.toLowerCase() === k || r.doi?.toLowerCase() === k,
+  )
+}
+
+/** Like findLedgerRecord, but throws so a renamed id fails loudly at build/test time instead of rendering blank. */
+export function requireLedgerRecord(key: string): EvidenceRecord {
+  const rec = findLedgerRecord(key)
+  if (!rec) throw new Error(`Evidence ledger record not found: ${key}`)
+  return rec
+}
+
+/** Display label for a record's disposition, identical on every route. */
+export function ledgerVerdictLabel(rec: EvidenceRecord): string {
+  return rec.verdictLabel ?? rec.verdict
+}
+
+/** `H1 ✓ · H2 ✓ · H3 ✗` sub-badge text derived from structured hypothesis outcomes (empty when none). */
+export function formatHypothesisBadges(rec: EvidenceRecord): string {
+  return (rec.hypotheses ?? []).map((h) => `${h.id} ${h.outcome === "PASS" ? "✓" : "✗"}`).join(" · ")
+}
+
+/** Errata / null hardware records (withdrawn claims) — what /about lists as "errata withdrawals". */
+export function ledgerErrataRecords(ledger: readonly EvidenceRecord[] = VERIFIED_EVIDENCE_LEDGER): EvidenceRecord[] {
+  return ledger.filter((r) => r.verdict === "NULL" && r.evidenceClass === "HARDWARE_ATTESTED")
+}
+
+/** Canonical R=7 distance-scaling Λ(3→7) and d=7,R=7 MWPM-vs-majority decoder gains for QEC-001. */
+export function qec001R7HeadlineMetrics() {
+  const zScale = QEC001_PER_CYCLE_SCALING_ROWS.find((r) => r.sector === "bit_flip_z" && r.rounds === 7)
+  const xScale = QEC001_PER_CYCLE_SCALING_ROWS.find((r) => r.sector === "phase_flip_x" && r.rounds === 7)
+  const zDec = QEC001_R7_DECODER_ROWS.find((r) => r.sector === "bit_flip_z" && r.distance === 7)
+  const xDec = QEC001_R7_DECODER_ROWS.find((r) => r.sector === "phase_flip_x" && r.distance === 7)
+  return {
+    lambda3to7Z: zScale?.lambda3to7 ?? 3.75,
+    lambda3to7X: xScale?.lambda3to7 ?? 8.69,
+    decoderGainZ: zDec?.mwpmVsMajority ?? 7.22,
+    decoderGainX: xDec?.mwpmVsMajority ?? 4.86,
+  }
+}
 
 /**
  * QEC-001 (ibm_fez job dbtl2vb2kf8s73c9a0d0, DOI 10.5281/zenodo.24293756) verbatim per-cycle

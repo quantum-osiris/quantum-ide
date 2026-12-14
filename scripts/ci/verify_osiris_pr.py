@@ -775,7 +775,11 @@ def evaluate_receipt_artifact(
     report = verify_evidence_receipt_bundle(raw_text)
     jcs_ok = bool(report.get("ok")) and report.get("dimensions", {}).get("payload_integrity") == "INTEGRITY_VERIFIED"
 
-    parsed = parse_json_strict(raw_text)
+    try:
+        parsed = parse_json_strict(raw_text)
+    except Exception:
+        # Empty / malformed artifact: fail closed, never crash the gate.
+        parsed = None
     receipt_obj = parsed.get("receipt", parsed) if isinstance(parsed, dict) else {}
     exec_params = receipt_obj.get("execution_parameters", {}) if isinstance(receipt_obj, dict) else {}
     hw_flag = bool(exec_params.get("hardware", receipt_obj.get("hardware", False)))

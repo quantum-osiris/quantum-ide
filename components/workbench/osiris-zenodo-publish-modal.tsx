@@ -30,24 +30,30 @@ export function OsirisZenodoPublishModal({
   onClose,
   activeFile,
   activeSource,
+  defaultOrgId = "",
   defaultProjectId = "",
+  receiptSha256,
   onPublished,
 }: {
   open: boolean
   onClose: () => void
   activeFile: string
   activeSource: string
+  defaultOrgId?: string
   defaultProjectId?: string
+  receiptSha256?: string | null
   onPublished?: (result: ZenodoDepositSuccess) => void
 }) {
-  const [orgId, setOrgId] = useState("")
+  const [orgId, setOrgId] = useState(defaultOrgId)
   const [projectId, setProjectId] = useState(defaultProjectId)
   const [dispositionId, setDispositionId] = useState("")
   const [environment, setEnvironment] = useState<"sandbox" | "production">("sandbox")
   const [publishImmediately, setPublishImmediately] = useState(false)
   const [title, setTitle] = useState(() => `OSIRIS Quantum Artifact: ${activeFile}`)
-  const [description, setDescription] = useState(
-    "Reproducible quantum circuit and SHA-256 provenance manifest exported from Quantum Agent Lab (OSIRIS).",
+  const [description, setDescription] = useState(() =>
+    receiptSha256
+      ? `Reproducible quantum circuit and RFC 8785 Evidence Receipt (receipt_sha256: ${receiptSha256}) exported from Quantum Agent Lab (OSIRIS).`
+      : "Reproducible quantum circuit and SHA-256 provenance manifest exported from Quantum Agent Lab (OSIRIS).",
   )
   const [uploadType, setUploadType] = useState<"software" | "dataset" | "publication">("software")
   const [creatorName, setCreatorName] = useState("")
@@ -72,7 +78,7 @@ export function OsirisZenodoPublishModal({
     setError(null)
     setResult(null)
 
-    const trimmedOrg = orgId.trim()
+    const trimmedOrg = (orgId || defaultOrgId).trim()
     const trimmedProject = (projectId || defaultProjectId).trim()
     const trimmedDisp = dispositionId.trim()
 
@@ -208,6 +214,14 @@ export function OsirisZenodoPublishModal({
 
         <form onSubmit={handleSubmit} className="space-y-3 text-xs">
           {/* Environment selector */}
+          {receiptSha256 && (
+            <div
+              data-testid="zenodo-bound-receipt-banner"
+              className="rounded-md border border-cyan-500/35 bg-cyan-950/25 px-2.5 py-1.5 font-mono text-[11px] text-cyan-200"
+            >
+              Bound RFC 8785 Evidence Receipt SHA-256: <code className="break-all">{receiptSha256}</code>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"

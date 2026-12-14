@@ -1,10 +1,22 @@
 "use client"
 
-import { useDeferredValue, useMemo, useRef } from "react"
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 import { AlertCircle, Cpu } from "lucide-react"
 import { highlightCell } from "@/lib/osiris/highlight"
 import type { CompileResult } from "@/lib/quantum/engine"
 import { extractGeneCostSummaries } from "@/lib/quantum/gene-costs"
+import {
+  EDITOR_DEFAULT_HEIGHT,
+  EDITOR_HEIGHT_CSS_VAR,
+  EDITOR_LINE_PX,
+  EDITOR_PADDING_PX,
+} from "@/lib/workbench/editor-layout"
+
+export interface EditorLineRange {
+  startLine: number
+  endLine: number
+  label?: string
+}
 
 export interface DnaCodeEditorProps {
   source: string
@@ -12,12 +24,18 @@ export interface DnaCodeEditorProps {
   compiled: CompileResult
   activeSourceLine?: number | null
   onSelectSourceLine?: (line: number | null) => void
+  activeLineRange?: EditorLineRange | null
+  onSelectLineRange?: (range: EditorLineRange | null) => void
+  /** Explicit pixel height once hydrated/resized; falls back to CSS var `--qal-editor-h` pre-paint. */
+  editorHeightPx?: number | null
   ariaLabel?: string
 }
 
 /**
- * Line-numbered, syntax-colored DNA-Lang & OpenQASM 3.0 editor with zero left-border clipping,
- * 2-space Tab indentation, compiler diagnostic markers, and clickable per-gene gate-cost pills.
+ * Line-numbered, syntax-colored DNA-Lang & OpenQASM 3.0 editor with single-textbox screen-reader
+ * semantics (decorative gutter & syntax mirror carry `aria-hidden="true"` and `tabIndex={-1}` with
+ * zero focusable descendants), wrapped per-gene gate-cost pills, line-range jump/highlight, and
+ * resizable viewport height.
  */
 export function DnaCodeEditor({
   source,
@@ -25,11 +43,18 @@ export function DnaCodeEditor({
   compiled,
   activeSourceLine = null,
   onSelectSourceLine,
-  ariaLabel = "DNA-Lang or OpenQASM 3.0 source editor",
+  activeLineRange,
+  onSelectLineRange,
+  editorHeightPx = null,
+  ariaLabel = "DNA-Lang and OpenQASM 3.0 Editor",
 }: DnaCodeEditorProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const backdropRef = useRef<HTMLPreElement>(null)
+  const rangeLayerRef = useRef<HTMLDivElement>(null)
   const gutterRef = useRef<HTMLDivElement>(null)
+  const [internalRange, setInternalRange] = useState<EditorLineRange | null>(null)
+
+  const effectiveRange = activeLineRange !== undefined ? activeLineRange : internalRange
 
   const deferredSource = useDeferredValue(source)
   const lines = useMemo(() => source.split("\n"), [source])
@@ -53,10 +78,31 @@ export function DnaCodeEditor({
       backdropRef.current.scrollTop = ta.scrollTop
       backdropRef.current.scrollLeft = ta.scrollLeft
     }
+    if (rangeLayerRef.current) {
+      rangeLayerRef.current.style.transform = `translateY(${-ta.scrollTop}px)`
+    }
     if (gutterRef.current) {
       gutterRef.current.scrollTop = ta.scrollTop
     }
   }
+
+  const scrollToLineSpan = (startLine: number, endLine: number) => {
+    const ta = textareaRef.current
+    if (!ta) return
+    const topPx = EDITOR_PADDING_PX / 2 + (startLine - 1) * EDITOR_LINE_PX
+    const spanPx = Math.max(1, endLine - startLine + 1) * EDITOR_LINE_PX
+    const viewH = ta.clientHeight || EDITOR_DEFAULT_HEIGHT
+    const desiredScrollTop = Math.max(0, Math.round(topPx - Math.max(EDITOR_LINE_PX, (viewH - spanPx) / 3)))
+    ta.scrollTop = desiredScrollTop
+    syncScroll()
+  }
+
+  useEffect(() => {
+    if (effectiveRange) {
+      scrollToLineSpan(effectiveRange.startLine, effectiveRange.endLine)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveRange?.startLine, effectiveRange?.endLine])
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Tab") {
@@ -75,32 +121,93 @@ export function DnaCodeEditor({
     }
   }
 
+  const updateLineRange = (next: EditorLineRange | null) => {
+    if (activeLineRange === undefined) {
+      setInternalRange(next)
+    }
+    onSelectLineRange?.(next)
+  }
+
+  const viewportStyle = useMemo(
+    () => ({
+      height:
+        typeof editorHeightPx === "number"
+          ? `${editorHeightPx}px`
+          : `var(${EDITOR_HEIGHT_CSS_VAR}, ${EDITOR_DEFAULT_HEIGHT}px)`,
+    }),
+    [editorHeightPx],
+  )
+
+  const highlightBand = useMemo(() => {
+    if (effectiveRange) {
+      const start = Math.max(1, effectiveRange.startLine)
+      const end = Math.max(start, effectiveRange.endLine)
+      return {
+        top: EDITOR_PADDING_PX / 2 + (start - 1) * EDITOR_LINE_PX,
+        height: (end - start + 1) * EDITOR_LINE_PX,
+      }
+    }
+    if (activeSourceLine !== null && activeSourceLine >= 1) {
+      return {
+        top: EDITOR_PADDING_PX / 2 + (activeSourceLine - 1) * EDITOR_LINE_PX,
+        height: EDITOR_LINE_PX,
+      }
+    }
+    return null
+  }, [effectiveRange, activeSourceLine])
+
   return (
     <div className="bg-[#070a10]" data-testid="dna-code-editor">
-      {/* Inline Per-Gene Gate-Cost Bar */}
+      {/* Inline Per-Gene Gate-Cost Bar (wraps cleanly so no gene pill clips mid-badge) */}
       {geneCosts.length > 0 && (
         <div
           data-testid="gene-cost-bar"
-          className="flex items-center gap-1.5 overflow-x-auto border-b border-[#141d2e] bg-[#090e18] px-3 py-1 font-mono text-[10px]"
+          role="toolbar"
+          aria-label="DNA-Lang gene navigation and gate costs"
+          className="flex flex-wrap items-center gap-1.5 border-b border-[#141d2e] bg-[#090e18] px-3 py-1.5 font-mono text-[10px]"
         >
           <span className="inline-flex shrink-0 items-center gap-1 text-slate-400">
             <Cpu className="h-3 w-3 text-cyan-400" aria-hidden="true" />
             <span>Genes:</span>
           </span>
           {geneCosts.map((g) => {
-            const active = activeSourceLine !== null && activeSourceLine >= g.startLine && activeSourceLine <= g.endLine
+            const active =
+              (effectiveRange !== null &&
+                effectiveRange.startLine === g.startLine &&
+                effectiveRange.endLine === g.endLine) ||
+              (effectiveRange === null &&
+                activeSourceLine !== null &&
+                activeSourceLine >= g.startLine &&
+                activeSourceLine <= g.endLine)
             return (
               <button
                 key={`${g.name}-${g.startLine}`}
                 type="button"
+                data-testid={`gene-pill-${g.name}`}
+                aria-pressed={active}
                 onClick={() => {
-                  const nextLine = active ? null : g.startLine
-                  onSelectSourceLine?.(nextLine)
+                  if (active) {
+                    updateLineRange(null)
+                    onSelectSourceLine?.(null)
+                    return
+                  }
+                  const nextRange: EditorLineRange = {
+                    startLine: g.startLine,
+                    endLine: g.endLine,
+                    label: g.name,
+                  }
+                  updateLineRange(nextRange)
+                  const firstGateLine = compiled.ok
+                    ? (compiled.gates.find((gt) => gt.line >= g.startLine && gt.line <= g.endLine)?.line ??
+                        g.startLine)
+                    : g.startLine
+                  onSelectSourceLine?.(firstGateLine)
+                  scrollToLineSpan(g.startLine, g.endLine)
                 }}
-                title={`Highlight ${g.name} (lines ${g.startLine}–${g.endLine}) across source, QASM 3.0, and circuit SVG`}
+                title={`Jump to gene ${g.name} (lines ${g.startLine}–${g.endLine}) and highlight across QASM 3.0 & circuit SVG`}
                 className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 transition ${
                   active
-                    ? "border-cyan-400/60 bg-cyan-500/20 text-cyan-100"
+                    ? "border-cyan-400/70 bg-cyan-500/20 text-cyan-100 shadow-[0_0_0_1px_rgba(34,211,238,0.25)]"
                     : "border-[#1e2b42] bg-[#0d1422] text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200"
                 }`}
               >
@@ -112,25 +219,38 @@ export function DnaCodeEditor({
         </div>
       )}
 
-      {/* Line-Number Gutter + Synchronized Syntax Overlay + Native Editable Textarea */}
-      <div className="relative flex h-[230px] overflow-hidden font-mono text-xs">
+      {/* Decorative Gutter + Decorative Syntax Mirror + Single Accessible Native Textarea */}
+      <div
+        data-testid="dna-code-editor-viewport"
+        style={viewportStyle}
+        className="relative flex overflow-hidden font-mono text-xs"
+      >
         <div
           ref={gutterRef}
           aria-hidden="true"
+          tabIndex={-1}
+          data-testid="dna-code-editor-gutter"
           className="w-11 shrink-0 select-none overflow-hidden border-r border-[#162033] bg-[#090d16] py-2.5 text-right text-[11px] leading-[1.5rem] text-slate-500"
         >
           {lines.map((_, idx) => {
             const lineNo = idx + 1
             const errMsg = diagByLine.get(lineNo)
-            const isSelected = activeSourceLine === lineNo
+            const inRange =
+              effectiveRange !== null &&
+              lineNo >= effectiveRange.startLine &&
+              lineNo <= effectiveRange.endLine
+            const isSelected = inRange || activeSourceLine === lineNo
             return (
-              <button
+              <div
                 key={lineNo}
-                type="button"
-                tabIndex={-1}
+                aria-hidden="true"
                 title={errMsg ?? `Pin line ${lineNo} in 3-Way Lens`}
-                onClick={() => onSelectSourceLine?.(isSelected ? null : lineNo)}
-                className={`flex h-6 w-full items-center justify-end gap-0.5 pr-2 transition ${
+                onClick={() => {
+                  const togglingOff = activeSourceLine === lineNo && !effectiveRange
+                  updateLineRange(null)
+                  onSelectSourceLine?.(togglingOff ? null : lineNo)
+                }}
+                className={`flex h-6 w-full cursor-pointer items-center justify-end gap-0.5 pr-2 transition ${
                   errMsg
                     ? "bg-red-950/60 font-bold text-red-300"
                     : isSelected
@@ -138,25 +258,43 @@ export function DnaCodeEditor({
                       : "hover:bg-slate-800/50 hover:text-slate-300"
                 }`}
               >
-                {errMsg && <AlertCircle className="h-2.5 w-2.5 text-red-400" />}
+                {errMsg && <AlertCircle className="h-2.5 w-2.5 text-red-400" aria-hidden="true" />}
                 <span>{lineNo}</span>
-              </button>
+              </div>
             )
           })}
         </div>
 
-        <div className="relative flex-1 min-w-0">
-          {/* Syntax-colored read-only mirror */}
+        <div className="relative flex-1 min-w-0 overflow-hidden">
+          {/* Decorative active gene / line-span highlight band */}
+          <div
+            ref={rangeLayerRef}
+            aria-hidden="true"
+            tabIndex={-1}
+            className="pointer-events-none absolute inset-x-0 top-0 z-0"
+          >
+            {highlightBand && (
+              <div
+                data-testid="dna-editor-highlight-band"
+                style={{ top: `${highlightBand.top}px`, height: `${highlightBand.height}px` }}
+                className="absolute inset-x-0 border-y border-cyan-400/35 bg-cyan-500/12"
+              />
+            )}
+          </div>
+
+          {/* Decorative syntax-colored read-only mirror */}
           <pre
             ref={backdropRef}
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 m-0 overflow-hidden whitespace-pre py-2.5 pl-3.5 pr-3 font-mono text-xs leading-[1.5rem] text-slate-100"
+            tabIndex={-1}
+            data-testid="dna-code-editor-mirror"
+            className="pointer-events-none absolute inset-0 z-[1] m-0 overflow-hidden whitespace-pre py-2.5 pl-3.5 pr-3 font-mono text-xs leading-[1.5rem] text-slate-100"
             dangerouslySetInnerHTML={{
               __html: `${highlightedHtml}${deferredSource.endsWith("\n") ? " " : ""}`,
             }}
           />
 
-          {/* Interactive transparent textarea (caret + selection + IME + screen readers remain 100% native) */}
+          {/* Single interactive accessible textarea (caret + selection + IME + screen readers remain 100% native) */}
           <textarea
             ref={textareaRef}
             value={source}

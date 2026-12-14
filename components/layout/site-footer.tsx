@@ -37,8 +37,8 @@ export function SiteFooter() {
             <Link href="/about" className="hover:text-slate-200 hover:underline">
               About
             </Link>
-            <Link href="/verify" className="hover:text-slate-200 hover:underline">
-              Evidence ledger
+            <Link href="/mission-control" className="hover:text-slate-200 hover:underline">
+              Council &amp; Tasks
             </Link>
             <Link href="/privacy" className="hover:text-slate-200 hover:underline">
               Privacy
@@ -72,8 +72,14 @@ export function SiteFooter() {
           <Link href="/about" className="hover:text-slate-200 hover:underline">
             About
           </Link>
+          <Link href="/benchmarks" className="hover:text-slate-200 hover:underline">
+            Benchmarks
+          </Link>
           <Link href="/verify" className="hover:text-slate-200 hover:underline">
-            Evidence ledger
+            Verify &amp; Ledger
+          </Link>
+          <Link href="/mission-control" className="hover:text-slate-200 hover:underline">
+            Council &amp; Tasks
           </Link>
           <Link href="/privacy" className="hover:text-slate-200 hover:underline">
             Privacy

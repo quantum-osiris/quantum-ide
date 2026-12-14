@@ -276,7 +276,10 @@ export default function TerminalPage() {
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-card">
         <div className="flex items-center gap-2">
-          <Link href="/ide-platform" aria-label="Back to Platform Hub">
+          <Link
+            href={authStatus === "authenticated" ? "/ide-platform" : "/"}
+            aria-label={authStatus === "authenticated" ? "Back to Platform Hub" : "Back to Workbench"}
+          >
             <Button variant="ghost" size="sm">
               <ChevronRight className="h-4 w-4 rotate-180" />
             </Button>
@@ -289,7 +292,24 @@ export default function TerminalPage() {
         </Link>
       </div>
 
-      <div className="p-4 min-h-[calc(100vh-140px)]">
+      <div className="p-4 min-h-[calc(100vh-140px)] space-y-3">
+        {authStatus === "guest" && (
+          <div
+            data-testid="terminal-guest-banner"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-4 py-2.5 text-xs"
+          >
+            <span className="text-cyan-100">
+              Viewing public read-only Multi-QPU Benchmark Matrix. Sign in to connect BYOK keys or dispatch cloud jobs.
+            </span>
+            <Link href="/auth?next=%2Fide-platform%2Fterminal">
+              <Button size="sm" variant="secondary" className="gap-1.5">
+                <LogIn className="h-3.5 w-3.5" />
+                Sign In
+              </Button>
+            </Link>
+          </div>
+        )}
+
         <GlassCard depth={3} className="min-h-[600px] flex flex-col">
           {/* Terminal Tabs */}
           <div className="flex flex-wrap items-center gap-1 px-2 py-1 border-b border-border">
@@ -363,13 +383,19 @@ export default function TerminalPage() {
             </div>
           ) : activeTab === "cloud" ? (
             <div className="flex-1 overflow-auto p-4 space-y-4">
-              {authStatus === "guest" ? (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-cyan-500/30 bg-cyan-500/10 p-4 text-xs">
+              {authStatus !== "authenticated" ? (
+                <div
+                  data-testid="terminal-cloud-guest-gate"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-cyan-500/30 bg-cyan-500/10 p-4 text-xs"
+                >
                   <div className="space-y-1">
-                    <div className="font-semibold text-foreground">Sign in to run Cloud CLI &amp; view SHA-256 audit history</div>
+                    <div className="font-semibold text-foreground">
+                      Sign in to connect BYOK keys or dispatch cloud jobs
+                    </div>
                     <p className="text-muted-foreground">
                       Your workspace automatically provisions organization &amp; workspace context so you can compile,
-                      inspect, and simulate circuits with immutable <code className="font-mono">cli_runs</code> audit receipts.
+                      inspect, and simulate circuits with immutable <code className="font-mono">cli_runs</code> SHA-256
+                      audit receipts.
                     </p>
                   </div>
                   <Link href="/auth?next=%2Fide-platform%2Fterminal">

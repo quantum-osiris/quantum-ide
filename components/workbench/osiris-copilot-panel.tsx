@@ -5,20 +5,28 @@ import Link from "next/link"
 import {
   AlertTriangle,
   ArrowLeftRight,
+  BookOpen,
   Check,
   ChevronDown,
   ChevronRight,
   Columns2,
   Cpu,
+  Database,
+  ExternalLink,
+  GitBranch,
+  Hash,
   ListTree,
+  Lock,
   LogIn,
   Play,
   RotateCcw,
   Send,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Square,
   Terminal,
+  Trash2,
   Wrench,
   X,
 } from "lucide-react"
@@ -32,6 +40,13 @@ import {
   summarizeDiffStats,
 } from "@/lib/osiris/diff-hunks"
 import { lineDiff } from "@/lib/osiris/editor-model"
+import {
+  buildVerifiedCitationContext,
+  provenanceBadgeLabel,
+  resolveResearchItemProvenance,
+  type ResearchItem,
+} from "@/lib/osiris/research-radar"
+import { previewAutoRouterTarget, type RoutableProvider } from "@/lib/osiris/router-preview"
 import {
   buildWorkbenchContextSnapshot,
   formatWorkbenchSnapshotForPrompt,
@@ -65,6 +80,8 @@ interface CopilotRouteTraceView {
   fallbackCount?: number
 }
 
+const CUSTOM_MODEL_OPTION_ID = "custom:slug"
+
 const DEFAULT_MODEL_CATALOG: DiscoveredCopilotModel[] = [
   {
     id: "auto:router",
@@ -80,7 +97,17 @@ const DEFAULT_MODEL_CATALOG: DiscoveredCopilotModel[] = [
     id: "google:gemini-2.5-pro",
     provider: "google",
     modelId: "gemini-2.5-pro",
-    label: "Google Gemini (gemini-2.5-pro)",
+    label: "Google Gemini (gemini-2.5-pro · Reasoning)",
+    family: "gemini",
+    supportsTools: true,
+    source: "platform_env",
+    verified: true,
+  },
+  {
+    id: "google:gemini-2.5-flash",
+    provider: "google",
+    modelId: "gemini-2.5-flash",
+    label: "Google Gemini (gemini-2.5-flash · Fast Synthesis)",
     family: "gemini",
     supportsTools: true,
     source: "platform_env",
@@ -90,8 +117,78 @@ const DEFAULT_MODEL_CATALOG: DiscoveredCopilotModel[] = [
     id: "mistral:codestral-latest",
     provider: "mistral",
     modelId: "codestral-latest",
-    label: "Mistral (codestral-latest)",
+    label: "Mistral (codestral-latest · QASM/DNA Codegen)",
     family: "mistral",
+    supportsTools: true,
+    source: "platform_env",
+    verified: true,
+  },
+  {
+    id: "mistral:mistral-large-latest",
+    provider: "mistral",
+    modelId: "mistral-large-latest",
+    label: "Mistral (mistral-large-latest · Reasoning)",
+    family: "mistral",
+    supportsTools: true,
+    source: "platform_env",
+    verified: true,
+  },
+  {
+    id: "anthropic:claude-sonnet-4-5",
+    provider: "anthropic",
+    modelId: "claude-sonnet-4-5",
+    label: "Anthropic (claude-sonnet-4-5 · Coding & Reasoning)",
+    family: "claude",
+    supportsTools: true,
+    source: "platform_env",
+    verified: true,
+  },
+  {
+    id: "anthropic:claude-opus-4-5",
+    provider: "anthropic",
+    modelId: "claude-opus-4-5",
+    label: "Anthropic (claude-opus-4-5 · Deep Reasoning)",
+    family: "claude",
+    supportsTools: true,
+    source: "platform_env",
+    verified: true,
+  },
+  {
+    id: "openai:gpt-4.1",
+    provider: "openai",
+    modelId: "gpt-4.1",
+    label: "OpenAI (gpt-4.1 · Coding & Tools)",
+    family: "openai",
+    supportsTools: true,
+    source: "platform_env",
+    verified: true,
+  },
+  {
+    id: "openai:o4-mini",
+    provider: "openai",
+    modelId: "o4-mini",
+    label: "OpenAI (o4-mini · Fast Reasoning)",
+    family: "openai",
+    supportsTools: true,
+    source: "platform_env",
+    verified: true,
+  },
+  {
+    id: "openai:o3-mini",
+    provider: "openai",
+    modelId: "o3-mini",
+    label: "OpenAI (o3-mini · Reasoning)",
+    family: "openai",
+    supportsTools: true,
+    source: "platform_env",
+    verified: true,
+  },
+  {
+    id: "openai:gpt-4o",
+    provider: "openai",
+    modelId: "gpt-4o",
+    label: "OpenAI (gpt-4o)",
+    family: "openai",
     supportsTools: true,
     source: "platform_env",
     verified: true,
@@ -157,6 +254,42 @@ const DEFAULT_MODEL_CATALOG: DiscoveredCopilotModel[] = [
     verified: true,
   },
 ]
+
+function describeKeyStoragePosture(source: string, provider: string | null): {
+  label: string
+  tooltip: string
+} {
+  if (source === "tenant_byok") {
+    return {
+      label: "AES-256-GCM vaulted BYOK",
+      tooltip:
+        "BYOK key encrypted with AES-256-GCM in Supabase tenant_provider_secrets (RLS-isolated); decrypted ephemerally server-side for /api/osiris/copilot — never stored in browser storage or logged.",
+    }
+  }
+  if (source === "local_ollama") {
+    return {
+      label: "local Ollama · loopback",
+      tooltip:
+        "Local loopback Ollama inference (127.0.0.1:11434) — zero external cloud API key transmission.",
+    }
+  }
+  return {
+    label: `${provider ?? "server key"} · server env`,
+    tooltip:
+      "Server-managed platform credential in isolated runtime environment — never stored in browser storage; masked SHA-256 fingerprint logged only.",
+  }
+}
+
+interface ResearchToolOutput {
+  source: "zenodo" | "github"
+  items: ResearchItem[]
+}
+
+function isResearchToolOutput(toolName: string, val: unknown): val is ResearchToolOutput {
+  if (toolName !== "search_zenodo_research" && toolName !== "search_github_context") return false
+  const v = val as Record<string, unknown> | null
+  return Boolean(v && Array.isArray(v.items))
+}
 
 interface PatchOutput {
   status: "AWAITING_USER_APPROVAL"
@@ -237,7 +370,13 @@ export function OsirisCopilotPanel({
   const [input, setInput] = useState("")
   const [availableModels, setAvailableModels] = useState<DiscoveredCopilotModel[]>(DEFAULT_MODEL_CATALOG)
   const [selectedModelId, setSelectedModelId] = useState<string>("auto:router")
+  const [customProvider, setCustomProvider] = useState<RoutableProvider>("openai")
+  const [customModelSlug, setCustomModelSlug] = useState<string>("o3-mini")
   const [routeTrace, setRouteTrace] = useState<CopilotRouteTraceView | null>(null)
+  const [routeTraceByMsgId, setRouteTraceByMsgId] = useState<Record<string, CopilotRouteTraceView>>({})
+  const pendingTraceRef = useRef<CopilotRouteTraceView | null>(null)
+  const promptTextareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const [chatHashCopied, setChatHashCopied] = useState<string | null>(null)
   const [osirisCliStatus, setOsirisCliStatus] = useState<OsirisCliStatus | null>(null)
   // What the server reports it would use for a reply; "configured" is not "verified" (a provider can still refuse).
   const [modelStatus, setModelStatus] = useState<{
@@ -394,18 +533,35 @@ export function OsirisCopilotPanel({
   const isAuthenticated = authStatus === "authenticated"
   const effectiveOrgId = orgId.trim() || initialOrgId.trim()
   const effectiveWorkspaceId = workspaceId.trim() || initialWorkspaceId.trim()
-  const activeModelOption =
-    availableModels.find((m) => m.id === selectedModelId) ?? availableModels[0] ?? null
+  const isCustomSlugSelected = selectedModelId === CUSTOM_MODEL_OPTION_ID
+  const activeModelOption = isCustomSlugSelected
+    ? null
+    : availableModels.find((m) => m.id === selectedModelId) ?? availableModels[0] ?? null
   const cliConnected = Boolean(
     osirisCliStatus?.ideApiReachable || osirisCliStatus?.workerReachable,
   )
 
   const handleModelChange = (newId: string) => {
     setSelectedModelId(newId)
+    if (newId === CUSTOM_MODEL_OPTION_ID) {
+      const matchingProvider = availableModels.find((m) => m.provider === customProvider)
+      setModelStatus({
+        source:
+          customProvider === "ollama"
+            ? "local_ollama"
+            : matchingProvider?.source === "tenant_byok"
+              ? "tenant_byok"
+              : "platform_env",
+        provider: customProvider,
+        modelId: customModelSlug.trim() || "custom",
+        verified: false,
+      })
+      return
+    }
     const found = availableModels.find((m) => m.id === newId)
     if (found) {
       setModelStatus({
-        source: found.source === "tenant_byok" ? "tenant_byok" : "platform_env",
+        source: found.source,
         provider: found.provider,
         modelId: found.modelId,
         verified: false,
@@ -417,6 +573,9 @@ export function OsirisCopilotPanel({
     () => workbenchContext ?? buildWorkbenchContextSnapshot({ activeFile, activeSource }),
     [workbenchContext, activeFile, activeSource],
   )
+  const activeSourceSha256 = useMemo(() => sha256Hex(activeSource), [activeSource])
+  const isAstStale =
+    effectiveContext.simulation.isStale || effectiveContext.sourceSha256 !== activeSourceSha256
   const telemetrySummary = useMemo(
     () => formatWorkbenchSnapshotForPrompt(effectiveContext),
     [effectiveContext],
@@ -426,19 +585,42 @@ export function OsirisCopilotPanel({
     [effectiveContext],
   )
 
+  const selectedModelInput = useMemo(() => {
+    if (isCustomSlugSelected) {
+      return {
+        provider: customProvider,
+        modelId: customModelSlug.trim() || "gpt-4.1",
+      }
+    }
+    if (activeModelOption) {
+      return {
+        provider: activeModelOption.provider,
+        modelId: activeModelOption.modelId,
+      }
+    }
+    return null
+  }, [isCustomSlugSelected, customProvider, customModelSlug, activeModelOption])
+
   const copilot = useOsirisCopilot({
     orgId: effectiveOrgId,
     workspaceId: effectiveWorkspaceId,
     activeFile,
     activeSource,
     workbenchTelemetrySummary: telemetrySummary,
-    selectedModel: activeModelOption
-      ? { provider: activeModelOption.provider, modelId: activeModelOption.modelId }
-      : null,
+    selectedModel: selectedModelInput,
     onSourceHeader: (header) => {
       if (!header) return
       if (header.startsWith("live;")) {
-        setModelStatus((prev) => (prev ? { ...prev, verified: true } : prev))
+        const keyMatch = /\bkey=([a-z_]+)/.exec(header)
+        setModelStatus((prev) =>
+          prev
+            ? {
+                ...prev,
+                source: keyMatch?.[1] ?? prev.source,
+                verified: true,
+              }
+            : prev,
+        )
       } else if (header.includes("reason=provider_error")) {
         setModelStatus((prev) => (prev ? { ...prev, verified: false } : prev))
       }
@@ -448,6 +630,7 @@ export function OsirisCopilotPanel({
       try {
         const parsed = JSON.parse(traceJson) as CopilotRouteTraceView
         if (parsed && typeof parsed === "object") {
+          pendingTraceRef.current = parsed
           setRouteTrace(parsed)
         }
       } catch {
@@ -458,6 +641,89 @@ export function OsirisCopilotPanel({
 
   const effectiveInput = externalPrompt ? `${externalPrompt}\n${input}`.trim() : input
   const isStreaming = copilot.status === "submitted" || copilot.status === "streaming"
+
+  const autoRouterPreview = useMemo(
+    () =>
+      previewAutoRouterTarget({
+        prompt: effectiveInput,
+        availableModels,
+        activeFile,
+        activeSource,
+        hasSyntaxError: !effectiveContext.astSummary.parseSuccess,
+      }),
+    [effectiveInput, availableModels, activeFile, activeSource, effectiveContext.astSummary.parseSuccess],
+  )
+
+  // Bind the latest turn's server route trace onto its corresponding assistant message card
+  useEffect(() => {
+    const trace = pendingTraceRef.current
+    if (!trace) return
+    const lastAssistant = [...copilot.messages].reverse().find((m) => m.role === "assistant")
+    if (!lastAssistant) return
+    setRouteTraceByMsgId((prev) => {
+      if (prev[lastAssistant.id]) return prev
+      return { ...prev, [lastAssistant.id]: trace }
+    })
+  }, [copilot.messages, routeTrace])
+
+  // Auto-grow prompt composer textarea without clipping
+  useEffect(() => {
+    const el = promptTextareaRef.current
+    if (!el) return
+    el.style.height = "auto"
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 24), 112)}px`
+  }, [effectiveInput])
+
+  const hasThreadHistory = copilot.messages.length > 0 || localTurns.length > 0
+
+  const handleClearThread = () => {
+    if (isStreaming) {
+      void copilot.stop()
+    }
+    copilot.setMessages([])
+    copilot.dismissError()
+    setLocalTurns([])
+    setRouteTrace(null)
+    setRouteTraceByMsgId({})
+    pendingTraceRef.current = null
+    setAppliedKeys({})
+    setUndoSnapshots({})
+    setPatchErrorByKey({})
+    setNonUnitaryConfirmed({})
+    setPromptsForcedOpen(false)
+    setChatHashCopied(null)
+  }
+
+  const handleCopyTranscriptSha256 = async () => {
+    const canonicalTranscript = JSON.stringify({
+      activeFile,
+      activeSourceSha256,
+      localTurns: localTurns.map(({ id, turn }) => ({
+        id,
+        prompt: turn.prompt,
+        replyText: turn.replyText,
+        patchSha256: turn.patch?.updatedSourceSha256 ?? null,
+      })),
+      cloudMessages: copilot.messages.map((m) => ({
+        id: m.id,
+        role: m.role,
+        text: m.parts
+          .map((p) => (p.type === "text" ? p.text : `[${p.type}]`))
+          .join("\n"),
+        route: routeTraceByMsgId[m.id] ?? null,
+      })),
+    })
+    const digest = sha256Hex(canonicalTranscript)
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      try {
+        await navigator.clipboard.writeText(`osiris-copilot-sha256:${digest}`)
+      } catch {
+        /* ignore clipboard rejection */
+      }
+    }
+    setChatHashCopied(digest.slice(0, 8))
+    window.setTimeout(() => setChatHashCopied(null), 1800)
+  }
 
   const runLocalDeterministicTurn = (promptText: string) => {
     const turn = runDeterministicCopilotTurn({
@@ -579,24 +845,58 @@ export function OsirisCopilotPanel({
     }
   }
 
+  const keyPosture = describeKeyStoragePosture(
+    modelStatus?.source ?? "platform_env",
+    modelStatus?.provider ?? null,
+  )
+
   return (
-    <div className="flex h-full flex-col gap-3 text-xs">
+    <div className="flex h-full min-w-0 flex-col gap-3 overflow-hidden text-xs">
       {/* Copilot Header & Auth State */}
-      <div className="space-y-2 rounded-md border border-border bg-muted/20 p-2.5">
-        <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-foreground">
-          <span className="inline-flex items-center gap-1.5">
-            <Sparkles className="h-3.5 w-3.5 text-primary" />
-            <span>OSIRIS Quantum Copilot</span>
+      <div className="min-w-0 space-y-2 rounded-md border border-border bg-muted/20 p-2.5">
+        <div className="flex min-w-0 items-center justify-between gap-2 text-[11px] font-semibold text-foreground">
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
+            <span className="truncate">OSIRIS Quantum Copilot</span>
           </span>
-          {!isAuthenticated && authStatus !== "checking" && (
-            <Link
-              href="/auth"
-              className="inline-flex items-center gap-1 rounded bg-cyan-500 px-2 py-0.5 text-[10px] font-semibold text-slate-950 hover:bg-cyan-400"
+          <div className="flex shrink-0 items-center gap-1">
+            {hasThreadHistory && (
+              <button
+                type="button"
+                data-testid="copilot-copy-chat-hash-btn"
+                onClick={() => {
+                  void handleCopyTranscriptSha256()
+                }}
+                aria-label="Copy SHA-256 digest of Copilot transcript"
+                title="Copy canonical SHA-256 transcript digest for Evidence Receipt auditing"
+                className="inline-flex items-center gap-1 rounded border border-border bg-background/70 px-1.5 py-0.5 font-mono text-[10px] font-normal text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200"
+              >
+                <Hash className="h-2.5 w-2.5 text-cyan-400" aria-hidden="true" />
+                <span>{chatHashCopied ? `✓ ${chatHashCopied}…` : "Chat SHA-256"}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="copilot-new-thread-btn"
+              disabled={!hasThreadHistory && !isStreaming}
+              onClick={handleClearThread}
+              aria-label="New thread and clear Copilot chat"
+              title="Clear current thread and start a fresh Copilot session"
+              className="inline-flex items-center gap-1 rounded border border-border bg-background/70 px-1.5 py-0.5 font-mono text-[10px] font-normal text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <LogIn className="h-3 w-3" />
-              Sign in
-            </Link>
-          )}
+              <Trash2 className="h-2.5 w-2.5" aria-hidden="true" />
+              <span>New Thread</span>
+            </button>
+            {!isAuthenticated && authStatus !== "checking" && (
+              <Link
+                href="/auth"
+                className="inline-flex items-center gap-1 rounded bg-cyan-500 px-2 py-0.5 text-[10px] font-semibold text-slate-950 hover:bg-cyan-400"
+              >
+                <LogIn className="h-3 w-3" />
+                Sign in
+              </Link>
+            )}
+          </div>
         </div>
 
         {!isAuthenticated && authStatus !== "checking" ? (
@@ -606,7 +906,110 @@ export function OsirisCopilotPanel({
             compilation/simulation work immediately without an account.
           </p>
         ) : isAuthenticated ? (
-          <div className="space-y-2">
+          <div className="min-w-0 space-y-2">
+            {/* Row 1: Model Selector + shrink-0 Tier 1 Badge (min-w-0 prevents flex clipping) */}
+            <div className="flex min-w-0 items-center justify-between gap-2 pt-0.5">
+              <div className="relative flex min-w-0 flex-1 items-center gap-1.5">
+                <Cpu className="h-3.5 w-3.5 shrink-0 text-cyan-400" aria-hidden="true" />
+                <label htmlFor="copilot-model-select" className="sr-only">
+                  Select Copilot AI Model
+                </label>
+                <select
+                  id="copilot-model-select"
+                  aria-label="Select Copilot AI Model"
+                  data-testid="copilot-model-selector"
+                  title={
+                    isCustomSlugSelected
+                      ? `Custom (${customProvider}/${customModelSlug || "custom"})`
+                      : (activeModelOption?.label ?? selectedModelId)
+                  }
+                  value={selectedModelId}
+                  onChange={(e) => handleModelChange(e.target.value)}
+                  className="w-full min-w-0 flex-1 truncate rounded border border-border bg-background py-1 pl-2 pr-7 text-[11px] font-medium text-foreground focus:border-cyan-400 focus:outline-none"
+                >
+                  {availableModels.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                  <option value={CUSTOM_MODEL_OPTION_ID}>
+                    Custom Model Slug (BYOK / Ollama / Gateway)…
+                  </option>
+                </select>
+              </div>
+              <span
+                data-testid="osiris-cli-connection-badge"
+                title="Deterministic Web Worker compiler & equivalence verifier active"
+                className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] ${
+                  cliConnected
+                    ? "border-emerald-500/40 bg-emerald-950/40 text-emerald-300"
+                    : "border-emerald-500/30 bg-emerald-950/30 text-emerald-300"
+                }`}
+              >
+                <Terminal className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                <span>
+                  {osirisCliStatus?.ideApiReachable && osirisCliStatus.ideApiAuthenticated
+                    ? `osiris-cli v${osirisCliStatus.ideApiVersion ?? "1.7.0"}`
+                    : osirisCliStatus?.workerReachable
+                      ? "osiris-cli worker"
+                      : "osiris-cli Tier 1"}
+                </span>
+              </span>
+            </div>
+
+            {isCustomSlugSelected && (
+              <div
+                data-testid="copilot-custom-model-controls"
+                className="flex min-w-0 items-center gap-1.5 rounded border border-border bg-background/70 p-1.5"
+              >
+                <label htmlFor="copilot-custom-provider" className="sr-only">
+                  Custom Model Provider
+                </label>
+                <select
+                  id="copilot-custom-provider"
+                  aria-label="Custom Model Provider"
+                  value={customProvider}
+                  onChange={(e) => {
+                    const nextProv = e.target.value as RoutableProvider
+                    setCustomProvider(nextProv)
+                    const matching = availableModels.find((m) => m.provider === nextProv)
+                    setModelStatus({
+                      source:
+                        nextProv === "ollama"
+                          ? "local_ollama"
+                          : matching?.source === "tenant_byok"
+                            ? "tenant_byok"
+                            : "platform_env",
+                      provider: nextProv,
+                      modelId: customModelSlug.trim() || "custom",
+                      verified: false,
+                    })
+                  }}
+                  className="shrink-0 rounded border border-border bg-background px-1.5 py-1 font-mono text-[10px] text-foreground focus:border-cyan-400 focus:outline-none"
+                >
+                  <option value="openai">openai</option>
+                  <option value="anthropic">anthropic</option>
+                  <option value="google">google</option>
+                  <option value="mistral">mistral</option>
+                  <option value="ollama">ollama</option>
+                  <option value="gateway">gateway</option>
+                </select>
+                <label htmlFor="copilot-custom-slug" className="sr-only">
+                  Custom Model Slug
+                </label>
+                <input
+                  id="copilot-custom-slug"
+                  type="text"
+                  value={customModelSlug}
+                  onChange={(e) => setCustomModelSlug(e.target.value)}
+                  placeholder="Model slug (e.g. o3-mini, gpt-4.1-mini, deepseek-r1:14b)"
+                  aria-label="Custom Model Slug"
+                  className="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1 font-mono text-[10.5px] text-foreground focus:border-cyan-400 focus:outline-none"
+                />
+              </div>
+            )}
+
+            {/* Row 2: Transparent Key-Storage Padlock Posture + Auto-Router Target Disclosure */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
               {modelStatus === null ? (
                 <span className="inline-flex items-center gap-1.5 text-slate-400">
@@ -619,27 +1022,51 @@ export function OsirisCopilotPanel({
                   No language model: replies are the labelled local fallback
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 text-emerald-300" data-copilot-model="configured">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                  {modelStatus.verified && !copilot.error ? (
-                    <>Model active ({modelStatus.source === "tenant_byok" ? "your key" : modelStatus.provider ?? "server key"} · live session)</>
-                  ) : (
-                    <>Model configured ({modelStatus.source === "tenant_byok" ? "your key" : modelStatus.provider ?? "server key"}), not yet verified</>
-                  )}
+                <span
+                  className="inline-flex min-w-0 items-center gap-1.5 text-emerald-300"
+                  data-copilot-model="configured"
+                  data-testid="copilot-key-storage-posture"
+                  title={keyPosture.tooltip}
+                >
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
+                  <Lock className="h-3 w-3 shrink-0 text-emerald-400" aria-hidden="true" />
+                  <span className="truncate">
+                    {modelStatus.verified && !copilot.error ? (
+                      <>Model active ({keyPosture.label} · live session)</>
+                    ) : (
+                      <>Model configured ({keyPosture.label}), not yet verified</>
+                    )}
+                  </span>
                 </span>
               )}
-              <Link href="/ide-platform/integrations" className="text-[10px] font-mono text-cyan-400 hover:underline">
+              <Link
+                href="/ide-platform/integrations"
+                className="shrink-0 text-[10px] font-mono text-cyan-400 hover:underline"
+              >
                 BYOK Models
               </Link>
             </div>
+
+            {selectedModelId === "auto:router" && autoRouterPreview.target && (
+              <div
+                data-testid="copilot-auto-router-preview"
+                className="flex flex-wrap items-center justify-between gap-1.5 rounded border border-cyan-500/25 bg-cyan-950/20 px-2 py-0.5 font-mono text-[10px] text-cyan-300"
+              >
+                <span>
+                  Routing → {autoRouterPreview.target.provider}/{autoRouterPreview.target.modelId}
+                </span>
+                <span className="text-slate-400">intent: {autoRouterPreview.intent}</span>
+              </div>
+            )}
+
             {routeTrace?.selectedProvider && (
               <div
                 data-testid="copilot-route-trace-badge"
-                className="flex flex-wrap items-center gap-1.5 rounded border border-cyan-500/30 bg-cyan-950/20 px-2 py-0.5 font-mono text-[10px] text-cyan-300"
+                className="flex flex-wrap items-center gap-1.5 rounded border border-cyan-500/30 bg-cyan-950/25 px-2 py-0.5 font-mono text-[10px] text-cyan-300"
               >
                 <span>
-                  {routeTrace.mode === "auto" ? "Auto" : "Pinned"} · {routeTrace.intent ?? "general"} →{" "}
-                  {routeTrace.selectedProvider}/{routeTrace.selectedModel}
+                  {routeTrace.mode === "auto" ? "Dispatched (Auto)" : "Dispatched (Pinned)"} ·{" "}
+                  {routeTrace.intent ?? "general"} → {routeTrace.selectedProvider}/{routeTrace.selectedModel}
                 </span>
                 {typeof routeTrace.fallbackCount === "number" && routeTrace.fallbackCount > 0 ? (
                   <span className="rounded bg-amber-500/20 px-1 text-amber-300">
@@ -648,39 +1075,6 @@ export function OsirisCopilotPanel({
                 ) : null}
               </div>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
-              <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                <Cpu className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
-                <select
-                  aria-label="Select Copilot AI Model"
-                  data-testid="copilot-model-selector"
-                  value={selectedModelId}
-                  onChange={(e) => handleModelChange(e.target.value)}
-                  className="min-w-0 flex-1 truncate rounded border border-border bg-background px-2 py-1 text-[11px] text-foreground focus:border-cyan-400 focus:outline-none"
-                >
-                  {availableModels.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <span
-                data-testid="osiris-cli-connection-badge"
-                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] ${
-                  cliConnected
-                    ? "border-emerald-500/40 bg-emerald-950/40 text-emerald-300"
-                    : "border-border bg-muted/40 text-muted-foreground"
-                }`}
-              >
-                <Terminal className="h-2.5 w-2.5" />
-                {osirisCliStatus?.ideApiReachable && osirisCliStatus.ideApiAuthenticated
-                  ? `osiris-cli v${osirisCliStatus.ideApiVersion ?? "1.7.0"}`
-                  : osirisCliStatus?.workerReachable
-                    ? "osiris-cli worker"
-                    : "osiris-cli Tier 1"}
-              </span>
-            </div>
           </div>
         ) : null}
 
@@ -854,9 +1248,23 @@ export function OsirisCopilotPanel({
               </p>
             )}
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
                 <span>Live AST-Anchored Actions</span>
-                <span className="text-cyan-400/90">{effectiveContext.fileName}</span>
+                <div className="flex items-center gap-1.5">
+                  {isAstStale && (
+                    <button
+                      type="button"
+                      data-testid="copilot-ast-stale-recompile-btn"
+                      onClick={() => onRefreshSimulation?.()}
+                      disabled={!onRefreshSimulation}
+                      title="Live editor buffer differs from last compiled & simulated snapshot — click to re-compile"
+                      className="rounded border border-amber-500/45 bg-amber-950/55 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold normal-case text-amber-300 hover:bg-amber-900/55 disabled:cursor-default"
+                    >
+                      AST STALE · Re-compile
+                    </button>
+                  )}
+                  <span className="text-cyan-400/90">{effectiveContext.fileName}</span>
+                </div>
               </div>
               {dynamicChips.map((chip) => (
                 <button
@@ -963,7 +1371,23 @@ export function OsirisCopilotPanel({
                   )}
                 </div>
 
-                <OsirisMarkdown content={turn.replyText} />
+                <OsirisMarkdown
+                  content={turn.replyText}
+                  baseSource={activeSource}
+                  activeFile={activeFile}
+                  onOpenThreeWayDiff={onToggleDiffLens ? () => onToggleDiffLens() : undefined}
+                  onApplyProposal={
+                    onApplyPatch
+                      ? (proposedCode, v) =>
+                          onApplyPatch(
+                            proposedCode,
+                            `Applied Copilot ${v.kind} circuit proposal (${activeFile})`,
+                          )
+                      : undefined
+                  }
+                  onStageBackend={onOpenCliModal ? () => onOpenCliModal() : undefined}
+                  enableCitationBadges
+                />
 
                 {patch && (
                   <div
@@ -1232,30 +1656,98 @@ export function OsirisCopilotPanel({
           )
         })}
 
-        {copilot.messages.map((msg) => (
-          <div
-            key={msg.id}
-            className={`rounded-md border p-2.5 ${
-              msg.role === "user"
-                ? "border-primary/40 bg-primary/10"
-                : "border-border bg-card/80"
-            }`}
-          >
-            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              {msg.role === "user" ? "Operator" : "OSIRIS Copilot"}
-            </div>
-
-            <div className="space-y-2">
-              {msg.parts.map((part, idx) => {
-                if (part.type === "text") {
-                  return msg.role === "assistant" ? (
-                    <OsirisMarkdown key={idx} content={part.text} />
-                  ) : (
-                    <div key={idx} className="whitespace-pre-wrap break-words leading-relaxed">
-                      {part.text}
-                    </div>
-                  )
+        {copilot.messages.map((msg) => {
+          const msgTrace = msg.role === "assistant" ? (routeTraceByMsgId[msg.id] ?? routeTrace) : null
+          const msgResearchItems: ResearchItem[] = []
+          if (msg.role === "assistant") {
+            for (const p of msg.parts) {
+              if (p.type.startsWith("tool-") || p.type === "dynamic-tool") {
+                const rec = p as unknown as Record<string, unknown>
+                const tName =
+                  typeof rec.toolName === "string" ? rec.toolName : p.type.replace(/^tool-/, "")
+                if (isResearchToolOutput(tName, rec.output)) {
+                  for (const item of rec.output.items) {
+                    msgResearchItems.push({
+                      ...item,
+                      provenance:
+                        item.provenance ??
+                        (rec.output.source === "zenodo"
+                          ? "VERIFIED_ZENODO_API"
+                          : "VERIFIED_GITHUB_API"),
+                    })
+                  }
                 }
+              }
+            }
+          }
+          const msgVerifiedCitations =
+            msgResearchItems.length > 0 ? buildVerifiedCitationContext(msgResearchItems) : null
+
+          return (
+            <div
+              key={msg.id}
+              className={`min-w-0 rounded-md border p-2.5 ${
+                msg.role === "user"
+                  ? "border-primary/40 bg-primary/10"
+                  : "border-border bg-card/80"
+              }`}
+            >
+              <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                <span>{msg.role === "user" ? "Operator" : "OSIRIS Copilot"}</span>
+                {msg.role === "assistant" &&
+                  (msgTrace?.selectedModel ? (
+                    <span
+                      data-testid="copilot-message-route-badge"
+                      className="rounded border border-cyan-500/30 bg-cyan-950/30 px-1.5 py-0.5 font-mono text-[9.5px] font-normal normal-case text-cyan-300"
+                    >
+                      Routing → {msgTrace.selectedProvider}/{msgTrace.selectedModel}
+                    </span>
+                  ) : selectedModelId === "auto:router" && autoRouterPreview.target ? (
+                    <span
+                      data-testid="copilot-message-route-badge"
+                      className="rounded border border-cyan-500/30 bg-cyan-950/30 px-1.5 py-0.5 font-mono text-[9.5px] font-normal normal-case text-cyan-300"
+                    >
+                      Routing → {autoRouterPreview.target.provider}/{autoRouterPreview.target.modelId}
+                    </span>
+                  ) : selectedModelInput ? (
+                    <span
+                      data-testid="copilot-message-route-badge"
+                      className="rounded border border-slate-700 bg-slate-900/70 px-1.5 py-0.5 font-mono text-[9.5px] font-normal normal-case text-slate-300"
+                    >
+                      Routing → {selectedModelInput.provider}/{selectedModelInput.modelId}
+                    </span>
+                  ) : null)}
+              </div>
+
+              <div className="min-w-0 space-y-2">
+                {msg.parts.map((part, idx) => {
+                  if (part.type === "text") {
+                    return msg.role === "assistant" ? (
+                      <OsirisMarkdown
+                        key={idx}
+                        content={part.text}
+                        baseSource={activeSource}
+                        activeFile={activeFile}
+                        onOpenThreeWayDiff={onToggleDiffLens ? () => onToggleDiffLens() : undefined}
+                        onApplyProposal={
+                          onApplyPatch
+                            ? (proposedCode, v) =>
+                                onApplyPatch(
+                                  proposedCode,
+                                  `Applied Copilot ${v.kind} circuit proposal (${activeFile})`,
+                                )
+                            : undefined
+                        }
+                        onStageBackend={onOpenCliModal ? () => onOpenCliModal() : undefined}
+                        enableCitationBadges
+                        verifiedCitations={msgVerifiedCitations}
+                      />
+                    ) : (
+                      <div key={idx} className="whitespace-pre-wrap break-words leading-relaxed">
+                        {part.text}
+                      </div>
+                    )
+                  }
 
                 // Tool call / output part
                 if (part.type.startsWith("tool-") || part.type === "dynamic-tool") {
@@ -1502,6 +1994,85 @@ export function OsirisCopilotPanel({
                     )
                   }
 
+                  if (isResearchToolOutput(toolName, output) && output.items.length > 0) {
+                    return (
+                      <div
+                        key={idx}
+                        data-testid="copilot-prior-art-results"
+                        className="space-y-1.5 rounded border border-cyan-500/30 bg-cyan-950/15 p-2"
+                      >
+                        <div className="flex items-center justify-between font-mono text-[10px] text-cyan-300">
+                          <span className="inline-flex items-center gap-1">
+                            {output.source === "zenodo" ? (
+                              <BookOpen className="h-3 w-3 text-cyan-400" aria-hidden="true" />
+                            ) : (
+                              <GitBranch className="h-3 w-3 text-emerald-400" aria-hidden="true" />
+                            )}
+                            <span>
+                              {output.source === "zenodo" ? "Zenodo REST Records" : "GitHub REST Repositories"} (
+                              {output.items.length})
+                            </span>
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-950/55 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-200">
+                            <ShieldCheck className="h-2.5 w-2.5" aria-hidden="true" />
+                            {output.source === "zenodo" ? "VERIFIED ZENODO API" : "VERIFIED GITHUB API"}
+                          </span>
+                        </div>
+                        <div className="space-y-1">
+                          {output.items.slice(0, 4).map((item) => {
+                            const prov = resolveResearchItemProvenance({
+                              ...item,
+                              provenance:
+                                item.provenance ??
+                                (output.source === "zenodo"
+                                  ? "VERIFIED_ZENODO_API"
+                                  : "VERIFIED_GITHUB_API"),
+                            })
+                            return (
+                              <div
+                                key={item.id}
+                                data-testid="copilot-prior-art-item"
+                                className="flex items-start justify-between gap-2 rounded border border-border/60 bg-background/60 px-2 py-1 text-[10.5px]"
+                              >
+                                <div className="min-w-0 space-y-0.5">
+                                  <a
+                                    href={item.url}
+                                    target="_blank"
+                                    rel="noreferrer noopener"
+                                    className="block truncate font-medium text-slate-100 hover:text-cyan-200 hover:underline"
+                                  >
+                                    {item.title}
+                                  </a>
+                                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px] text-slate-400">
+                                    <span className="inline-flex items-center gap-0.5 text-emerald-300">
+                                      {prov === "LOCAL_LEDGER" ? (
+                                        <Database className="h-2.5 w-2.5" aria-hidden="true" />
+                                      ) : (
+                                        <ShieldCheck className="h-2.5 w-2.5" aria-hidden="true" />
+                                      )}
+                                      {provenanceBadgeLabel(prov)}
+                                    </span>
+                                    {item.doi ? <span>DOI: {item.doi}</span> : null}
+                                    {typeof item.stars === "number" ? <span>★ {item.stars}</span> : null}
+                                  </div>
+                                </div>
+                                <a
+                                  href={item.url}
+                                  target="_blank"
+                                  rel="noreferrer noopener"
+                                  aria-label={`Open ${item.title}`}
+                                  className="mt-0.5 shrink-0 text-slate-400 hover:text-cyan-200"
+                                >
+                                  <ExternalLink className="h-3 w-3" />
+                                </a>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    )
+                  }
+
                   return (
                     <div
                       key={idx}
@@ -1524,7 +2095,7 @@ export function OsirisCopilotPanel({
               })}
             </div>
           </div>
-        ))}
+        )})}
       </div>
 
       {/* Tier 3 Confirmation Modal */}
@@ -1575,44 +2146,57 @@ export function OsirisCopilotPanel({
         </div>
       )}
 
-      {/* Prompt composer */}
-      <form onSubmit={handleSubmit} className="flex gap-1.5 border-t border-border pt-2">
-        <input
-          type="text"
-          value={effectiveInput}
-          onChange={(e) => {
-            onClearExternalPrompt?.()
-            setInput(e.target.value)
-          }}
-          placeholder={
-            isAuthenticated
-              ? "Ask OSIRIS Copilot to compile, simulate, or patch..."
-              : "Ask OSIRIS Local Engine to optimize, synthesize QEC, or repair AST..."
-          }
-          aria-label="OSIRIS Copilot prompt"
-          className="flex-1 rounded border border-border bg-background px-2.5 py-1.5 text-xs focus:outline-none disabled:opacity-50"
-        />
-        {isStreaming ? (
-          <button
-            type="button"
-            onClick={() => {
-              void copilot.stop()
+      {/* Prompt composer (auto-growing textarea in min-w-0 flex-1 prevents right-edge clipping) */}
+      <form onSubmit={handleSubmit} className="min-w-0 border-t border-border pt-2">
+        <div className="flex min-w-0 items-end gap-2 rounded-md border border-border bg-background px-2.5 py-1.5 focus-within:border-cyan-400">
+          <label htmlFor="osiris-copilot-prompt" className="sr-only">
+            OSIRIS Copilot prompt
+          </label>
+          <textarea
+            id="osiris-copilot-prompt"
+            ref={promptTextareaRef}
+            rows={1}
+            value={effectiveInput}
+            onChange={(e) => {
+              onClearExternalPrompt?.()
+              setInput(e.target.value)
             }}
-            aria-label="Stop generation"
-            className="rounded border border-border bg-muted px-2.5 py-1.5 text-xs hover:bg-muted/80"
-          >
-            <Square className="h-3.5 w-3.5" />
-          </button>
-        ) : (
-          <button
-            type="submit"
-            disabled={!effectiveInput.trim()}
-            aria-label="Send message"
-            className="rounded bg-primary px-2.5 py-1.5 text-xs text-primary-foreground disabled:opacity-40"
-          >
-            <Send className="h-3.5 w-3.5" />
-          </button>
-        )}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault()
+                handleSubmit(e)
+              }
+            }}
+            placeholder={
+              isAuthenticated
+                ? `Ask Copilot to compile, simulate, or patch ${activeFile || "circuit"}...`
+                : "Ask Local Engine to optimize, synthesize QEC, or repair AST..."
+            }
+            aria-label="OSIRIS Copilot prompt"
+            className="max-h-28 min-h-[24px] min-w-0 flex-1 resize-none bg-transparent py-0.5 pr-2 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-50"
+          />
+          {isStreaming ? (
+            <button
+              type="button"
+              onClick={() => {
+                void copilot.stop()
+              }}
+              aria-label="Stop generation"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-border bg-muted text-xs hover:bg-muted/80"
+            >
+              <Square className="h-3.5 w-3.5" />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!effectiveInput.trim()}
+              aria-label="Send message"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded bg-primary text-xs text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Send className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
       </form>
     </div>
   )

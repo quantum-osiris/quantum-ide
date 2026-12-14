@@ -9,6 +9,7 @@ import {
   Briefcase,
   Columns3,
   Copy,
+  Dna,
   FileCheck2,
   FileCode2,
   Maximize2,
@@ -39,6 +40,7 @@ export interface WorkbenchCommandPaletteProps {
   onRunInBrowser: () => void
   onOpenDecisionMatrix: () => void
   onOpenEvidenceReceipt: () => void
+  onOpenFrontierDiscovery?: () => void
   onToggleThreeWayLens: () => void
   onOpenCliCapsule: () => void
   onCopyQasm: () => void
@@ -56,6 +58,7 @@ export function WorkbenchCommandPalette({
   onRunInBrowser,
   onOpenDecisionMatrix,
   onOpenEvidenceReceipt,
+  onOpenFrontierDiscovery,
   onToggleThreeWayLens,
   onOpenCliCapsule,
   onCopyQasm,
@@ -160,6 +163,14 @@ export function WorkbenchCommandPalette({
                   <span>Inspect RFC 8785 Evidence Receipt &amp; Mobile QR</span>
                 </span>
               </Command.Item>
+              {onOpenFrontierDiscovery && (
+                <Command.Item onSelect={() => runAndClose(onOpenFrontierDiscovery)} className={itemClass}>
+                  <span className="inline-flex items-center gap-2">
+                    <Dna className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>Open Frontier Discovery · Evolutionary NSGA-II &amp; QEC Curves</span>
+                  </span>
+                </Command.Item>
+              )}
               <Command.Item onSelect={() => runAndClose(onOpenCliCapsule)} className={itemClass}>
                 <span className="inline-flex items-center gap-2">
                   <Terminal className="h-3.5 w-3.5 text-cyan-400" />

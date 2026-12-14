@@ -1,0 +1,102 @@
+{
+  "schema": "osiris.phase7.evidence-manifest.v1",
+  "generated_at": "2026-12-14T12:14:12.990Z",
+  "repo": "quantum-osiris/quantum-ide",
+  "git_head": "261be42c3806783e7abe6f0af3bfe33a8d148513",
+  "working_tree": {
+    "dirty_file_count": 86,
+    "patch_sha256": "c28b85029e7a1de9c986b67875e3a3ec84ff4ed8cf6b18e4844806d54203a685"
+  },
+  "receipts": [
+    {
+      "file": "evidence/adaptive-qec-dynamic-2q-reduction.a3f2e1ab.receipt.json",
+      "bytes": 5779,
+      "file_sha256": "db0ad34f200c97bc08138f8c6572993da5b7d8794976838e59d3fc38aef92ff5",
+      "placeholder": false
+    },
+    {
+      "file": "evidence/adaptive-qec-dynamic-2q-reduction.c66d4076.receipt.json",
+      "bytes": 5965,
+      "file_sha256": "7b71d3b1d44126d229a3a8dc1598b7ab3c3b81a71a4f23f2a63e5e283c4a3747",
+      "placeholder": false
+    },
+    {
+      "file": "evidence/laflamme-513-perfect-code.62aa7e8e.receipt.json",
+      "bytes": 7580,
+      "file_sha256": "3bf0d2fbd9cb14dc7641fe3310bb3d2f7b05eb894f4ed76e4252e2ec25245957",
+      "placeholder": false
+    },
+    {
+      "file": "evidence/laflamme-513-perfect-code.ac072938.receipt.json",
+      "bytes": 7944,
+      "file_sha256": "4bcc474a2e61cb59000b5940a2db9e44a69b173235672f17f1a5b2edf9c5e3f2",
+      "placeholder": false
+    },
+    {
+      "file": "evidence/qec-breakeven-sweep-r1-5.311a5237.receipt.json",
+      "bytes": 4323,
+      "file_sha256": "0cdda8c7bdb7634628667395a482352bab927e5f1117e426b589f35b82a27f7b",
+      "placeholder": false
+    },
+    {
+      "file": "evidence/qec-breakeven-sweep-r1-5.a922fd3f.receipt.json",
+      "bytes": 4687,
+      "file_sha256": "46d0c7baa27f09bef847beb4bb3ed7e0d51c0714bd541f72a8aae8472b4f8eb5",
+      "placeholder": false
+    }
+  ],
+  "placeholders": [
+    {
+      "file": "evidence/placeholders/adaptive-qec-dynamic-2q-reduction.915af49e.receipt.json",
+      "bytes": 0,
+      "file_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "disposition": "REJECTED_HISTORICAL_PLACEHOLDER (0-byte, MALFORMED_PAYLOAD; never valid evidence)"
+    },
+    {
+      "file": "evidence/placeholders/laflamme-513-perfect-code.4bf5e271.receipt.json",
+      "bytes": 0,
+      "file_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "disposition": "REJECTED_HISTORICAL_PLACEHOLDER (0-byte, MALFORMED_PAYLOAD; never valid evidence)"
+    },
+    {
+      "file": "evidence/placeholders/qec-breakeven-sweep-r1-5.172003bc.receipt.json",
+      "bytes": 0,
+      "file_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "disposition": "REJECTED_HISTORICAL_PLACEHOLDER (0-byte, MALFORMED_PAYLOAD; never valid evidence)"
+    }
+  ],
+  "claim_manifest": {
+    "file": "evidence/advantage-claims-manifest.json",
+    "file_sha256": "bfa809cb41cc8af48a622e3964a7df2f10800a5aa7fd32b4eee62b38589ffb66",
+    "manifest_rfc8785_sha256": "859e1c5249cd6b42e325ab1bf0cb2a3b7245eb1c6806004d51c122a3527b4b78",
+    "source_snapshot": {
+      "git_commit": "261be42c3806783e7abe6f0af3bfe33a8d148513",
+      "dirty_patch_sha256": "3a8678bc664a3c2febd67feaab6e0e883ed0c780a156b0c86882b8d8ef08fb3d",
+      "dirty_file_count": 76
+    },
+    "capsules": [
+      {
+        "slug": "adaptive-qec-dynamic-2q-reduction",
+        "receipt": "evidence/adaptive-qec-dynamic-2q-reduction.c66d4076.receipt.json",
+        "sha256": "c66d4076d652fb8ec6185c88974c544fbf605cf300e2e6378eff053e291e0d52"
+      },
+      {
+        "slug": "qec-breakeven-sweep-r1-5",
+        "receipt": "evidence/qec-breakeven-sweep-r1-5.a922fd3f.receipt.json",
+        "sha256": "a922fd3fb032a0d9cd8006266b2e4bff547b6afbda4c94b1efbe53e64d5d6c07"
+      },
+      {
+        "slug": "laflamme-513-perfect-code",
+        "receipt": "evidence/laflamme-513-perfect-code.ac072938.receipt.json",
+        "sha256": "ac0729382a25cfd418b68c239593f3a4b1854386900b6aab5af85276b5491ba0"
+      }
+    ]
+  },
+  "verification": {
+    "python_verifier": "worker/osiris_receipt_verifier.py (independent stdlib RFC 8785 JCS implementation) — all current receipts ok=true, INTEGRITY_VERIFIED, SIMULATION_ONLY",
+    "ts_verifier": "lib/quantum/evidence-receipt.ts verifyEvidenceReceiptBundle — same receipts ok=true",
+    "ci_gate": "python3 scripts/ci/verify_osiris_pr.py -> 3/3 PASS (exit 0) on current receipts",
+    "correlated_defect_note": "TS generator and TS verifier share lib/osiris/jcs.ts and the preimage extractor, so same-language self-consistency alone is not independent. The Python verifier is a separate JCS implementation in another language; it accepts the TS-generated receipts bit-for-bit, which is the cross-implementation control. Residual risk: both derive from RFC 8785 test-vector-compatible logic; mitigated by parse_json_strict duplicate-key/NaN rejection and golden-vector tests in worker/test_receipt_provenance_defaults.py."
+  },
+  "content_sha256": "f0079437bbca15275cf17d0d0c95f47d797cd52adb1bcb6ad8a142e5ae3755cc"
+}
