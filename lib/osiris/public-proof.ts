@@ -51,7 +51,7 @@ export function getReferencePublicProof(dispositionId: string): PublicProofRecor
   const outputSha = createHash("sha256")
     .update(
       JSON.stringify({
-        circuit: "helios_qec_starter.qasm",
+        circuit: "h2_qccd_qec_starter.qasm",
         qubits: 5,
         shots: 1024,
         seed: 20261121,

@@ -15,7 +15,7 @@ export const COMPANY = {
   region: "KY",
   cageCode: "9HUP5",
   contactName: "Devin Phillip Davis",
-  contactEmail: "devin@quantumosiris.com",
+  contactEmail: "engineering@quantumosiris.com",
   contactPhoneDisplay: "(859) 513-2080",
   contactPhoneE164: "+18595132080",
   githubUrl: "https://github.com/quantum-osiris",

@@ -68,8 +68,8 @@ interface DashboardState {
 const PREVIEW_JOBS: DashboardJobRow[] = [
   {
     id: DEMO_HELIOS_PROOF_ID,
-    providerJobId: "helios-qec-ref-01",
-    target: "Helios-E",
+    providerJobId: "h2-1e-qec-ref-01",
+    target: "H2-1E",
     tier: 2,
     shots: 2048,
     hqcCost: 0,
@@ -87,13 +87,14 @@ const TARGET_CARDS = [
     title: "H2-1SC / H2-2SC",
     subtitle: "Tier 1 · Free Syntax Checker · 56Q",
     tier: 1 as const,
-    detail: "Zero-HQC pre-flight compiler, QASM 2.0 lowering, and mid-circuit reset validation.",
+    detail:
+      "Zero-HQC pre-flight syntax & pytket compilation check, OpenQASM 3.0 / QIR mid-circuit measurement, reset, and classical feed-forward validation.",
     accent: "border-cyan-500/40 text-cyan-300",
   },
   {
     id: "H2-1E" as QuantinuumDashboardTarget,
-    title: "H2-1E / Helios-E",
-    subtitle: "Tier 2 · QCCD Noise Emulator",
+    title: "H2-1E",
+    subtitle: "Tier 2 · QCCD Noise Emulator · 56Q (default campaign target)",
     tier: 2 as const,
     detail: "Physics-calibrated trapped-ion emulator gated by org shot and HQC budget caps.",
     accent: "border-amber-500/40 text-amber-300",
@@ -109,7 +110,7 @@ const TARGET_CARDS = [
   {
     id: "Helios" as QuantinuumDashboardTarget,
     title: "Helios",
-    subtitle: "Tier 3 · 98Q QCCD + Real-Time QEC",
+    subtitle: "Tier 3 · 98Q QCCD + Real-Time QEC (optional)",
     tier: 3 as const,
     detail: "Live 98-qubit QCCD QPU with real-time syndrome decoding and active feedforward.",
     accent: "border-violet-500/40 text-violet-300",

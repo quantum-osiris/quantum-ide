@@ -17,7 +17,7 @@ test("QNT-DASH-01: /ide-platform/quantinuum renders hydration-safe read-only gue
   assert.doesNotMatch(page, /Math\.random\(/)
   assert.match(page, /Sign In to Connect Quantinuum Nexus/)
   assert.match(page, /H2-1SC \/ H2-2SC/)
-  assert.match(page, /H2-1E \/ Helios-E/)
+  assert.match(page, /H2-1E/)
   assert.match(page, /98Q QCCD \+ Real-Time QEC/)
   assert.match(page, /Download Signed Audit CSV/)
   assert.match(page, /\/api\/osiris\/audit\/export/)

@@ -298,7 +298,7 @@ test("sandbox refusal never triggers unsandboxed in-process fallback even if tag
   assert.match(copilotRoute, /runWriterClient\(\)/)
 })
 
-test("golden acceptance: helios_qec_starter.qasm deterministic optimizer reduces depth 9 -> 8 and preserves X flip and syndrome counts", () => {
+test("golden acceptance: h2_qccd_qec_starter.qasm deterministic optimizer reduces depth 9 -> 8 and preserves X flip and syndrome counts", () => {
   const helios = [
     "OPENQASM 3.0;",
     'include "stdgates.inc";',
@@ -316,7 +316,7 @@ test("golden acceptance: helios_qec_starter.qasm deterministic optimizer reduces
     "measure q -> c;",
   ].join("\n")
 
-  const report = analyzeAndOptimizeCircuit(helios, "helios_qec_starter.qasm")
+  const report = analyzeAndOptimizeCircuit(helios, "h2_qccd_qec_starter.qasm")
   assert.equal(report.ok, true)
   assert.equal(report.baseline.metrics.numQubits, 5)
   assert.equal(report.baseline.metrics.depth, 9)

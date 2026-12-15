@@ -147,8 +147,8 @@ export const STARTER_CIRCUITS: StarterCircuitFile[] = [
     source: ADAPTIVE_QEC_SOURCE,
   },
   {
-    id: "helios-qec-5q",
-    filename: "helios_qec_starter.qasm",
+    id: "h2-qccd-qec-5q",
+    filename: "h2_qccd_qec_starter.qasm",
     title: "5Q Repetition Syndrome Check (All-to-All)",
     subtitle: "3 data qubits + 2 parity ancillas",
     qubits: 5,

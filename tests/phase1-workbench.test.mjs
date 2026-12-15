@@ -117,7 +117,7 @@ test("P1-STARTER: DNA-Lang Adaptive QEC is first in STARTER_CIRCUITS, followed b
   const wb = read("components/workbench/osiris-ide-workbench.tsx")
   const starterBlock = wb.slice(wb.indexOf("export const STARTER_CIRCUITS"), wb.indexOf("const HERON_A"))
   const adaptiveIdx = starterBlock.indexOf("id: ADAPTIVE_QEC_ID")
-  const heliosIdx = starterBlock.indexOf('id: "helios-qec-5q"')
+  const heliosIdx = starterBlock.indexOf('id: "h2-qccd-qec-5q"')
   assert.ok(adaptiveIdx > 0, "ADAPTIVE_QEC_ID must be in STARTER_CIRCUITS")
   assert.ok(heliosIdx > adaptiveIdx, "5Q Repetition Syndrome Check must appear second, after DNA-Lang Adaptive QEC")
   assert.equal(ADAPTIVE_QEC_TITLE, "DNA-Lang Adaptive QEC")

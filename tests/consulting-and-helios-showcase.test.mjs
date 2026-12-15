@@ -14,7 +14,7 @@ test("consulting page publishes Devin Phillip Davis profile, verified contact, h
   const page = read("app/consulting/page.tsx")
   assert.match(page, /from "@\/content\/company"/)
   assert.match(page, /Devin Phillip Davis/)
-  assert.equal(COMPANY.contactEmail, "devin@quantumosiris.com")
+  assert.equal(COMPANY.contactEmail, "engineering@quantumosiris.com")
   assert.equal(COMPANY.contactPhoneDisplay, "(859) 513-2080")
   assert.equal(COMPANY.contactPhoneE164, "+18595132080")
   assert.match(page, /COMPANY\.contactEmail/)
@@ -42,7 +42,7 @@ test("consulting page publishes Devin Phillip Davis profile, verified contact, h
 test("5Q Repetition Syndrome Check starter compiles, simulates (SIMULATED), and lowers to Quantinuum OpenQASM 2.0", () => {
   const wb = read("components/workbench/osiris-ide-workbench.tsx")
   assert.match(wb, /5Q Repetition Syndrome Check \(All-to-All\)/)
-  assert.match(wb, /helios_qec_starter\.qasm/)
+  assert.match(wb, /h2_qccd_qec_starter\.qasm/)
 
   const heliosQec = [
     "OPENQASM 3.0;",

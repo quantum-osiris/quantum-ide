@@ -172,7 +172,7 @@ test("3. Active 3-Tier Execution Target Switcher & Deterministic Pre-Flight Read
 
   // Hash-locked CLI command binds active buffer SHA-256
   const cmd = buildHashLockedCliCommand({
-    filename: "helios_qec_starter.qasm",
+    filename: "h2_qccd_qec_starter.qasm",
     backend: "ibm_fez",
     shots: 1024,
     sourceSha256: report.sourceSha256,
@@ -180,7 +180,7 @@ test("3. Active 3-Tier Execution Target Switcher & Deterministic Pre-Flight Read
   })
   assert.equal(
     cmd,
-    `npx @quantum-osiris/cli run helios_qec_starter.qasm --backend ibm_fez --shots 1024 --expect-sha256 ${report.sourceSha256} --matched-control`,
+    `npx @quantum-osiris/cli run h2_qccd_qec_starter.qasm --backend ibm_fez --shots 1024 --expect-sha256 ${report.sourceSha256} --matched-control`,
   )
 
   const wb = read("components/workbench/osiris-ide-workbench.tsx")

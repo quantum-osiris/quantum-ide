@@ -70,8 +70,8 @@ export default function PrivacyPage() {
               Settings
             </Link>
             . To request full account or organization deletion, contact{" "}
-            <a href="mailto:devin@quantumosiris.com" className="text-cyan-400 hover:underline font-mono">
-              devin@quantumosiris.com
+            <a href="mailto:engineering@quantumosiris.com" className="text-cyan-400 hover:underline font-mono">
+              engineering@quantumosiris.com
             </a>
             .
           </p>

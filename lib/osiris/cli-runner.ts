@@ -35,7 +35,7 @@ const BUILTIN_FILES: Record<string, string> = {
   "ghz_4q.dna": QUANTUM_TEMPLATES[1]?.source ?? QUANTUM_TEMPLATES[0]?.source ?? "",
   "steane_qec.dna":
     QUANTUM_TEMPLATES.find((t) => t.id.includes("steane"))?.source ?? QUANTUM_TEMPLATES[0]?.source ?? "",
-  "helios_qec_starter.qasm": [
+  "h2_qccd_qec_starter.qasm": [
     "OPENQASM 3.0;",
     'include "stdgates.inc";',
     "qubit[5] q;",
@@ -219,7 +219,7 @@ export async function runInProcessTier1(opts: {
   }
 
   if (!source) {
-    const stderr = `File '${cmd.file}' was not found in workspace or built-in starter templates (try bell_state.dna, ghz_4q.dna, helios_qec_starter.qasm, or save your project first).\n`
+    const stderr = `File '${cmd.file}' was not found in workspace or built-in starter templates (try bell_state.dna, ghz_4q.dna, h2_qccd_qec_starter.qasm, or save your project first).\n`
     await opts.onChunk?.({ stream: "stderr", text: stderr, seq: 1 })
     return {
       ok: false,
