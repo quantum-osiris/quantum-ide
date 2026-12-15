@@ -28,7 +28,7 @@ export function HowItWorksDrawer({
 
   return (
     <section aria-label="Workbench help and status" className="space-y-2">
-      <div className="flex h-8 min-w-0 items-center gap-1 overflow-hidden rounded-md border border-emerald-500/25 bg-zinc-950 px-2 text-[8px] font-mono sm:gap-3 sm:px-2.5 sm:text-[10px]">
+      <div className="flex min-h-12 sm:min-h-8 min-w-0 items-center gap-1 overflow-hidden rounded-md border border-emerald-500/25 bg-zinc-950 px-2 text-[8px] font-mono sm:gap-3 sm:px-2.5 sm:text-[10px]">
         <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden whitespace-nowrap sm:gap-3">{children}</div>
         <button
           ref={toggleRef}
@@ -37,7 +37,7 @@ export function HowItWorksDrawer({
           aria-expanded={open}
           aria-controls="how-it-works-panel"
           data-testid="how-it-works-toggle"
-          className="ml-auto inline-flex shrink-0 items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 font-medium text-slate-200 hover:border-emerald-500/40 hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+          className="ml-auto inline-flex min-h-10 sm:min-h-0 shrink-0 items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 font-medium text-slate-200 hover:border-emerald-500/40 hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
         >
           <HelpCircle className="size-3" aria-hidden="true" />
           Guide
@@ -77,7 +77,7 @@ export function HowItWorksDrawer({
               ["Prompt", "Write DNA-Lang or OpenQASM 3.0, pick a starter, or ask OSIRIS Copilot (signed in) to draft or refactor a circuit."],
               [
                 "Run",
-                "Run in browser executes the TypeScript engine in a Web Worker: no login, no API key, no network. Saved projects can also run on the osiris-cli worker when signed in.",
+                "Run in browser executes the local TypeScript engine (Web Worker or UI-thread fallback): no login, no API key, no network. Saved projects can also run on the osiris-cli worker when signed in.",
               ],
               [
                 "Verify",

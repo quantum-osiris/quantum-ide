@@ -109,7 +109,7 @@ export function WorkbenchCommandPalette({
             <Command.Input
               autoFocus
               placeholder="Type a command, starter circuit, layout preset, or route…"
-              className="w-full bg-transparent font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
+              className="w-full bg-transparent font-mono text-base sm:text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
             />
             <button
               type="button"
@@ -121,7 +121,7 @@ export function WorkbenchCommandPalette({
             </button>
           </div>
 
-          <Command.List className="max-h-[380px] overflow-y-auto p-2 space-y-2">
+          <Command.List className="max-h-[min(380px,calc(100dvh-8rem))] overflow-y-auto p-2 space-y-2">
             <Command.Empty className="px-3 py-6 text-center font-mono text-xs text-slate-400">
               No matching OSIRIS command or circuit.
             </Command.Empty>
@@ -253,6 +253,12 @@ export function WorkbenchCommandPalette({
                 <span className="inline-flex items-center gap-2">
                   <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
                   <span>Verify &amp; Evidence Ledger</span>
+                </span>
+              </Command.Item>
+              <Command.Item onSelect={() => runAndClose(() => onNavigate("/horus"))} className={itemClass}>
+                <span className="inline-flex items-center gap-2">
+                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>HORUS Component Evidence Review</span>
                 </span>
               </Command.Item>
               <Command.Item onSelect={() => runAndClose(() => onNavigate("/mission-control"))} className={itemClass}>

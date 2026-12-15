@@ -40,6 +40,7 @@ export const PRIMARY_NAV_ITEMS = [
 
 /** Every destination that used to be in the top bar stays reachable from the utility cluster. */
 export const UTILITY_NAV_ITEMS = [
+  { href: "/horus", label: "HORUS Engineering Review", short: "HORUS", icon: FolderKanban },
   { href: "/mission-control", label: "Council & Tasks", short: "Council & Tasks", icon: FolderKanban },
   { href: "/ide-platform/marketplace", label: "Templates & Marketplace", short: "Marketplace", icon: Puzzle },
   {
@@ -125,7 +126,7 @@ export function TopNav() {
   const authHref = userLabel ? "/mission-control/workspace" : "/auth"
 
   return (
-    <header className="sticky top-0 z-50 border-b border-[#1a2436] bg-[#080b12]/95 backdrop-blur-md">
+    <header className="sticky top-0 z-50 border-b border-[#1a2436] bg-[#080b12]/95 backdrop-blur-md pt-[env(safe-area-inset-top)]">
       <div className="mx-auto flex h-13 max-w-[1600px] items-center justify-between gap-3 px-3 sm:px-5">
         {/* Brand + four primary anchors */}
         <div className="flex items-center gap-3 min-w-0">
@@ -136,7 +137,7 @@ export function TopNav() {
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-cyan-500/40 bg-cyan-500/10 text-cyan-300">
               <Dna className="h-4 w-4" aria-hidden="true" />
             </span>
-            <span className="font-semibold text-sm tracking-tight whitespace-nowrap text-slate-100">
+            <span className="hidden min-[480px]:inline font-semibold text-sm tracking-tight whitespace-nowrap text-slate-100">
               Quantum Agent Lab
             </span>
             <span className="rounded border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-cyan-300">
@@ -144,7 +145,7 @@ export function TopNav() {
             </span>
           </Link>
 
-          <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-1 ml-1">
+          <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-1 ml-1">
             {PRIMARY_NAV_ITEMS.map((item) => {
               const Icon = item.icon
               const active = isRouteActive(pathname, item.href, item.activePrefixes)
@@ -182,18 +183,18 @@ export function TopNav() {
                       window.dispatchEvent(new CustomEvent("osiris:open-command-palette"))
                     }
                   }}
-                  className="hidden sm:inline-flex items-center gap-1.5 rounded-md border border-[#223049] bg-[#0d1422] px-2 py-1 text-[11px] font-mono text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md border border-[#223049] bg-[#0d1422] px-2 py-1 text-[11px] font-mono text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 xl:min-h-8 xl:min-w-0"
                 >
                   <Search className="h-3 w-3 text-cyan-400" aria-hidden="true" />
                   <span className="hidden xl:inline">Commands</span>
-                  <kbd className="rounded border border-slate-700 bg-slate-900 px-1 text-[10px] text-slate-400">⌘K</kbd>
+                  <kbd className="hidden xl:inline rounded border border-slate-700 bg-slate-900 px-1 text-[10px] text-slate-400">⌘K</kbd>
                 </button>
               </TooltipTrigger>
               <TooltipContent sideOffset={6}>Open OSIRIS Command Palette (⌘K / Ctrl+K)</TooltipContent>
             </Tooltip>
           )}
 
-          <nav aria-label="Utility" className="hidden lg:flex items-center gap-0.5">
+          <nav aria-label="Utility" className="hidden 2xl:flex items-center gap-0.5">
             {UTILITY_NAV_ITEMS.map((item) => {
               const Icon = item.icon
               const active = isRouteActive(pathname, item.href)
@@ -212,7 +213,7 @@ export function TopNav() {
                       }`}
                     >
                       <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span className="sr-only 2xl:not-sr-only">{item.short}</span>
+                      <span className="sr-only">{item.short}</span>
                     </Link>
                   </TooltipTrigger>
                   <TooltipContent sideOffset={6}>{item.label}</TooltipContent>
@@ -261,7 +262,7 @@ export function TopNav() {
             aria-controls="site-menu"
             aria-haspopup="dialog"
             onClick={() => setMobileOpen((prev) => !prev)}
-            className="inline-flex lg:hidden items-center justify-center rounded-md border border-[#223049] bg-[#0e1420] p-1.5 text-slate-200 hover:border-cyan-500/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            className="inline-flex 2xl:hidden min-h-11 min-w-11 items-center justify-center rounded-md border border-[#223049] bg-[#0e1420] p-1.5 text-slate-200 hover:border-cyan-500/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
           >
             {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           </button>
@@ -276,7 +277,7 @@ export function TopNav() {
           role="dialog"
           aria-modal="true"
           aria-label="Site menu"
-          className="lg:hidden fixed inset-x-0 top-[52px] bottom-0 z-50 overflow-y-auto border-t border-[#1a2436] bg-[#080b12] px-3 py-3"
+          className="2xl:hidden fixed inset-x-0 top-[calc(52px+env(safe-area-inset-top))] bottom-0 z-50 overflow-y-auto border-t border-[#1a2436] bg-[#080b12] px-3 py-3"
         >
           <div className="flex items-center justify-between pb-2">
             <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400">Menu</span>
@@ -320,7 +321,7 @@ export function TopNav() {
                   title={item.label}
                   aria-label={item.label}
                   onClick={closeMenu}
-                  className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-slate-300 hover:bg-slate-800/70 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                  className="flex items-center gap-2 min-h-11 rounded-md px-3 py-2 text-sm text-slate-300 hover:bg-slate-800/70 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                 >
                   <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>{item.label}</span>

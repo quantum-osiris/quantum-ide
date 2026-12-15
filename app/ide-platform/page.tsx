@@ -40,6 +40,14 @@ const PLATFORM_CARDS: PlatformCard[] = [
     tag: "IDE & AI Copilot",
   },
   {
+    icon: ShieldCheck,
+    title: "HORUS Engineering Review",
+    description: "Review matched baseline and candidate task evaluations, inspect reported task graphs, and identify evidence gaps before component admission.",
+    href: "/horus",
+    iconClass: "text-emerald-400",
+    tag: "Evidence screening",
+  },
+  {
     icon: Terminal,
     title: "Live Terminal & Benchmarks",
     description:
