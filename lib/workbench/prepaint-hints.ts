@@ -9,9 +9,8 @@ import { HOW_IT_WORKS_KEY, LEGACY_ONBOARDING_KEY } from "./how-it-works-storage.
 /**
  * Pre-paint layout hints (CLS guard for the workbench).
  *
- * The home page is prerendered with the "How it works" panel open and auth unknown. Returning
- * visitors (drawer collapsed in localStorage) and signed-in visitors then collapsed it after
- * hydration, shifting the whole workbench grid up (CLS 0.36 in a production trace, 2026-12-01).
+ * The home page is prerendered with the "How it works" panel closed by default. A saved open
+ * preference is restored after hydration; returning visitors who dismissed it never shift the grid.
  *
  * PREPAINT_SCRIPT runs inline in <head> before first paint and sets data attributes on <html>
  * (plus `--qal-editor-h` when a valid custom editor height is stored); globals.css hides the

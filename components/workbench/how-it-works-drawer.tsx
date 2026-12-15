@@ -28,7 +28,8 @@ export function HowItWorksDrawer({
 
   return (
     <section aria-label="Workbench help and status" className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#1d2b42] bg-[#0b111c] px-2.5 py-1.5 text-xs text-slate-300">
+      <div className="flex h-8 min-w-0 items-center gap-1 overflow-hidden rounded-md border border-emerald-500/25 bg-zinc-950 px-2 text-[8px] font-mono sm:gap-3 sm:px-2.5 sm:text-[10px]">
+        <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden whitespace-nowrap sm:gap-3">{children}</div>
         <button
           ref={toggleRef}
           type="button"
@@ -36,13 +37,12 @@ export function HowItWorksDrawer({
           aria-expanded={open}
           aria-controls="how-it-works-panel"
           data-testid="how-it-works-toggle"
-          className="inline-flex items-center gap-1.5 rounded-md border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 font-medium text-cyan-200 hover:bg-cyan-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+          className="ml-auto inline-flex shrink-0 items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 font-medium text-slate-200 hover:border-emerald-500/40 hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
         >
-          <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
-          How it works
-          {open ? <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />}
+          <HelpCircle className="size-3" aria-hidden="true" />
+          Guide
+          {open ? <ChevronUp className="size-3" aria-hidden="true" /> : <ChevronDown className="size-3" aria-hidden="true" />}
         </button>
-        {children}
       </div>
 
       {open && (

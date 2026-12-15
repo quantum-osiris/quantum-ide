@@ -40,7 +40,7 @@ import {
 const ROOT = path.resolve(import.meta.dirname, "..")
 const read = (rel) => readFileSync(path.join(ROOT, rel), "utf8")
 
-test("1 & 4. Editor Accessibility & Gene Strip: single accessible textarea, aria-hidden/tabIndex=-1 gutter & mirror with zero gutter buttons, flex-wrap gene pills, and line-range jump highlight", () => {
+test("1 & 4. Editor Accessibility & Gene Strip: single accessible textarea, aria-hidden/tabIndex=-1 gutter & mirror with zero gutter buttons, mobile-scrollable gene pills, and line-range jump highlight", () => {
   const editor = read("components/workbench/dna-code-editor.tsx")
 
   // Default aria-label matches audit specification
@@ -65,9 +65,10 @@ test("1 & 4. Editor Accessibility & Gene Strip: single accessible textarea, aria
   assert.ok(gutterSection.length > 100)
   assert.doesNotMatch(gutterSection, /<button\b/)
 
-  // Gene cost bar wraps cleanly without right-edge mid-badge clipping and highlights target line ranges
-  assert.match(editor, /data-testid="gene-cost-bar"[\s\S]*?flex-wrap/)
-  assert.doesNotMatch(editor, /data-testid="gene-cost-bar"[\s\S]*?overflow-x-auto/)
+  // Mobile gene navigation occupies one scrollable strip; wider viewports allow wrapping.
+  assert.match(editor, /data-testid="gene-cost-bar"[\s\S]*?flex-nowrap/)
+  assert.match(editor, /data-testid="gene-cost-bar"[\s\S]*?overflow-x-auto/)
+  assert.match(editor, /data-testid="gene-cost-bar"[\s\S]*?sm:flex-wrap/)
   assert.match(editor, /data-testid="dna-editor-highlight-band"/)
   assert.match(editor, /scrollToLineSpan\(g\.startLine,\s*g\.endLine\)/)
 
@@ -185,7 +186,7 @@ test("3. Active 3-Tier Execution Target Switcher & Deterministic Pre-Flight Read
   const wb = read("components/workbench/osiris-ide-workbench.tsx")
   assert.match(wb, /data-testid="execution-target-switcher"/)
   assert.match(wb, /Tier 1: Browser Sim/)
-  assert.match(wb, /Tier 2: Pre-Flight Dry Run/)
+  assert.match(wb, /Tier 2: ISA Dry-Run/)
   assert.match(wb, /Tier 3: Hardware QPU/)
   assert.match(wb, /Stage Hardware Dispatch/)
   assert.match(wb, /data-testid="preflight-readiness-strip"/)
