@@ -9,7 +9,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import path from "node:path"
 import {
-  DEMO_HELIOS_PROOF_ID,
+  DEMO_H2_QEC_PROOF_ID,
   computeProofRecordDigest,
   getReferencePublicProof,
   renderVerificationBadgeSvg,
@@ -37,7 +37,7 @@ function fakeJwt(payloadObj) {
 }
 
 test("S7-01: reference Helios QEC public proof is deterministic, strictly SIMULATED (hardware=false), and renders SVG badge", () => {
-  const ref = getReferencePublicProof(DEMO_HELIOS_PROOF_ID)
+  const ref = getReferencePublicProof(DEMO_H2_QEC_PROOF_ID)
   assert.ok(ref)
   assert.equal(ref.hardware, false)
   assert.equal(ref.evidence_class, "SIMULATED")
@@ -92,10 +92,10 @@ test("S7-02: sync-cli enforces SafePath, surfaces 409 SYNC_CONFLICT, and detects
   assert.equal(conflict.conflicts.length, 1)
 
   // Local cryptographic proof verification succeeds on intact proof and rejects tampered proof
-  const ref = getReferencePublicProof(DEMO_HELIOS_PROOF_ID)
+  const ref = getReferencePublicProof(DEMO_H2_QEC_PROOF_ID)
   const validDigest = computeProofRecordDigest(ref)
 
-  const verifiedOk = await verifyPublicProofLocally("https://www.quantumagentlab.com", DEMO_HELIOS_PROOF_ID, async () => ({
+  const verifiedOk = await verifyPublicProofLocally("https://www.quantumagentlab.com", DEMO_H2_QEC_PROOF_ID, async () => ({
     ok: true,
     status: 200,
     json: async () => ({ ok: true, proof: ref, proofDigest: validDigest }),
@@ -103,7 +103,7 @@ test("S7-02: sync-cli enforces SafePath, surfaces 409 SYNC_CONFLICT, and detects
   assert.equal(verifiedOk.ok, true)
   assert.equal(verifiedOk.digestMatched, true)
 
-  const tampered = await verifyPublicProofLocally("https://www.quantumagentlab.com", DEMO_HELIOS_PROOF_ID, async () => ({
+  const tampered = await verifyPublicProofLocally("https://www.quantumagentlab.com", DEMO_H2_QEC_PROOF_ID, async () => ({
     ok: true,
     status: 200,
     json: async () => ({ ok: true, proof: { ...ref, hardware: true }, proofDigest: validDigest }),

@@ -38,7 +38,18 @@ const CONTACT_PHONE_E164 = COMPANY.contactPhoneE164
 
 const HP004_RECORD = requireLedgerRecord("10.5281/zenodo.24287505")
 const QEC001_RECORD = requireLedgerRecord("10.5281/zenodo.24293756")
-const PUBLISHED_HARDWARE_RECORDS = [HP004_RECORD, QEC001_RECORD] as const
+const HERON_R2_AB_RECORD = requireLedgerRecord("10.5281/zenodo.25181946")
+const ECHO_FEZ_RECORD = requireLedgerRecord("10.5281/zenodo.24988612")
+const REP5_BT2T_RECORD = requireLedgerRecord("10.5281/zenodo.24531362")
+const BT2T003_RECORD = requireLedgerRecord("10.5281/zenodo.24525501")
+const PUBLISHED_HARDWARE_RECORDS = [
+  HERON_R2_AB_RECORD,
+  ECHO_FEZ_RECORD,
+  REP5_BT2T_RECORD,
+  BT2T003_RECORD,
+  HP004_RECORD,
+  QEC001_RECORD,
+] as const
 const ERRATA_RECORDS = ledgerErrataRecords()
 
 const GENERAL_INQUIRY_SCOPE = "General Inquiry / Custom Scope"
@@ -61,7 +72,7 @@ const ENGAGEMENT_OPTIONS = [
     id: "helios-copilot",
     code: "Option B",
     duration: "4–8 Weeks",
-    title: "Helios / Guppy AI Copilot & Benchmark Suite",
+    title: "H-Series (H2 / Helios) & Guppy AI Copilot & Benchmark Suite",
     summary:
       "Build an AI-assisted OpenQASM / DNA-Lang-to-QCCD workflow and interactive simulator comparison toolkit for DevRel and Solutions Architects.",
     deliverables: [
@@ -390,9 +401,10 @@ export default function ConsultingPage() {
               Pre-Flight Lowering &amp; Budget Guardrails
             </div>
             <p className="text-xs text-slate-300 leading-relaxed">
-              Designed to lower DNA-Lang and OpenQASM 3.0 to Quantinuum-compatible OpenQASM 2.0 (preserving mid-circuit
-              measurement, reset, and classical control), run free <code>H2-1SC</code> syntax checks and local QCCD
-              simulation first, and enforce org shot &amp; HQC caps prior to hardware dispatch.
+              Designed to compile and validate DNA-Lang and OpenQASM 3.0 via pytket / QIR for Quantinuum QCCD
+              targets (preserving mid-circuit measurement, reset, and classical feed-forward), run free{" "}
+              <code>H2-1SC</code> syntax checks and local QCCD simulation first, and enforce org shot &amp; HQC
+              caps prior to hardware dispatch.
             </p>
           </GlassCard>
 

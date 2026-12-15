@@ -30,7 +30,7 @@ test("consulting page publishes Devin Phillip Davis profile, verified contact, h
   assert.doesNotMatch(page, /from<code>SIMULATED/)
   assert.doesNotMatch(page, /Quantinuum Nexus Ready/)
   assert.match(page, /Nexus Enterprise Governance Reference App/)
-  assert.match(page, /Helios \/ Guppy AI Copilot & Benchmark Suite/)
+  assert.match(page, /H-Series \(H2 \/ Helios\) & Guppy AI Copilot & Benchmark Suite/)
   assert.match(page, /Regulated Vertical Proof-of-Concept/)
   assert.doesNotMatch(page, /Math\.random\(/)
   assert.doesNotMatch(page, /\/archive\//)

@@ -110,6 +110,86 @@ export interface TeamFinding {
 
 export const VERIFIED_EVIDENCE_LEDGER: EvidenceRecord[] = [
   {
+    id: "HERON-R2-CAMPAIGN-AB",
+    shortCode: "OSIRIS-HERON-R2-AB",
+    title: "Topology-Native Spanning-Tree GHZ & Distance-7 Repetition-Code Memory (Campaign A/B)",
+    zenodoTitle:
+      "Topology-Native Spanning-Tree GHZ Preparation and Distance-7 Repetition-Code Memory on IBM Heron r2 Processors",
+    verdict: "SUPPORTED",
+    verdictLabel: "SUPPORTED",
+    evidenceClass: "HARDWARE_ATTESTED",
+    evidenceTag: "HARDWARE",
+    doi: "10.5281/zenodo.25181946",
+    backend:
+      "ibm_fez, ibm_kingston, ibm_marrakesh (156Q Heron r2; Campaign A jobs dcfpmi0m0k8s738o6jn0 / dcfpkk7amn1s73at9tng / dcfpm3famn1s73ata07g, Campaign B job dcfpn8l97ukc738u8umg)",
+    shots: 704512,
+    shotsBreakdown: "Campaign A: 3 backends × 40 PUBs × 4,096 = 491,520; Campaign B: 52 PUBs × 4,096 = 212,992",
+    summary:
+      "Write-ahead RFC 8785 preregistered hardware experiments. Campaign A: 2×2 factorial 8Q GHZ witness (7-CZ DNA-Lang spanning tree vs 13-CZ baseline × with/without XY4 DD) on all three Heron r2 backends, 136 s QPU. Campaign B: no-reset d ∈ {3,5,7} repetition memory on ibm_kingston, 60 s QPU.",
+    metrics:
+      "Campaign A: ΔF_W = +0.0877 (p = 6.10e-5), DD-on-tree adds zero gain (D−B = −0.0039, CI [−0.0075, +0.00004]). Campaign B logical error 1.09% → 0.32% → 0.093% for d = 3/5/7; Λ(3→5) = 3.45, Λ(5→7) = 3.38.",
+  },
+  {
+    id: "ECHO-FEZ-CONFIRM",
+    shortCode: "OSIRIS-ECHO-FEZ-CONFIRM",
+    title: "16-CZ Echo Probe vs Fresh Calibration (6 preregistered windows, ibm_fez)",
+    zenodoTitle:
+      "A 16-CZ echo probe ranked qubit placements modestly better than fresh calibration data: a preregistered six-window test on one IBM Heron r2 processor",
+    zenodoVersion: "1.0.0",
+    verdict: "SUPPORTED",
+    verdictLabel: "SUPPORTED (MODEST)",
+    evidenceClass: "HARDWARE_ATTESTED",
+    evidenceTag: "HARDWARE",
+    doi: "10.5281/zenodo.24988612",
+    backend: "ibm_fez (156Q Heron r2; 6 jobs over 8.3 days)",
+    shots: 368640,
+    shotsBreakdown: "6 calibration windows × 61,440 shots",
+    summary:
+      "Preregistered test of in-job 16-CZ echo-based placement ranking against fresh published calibration and topology scores, measured by Spearman correlation with held-out workload success.",
+    metrics:
+      "ρ_echo = 0.836 vs ρ_cal = 0.695 (topology 0.214); mean Δ = +0.141, 95% percentile-bootstrap CI [+0.024, +0.230]; 114 s QPU.",
+  },
+  {
+    id: "QEC-REP5-BT2T-004",
+    shortCode: "OSIRIS-QEC-REP5-FEZ / OSIRIS-BT2T-004",
+    title: "[[5,1,5]] vs [[3,1,3]] Dynamic QEC + 10Q Coupled Two-Plaquette 2T Confinement (ibm_fez)",
+    zenodoTitle:
+      "Write-Ahead 9-Qubit [[5,1,5]] vs. [[3,1,3]] Dynamic QEC Suppression on 156-Qubit ibm_fez, Drift- and Streak-Aware Soft-Weight Blossom Decoding, and 10-Qubit Coupled Two-Plaquette 2T Lattice Gauge Confinement (OSIRIS-QEC-REP5-FEZ / OSIRIS-QEC-SOFTMWPM / OSIRIS-BT2T-004)",
+    zenodoVersion: "1.0.0",
+    verdict: "SUPPORTED",
+    verdictLabel: "SUPPORTED",
+    evidenceClass: "HARDWARE_ATTESTED",
+    evidenceTag: "HARDWARE",
+    doi: "10.5281/zenodo.24531362",
+    backend: "ibm_fez (156Q Heron r2; jobs dc3bmlinj2vs73di19s0, dc35d4inj2vs73dhmsog)",
+    shots: 36864,
+    shotsBreakdown: "72 dynamic PUBs × 512 shots on 9-qubit chain [120,121,122,123,136,143,142,141,140]",
+    summary:
+      "Write-ahead preregistered multi-distance dynamic repetition-code execution paired with drift/streak-aware soft-weight Edmonds Blossom decoding (offline, 600/600 exact-equivalence checks) and formal 2T lattice-gauge ladder synthesis (37/37 checks).",
+    metrics:
+      "Λ(3→5) mean 2.1209 (peak 2.8333); 4-ancilla detector streaks exceed Bernoulli by 4.21×–7.74×; SoftDriftBlossomDecoder cuts per-round logical error slope 73.91% (0.018717 → 0.004883/round); 10Q 2T ladder: 116.14× CZ compression (4,125 vs 479,063 CZ); 12 s QPU.",
+  },
+  {
+    id: "BT2T-003-FEZ",
+    shortCode: "OSIRIS-BT2T-003-FEZ",
+    title: "Gauge-Fixed 5Q Kogut–Susskind 2T Plaquette Dynamics + Intra-Calibration Drift Catch (ibm_fez)",
+    zenodoTitle:
+      "Gauge-Fixed 5-Qubit Kogut-Susskind Lattice Gauge Plaquette Dynamics over the Binary Tetrahedral Group 2T and Two-Window Intra-Calibration Drift Catch on 156-Qubit ibm_fez (OSIRIS-BT2T-003 / OSIRIS-BT2T-003-FEZ)",
+    zenodoVersion: "1.0.0",
+    verdict: "SUPPORTED",
+    verdictLabel: "SUPPORTED",
+    evidenceClass: "HARDWARE_ATTESTED",
+    evidenceTag: "HARDWARE",
+    doi: "10.5281/zenodo.24525501",
+    backend: "ibm_fez (156Q Heron r2; job dc38nreq4uuc73a6g0k0)",
+    shots: 61440,
+    shotsBreakdown: "240 PUBs × 256 shots across 10 disjoint 2T subgraphs (50 transmons)",
+    summary:
+      "Maximal-tree gauge fixing of the single-plaquette Kogut–Susskind Hamiltonian over 2T = Q8 ⋊ Z3 (SIMULATED 34/34 algebraic checks) plus write-ahead preregistered hardware execution with two-window stabilizer-reflected placement screening that caught an unflagged Q7 readout excursion.",
+    metrics:
+      "68.18× native CZ reduction vs 2,727-CZ generic dense synthesis (40 CZ total; 209 CZ via Strang, 104.33×–178.31× vs unfixed 20Q); 0.8503 inversion fidelity at τ=π/4 vs 0.0417 generic; Q7 31.12% unflagged |0⟩→|1⟩ SPAM/readout drift caught (live echo ρ=+0.9483, Δρ=+0.4938 vs frozen calibration ρ_cal=+0.4545); 19 s QPU.",
+  },
+  {
     id: "HP-004-004B",
     shortCode: "HP-004 / 004B",
     zenodoTitle:

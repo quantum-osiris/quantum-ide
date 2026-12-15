@@ -24,7 +24,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
-import { DEMO_HELIOS_PROOF_ID } from "@/lib/osiris/public-proof"
+import { DEMO_H2_QEC_PROOF_ID } from "@/lib/osiris/public-proof"
 import {
   QUANTINUUM_DASHBOARD_TARGETS,
   QUANTINUUM_STARTER_CIRCUITS,
@@ -67,7 +67,7 @@ interface DashboardState {
 
 const PREVIEW_JOBS: DashboardJobRow[] = [
   {
-    id: DEMO_HELIOS_PROOF_ID,
+    id: DEMO_H2_QEC_PROOF_ID,
     providerJobId: "h2-1e-qec-ref-01",
     target: "H2-1E",
     tier: 2,
@@ -75,7 +75,7 @@ const PREVIEW_JOBS: DashboardJobRow[] = [
     hqcCost: 0,
     status: "PREVIEW_COMPLETE",
     attestation: "SIMULATED",
-    dispositionId: DEMO_HELIOS_PROOF_ID,
+    dispositionId: DEMO_H2_QEC_PROOF_ID,
     artifactSha256: "7eb74da06432a9c7fa0b2e78945cc5fc54ec0d8e23e25fa087fac1af88961f62",
     createdAt: "2026-11-21T00:00:00Z",
   },

@@ -41,7 +41,7 @@ test("AUDIT-P0: evidence ledger accurately classifies Zenodo 22870279 (NULL erra
   const verifyPage = read("app/verify/page.tsx")
   assert.match(verifyPage, /Published evidence ledger/)
   assert.match(verifyPage, /MWPM vs majority/)
-  assert.match(verifyPage, /Inspect sample proof \(simulated\)/)
+  assert.match(verifyPage, /Inspect H2-1E QEC reference proof \(SIMULATED\)/)
   assert.doesNotMatch(verifyPage, /Inspect Live Helios/)
   assert.doesNotMatch(verifyPage, /Reference Hardware-Attested Benchmarks/)
 })

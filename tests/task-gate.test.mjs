@@ -49,7 +49,8 @@ test("every opportunity names an existing project; NSF card is PESOSE, not the e
 })
 
 test("QPU evidence figure counts only hardware-attested, supported records", () => {
-  assert.deepEqual(qpuEvidenceSummary(VERIFIED_EVIDENCE_LEDGER), { shots: 585728, dois: 1 })
+  // SUPPORTED hardware records: HP-004 + 4 Dec-2026 Heron r2 records
+  assert.deepEqual(qpuEvidenceSummary(VERIFIED_EVIDENCE_LEDGER), { shots: 585728 + 704512 + 368640 + 36864 + 61440, dois: 5 })
 })
 
 test("ibm_fez table rows carry their Pauli sector and the published d=7,R=7 values", () => {

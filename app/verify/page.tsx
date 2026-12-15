@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
-import { DEMO_HELIOS_PROOF_ID } from "@/lib/osiris/public-proof"
+import { DEMO_H2_QEC_PROOF_ID } from "@/lib/osiris/public-proof"
 import {
   decodeCompactReceiptHash,
   decodeFullReceiptBundleHash,
@@ -375,17 +375,17 @@ export default function VerifyPage() {
         {lookupError && <p className="text-xs text-amber-300">{lookupError}</p>}
         <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 text-xs text-muted-foreground">
           <span>
-            Preview the sample unsigned SHA-256 integrity record and SVG badge (5Q repetition-syndrome static fixture,
-            simulated, hardware=false):
+            Preview the sample unsigned SHA-256 integrity record and SVG badge (5Q H2-1E repetition-syndrome static
+            fixture, simulated, hardware=false):
           </span>
           <Button
             type="button"
             size="sm"
             variant="secondary"
-            onClick={() => router.push(`/verify/${DEMO_HELIOS_PROOF_ID}`)}
+            onClick={() => router.push(`/verify/${DEMO_H2_QEC_PROOF_ID}`)}
             className="gap-1.5 text-xs"
           >
-            Inspect sample proof (simulated) <ArrowRight className="h-3.5 w-3.5" />
+            Inspect H2-1E QEC reference proof (SIMULATED) <ArrowRight className="h-3.5 w-3.5" />
           </Button>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">

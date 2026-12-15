@@ -76,9 +76,9 @@ test("1. Zenodo ledger parity across 22870279, 24293756, 24287505, and 24425627 
   assert.match(verifyPage, /QEC001_HEADLINE\.decoderGainX/)
   assert.match(verifyPage, /QEC001_HEADLINE\.lambda3to7Z/)
   assert.match(verifyPage, /QEC001_HEADLINE\.lambda3to7X/)
-  assert.match(verifyPage, /5Q repetition-syndrome static fixture,\s*simulated, hardware=false/)
+  assert.match(verifyPage, /5Q H2-1E repetition-syndrome static\s+fixture,\s*simulated, hardware=false/)
   assert.match(verifyPage, /data-testid="inspect-hardware-attested-record"/)
-  assert.equal(VERIFIED_EVIDENCE_LEDGER.length, 7)
+  assert.equal(VERIFIED_EVIDENCE_LEDGER.length, 11)
 })
 
 test("2. Single source of truth: /about and /consulting derive dispositions, shots, and hypothesis badges from workspace-data helpers", () => {

@@ -3,7 +3,7 @@ import {
   verifyProvenanceManifestHash,
   type ProvenanceManifest,
 } from "@/lib/osiris/provenance-manifest"
-import { DEMO_HELIOS_PROOF_ID, getReferencePublicProof } from "@/lib/osiris/public-proof"
+import { DEMO_H2_QEC_PROOF_ID, getReferencePublicProof } from "@/lib/osiris/public-proof"
 import {
   verifyEvidenceReceiptBundle,
   type ReceiptVerificationReport,
@@ -97,10 +97,10 @@ export async function GET(request: NextRequest) {
   const curatedMatch = VERIFIED_EVIDENCE_LEDGER.find(
     (entry) => entry.doi?.toLowerCase() === parsed.canonicalDoi.toLowerCase(),
   )
-  const refProof = getReferencePublicProof(DEMO_HELIOS_PROOF_ID)
+  const refProof = getReferencePublicProof(DEMO_H2_QEC_PROOF_ID)
   const sampleProofMatch =
     refProof?.zenodo_doi && refProof.zenodo_doi.toLowerCase() === parsed.canonicalDoi.toLowerCase()
-      ? DEMO_HELIOS_PROOF_ID
+      ? DEMO_H2_QEC_PROOF_ID
       : null
 
   const ledgerCrossRef = {

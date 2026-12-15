@@ -21,7 +21,7 @@ export interface PublicProofRecord {
   published_at: string
 }
 
-export const DEMO_HELIOS_PROOF_ID = "11111111-1111-4111-8111-111111111111"
+export const DEMO_H2_QEC_PROOF_ID = "11111111-1111-4111-8111-111111111111"
 
 const HELIOS_QEC_REFERENCE_SOURCE = [
   "OPENQASM 3.0;",
@@ -46,7 +46,7 @@ const HELIOS_QEC_REFERENCE_SOURCE = [
  * and `/api/verify/[dispositionId]?format=svg` without accessing private tenant tables.
  */
 export function getReferencePublicProof(dispositionId: string): PublicProofRecord | null {
-  if (dispositionId.toLowerCase() !== DEMO_HELIOS_PROOF_ID) return null
+  if (dispositionId.toLowerCase() !== DEMO_H2_QEC_PROOF_ID) return null
   const inputSha = createHash("sha256").update(HELIOS_QEC_REFERENCE_SOURCE, "utf8").digest("hex")
   const outputSha = createHash("sha256")
     .update(
@@ -63,7 +63,7 @@ export function getReferencePublicProof(dispositionId: string): PublicProofRecor
     .digest("hex")
 
   return {
-    disposition_id: DEMO_HELIOS_PROOF_ID,
+    disposition_id: DEMO_H2_QEC_PROOF_ID,
     title: "5-Qubit Repetition Syndrome Check — Sample Integrity Record (SIMULATED · hardware=false)",
     compiler_version: "dnalang-0.4 / openqasm-3.0 -> qasm-2.0",
     evidence_class: "SIMULATED",
