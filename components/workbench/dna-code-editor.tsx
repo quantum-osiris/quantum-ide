@@ -164,7 +164,7 @@ export function DnaCodeEditor({
           data-testid="gene-cost-bar"
           role="toolbar"
           aria-label="DNA-Lang gene navigation and gate costs"
-          className="flex flex-wrap items-center gap-1.5 border-b border-[#141d2e] bg-[#090e18] px-3 py-1.5 font-mono text-[10px]"
+          className="flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto border-b border-[#141d2e] bg-[#090e18] px-3 py-1.5 font-mono text-[10px] sm:flex-wrap sm:overflow-visible"
         >
           <span className="inline-flex shrink-0 items-center gap-1 text-slate-400">
             <Cpu className="h-3 w-3 text-cyan-400" aria-hidden="true" />

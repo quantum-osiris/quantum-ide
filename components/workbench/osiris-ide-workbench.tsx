@@ -23,7 +23,6 @@ import {
   GripHorizontal,
   Info,
   KeyRound,
-  LogIn,
   Maximize2,
   Minimize2,
   PanelLeftClose,
@@ -121,7 +120,6 @@ import { DnaQasmDiffView, type PassComparisonPreview } from "./dna-qasm-diff-vie
 import { EvidenceBadge } from "./evidence-badge"
 import { FrontierDiscoveryPanel, type MintedCandidateReceiptSummary } from "./frontier-discovery-panel"
 import { HowItWorksDrawer } from "./how-it-works-drawer"
-import { OnboardingChecklist } from "./onboarding-checklist"
 import { OsirisCopilotPanel } from "./osiris-copilot-panel"
 import { OsirisLiveTerminal } from "./osiris-live-terminal"
 import { OsirisResearchRadarPanel } from "./osiris-research-radar"
@@ -303,7 +301,7 @@ const WORKER_NOISE: Record<"ideal" | "heron" | "qccd", "ideal" | "heron_r2" | "q
 
 export function IdeWorkbench() {
   // Hydration-safe defaults; localStorage & auth state read inside useEffect only
-  const [drawerState, setDrawerState] = useState<DrawerState>("open")
+  const [drawerState, setDrawerState] = useState<DrawerState>("collapsed")
   const [drawerHydrated, setDrawerHydrated] = useState(false)
   const [autoCollapsed, setAutoCollapsed] = useState(false)
   const [diffViewOpen, setDiffViewOpen] = useState(false)
@@ -839,7 +837,7 @@ export function IdeWorkbench() {
     queueMicrotask(() => {
       if (cancelled) return
       const storage = typeof window !== "undefined" ? window.localStorage : null
-      const initialDrawer = readDrawerState(storage, "open")
+      const initialDrawer = readDrawerState(storage, "collapsed")
       setDrawerState(initialDrawer)
       setEditorHeight(readEditorHeight(storage))
       setDrawerHydrated(true)
@@ -1529,12 +1527,12 @@ export function IdeWorkbench() {
   const centerWorkbenchContent = (
     <section
       aria-label="Quantum code editor and simulation workbench"
-      className="h-full overflow-y-auto space-y-2.5 min-w-0 pr-0.5"
+      className="h-full min-w-0 overflow-x-hidden overflow-y-auto space-y-2 pr-0.5"
     >
       {/* Editor Card */}
       <div className="rounded-xl border border-[#1a2436] bg-[#0b0f18] overflow-hidden">
         {/* Compact Header Toolbar: File + Active 3-Tier Execution Target Switcher + Dynamic Primary CTA + CLI/Export Menu */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1a2436] bg-[#0e1422] px-3 py-1.5">
+        <div className="flex flex-col gap-1.5 border-b border-[#1a2436] bg-[#0e1422] px-2.5 py-1.5 sm:flex-row sm:items-center sm:justify-between sm:px-3">
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             <button
               type="button"
@@ -1571,7 +1569,7 @@ export function IdeWorkbench() {
             >
               {simExecutor}
             </span>
-            <WorkspacePresenceBar activeFile={activeCircuit.filename} />
+            <span className="hidden sm:inline-flex"><WorkspacePresenceBar activeFile={activeCircuit.filename} /></span>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
@@ -1591,12 +1589,12 @@ export function IdeWorkbench() {
               </button>
             )}
 
-            {/* 3-Tier Execution Target Segmented Control */}
+            {/* Three-tier target selector stays readable without overflowing narrow screens. */}
             <div
               role="group"
               aria-label="Execution target tier"
               data-testid="execution-target-switcher"
-              className="inline-flex items-center rounded-md border border-[#24324c] bg-[#070a10] p-0.5 font-mono text-[10px]"
+              className="grid w-full min-w-0 grid-cols-3 gap-1 rounded-lg border border-zinc-800 bg-zinc-900/80 p-1 font-mono text-[10px] md:w-auto"
             >
               <button
                 type="button"
@@ -1607,13 +1605,15 @@ export function IdeWorkbench() {
                   setHardwareRequested(false)
                 }}
                 title="Tier 1: Free, instant deterministic statevector/trajectory simulation in your browser (hardware=false)"
-                className={`rounded px-2 py-0.5 transition ${
+                className={`flex min-w-0 items-center justify-center gap-1 rounded px-1.5 py-1 transition ${
                   executionTier === "tier1_browser"
-                    ? "border border-cyan-500/45 bg-cyan-500/20 font-semibold text-cyan-100"
+                    ? "border border-emerald-500/30 bg-zinc-800 font-semibold text-emerald-300"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                Tier 1: Browser Sim
+                <span className="truncate md:hidden">1 · Sim</span>
+                <span className="hidden truncate md:inline">Tier 1: Browser Sim</span>
+                <span className="shrink-0 rounded border border-emerald-500/30 px-1 text-[8px] text-emerald-300 sm:text-[9px] md:hidden">Free</span>
               </button>
               <button
                 type="button"
@@ -1624,13 +1624,14 @@ export function IdeWorkbench() {
                   setHardwareRequested(false)
                 }}
                 title="Tier 2: Target ISA check, Heavy-Hex vs QCCD SWAP inflation, and deterministic HQC/shot cost estimate"
-                className={`rounded px-2 py-0.5 transition ${
+                className={`min-w-0 rounded px-1.5 py-1 transition ${
                   executionTier === "tier2_preflight"
-                    ? "border border-sky-500/45 bg-sky-500/20 font-semibold text-sky-100"
+                    ? "border border-emerald-500/30 bg-zinc-800 font-semibold text-emerald-300"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                Tier 2: Pre-Flight Dry Run
+                <span className="block truncate md:hidden">2 · Dry Run</span>
+                <span className="hidden truncate md:block">Tier 2: ISA Dry-Run</span>
               </button>
               <button
                 type="button"
@@ -1641,15 +1642,31 @@ export function IdeWorkbench() {
                   setHardwareRequested(true)
                 }}
                 title="Tier 3: Stage hash-locked QPU execution capsule or BYOK Vault hardware dispatch (zero auto-charge)"
-                className={`rounded px-2 py-0.5 transition ${
+                className={`min-w-0 rounded px-1.5 py-1 transition ${
                   executionTier === "tier3_hardware"
-                    ? "border border-amber-500/50 bg-amber-500/20 font-semibold text-amber-100"
+                    ? "border border-emerald-500/30 bg-zinc-800 font-semibold text-emerald-300"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                Tier 3: Hardware QPU
+                <span className="block truncate md:hidden">3 · QPU</span>
+                <span className="hidden truncate md:block">Tier 3: Hardware QPU</span>
               </button>
             </div>
+
+            <label className="inline-flex shrink-0 items-center gap-1 font-mono text-[10px] text-slate-400">
+              <span className="sr-only">Backend target</span>
+              <select
+                value={selectedHardwareBackend}
+                aria-label="Backend target"
+                data-testid="workbench-target-backend-select"
+                onChange={(e) => setSelectedHardwareBackend(e.target.value as HardwareTargetBackendId)}
+                className="max-w-28 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-1 text-[10px] text-slate-200 sm:max-w-36"
+              >
+                {HARDWARE_TARGET_BACKENDS.map((backend) => (
+                  <option key={backend.id} value={backend.id}>{backend.label}</option>
+                ))}
+              </select>
+            </label>
 
             {/* Dynamic Primary CTA bound to active Execution Target Tier */}
             {executionTier === "tier1_browser" ? (
@@ -1667,7 +1684,8 @@ export function IdeWorkbench() {
                 className="inline-flex items-center gap-1 rounded-md bg-cyan-500 px-2.5 py-1 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
               >
                 <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                Run in Browser
+                <span className="hidden sm:inline">Compile &amp; Verify</span>
+                <span className="sm:hidden">Compile &amp; Run</span>
               </button>
             ) : executionTier === "tier2_preflight" ? (
               <button
@@ -1697,20 +1715,21 @@ export function IdeWorkbench() {
 
             <button
               type="button"
+              aria-label="Toggle 3-Way Lens"
               aria-pressed={diffViewOpen}
               data-testid="toggle-diff-view"
               onClick={() => {
                 collapseOnFirstInteraction()
                 setDiffViewOpen((prev) => !prev)
               }}
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1 rounded-md border px-1 py-1 text-xs font-medium transition sm:px-2 ${
                 diffViewOpen
                   ? "border-cyan-500/50 bg-cyan-500/20 text-cyan-100"
                   : "border-[#24324c] bg-[#101828] text-slate-200 hover:border-cyan-500/40"
               }`}
             >
               <ArrowLeftRight className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-              3-Way Lens
+              <span className="hidden sm:inline">3-Way Lens</span>
             </button>
 
             <button
@@ -1720,7 +1739,7 @@ export function IdeWorkbench() {
               onClick={handleToggleMaximizeEditor}
               title={editorMaximized ? "Restore custom editor height" : "Maximize editor viewport (~30 visible lines)"}
               aria-label={editorMaximized ? "Restore editor height" : "Maximize editor"}
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1 rounded-md border px-1 py-1 text-xs font-medium transition sm:px-2 ${
                 editorMaximized
                   ? "border-cyan-500/50 bg-cyan-500/20 text-cyan-100"
                   : "border-[#24324c] bg-[#101828] text-slate-200 hover:border-cyan-500/40"
@@ -1740,17 +1759,19 @@ export function IdeWorkbench() {
                 type="button"
                 aria-expanded={cliMenuOpen}
                 aria-haspopup="dialog"
+                aria-label="CLI and export options"
+                title="CLI and export options"
                 data-testid="cli-export-menu-btn"
                 onClick={() => setCliMenuOpen((prev) => !prev)}
-                className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition ${
+                className={`inline-flex items-center gap-1 rounded-md border px-1 py-1 text-xs font-medium transition sm:px-2 ${
                   cliMenuOpen || deepQecRequested || hardwareRequested
                     ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-100"
                     : "border-[#24324c] bg-[#101828] text-slate-200 hover:border-cyan-500/40"
                 }`}
               >
                 <Terminal className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-                <span>CLI &amp; Export</span>
-                <ChevronDown className="h-3 w-3 text-slate-400" aria-hidden="true" />
+                <span className="hidden sm:inline">CLI &amp; Export</span>
+                <ChevronDown className="hidden h-3 w-3 text-slate-400 sm:inline" aria-hidden="true" />
               </button>
 
               <div
@@ -1896,14 +1917,58 @@ export function IdeWorkbench() {
           </div>
         </div>
 
+        {/* Sticky proof/compile telemetry: reports only values available from the existing engine. */}
+        <div
+          data-testid="live-proof-telemetry"
+          className="sticky top-0 z-20 flex flex-wrap items-center gap-1.5 border-b border-zinc-800 bg-zinc-950/90 px-3 py-2 font-mono text-xs backdrop-blur-md"
+        >
+          <span className="rounded border border-zinc-800 bg-zinc-900 px-1 py-1 text-slate-300 transition-colors duration-300 sm:px-2">
+            <span className="sm:hidden">D{compiledPreview.ok ? compiledPreview.metrics.depth : "—"}{compiledPreview.ok && ` · ${compiledPreview.numQubits}Q/${compiledPreview.metrics.twoQubitGates}×2Q`}</span>
+            <span className="hidden sm:inline">Depth <strong className="text-slate-100">{compiledPreview.ok ? compiledPreview.metrics.depth : "—"}</strong>{compiledPreview.ok && <span className="ml-1 text-slate-500">· {compiledPreview.numQubits}Q / {compiledPreview.metrics.twoQubitGates} 2Q</span>}</span>
+          </span>
+          <span
+            data-testid="unitary-proof-status"
+            title={tierDecision.isDynamicCptp ? "Dynamic channel; no unitary equivalence claim is made." : "Unitary equivalence is not computed by this workbench preview."}
+            className={`rounded border px-1 py-1 transition-colors duration-300 sm:px-2 ${
+              tierDecision.isDynamicCptp
+                ? "border-cyan-500/30 bg-cyan-500/10 text-cyan-200"
+                : "border-amber-500/30 bg-amber-500/10 text-amber-200"
+            }`}
+          >
+            <span className="sm:hidden">{tierDecision.isDynamicCptp ? "DYN·CPTP" : "ΔU N/A"}</span>
+            <span className="hidden sm:inline">{tierDecision.isDynamicCptp ? "DYNAMIC · CPTP" : "UNITARY PROOF · NOT COMPUTED"}</span>
+          </span>
+          <span className="rounded border border-zinc-800 bg-zinc-900 px-1 py-1 text-slate-300 sm:px-2">
+            <span className="sm:hidden">F—·{HARDWARE_TARGET_BACKENDS.find((backend) => backend.id === selectedHardwareBackend)?.label.includes("QCCD") ? "QCCD" : "HR2"}</span>
+            <span className="hidden sm:inline">Fitness — · {HARDWARE_TARGET_BACKENDS.find((backend) => backend.id === selectedHardwareBackend)?.label.includes("QCCD") ? "QCCD" : "Heron r2"}</span>
+          </span>
+          {receiptBundle ? (
+            <button
+              type="button"
+              data-testid="telemetry-receipt-link"
+              onClick={() => setCenterTab("receipt")}
+              title="Open RFC 8785 evidence receipt"
+              className="max-w-full truncate rounded border border-emerald-500/30 bg-emerald-500/10 px-1 py-1 text-emerald-300 hover:bg-emerald-500/20 sm:px-2"
+            >
+              <span className="sm:hidden">SHA: {receiptBundle.receipt.receipt_sha256.slice(0, 8)}…</span>
+              <span className="hidden sm:inline">SHA-256: {receiptBundle.receipt.receipt_sha256.slice(0, 8)}…</span>
+            </button>
+          ) : (
+            <span className="max-w-full truncate rounded border border-zinc-800 bg-zinc-900 px-1 py-1 text-slate-500 sm:px-2">
+              <span className="sm:hidden">SHA: pending</span>
+              <span className="hidden sm:inline">SHA-256: awaiting receipt</span>
+            </span>
+          )}
+        </div>
+
         {/* Single Simulation Parameters Strip (shared with Decision Matrix) */}
-        <div className="flex flex-wrap items-center gap-3 border-b border-[#182234] bg-[#0a0f1a] px-3 py-1 text-[11px] font-mono text-slate-400">
+        <div className="flex flex-wrap items-center gap-2 border-b border-[#182234] bg-[#0a0f1a] px-3 py-1 text-[11px] font-mono text-slate-400">
           <label className="flex items-center gap-1.5">
             <span>Noise:</span>
             <select
               value={noiseKey}
               onChange={(e) => setNoiseKey(e.target.value as "ideal" | "heron" | "qccd")}
-              className="rounded border border-[#223049] bg-[#070a10] px-1.5 py-0.5 text-[11px] text-slate-200"
+              className="w-32 max-w-32 truncate rounded border border-[#223049] bg-[#070a10] px-1.5 py-0.5 text-[11px] text-slate-200 sm:w-auto sm:max-w-none"
             >
               {Object.entries(NOISE_OPTIONS).map(([key, opt]) => (
                 <option key={key} value={key}>
@@ -1939,9 +2004,6 @@ export function IdeWorkbench() {
               className="w-20 rounded border border-[#223049] bg-[#070a10] px-1.5 py-0.5 text-[11px] text-slate-200"
             />
           </label>
-          <span className="rounded border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-300">
-            SIMULATED · hardware=false
-          </span>
           {isResultStale && (
             <span
               data-testid="sim-stale-badge"
@@ -1964,10 +2026,6 @@ export function IdeWorkbench() {
                   DYNAMIC CPTP
                 </button>
               )}
-              <span>
-                {compiledPreview.numQubits}q · depth {compiledPreview.metrics.depth} · 2Q{" "}
-                {compiledPreview.metrics.twoQubitGates}
-              </span>
               {compiledPreview.numQubits > MAX_QUBITS ? (
                 <span
                   data-testid="exceeds-browser-limit-badge"
@@ -2471,39 +2529,20 @@ export function IdeWorkbench() {
       data-testid="workbench-root-shell"
       className="mx-auto flex w-full max-w-[1640px] flex-col gap-2 px-3 py-2 pb-16 sm:px-4 md:pb-2.5 lg:h-[calc(100dvh-5.4rem)] lg:overflow-hidden"
     >
-      {/* Phase 1: Dismissible "How it works" drawer (auto-collapses on first edit/run, reopenable, persisted) */}
-      <div className="shrink-0 space-y-2">
+      {/* Compact system status replaces the default-open onboarding wall. */}
+      <div className="shrink-0">
         <HowItWorksDrawer
-          open={drawerState === "open" && isSignedIn !== true}
+          open={drawerState === "open"}
           onToggle={toggleDrawer}
           onClose={closeDrawer}
         >
-          {isSignedIn !== true && (
-            <div
-              role="status"
-              data-signed-out-banner=""
-              className="flex flex-1 flex-wrap items-center justify-between gap-2 text-xs text-slate-300"
-            >
-              <span>
-                Offline browser compilation &amp; simulation work right away.{" "}
-                <strong className="text-slate-100">
-                  Sign in to save workspaces, run cloud <code className="font-mono text-cyan-300">osiris-cli</code>{" "}
-                  jobs, and connect GitHub/Zenodo.
-                </strong>
-              </span>
-              <Link
-                href="/auth"
-                className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 font-medium text-cyan-200 hover:bg-cyan-500/25"
-              >
-                <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-                Sign In / Get Started
-              </Link>
-            </div>
-          )}
+          <span role="status" className="inline-flex min-w-0 items-center gap-1.5 truncate text-emerald-300">
+            <span aria-hidden="true" className="size-1.5 shrink-0 animate-pulse rounded-full bg-emerald-400" />
+            Web Worker Ready
+          </span>
+          <span className="shrink-0 whitespace-nowrap text-slate-300">Zero-Auth Local Engine</span>
+          <span className="shrink-0 whitespace-nowrap text-slate-300">RFC 8785 JCS</span>
         </HowItWorksDrawer>
-
-        {/* Guided 3-step onboarding checklist for newly registered users */}
-        <OnboardingChecklist />
       </div>
 
       {/* Foldable / Tablet Slide-Over Starter Drawer (768px..1023px) */}
