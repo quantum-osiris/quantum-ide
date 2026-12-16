@@ -46,15 +46,19 @@ test("S6-02..S6-05: homepage renders 3-pane OSIRIS IDE workbench without static 
   assert.doesNotMatch(wb, /3 Cells · ≤12Q/)
   assert.doesNotMatch(wb, /Math\.random\(/)
 
-  // How It Works drawer + guest banner + mobile tabs
+  // Collapsed-by-default guide and compact status replace the former guest banner.
   const drawer = read("components/workbench/how-it-works-drawer.tsx")
   assert.match(wb, /<HowItWorksDrawer/)
   assert.match(drawer, /Build, simulate, and verify quantum programs with OSIRIS AI\./)
-  assert.match(wb, /Sign in to save workspaces/)
+  assert.match(wb, /useState<DrawerState>\("collapsed"\)/)
+  assert.match(wb, /open=\{drawerState === "open"\}/)
+  assert.match(wb, /simResult\?\.ok \? \(simExecutor === EXECUTOR_WORKER \? "Last simulation: Web Worker" : "Last simulation: UI thread"\) : "Simulator not verified"/)
+  assert.match(wb, /data-testid="mobile-bottom-tabbar"/)
+  assert.doesNotMatch(wb, /data-signed-out-banner/)
   assert.match(wb, /OsirisLiveTerminal/)
   assert.match(wb, /OsirisCopilotPanel/)
   assert.match(wb, /OsirisResearchRadarPanel/)
-  assert.match(wb, /SIMULATED · hardware=false/)
+  assert.match(wb, /data-testid="measurement-histogram"[\s\S]*?CLASSICAL_SIMULATOR[\s\S]*?SIMULATED · hardware=false/)
 
   // Starter prompt chips wired inside Copilot panel
   const copilot = read("components/workbench/osiris-copilot-panel.tsx")

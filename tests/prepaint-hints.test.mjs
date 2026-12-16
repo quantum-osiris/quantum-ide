@@ -56,5 +56,11 @@ test("layout injects the script in <head> and CSS keys match the attributes", ()
   assert.ok(css.includes(`html[${DRAWER_HINT_ATTR}="collapsed"] [data-testid="how-it-works-panel"]`))
   assert.ok(css.includes(`html[${AUTH_HINT_ATTR}="1"] [data-signed-out-banner]`))
   const wb = readFileSync(new URL("../components/workbench/osiris-ide-workbench.tsx", import.meta.url), "utf8")
-  assert.ok(wb.includes("data-signed-out-banner") && wb.includes("clearPrepaintHints(document.documentElement)"))
+  // The homepage now uses a collapsed-by-default help drawer and global auth navigation.
+  // Keep the hint lifecycle guard; do not require the retired signed-out banner.
+  const drawer = readFileSync(new URL("../components/workbench/how-it-works-drawer.tsx", import.meta.url), "utf8")
+  assert.match(drawer, /data-testid="how-it-works-panel"/)
+  assert.match(wb, /useState<DrawerState>\("collapsed"\)/)
+  assert.match(wb, /if \(!drawerHydrated \|\| isSignedIn === null\) return\s+clearPrepaintHints\(document\.documentElement\)/)
+  assert.doesNotMatch(wb, /data-signed-out-banner/)
 })
