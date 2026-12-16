@@ -25,11 +25,16 @@ test("REG-01: /auth page renders hydration-safe OAuth, Magic Link/OTP, and Enter
   assert.match(page, /\/api\/osiris\/auth\/sso-lookup/)
   assert.match(page, /Suspense/)
 
-  // Top nav and guest workbench banner route guests to /auth
-  assert.match(read("components/layout/osiris-top-nav.tsx"), /"\/auth"/)
-  assert.match(read("components/workbench/osiris-ide-workbench.tsx"), /href="\/auth"/)
-  assert.match(read("components/workbench/osiris-ide-workbench.tsx"), /<OnboardingChecklist/)
-  assert.match(read("app/ide-platform/editor/page.tsx"), /<OnboardingChecklist/)
+  // Home uses global auth navigation; the dedicated editor retains guided onboarding.
+  const nav = read("components/layout/osiris-top-nav.tsx")
+  assert.match(read("app/layout.tsx"), /<TopNav \/>/)
+  assert.match(nav, /const authHref = userLabel \? "\/mission-control\/workspace" : "\/auth"/)
+  assert.equal(nav.match(/href=\{authHref\}/g)?.length, 2, "Desktop and mobile auth links must share the auth destination")
+  assert.match(nav, /Sign In or Create Account/)
+  assert.match(nav, /Sign In \/ Get Started/)
+  const editor = read("app/ide-platform/editor/page.tsx")
+  assert.match(editor, /\{!user && \(\s*<Link href="\/auth\?next=\/ide-platform\/editor">/)
+  assert.match(editor, /<OnboardingChecklist/)
 })
 
 test("REG-02: /api/osiris/onboarding fails closed 401 when unauthenticated on GET, POST, and PATCH", () => {
