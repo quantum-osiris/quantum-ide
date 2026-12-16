@@ -31,6 +31,7 @@ import {
   classifyAttestationBadge,
   estimateDashboardHqc,
   getTargetCardInfo,
+  runLocalQccdPreflight,
   type AttestationBadgeKind,
   type QuantinuumDashboardTarget,
 } from "@/lib/osiris/quantinuum-dashboard"
@@ -420,6 +421,22 @@ export default function QuantinuumDashboardPage() {
     }
   }
 
+  // Runs entirely in the browser: no Nexus call, no credentials, no job record.
+  const runLocalPreflight = () => {
+    const check = runLocalQccdPreflight(source, selectedTarget)
+    setErrorMsg(null)
+    setDispatchOutput(null)
+    if (!check.ok) {
+      const shown = check.diagnostics.slice(0, 3).map((d) => `line ${d.line}: ${d.message}`)
+      const more = check.diagnostics.length - shown.length
+      setErrorMsg(`Local QCCD pre-flight failed. ${shown.join(" ")}${more > 0 ? ` (+${more} more)` : ""}`)
+      return
+    }
+    setDispatchOutput(
+      `Local QCCD pre-flight passed for ${selectedTarget}: ${check.numQubits} of ${check.maxQubits} qubits, ${check.twoQubitGates} two-qubit gates, 0 HQC. Checked in your browser; nothing was sent to Quantinuum Nexus, so this is not an H2-1SC result.`,
+    )
+  }
+
   const displayedJobs = authState === "authenticated" ? dashboard.jobs : PREVIEW_JOBS
 
   return (
@@ -430,10 +447,10 @@ export default function QuantinuumDashboardPage() {
           <div className="space-y-1.5">
             <Badge className="bg-cyan-500/15 text-cyan-300 border-cyan-500/30">
               <Cpu className="h-3 w-3 mr-1" />
-              QCCD / Nexus Governance Console
+              QCCD Target Governance (BYOK)
             </Badge>
             <h1 className="text-3xl font-bold tracking-tight">
-              QCCD / Nexus Governance &amp; Job Console
+              QCCD Governance &amp; Pre-Flight Console (for Quantinuum Nexus)
             </h1>
             <p className="text-sm text-muted-foreground max-w-2xl">
               Manage AES-256-GCM Nexus credentials, monitor H2-1 / H2-2 / Helios target availability,
@@ -474,6 +491,11 @@ export default function QuantinuumDashboardPage() {
             )}
           </div>
         </div>
+
+        <p data-testid="quantinuum-byok-disclosure" className="text-xs text-muted-foreground">
+          <strong className="text-foreground">BYOK Pass-Through Only:</strong> Organizations connect their own authorized
+          Quantinuum Nexus credentials; Quantum Agent Lab never pools or resells QPU allocations across tenants.
+        </p>
 
         {/* Read-only Guest Preview Banner */}
         {authState === "guest" && (
@@ -836,10 +858,10 @@ export default function QuantinuumDashboardPage() {
                   size="sm"
                   variant="outline"
                   disabled={submitting}
-                  onClick={() => void dispatchJob("H2-1SC")}
+                  onClick={() => (dashboard.configured ? void dispatchJob("H2-1SC") : runLocalPreflight())}
                 >
                   <ShieldCheck className="h-3.5 w-3.5 mr-1.5 text-cyan-400" />
-                  Run Free H2-1SC Syntax Check
+                  {dashboard.configured ? "Dispatch H2-1SC Syntax Check" : "Run Local QCCD Pre-Flight Check (0 HQC)"}
                 </Button>
                 <Button
                   size="sm"
@@ -872,10 +894,10 @@ export default function QuantinuumDashboardPage() {
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => void dispatchJob("H2-1SC")}
+                    onClick={runLocalPreflight}
                   >
                     <ShieldCheck className="h-3.5 w-3.5 mr-1.5 text-cyan-400" />
-                    Preview Free H2-1SC Estimate (Local)
+                    Run Local QCCD Pre-Flight Check (0 HQC)
                   </Button>
                   <span className="text-cyan-100">
                     Sign in to connect BYOK keys or dispatch cloud jobs (QCCD emulation &amp; Tier 3 hardware).
@@ -898,13 +920,13 @@ export default function QuantinuumDashboardPage() {
           </GlassCard>
         </div>
 
-        {/* Panel 4: Recent Quantinuum Jobs & Cryptographic Receipts Table */}
+        {/* Panel 4: Recent QCCD Target Jobs & Cryptographic Receipts Table */}
         <GlassCard depth={2} className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-lg font-semibold flex items-center gap-2">
                 <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                Recent Quantinuum Jobs &amp; Cryptographic Receipts
+                Recent QCCD Target Jobs &amp; Cryptographic Receipts
               </h2>
               <p className="text-xs text-muted-foreground mt-0.5">
                 Syntax checker and emulator jobs always carry <code className="font-mono">SIMULATED</code>;
@@ -943,7 +965,8 @@ export default function QuantinuumDashboardPage() {
                 {displayedJobs.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="py-6 text-center text-muted-foreground font-sans">
-                      No Quantinuum jobs recorded for this organization yet. Run a free H2-1SC syntax check above.
+                      No QCCD target jobs recorded for this organization yet. Connect Nexus, then dispatch an H2-1SC
+                      syntax check above. Local pre-flight checks are not recorded.
                     </td>
                   </tr>
                 ) : (

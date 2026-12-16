@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { ShieldCheck } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
+import { COMPANY } from "@/content/company"
 
 export const metadata: Metadata = {
   title: "Privacy & Credential Handling Policy",
@@ -16,11 +17,12 @@ export default function PrivacyPage() {
         <header className="space-y-2 border-b border-border pb-5">
           <Badge variant="outline" className="border-cyan-500/40 text-cyan-300 font-mono text-xs">
             <ShieldCheck className="h-3.5 w-3.5 mr-1.5" />
-            Effective November 21, 2026
+            Effective December 15, 2026
           </Badge>
           <h1 className="text-3xl font-bold tracking-tight">Privacy &amp; Credential Handling Policy</h1>
           <p className="text-sm text-slate-400">
-            Applies to <code className="font-mono text-cyan-300">quantumagentlab.com</code> and hosted API routes.
+            {COMPANY.legalName} is the data controller for{" "}
+            <code className="font-mono text-cyan-300">quantumagentlab.com</code> and its hosted API routes.
           </p>
         </header>
 
@@ -37,12 +39,22 @@ export default function PrivacyPage() {
         <section className="space-y-2 text-sm text-slate-300 leading-relaxed">
           <h2 className="text-lg font-semibold text-slate-100">2. BYOK Provider Keys &amp; OAuth Tokens</h2>
           <p>
-            Bring-Your-Own-Key (BYOK) credentials (Quantinuum Nexus, IBM Quantum, IonQ, AWS Braket, Anthropic, OpenAI)
-            and OAuth tokens (GitHub, Zenodo) are encrypted server-side with <strong>AES-256-GCM</strong> before
-            storage in <code className="font-mono">tenant_provider_secrets</code>. Plaintext keys are never written to
-            database columns, logs, or API responses; only a non-reversible key fingerprint is returned to the UI. Access
-            is restricted to organization <code className="font-mono">owner</code> and{" "}
-            <code className="font-mono">admin</code> roles, with optional SAML SSO session enforcement.
+            Bring-Your-Own-Key (BYOK) credentials (Quantinuum Nexus, IBM Quantum, IonQ, AWS Braket, BlueQubit, Google
+            Gemini, Anthropic, OpenAI, Mistral AI) and OAuth tokens (GitHub, Zenodo) are encrypted server-side with{" "}
+            <strong>AES-256-GCM</strong> before storage in{" "}
+            <code className="font-mono">tenant_provider_secrets</code>. Only a non-reversible key fingerprint is returned
+            to the UI.
+          </p>
+          <p>
+            Stored secrets are decrypted ephemerally in isolated server memory, solely for the duration of an authorized
+            outbound API request or a credential check you start. Plaintext keys are never cached, logged, written to
+            database columns, or exposed to client bundles or API responses.
+          </p>
+          <p>
+            Only organization <code className="font-mono">owner</code> and <code className="font-mono">admin</code> roles
+            can add, rotate, or revoke credentials, with optional SAML SSO session enforcement. Requests from other
+            members of your organization may use its stored credentials through our server, but members are never shown
+            the plaintext key.
           </p>
           <p>
             You may rotate or revoke any stored credential at any time from{" "}
@@ -56,10 +68,19 @@ export default function PrivacyPage() {
         <section className="space-y-2 text-sm text-slate-300 leading-relaxed">
           <h2 className="text-lg font-semibold text-slate-100">3. Third-Party Processors &amp; QPU Providers</h2>
           <p>
-            When you explicitly submit a job to a third-party QPU or model provider using your own credentials, your
-            circuit source or prompt is transmitted directly to that provider under your agreement with them. We do not
-            sell your circuits, credentials, or account data.
+            The service runs on <strong>Vercel</strong> serverless hosting. Account and workspace data is stored in{" "}
+            <strong>Supabase</strong>, an encrypted <strong>PostgreSQL</strong> database with Row-Level Security.
           </p>
+          <p>
+            When you submit a job to a third-party QPU or model provider using your own credentials, your circuit source
+            or prompt is sent to that provider under your agreement with them.
+          </p>
+          <p>
+            If your organization has not connected a model key, Copilot and Council prompts, including any circuit source
+            attached to them, may be sent to OpenAI, Google Gemini, or Mistral AI under an account held by{" "}
+            {COMPANY.legalName}. Connect your own key to use your own provider agreement instead.
+          </p>
+          <p>We do not sell your circuits, credentials, or account data.</p>
         </section>
 
         <section className="space-y-2 text-sm text-slate-300 leading-relaxed">

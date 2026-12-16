@@ -2,6 +2,7 @@
  * Pure Quantinuum Nexus dashboard helpers shared between browser UI, API routes,
  * and offline Node tests (strictly erasable TypeScript, zero Node-only imports).
  */
+import { compileSource } from "../quantum/engine.ts"
 
 export type QuantinuumDashboardTarget =
   | "H2-1SC"
@@ -169,6 +170,42 @@ export function estimateDashboardHqc(
   const baseHqc = 5 + (safeShots * (oneQubitGates + 10 * twoQubitGates + 5 * measurements)) / 5000
   const multiplier = info.kind === "emulator" ? 0.35 : target === "Helios" ? 1.5 : 1.0
   return Number((baseHqc * multiplier).toFixed(2))
+}
+
+export interface LocalQccdPreflightResult {
+  ok: boolean
+  numQubits: number
+  maxQubits: number
+  twoQubitGates: number
+  diagnostics: Array<{ line: number; message: string }>
+}
+
+/**
+ * Static check that runs in the caller's process: compiles the source and applies the target's
+ * qubit cap. It never contacts Quantinuum Nexus, so a pass is not an `H2-1SC` syntax-check result.
+ */
+export function runLocalQccdPreflight(
+  source: string,
+  target: QuantinuumDashboardTarget,
+): LocalQccdPreflightResult {
+  const maxQubits = getTargetCardInfo(target).qubits
+  const compiled = compileSource(source)
+  const diagnostics = compiled.diagnostics
+    .filter((d) => d.severity === "error")
+    .map((d) => ({ line: d.line, message: d.message }))
+  if (compiled.ok && compiled.numQubits > maxQubits) {
+    diagnostics.push({
+      line: 1,
+      message: `Circuit uses ${compiled.numQubits} qubits, exceeding ${target} (${maxQubits}Q).`,
+    })
+  }
+  return {
+    ok: compiled.ok && diagnostics.length === 0,
+    numQubits: compiled.numQubits,
+    maxQubits,
+    twoQubitGates: compiled.ok ? compiled.metrics.twoQubitGates : 0,
+    diagnostics,
+  }
 }
 
 export type AttestationBadgeKind = "SIMULATED" | "HARDWARE_ATTESTED"

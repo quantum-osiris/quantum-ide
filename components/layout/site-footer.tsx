@@ -93,8 +93,9 @@ export function SiteFooter() {
         </nav>
       </div>
       <p className="mx-auto mt-3 max-w-7xl text-slate-500">
-        © {year} {LEGAL_ENTITY.name}. Independent engineering work; not affiliated with or endorsed by Quantinuum, IBM,
-        IonQ, or AWS. All trademarks belong to their respective owners.
+        © {year} {LEGAL_ENTITY.name}. Independent engineering work; not affiliated with, sponsored, or endorsed by
+        Quantinuum, IBM, IonQ, or AWS. Quantinuum, Nexus, TKET, Guppy, Helios, and System Model H2 are trademarks or
+        service marks of Quantinuum. All other trademarks belong to their respective owners.
       </p>
     </footer>
   )

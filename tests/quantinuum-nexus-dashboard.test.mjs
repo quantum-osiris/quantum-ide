@@ -7,6 +7,7 @@ import {
   classifyAttestationBadge,
   estimateDashboardHqc,
   QUANTINUUM_STARTER_CIRCUITS,
+  runLocalQccdPreflight,
 } from "../lib/osiris/quantinuum-dashboard.ts"
 
 const ROOT = path.resolve(import.meta.dirname, "..")
@@ -95,4 +96,32 @@ test("QNT-DASH-03: SIMULATED vs HARDWARE_ATTESTED badge enforcement never elevat
   assert.equal(estimateDashboardHqc("H2-1SC", qec, 1000), 0)
   assert.ok(estimateDashboardHqc("H2-1E", qec, 1000) > 0)
   assert.ok(estimateDashboardHqc("Helios", qec, 1000) > estimateDashboardHqc("H2-1E", qec, 1000))
+})
+
+test("QNT-DASH-LOCAL: unconfigured Tier 1 action runs a real local check and never contacts Nexus", (t) => {
+  t.mock.method(globalThis, "fetch", () => {
+    throw new Error("local pre-flight must not use the network")
+  })
+  for (const starter of QUANTINUUM_STARTER_CIRCUITS) {
+    const check = runLocalQccdPreflight(starter.source, "H2-1SC")
+    assert.equal(check.ok, true, `${starter.id}: ${JSON.stringify(check.diagnostics)}`)
+    assert.equal(check.numQubits, starter.qubits)
+  }
+
+  const header = 'OPENQASM 3.0;\ninclude "stdgates.inc";\n'
+  const unknownGate = runLocalQccdPreflight(`${header}qubit[2] q;\nfoo q[0];\n`, "H2-1SC")
+  assert.equal(unknownGate.ok, false)
+  assert.match(unknownGate.diagnostics[0].message, /Unsupported OpenQASM gate/)
+
+  const wide = `${header}qubit[60] q;\nh q[0];\n`
+  assert.equal(runLocalQccdPreflight(wide, "H2-1SC").ok, false, "60 qubits exceed the 56Q cap")
+  assert.equal(runLocalQccdPreflight(wide, "Helios").ok, true, "60 qubits fit the 98Q cap")
+  assert.equal(runLocalQccdPreflight("", "H2-1SC").ok, false)
+
+  const page = read("app/ide-platform/quantinuum/page.tsx")
+  assert.match(page, /dashboard\.configured \? void dispatchJob\("H2-1SC"\) : runLocalPreflight\(\)/)
+  assert.match(
+    page,
+    /dashboard\.configured \? "Dispatch H2-1SC Syntax Check" : "Run Local QCCD Pre-Flight Check \(0 HQC\)"/,
+  )
 })
