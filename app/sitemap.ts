@@ -14,7 +14,6 @@ const PUBLIC_ROUTES = [
   "/ide-platform",
   "/ide-platform/editor",
   "/ide-platform/terminal",
-  "/ide-platform/quantinuum",
   "/ide-platform/marketplace",
   "/ide-platform/templates",
   "/ide-platform/integrations",

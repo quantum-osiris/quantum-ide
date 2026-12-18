@@ -36,12 +36,7 @@ export const HARDWARE_TARGET_BACKENDS: ReadonlyArray<{
     architecture: "heavy_hex",
     providerLabel: "IBM Quantum BYOK",
   },
-  {
-    id: "quantinuum_h2",
-    label: "Quantinuum H2-1 (56Q QCCD · All-to-All)",
-    architecture: "qccd",
-    providerLabel: "Quantinuum Nexus BYOK",
-  },
+  // Quantinuum H2-1 is not offered as a target while the Quantinuum page is taken down (2026-12-18).
 ]
 
 export interface PreflightReadinessReport {
