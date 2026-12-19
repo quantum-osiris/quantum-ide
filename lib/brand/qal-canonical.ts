@@ -34,7 +34,7 @@ export interface OpportunityRecord {
   id: string
   organization: string
   title: string
-  programType: "Facility Access" | "Startup Partner" | "Grant / BAA"
+  programType: "Facility Access" | "Grant / BAA"
   sourceUrl: string
   status: "ACTIVE_TRACK" | "EVALUATING"
   relevance: string
@@ -54,16 +54,6 @@ export const CURRENT_OPPORTUNITIES: readonly OpportunityRecord[] = [
     relevance:
       "Addresses the 3.344 μs/round spectator readout floor measured on ibm_fez in QEC-001 (Zenodo 24293756) and heavy-hex routing overhead. QCUP PI eligibility is restricted to faculty / national-lab / institutional staff on non-commercial fundamental research — confirm PI eligibility before applying.",
     nextAction: "Confirm eligible institutional PI lead; prepare firewalled Track B open-science workload budget.",
-  },
-  {
-    id: "opp-quantinuum",
-    organization: "Quantinuum Startup Partner Program",
-    title: "Commercial TKET & Nexus Provenance Integration + QCCD Co-Design",
-    programType: "Startup Partner",
-    sourceUrl: "https://www.quantinuum.com/products-solutions/quantinuum-systems",
-    status: "ACTIVE_TRACK",
-    relevance: "Pairs DNA-Lang OpenQASM 3.0 IR and SHA-256/Ed25519 receipt capsules with TKET passes and Helios QCCD architecture.",
-    nextAction: "Finalize commercial Track A submission package (firewalled from DOE Track B open-science deliverables).",
   },
   {
     id: "opp-nsf-pesose",

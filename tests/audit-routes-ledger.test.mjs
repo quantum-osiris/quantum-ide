@@ -76,7 +76,7 @@ test("1. Zenodo ledger parity across 22870279, 24293756, 24287505, and 24425627 
   assert.match(verifyPage, /QEC001_HEADLINE\.decoderGainX/)
   assert.match(verifyPage, /QEC001_HEADLINE\.lambda3to7Z/)
   assert.match(verifyPage, /QEC001_HEADLINE\.lambda3to7X/)
-  assert.match(verifyPage, /5Q H2-1E repetition-syndrome static\s+fixture,\s*simulated, hardware=false/)
+  assert.match(verifyPage, /5Q repetition-syndrome static fixture,\s*simulated, hardware=false/)
   assert.match(verifyPage, /data-testid="inspect-hardware-attested-record"/)
   assert.equal(VERIFIED_EVIDENCE_LEDGER.length, 11)
 })
@@ -118,14 +118,13 @@ test("3. /consulting offers General Inquiry / Custom Scope toggle and renders an
   assert.ok(emailIdx > previewIdx, "Editable brief preview must appear above Open Pre-Filled Email")
 })
 
-test("4. /benchmarks exists and /ide-platform/terminal & /ide-platform/quantinuum allow read-only guests while gating cloud mutations", () => {
+test("4. /benchmarks exists and /ide-platform/terminal allows read-only guests while gating cloud mutations", () => {
   assert.ok(existsSync(path.join(ROOT, "app/benchmarks/page.tsx")), "app/benchmarks/page.tsx must exist")
   assert.ok(existsSync(path.join(ROOT, "app/benchmarks/layout.tsx")), "app/benchmarks/layout.tsx must exist")
 
-  assert.deepEqual([...publicGuestWorkspacePaths], ["/ide-platform/terminal", "/ide-platform/quantinuum"])
+  assert.deepEqual([...publicGuestWorkspacePaths], ["/ide-platform/terminal"])
   assert.equal(isProtectedWorkspacePath("/benchmarks"), false)
   assert.equal(isProtectedWorkspacePath("/ide-platform/terminal"), false)
-  assert.equal(isProtectedWorkspacePath("/ide-platform/quantinuum"), false)
   assert.equal(isProtectedWorkspacePath("/ide-platform/integrations"), true)
   assert.equal(isProtectedWorkspacePath("/ide-platform/settings"), true)
   assert.equal(isProtectedWorkspacePath("/ide-platform/editor"), true)
@@ -139,10 +138,6 @@ test("4. /benchmarks exists and /ide-platform/terminal & /ide-platform/quantinuu
   assert.match(terminalPage, /Sign in to connect BYOK keys or dispatch cloud jobs/)
   assert.match(terminalPage, /\/auth\?next=%2Fide-platform%2Fterminal/)
 
-  const quantinuumPage = read("app/ide-platform/quantinuum/page.tsx")
-  assert.match(quantinuumPage, /Sign in to connect BYOK keys or dispatch cloud jobs/)
-  assert.match(quantinuumPage, /\/auth\?next=%2Fide-platform%2Fquantinuum/)
-  assert.match(quantinuumPage, /data-testid="quantinuum-dispatch-guest-gate"/)
 })
 
 test("5. Navigation IA & accessibility: TopNav utility links carry aria-label + title, and Council & Tasks access", () => {
@@ -177,4 +172,33 @@ test("6. Quantinuum page takedown (2026-12-18): nothing links to /ide-platform/q
     assert.doesNotMatch(read(rel), /\/ide-platform\/quantinuum/, `${rel} must not link to the taken-down Quantinuum page`)
   }
   assert.doesNotMatch(read("lib/workbench/preflight-readiness.ts"), /id:\s*"quantinuum_h2"/)
+})
+
+test("7. Quantinuum offerings removed (2026-12-19): Nexus console, provider routes and adapter are deleted and no live page offers Quantinuum targets", () => {
+  for (const rel of [
+    "app/ide-platform/quantinuum/page.tsx",
+    "app/ide-platform/quantinuum/layout.tsx",
+    "app/api/osiris/providers/quantinuum/test/route.ts",
+    "app/api/osiris/providers/quantinuum/submit/route.ts",
+    "app/api/osiris/providers/quantinuum/dashboard/route.ts",
+    "lib/osiris/providers/quantinuum.ts",
+    "lib/osiris/quantinuum-dashboard.ts",
+  ]) {
+    assert.equal(existsSync(path.join(ROOT, rel)), false, `${rel} must stay removed`)
+  }
+  for (const rel of [
+    "app/consulting/page.tsx",
+    "app/docs/page.tsx",
+    "app/ide-platform/page.tsx",
+    "app/ide-platform/editor/page.tsx",
+    "app/ide-platform/integrations/page.tsx",
+    "app/api/osiris/approvals/route.ts",
+    "app/api/osiris/providers/test/route.ts",
+    "lib/osiris/benchmarks.ts",
+    "lib/brand/qal-canonical.ts",
+  ]) {
+    const src = read(rel)
+    assert.doesNotMatch(src, /H2-1SC|H2-1E|Helios-E|quantinuum_h2_1|quantinuum_helios|Quantinuum Nexus|Guppy|Startup Partner/, `${rel} must not offer Quantinuum targets or services`)
+    assert.doesNotMatch(src, /providers\/quantinuum/, `${rel} must not call the removed Quantinuum provider`)
+  }
 })

@@ -89,7 +89,7 @@ try {
   await sleep(300)
   await goto(`${BASE}/?view=projects`).catch(() => null)
   const fb = await evaluate(`document.body.innerText.includes("NSF PESOSE") ? [...document.querySelectorAll("div")].filter((d) => d.textContent.includes("NSF PESOSE") && d.querySelector("button")).sort((a, b) => a.textContent.length - b.textContent.length)[0]?.innerText ?? "" : ""`)
-  record("R1", "converted NSF card lands in DNALANG-IR backlog, not the first project", /DNALANG-IR/.test(fb) && !/QEC-HELIOS/.test(fb), fb.replace(/\n/g, " | ").slice(0, 200))
+  record("R1", "converted NSF card lands in DNALANG-IR backlog, not the first project", /DNALANG-IR/.test(fb) && !/QEC-QLDPC/.test(fb), fb.replace(/\n/g, " | ").slice(0, 200))
 
   await goto(`${BASE}/?view=qec`)
   await waitFor(`document.body.innerText.includes("Measured QPU Syndrome Scaling")`, 20000)

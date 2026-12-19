@@ -375,8 +375,8 @@ export default function VerifyPage() {
         {lookupError && <p className="text-xs text-amber-300">{lookupError}</p>}
         <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 text-xs text-muted-foreground">
           <span>
-            Preview the sample unsigned SHA-256 integrity record and SVG badge (5Q H2-1E repetition-syndrome static
-            fixture, simulated, hardware=false):
+            Preview the sample unsigned SHA-256 integrity record and SVG badge (5Q repetition-syndrome static fixture,
+            simulated, hardware=false):
           </span>
           <Button
             type="button"
@@ -385,7 +385,7 @@ export default function VerifyPage() {
             onClick={() => router.push(`/verify/${DEMO_H2_QEC_PROOF_ID}`)}
             className="gap-1.5 text-xs"
           >
-            Inspect H2-1E QEC reference proof (SIMULATED) <ArrowRight className="h-3.5 w-3.5" />
+            Inspect QEC reference proof (SIMULATED) <ArrowRight className="h-3.5 w-3.5" />
           </Button>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">

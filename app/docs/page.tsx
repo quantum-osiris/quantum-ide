@@ -107,7 +107,7 @@ export default function DocsPage() {
             The workbench and <code className="font-mono">osiris-cli</code> also accept OpenQASM 3.0 directly, and
             lower circuits to OpenQASM 2.0 (preserving mid-circuit <code className="font-mono">measure</code>,{" "}
             <code className="font-mono">reset</code>, and classical <code className="font-mono">if (...)</code>{" "}
-            statements) for QCCD trapped-ion syntax checkers and emulators. All simulator histograms print bitstrings
+            statements) for tools that only read OpenQASM 2.0. All simulator histograms print bitstrings
             in little-endian order <code className="font-mono">q[n-1]…q[0]</code>.
           </p>
           <pre className="rounded-lg border border-border bg-zinc-950 p-4 font-mono text-xs text-zinc-200 overflow-x-auto leading-relaxed">
@@ -121,14 +121,14 @@ export default function DocsPage() {
             <div className="rounded-lg border border-cyan-500/30 bg-[#0b1320] p-4 space-y-1.5">
               <div className="font-mono font-semibold text-cyan-300">Tier 1 · Free Pre-Flight</div>
               <p className="text-slate-300">
-                Local statevector / noise simulation and zero-HQC syntax checks. Always labeled{" "}
+                Local statevector / noise simulation and syntax checks at zero cost. Always labeled{" "}
                 <code className="font-mono">SIMULATED</code> (<code className="font-mono">hardware=false</code>).
               </p>
             </div>
             <div className="rounded-lg border border-amber-500/30 bg-[#15120a] p-4 space-y-1.5">
               <div className="font-mono font-semibold text-amber-300">Tier 2 · Cloud Emulation</div>
               <p className="text-slate-300">
-                Org-authenticated cloud noise emulators gated by mandatory syntax pre-flight and per-job shot/HQC caps.
+                Org-authenticated cloud simulators gated by mandatory syntax pre-flight and per-job shot caps.
                 Still <code className="font-mono">SIMULATED</code> (<code className="font-mono">hardware=false</code>).
               </p>
             </div>
@@ -148,13 +148,7 @@ export default function DocsPage() {
             4. Local CLI Usage (<code className="font-mono text-base">osiris-cli</code>)
           </h2>
           <pre className="rounded-lg border border-border bg-zinc-950 p-4 font-mono text-xs text-zinc-200 overflow-x-auto leading-relaxed">
-{`# Compile & syntax-check locally (Tier 1, 0 HQC)
-osiris verify examples/quantinuum/bitflip_qec.qasm --target H2-1SC --dry-run
-
-# Cross-architecture static projection (QCCD vs Heavy-Hex)
-osiris bench examples/quantinuum/bitflip_qec.qasm --compare quantinuum_h2_1,quantinuum_helios,ibm_fez
-
-# Offline SHA-256 verification of a saved receipt
+{`# Offline SHA-256 verification of a saved receipt
 osiris ledger verify receipt.json`}
           </pre>
           <div className="flex flex-wrap gap-3 pt-2 text-xs">

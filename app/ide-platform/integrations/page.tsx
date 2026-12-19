@@ -43,7 +43,6 @@ interface StoredIntegration {
   config?: {
     defaultTarget?: string
     maxShots?: number
-    maxHqc?: number
   } | null
   expires_at: string | null
   updated_at: string
@@ -78,17 +77,6 @@ const PROVIDER_CATALOG: ProviderCardSpec[] = [
     authKind: "oauth",
     icon: BookOpen,
     color: "text-cyan-400",
-  },
-  {
-    id: "quantinuum_nexus",
-    name: "Quantinuum Nexus",
-    description:
-      "QCCD trapped-ion targets: Syntax Checkers (H2-1SC/H2-2SC), Emulators (H2-1E/Helios-E), and Tier 3 Hardware (H2-1 56Q, Helios 98Q).",
-    category: "Quantum Hardware",
-    authKind: "api_key",
-    icon: Cpu,
-    color: "text-cyan-400",
-    placeholder: "Quantinuum Nexus API token (encrypted at rest)",
   },
   {
     id: "ibm_quantum",
@@ -190,9 +178,6 @@ function IntegrationsContent() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({})
   const [busyProvider, setBusyProvider] = useState<string | null>(null)
-  const [qntTarget, setQntTarget] = useState<"H2-1SC" | "H2-1E" | "H2-1" | "Helios">("H2-1SC")
-  const [qntMaxShots, setQntMaxShots] = useState<number>(1000)
-  const [qntMaxHqc, setQntMaxHqc] = useState<number>(25)
 
   const refreshIntegrations = useCallback(async () => {
     const trimmed = orgId.trim()
@@ -294,15 +279,6 @@ function IntegrationsContent() {
           provider,
           label: `${name} BYOK`,
           apiKey,
-          ...(provider === "quantinuum_nexus"
-            ? {
-                config: {
-                  defaultTarget: qntTarget,
-                  maxShots: Math.min(10_000, Math.max(1, qntMaxShots)),
-                  maxHqc: Math.min(500, Math.max(0, qntMaxHqc)),
-                },
-              }
-            : {}),
         }),
       })
       const data = (await res.json().catch(() => null)) as { error?: string } | null
@@ -327,29 +303,6 @@ function IntegrationsContent() {
     setErrorMsg(null)
     setStatusMsg(null)
     try {
-      if (provider === "quantinuum_nexus") {
-        const res = await fetch("/api/osiris/providers/quantinuum/test", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          cache: "no-store",
-          body: JSON.stringify({ orgId: orgId.trim() }),
-        })
-        const data = (await res.json().catch(() => null)) as {
-          ok?: boolean
-          targets?: string[]
-          keyFingerprint?: string
-          error?: string
-        } | null
-        if (!res.ok || !data?.ok) {
-          setErrorMsg(data?.error ?? `Quantinuum Nexus live test failed (${res.status}).`)
-          return
-        }
-        setStatusMsg(
-          `Quantinuum Nexus connected (fingerprint ${data.keyFingerprint ?? "ok"}) · targets: ${(data.targets ?? []).slice(0, 5).join(", ")}`,
-        )
-        return
-      }
-
       if (provider === "ibm_quantum" || provider === "ionq") {
         const res = await fetch("/api/osiris/providers/test", {
           method: "POST",
@@ -738,45 +691,6 @@ function IntegrationsContent() {
                       tabIndex={-1}
                       aria-hidden="true"
                     />
-                    {item.id === "quantinuum_nexus" && (
-                      <div className="grid grid-cols-3 gap-1.5 text-[11px] font-mono">
-                        <label className="flex flex-col gap-0.5">
-                          <span className="text-muted-foreground">Target</span>
-                          <select
-                            value={qntTarget}
-                            onChange={(e) => setQntTarget(e.target.value as "H2-1SC" | "H2-1E" | "H2-1" | "Helios")}
-                            className="h-7 rounded border border-border bg-background px-1 text-[11px]"
-                          >
-                            <option value="H2-1SC">H2-1SC (Free)</option>
-                            <option value="H2-1E">H2-1E (Emu)</option>
-                            <option value="H2-1">H2-1 (56Q)</option>
-                            <option value="Helios">Helios (98Q)</option>
-                          </select>
-                        </label>
-                        <label className="flex flex-col gap-0.5">
-                          <span className="text-muted-foreground">Shot Cap</span>
-                          <input
-                            type="number"
-                            min={1}
-                            max={10000}
-                            value={qntMaxShots}
-                            onChange={(e) => setQntMaxShots(Math.min(10000, Math.max(1, Number(e.target.value) || 1000)))}
-                            className="h-7 rounded border border-border bg-background px-1.5 text-[11px]"
-                          />
-                        </label>
-                        <label className="flex flex-col gap-0.5">
-                          <span className="text-muted-foreground">HQC Cap</span>
-                          <input
-                            type="number"
-                            min={0}
-                            max={500}
-                            value={qntMaxHqc}
-                            onChange={(e) => setQntMaxHqc(Math.min(500, Math.max(0, Number(e.target.value) || 25)))}
-                            className="h-7 rounded border border-border bg-background px-1.5 text-[11px]"
-                          />
-                        </label>
-                      </div>
-                    )}
                     <label htmlFor={`vault-key-${item.id}`} className="block space-y-1">
                       <span className="text-[11px] font-mono text-muted-foreground">
                         {item.id === "aws_braket"

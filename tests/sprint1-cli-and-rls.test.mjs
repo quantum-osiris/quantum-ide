@@ -75,7 +75,6 @@ test("S1-01: apikey.json is untracked, hardcoded Supabase ref is removed, and pr
     "/auth",
     "/benchmarks",
     "/ide-platform/terminal",
-    "/ide-platform/quantinuum",
     "/mission-control/workspace/sign-in",
     "/mission-control",
     "/api/osiris/auth/providers",

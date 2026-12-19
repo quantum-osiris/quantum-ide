@@ -3,7 +3,6 @@ import { z } from "zod"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { decryptTenantSecret } from "@/lib/osiris/oauth-providers"
 import { checkIbmQuantumConnection, checkIonqConnection } from "@/lib/osiris/providers/ibm-ionq"
-import { checkQuantinuumConnection } from "@/lib/osiris/providers/quantinuum"
 import { enforceOrgSsoSession } from "@/lib/osiris/sso-enforcement"
 
 export const runtime = "nodejs"
@@ -14,7 +13,7 @@ const NO_STORE = { "Cache-Control": "no-store" }
 
 const UnifiedProviderTestSchema = z.object({
   orgId: z.string().uuid(),
-  provider: z.enum(["ibm_quantum", "ionq", "quantinuum_nexus"]),
+  provider: z.enum(["ibm_quantum", "ionq"]),
 })
 
 function jsonNoStore(body: unknown, status = 200) {
@@ -47,7 +46,7 @@ export async function POST(request: NextRequest) {
 
   const parsed = UnifiedProviderTestSchema.safeParse(body)
   if (!parsed.success) {
-    return jsonNoStore({ error: "Valid orgId and provider (ibm_quantum | ionq | quantinuum_nexus) are required" }, 400)
+    return jsonNoStore({ error: "Valid orgId and provider (ibm_quantum | ionq) are required" }, 400)
   }
 
   const { orgId, provider } = parsed.data
@@ -82,21 +81,6 @@ export async function POST(request: NextRequest) {
     apiToken = decryptTenantSecret(row.encrypted_access_token)
   } catch {
     return jsonNoStore({ ok: false, error: "Vault decryption failed (check OSIRIS_VAULT_MASTER_KEY)." }, 500)
-  }
-
-  if (provider === "quantinuum_nexus") {
-    const check = await checkQuantinuumConnection({ apiToken })
-    return jsonNoStore(
-      {
-        ok: check.ok,
-        provider,
-        keyFingerprint: row.key_fingerprint,
-        backends: check.targets,
-        checkedAt: new Date().toISOString(),
-        ...(check.error ? { error: check.error } : {}),
-      },
-      check.ok ? 200 : 502,
-    )
   }
 
   const check =

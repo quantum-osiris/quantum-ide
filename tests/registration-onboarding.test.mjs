@@ -78,8 +78,8 @@ test("REG-03: /auth/callback validates ?next= strictly and rejects open redirect
   // Allow safe relative paths
   assert.equal(sanitizeNextPath("/"), "/")
   assert.equal(sanitizeNextPath("/ide-platform/editor"), "/ide-platform/editor")
-  assert.equal(sanitizeNextPath("/ide-platform/quantinuum?tab=jobs"), "/ide-platform/quantinuum?tab=jobs")
-  assert.equal(extractEmailDomain("Engineer@Quantinuum.COM"), "quantinuum.com")
+  assert.equal(sanitizeNextPath("/ide-platform/terminal?tab=jobs"), "/ide-platform/terminal?tab=jobs")
+  assert.equal(extractEmailDomain("Engineer@Example.COM"), "example.com")
   assert.equal(extractEmailDomain("not-an-email"), null)
 })
 
@@ -134,7 +134,7 @@ test("REG-04: idempotent provisioning creates org, Starter Quantum Workspace, an
   assert.equal(files.size, 3)
   assert.deepEqual(
     STARTER_ONBOARDING_FILES.map((f) => f.path),
-    ["bell_2q.dna", "ghz_4q.qasm", "quantinuum_bitflip_qec.qasm"],
+    ["bell_2q.dna", "ghz_4q.qasm", "bitflip_qec.qasm"],
   )
 
   // Calling a second time MUST be strictly idempotent (zero duplicate orgs/workspaces/projects/files)

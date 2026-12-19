@@ -22,12 +22,6 @@ import {
   estimateCouncilBudget,
 } from "@/lib/osiris/council-runner"
 import {
-  HARD_MAX_QUANTINUUM_SHOTS,
-  QUANTINUUM_APPROVAL_COMMAND,
-  QuantinuumTargetSchema,
-  quantinuumApprovalArgsHash,
-} from "@/lib/osiris/providers/quantinuum"
-import {
   GITHUB_PR_EXPORT_COMMAND,
   GitHubBranchSchema,
   GitHubRepoSchema,
@@ -67,16 +61,6 @@ const CouncilApprovalSchema = z.object({
   }),
 })
 
-const QuantinuumApprovalSchema = z.object({
-  orgId: z.string().uuid(),
-  quantinuumSubmit: z.object({
-    target: QuantinuumTargetSchema,
-    sourceSha256: z.string().regex(/^[0-9a-f]{64}$/),
-    shots: z.number().int().min(1).max(HARD_MAX_QUANTINUUM_SHOTS),
-    maxHqc: z.number().min(0).max(500).default(50),
-  }),
-})
-
 const GitHubPrExportApprovalSchema = z.object({
   orgId: z.string().uuid(),
   githubPrExport: z.object({
@@ -92,7 +76,6 @@ const ApprovalRequestSchema = z.union([
   CliApprovalSchema,
   ZenodoApprovalSchema,
   CouncilApprovalSchema,
-  QuantinuumApprovalSchema,
   GitHubPrExportApprovalSchema,
 ])
 
@@ -133,19 +116,16 @@ export async function POST(request: NextRequest) {
   const { orgId } = data
   const zenodoReq = "zenodoPublish" in data ? data.zenodoPublish : null
   const councilReq = "councilRun" in data ? data.councilRun : null
-  const quantinuumReq = "quantinuumSubmit" in data ? data.quantinuumSubmit : null
   const githubPrReq = "githubPrExport" in data ? data.githubPrExport : null
   const cliCmd = "command" in data ? data.command : null
-  const tier = zenodoReq || councilReq || quantinuumReq || githubPrReq ? 3 : COMMAND_TIERS[cliCmd!.cmd]
+  const tier = zenodoReq || councilReq || githubPrReq ? 3 : COMMAND_TIERS[cliCmd!.cmd]
   const commandName = zenodoReq
     ? ZENODO_PUBLISH_COMMAND
     : councilReq
       ? COUNCIL_APPROVAL_COMMAND
-      : quantinuumReq
-        ? QUANTINUUM_APPROVAL_COMMAND
-        : githubPrReq
-          ? GITHUB_PR_EXPORT_COMMAND
-          : cliCmd!.cmd
+      : githubPrReq
+        ? GITHUB_PR_EXPORT_COMMAND
+        : cliCmd!.cmd
 
   const { data: membership } = await supabase
     .from("organization_members")
@@ -180,11 +160,9 @@ export async function POST(request: NextRequest) {
     ? zenodoApprovalArgsHash(zenodoReq)
     : councilReq
       ? councilApprovalArgsHash({ orgId, ...councilReq })
-      : quantinuumReq
-        ? quantinuumApprovalArgsHash({ orgId, ...quantinuumReq })
-        : githubPrReq
-          ? githubPrExportApprovalArgsHash(githubPrReq)
-          : hashCommandArgs(cliCmd!)
+      : githubPrReq
+        ? githubPrExportApprovalArgsHash(githubPrReq)
+        : hashCommandArgs(cliCmd!)
 
   const { token, claims } = issueApprovalToken(
     {
@@ -198,8 +176,8 @@ export async function POST(request: NextRequest) {
   )
 
   const councilEst = councilReq ? estimateCouncilBudget(councilReq) : null
-  const shots = cliCmd ? commandShots(cliCmd) : quantinuumReq?.shots ?? councilEst?.estimatedShots ?? 0
-  const hardware = cliCmd ? isHardwareCommand(cliCmd) : Boolean(quantinuumReq)
+  const shots = cliCmd ? commandShots(cliCmd) : councilEst?.estimatedShots ?? 0
+  const hardware = cliCmd ? isHardwareCommand(cliCmd) : false
 
   return jsonNoStore({
     approvalToken: token,
