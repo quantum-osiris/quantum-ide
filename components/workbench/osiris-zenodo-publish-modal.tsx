@@ -49,11 +49,11 @@ export function OsirisZenodoPublishModal({
   const [dispositionId, setDispositionId] = useState("")
   const [environment, setEnvironment] = useState<"sandbox" | "production">("sandbox")
   const [publishImmediately, setPublishImmediately] = useState(false)
-  const [title, setTitle] = useState(() => `OSIRIS Quantum Artifact: ${activeFile}`)
+  const [title, setTitle] = useState(() => `Quantum Artifact: ${activeFile}`)
   const [description, setDescription] = useState(() =>
     receiptSha256
-      ? `Reproducible quantum circuit and RFC 8785 Evidence Receipt (receipt_sha256: ${receiptSha256}) exported from Quantum Agent Lab (OSIRIS).`
-      : "Reproducible quantum circuit and SHA-256 provenance manifest exported from Quantum Agent Lab (OSIRIS).",
+      ? `Reproducible quantum circuit and RFC 8785 Evidence Receipt (receipt_sha256: ${receiptSha256}) exported from Quantum Agent Lab.`
+      : "Reproducible quantum circuit and SHA-256 provenance manifest exported from Quantum Agent Lab.",
   )
   const [uploadType, setUploadType] = useState<"software" | "dataset" | "publication">("software")
   const [creatorName, setCreatorName] = useState("")

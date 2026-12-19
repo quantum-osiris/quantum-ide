@@ -95,7 +95,7 @@ export function CircuitPanel({ compile, stale }: { compile: unknown | null; stal
       <Section title="OpenQASM 3">
         <pre className="max-h-72 overflow-auto rounded bg-muted/40 p-2 font-mono text-xs">{c.qasm3}</pre>
       </Section>
-      <Section title="Digests reported by OSIRIS">
+      <Section title="Digests reported by Quantum Agent Lab">
         <Row k="Source SHA-256" v={text(rec(compile).source_sha256).replace("sha256:", "")} />
         <Row k="Circuit SHA-256" v={text(c.sha256)} />
       </Section>
@@ -143,7 +143,7 @@ export function RunPanel({ run }: { run: RunView | null }) {
         </Section>
       )}
       {stages.length > 0 && (
-        <Section title="Stages reported by OSIRIS">
+        <Section title="Stages reported by Quantum Agent Lab">
           <ol className="space-y-1 text-sm">
             {stages.map((s, i) => (
               <li key={i} className="flex justify-between gap-2">
@@ -176,9 +176,9 @@ export function CountsPanel({ run }: { run: RunView | null }) {
         </table>
         <div className="mt-2 border-t border-border pt-2">
           <Row k="Total counts" v={String(view.total)} />
-          <Row k="Shots OSIRIS ran" v={view.requestedShots === null ? "—" : String(view.requestedShots)} />
+          <Row k="Shots Quantum Agent Lab ran" v={view.requestedShots === null ? "—" : String(view.requestedShots)} />
           <Row k="Seed" v={text(rec(r.simulation).seed)} />
-          {!view.totalMatchesShots && <p role="alert" className="mt-1 text-sm text-destructive">The counts do not add up to the shots OSIRIS reported.</p>}
+          {!view.totalMatchesShots && <p role="alert" className="mt-1 text-sm text-destructive">The counts do not add up to the shots Quantum Agent Lab reported.</p>}
         </div>
       </Section>
       {ev.exact_available === true && typeof ev.tvd === "number" && (
@@ -219,15 +219,15 @@ export function ReceiptPanel({ run, localSha }: { run: RunView | null; localSha:
         </ul>
       </Section>
       <Section title="Receipt">
-        {receipt.hash === undefined ? <Empty>No receipt was written. OSIRIS writes one only when a run is admitted to the simulator.</Empty> : <>
+        {receipt.hash === undefined ? <Empty>No receipt was written. Quantum Agent Lab writes one only when a run is admitted to the simulator.</Empty> : <>
           <Row k="Kind" v={text(receipt.kind)} />
           <Row k="Entry hash" v={text(receipt.hash)} />
           <Row k="Previous entry" v={text(receipt.prev)} />
-          <p className="mt-2 text-xs text-muted-foreground">The receipt is an entry in an append-only file on the OSIRIS node. This page shows the reference OSIRIS returned; it has not fetched or re-hashed the entry itself.</p>
+          <p className="mt-2 text-xs text-muted-foreground">The receipt is an entry in an append-only file on the Quantum Agent Lab node. This page shows the reference Quantum Agent Lab returned; it has not fetched or re-hashed the entry itself.</p>
         </>}
       </Section>
       {typeof claim.statement === "string" && (
-        <Section title="OSIRIS's own statement about this run">
+        <Section title="Quantum Agent Lab's own statement about this run">
           <Row k="Category" v={text(claim.category)} />
           <p className="mt-1 text-sm">{claim.statement}</p>
           <p className="mt-1 text-xs text-muted-foreground">Not claimed: {text(claim.not_claimed)}</p>

@@ -124,7 +124,7 @@ const PROVIDER_CATALOG: ProviderCardSpec[] = [
   {
     id: "anthropic",
     name: "Anthropic (Claude)",
-    description: "Optional tenant BYOK key for OSIRIS Quantum Copilot reasoning turns.",
+    description: "Optional tenant BYOK key for Quantum Agent Lab Copilot reasoning turns.",
     category: "AI Models",
     authKind: "api_key",
     icon: Sparkles,
@@ -134,7 +134,7 @@ const PROVIDER_CATALOG: ProviderCardSpec[] = [
   {
     id: "mistral",
     name: "Mistral AI (Codestral)",
-    description: "Tenant BYOK key for OSIRIS Quantum Copilot tool-calling and OpenQASM 3.0 / DNA-Lang synthesis (codestral-latest).",
+    description: "Tenant BYOK key for Quantum Agent Lab Copilot tool-calling and OpenQASM 3.0 / DNA-Lang synthesis (codestral-latest).",
     category: "AI Models",
     authKind: "api_key",
     icon: Sparkles,
@@ -154,7 +154,7 @@ const PROVIDER_CATALOG: ProviderCardSpec[] = [
   {
     id: "google",
     name: "Google Gemini",
-    description: "Tenant BYOK key for Gemini 2.5 Pro / Flash quantum reasoning and literature synthesis via OSIRIS Auto-Router.",
+    description: "Tenant BYOK key for Gemini 2.5 Pro / Flash quantum reasoning and literature synthesis via Auto-Router.",
     category: "AI Models",
     authKind: "api_key",
     icon: Sparkles,

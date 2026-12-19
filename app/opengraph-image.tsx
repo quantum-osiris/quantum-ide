@@ -33,7 +33,7 @@ export default function OpenGraphImage() {
               letterSpacing: "0.08em",
             }}
           >
-            OSIRIS · QUANTUM AGENT LAB
+            QUANTUM AGENT LAB · HORUS
           </div>
         </div>
 

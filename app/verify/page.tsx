@@ -208,7 +208,7 @@ export default function VerifyPage() {
     <div className="mx-auto max-w-4xl px-4 py-8" data-verify={view ? (view.verified ? "verified" : "not-verified") : "idle"}>
       <h1 className="text-2xl font-bold">Verify a receipt</h1>
       <p className="mt-2 text-sm text-muted-foreground">
-        Checks that a manifest and its results match their SHA-256 digests, and that an OSIRIS receipt in the connected
+        Checks that a manifest and its results match their SHA-256 digests, and that an Quantum Agent Lab receipt in the connected
         ledger records both. It is an integrity check only: it does not show that hardware ran anything or that a
         result is scientifically valid.
       </p>
@@ -493,7 +493,7 @@ export default function VerifyPage() {
               )}
               {doiResult.ledgerCrossRef.curatedLedgerId && (
                 <span className="rounded border border-cyan-500/40 bg-cyan-500/10 px-1.5 py-0.5 text-cyan-200">
-                  OSIRIS Ledger: {doiResult.ledgerCrossRef.curatedVerdict} ({doiResult.ledgerCrossRef.curatedEvidenceClass})
+                  Quantum Agent Lab Ledger: {doiResult.ledgerCrossRef.curatedVerdict} ({doiResult.ledgerCrossRef.curatedEvidenceClass})
                   {(() => {
                     const rec = findLedgerRecord(doiResult.ledgerCrossRef.curatedLedgerId ?? "")
                     const badges = rec ? formatHypothesisBadges(rec) : ""

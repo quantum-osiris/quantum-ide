@@ -32,9 +32,9 @@ interface PlatformCard {
 const PLATFORM_CARDS: PlatformCard[] = [
   {
     icon: Cpu,
-    title: "Workbench & OSIRIS Copilot",
+    title: "Workbench & Quantum Agent Lab Copilot",
     description:
-      "Edit DNA-Lang & OpenQASM 3.0, chat with OSIRIS Copilot, and inspect circuits with real-time presence.",
+      "Edit DNA-Lang & OpenQASM 3.0, chat with Quantum Agent Lab Copilot, and inspect circuits with real-time presence.",
     href: "/",
     iconClass: "text-cyan-400",
     tag: "IDE & AI Copilot",
@@ -196,7 +196,7 @@ export default function IDEPlatformPage() {
           <div className="text-center space-y-6 mb-14">
             <Badge className="bg-cyan-500/15 text-cyan-300 border-cyan-500/30">
               <Shield className="h-3 w-3 mr-1" />
-              OSIRIS Quantum Engineering Platform
+              Quantum Agent Lab Engineering Platform
             </Badge>
 
             <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-balance">
@@ -206,7 +206,7 @@ export default function IDEPlatformPage() {
             </h1>
 
             <p className="text-lg text-muted-foreground max-w-2xl mx-auto text-pretty">
-              A governed, multi-tenant IDE for DNA-Lang and OpenQASM 3.0—combining OSIRIS AI
+              A governed, multi-tenant IDE for DNA-Lang and OpenQASM 3.0—combining Quantum Agent Lab AI
               Copilot, sandboxed <code className="font-mono text-sm text-cyan-300">osiris-cli</code>{" "}
               execution, multi-QPU benchmarking, and cryptographic proof badges.
             </p>

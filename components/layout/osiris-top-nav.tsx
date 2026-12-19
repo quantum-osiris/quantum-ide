@@ -40,7 +40,7 @@ export const PRIMARY_NAV_ITEMS = [
 
 /** Every destination that used to be in the top bar stays reachable from the utility cluster. */
 export const UTILITY_NAV_ITEMS = [
-  { href: "/horus", label: "HORUS Engineering Review", short: "HORUS", icon: FolderKanban },
+  { href: "/horus", label: "HORUS Engineering", short: "HORUS", icon: FolderKanban },
   { href: "/mission-control", label: "Council & Tasks", short: "Council & Tasks", icon: FolderKanban },
   { href: "/ide-platform/marketplace", label: "Templates & Marketplace", short: "Marketplace", icon: Puzzle },
   {
@@ -141,7 +141,7 @@ export function TopNav() {
               Quantum Agent Lab
             </span>
             <span className="rounded border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-cyan-300">
-              OSIRIS
+              HORUS
             </span>
           </Link>
 
@@ -190,7 +190,7 @@ export function TopNav() {
                   <kbd className="hidden xl:inline rounded border border-slate-700 bg-slate-900 px-1 text-[10px] text-slate-400">⌘K</kbd>
                 </button>
               </TooltipTrigger>
-              <TooltipContent sideOffset={6}>Open OSIRIS Command Palette (⌘K / Ctrl+K)</TooltipContent>
+              <TooltipContent sideOffset={6}>Open Quantum Agent Lab Command Palette (⌘K / Ctrl+K)</TooltipContent>
             </Tooltip>
           )}
 

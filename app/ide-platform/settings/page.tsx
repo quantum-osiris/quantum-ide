@@ -653,7 +653,7 @@ function SettingsContent() {
             <GlassCard depth={2}>
               <h3 className="font-semibold mb-2">Connected OAuth Accounts (GitHub &amp; Zenodo)</h3>
               <p className="text-xs text-muted-foreground mb-4">
-                Bind your organization&apos;s GitHub and Zenodo OAuth tokens into the AES-256-GCM tenant vault so Research Radar and OSIRIS Copilot use authenticated API quotas.
+                Bind your organization&apos;s GitHub and Zenodo OAuth tokens into the AES-256-GCM tenant vault so Research Radar and Quantum Agent Lab Copilot use authenticated API quotas.
               </p>
               <div className="space-y-4">
                 <div>

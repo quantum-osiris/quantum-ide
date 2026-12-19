@@ -302,7 +302,7 @@ export default function EditorPage() {
   const [info, setInfo] = useState<Rec | null>(null)
   const [connection, setConnection] = useState<{ state: "checking" | "connected" | "unavailable"; message: string }>({
     state: "checking",
-    message: "Checking the OSIRIS service…",
+    message: "Checking the Quantum Agent Lab service…",
   })
   const [user, setUser] = useState<{ id: string; email: string | null } | null>(null)
   const [projects, setProjects] = useState<Project[]>([])
@@ -659,7 +659,7 @@ export default function EditorPage() {
       if (!res.ok) response = { status: "ERROR", message: res.error }
       else if (res.status === "SAVED") response = { status: "SAVED", file: storedFile(rec(res.file)) }
       else if (res.status === "CONFLICT") response = { status: "CONFLICT", currentRevision: Number(rec(res.current).revision) }
-      else response = { status: "ERROR", message: "OSIRIS did not confirm the save." }
+      else response = { status: "ERROR", message: "Quantum Agent Lab did not confirm the save." }
       updateDoc(key, (d) => applySaveResponse(d, sent, response))
       if (response.status === "SAVED") {
         try {
@@ -799,7 +799,7 @@ export default function EditorPage() {
       [key]: {
         state: "RUNNING",
         result: null,
-        message: `Waiting for OSIRIS (${target}, Tier ${selectedTarget.tier}). The request is synchronous: it is not queued and cannot be cancelled.`,
+        message: `Waiting for Quantum Agent Lab (${target}, Tier ${selectedTarget.tier}). The request is synchronous: it is not queued and cannot be cancelled.`,
         text,
         sha: null,
       },
@@ -1031,8 +1031,8 @@ export default function EditorPage() {
         ) : !filesConfigured ? (
           <p className="text-xs text-muted-foreground">
             {connection.state === "connected"
-              ? "Sign-in and project files are not configured on this OSIRIS service. The scratch buffer still validates and simulates."
-              : "Unavailable while OSIRIS is not connected."}
+              ? "Sign-in and project files are not configured on this Quantum Agent Lab service. The scratch buffer still validates and simulates."
+              : "Unavailable while Quantum Agent Lab is not connected."}
           </p>
         ) : (
           <form
@@ -1216,7 +1216,7 @@ export default function EditorPage() {
               </Button>
             </form>
             <p className="mt-2 text-xs text-muted-foreground">
-              Project files are rows in the OSIRIS workspace store. This is not a folder on a computer and not a Git checkout.
+              Project files are rows in the Quantum Agent Lab workspace store. This is not a folder on a computer and not a Git checkout.
             </p>
           </>
         )}
@@ -1404,7 +1404,7 @@ export default function EditorPage() {
       <div className="flex items-center gap-2 px-3 py-1 border-b border-border">
         <Terminal className="h-4 w-4 text-muted-foreground" />
         <span className="text-sm font-medium">Activity</span>
-        <span className="text-xs text-muted-foreground">what this page asked for and what OSIRIS answered</span>
+        <span className="text-xs text-muted-foreground">what this page asked for and what Quantum Agent Lab answered</span>
         {events.length > 0 && (
           <Button variant="ghost" size="sm" className="ml-auto h-6 text-xs" onClick={() => setEvents([])}>
             Clear
@@ -1467,7 +1467,7 @@ export default function EditorPage() {
 
             {(assist.pending || assist.status || assist.text || assist.proposal) && (
               <div className="space-y-2 border-t border-border pt-2">
-                {assist.pending && <p className="text-xs text-muted-foreground">Waiting for OSIRIS model diagnostics…</p>}
+                {assist.pending && <p className="text-xs text-muted-foreground">Waiting for Quantum Agent Lab model diagnostics…</p>}
                 {assist.status && (
                   <p role="status" className="text-xs text-muted-foreground">
                     {assist.status}
@@ -1596,14 +1596,14 @@ export default function EditorPage() {
           </Link>
           <Dna className="h-5 w-5 text-primary" />
           <span className="font-semibold">DNA-Lang Genome Editor</span>
-          <Badge variant="outline" title="Reported by the connected OSIRIS service">
+          <Badge variant="outline" title="Reported by the connected Quantum Agent Lab service">
             {connection.state === "connected"
               ? compilerVersion
                 ? `compiler: dnalang ${compilerVersion}`
                 : "compiler version not reported"
               : connection.state === "checking"
-                ? "checking OSIRIS…"
-                : "OSIRIS not connected"}
+                ? "checking Quantum Agent Lab…"
+                : "Quantum Agent Lab not connected"}
           </Badge>
           <Badge variant="outline" className={statusClass} aria-live="polite">
             {SAVE_STATUS_LABEL[status]}
@@ -1715,7 +1715,7 @@ export default function EditorPage() {
       {connection.state === "unavailable" && (
         <div role="alert" className="border-b border-destructive/40 bg-destructive/10 px-4 py-2 text-sm flex flex-wrap items-center gap-2">
           <span>
-            OSIRIS is not connected: {connection.message} You can still edit the scratch buffer; saving, validation and simulation are unavailable here.
+            Quantum Agent Lab is not connected: {connection.message} You can still edit the scratch buffer; saving, validation and simulation are unavailable here.
           </span>
           <Button variant="ghost" size="sm" className="h-6" onClick={() => void refreshInfo()}>
             Retry

@@ -19,7 +19,7 @@ export function OsirisRunHistory({
   return (
     <div className="rounded-lg border border-zinc-800 bg-zinc-950/80 p-3 text-xs font-mono">
       <div className="mb-2 flex items-center justify-between">
-        <span className="font-semibold text-zinc-200">OSIRIS CLI Run History</span>
+        <span className="font-semibold text-zinc-200">Quantum Agent Lab CLI Run History</span>
         <button
           type="button"
           onClick={() => {

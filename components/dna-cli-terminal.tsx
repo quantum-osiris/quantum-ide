@@ -88,7 +88,7 @@ export function DNACLITerminal() {
             "  monitor start       - Start real-time monitoring",
             "  benchmark           - Run performance benchmark",
             "",
-            "OSIRIS (local governed service, read-only):",
+            "Quantum Agent Lab (local governed service, read-only):",
             "  osiris status       - Show the service's status",
             "  osiris receipts     - Show the receipt chains",
             "  osiris claims       - Show the claims register with each verdict",

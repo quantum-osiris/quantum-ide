@@ -61,7 +61,7 @@ export function HowItWorksDrawer({
         >
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-sm sm:text-base font-semibold tracking-tight text-slate-100">
-              Build, simulate, and verify quantum programs with OSIRIS AI.
+              Build, simulate, and verify quantum programs with Quantum Agent Lab.
             </h2>
             <button
               type="button"
@@ -74,7 +74,7 @@ export function HowItWorksDrawer({
           </div>
           <ol className="mt-2 grid gap-2 sm:grid-cols-3 text-xs">
             {[
-              ["Prompt", "Write DNA-Lang or OpenQASM 3.0, pick a starter, or ask OSIRIS Copilot (signed in) to draft or refactor a circuit."],
+              ["Prompt", "Write DNA-Lang or OpenQASM 3.0, pick a starter, or ask Quantum Agent Lab Copilot (signed in) to draft or refactor a circuit."],
               [
                 "Run",
                 "Run in browser executes the local TypeScript engine (Web Worker or UI-thread fallback): no login, no API key, no network. Saved projects can also run on the osiris-cli worker when signed in.",

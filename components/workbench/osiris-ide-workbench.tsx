@@ -2457,7 +2457,7 @@ export function IdeWorkbench() {
 
   const rightCopilotContent = (
     <aside
-      aria-label="OSIRIS AI Copilot and Research Radar"
+      aria-label="Quantum Agent Lab AI Copilot and Research Radar"
       className="h-full rounded-xl border border-[#1a2436] bg-[#0b0f18] overflow-hidden flex flex-col min-h-[480px]"
     >
       <div className="flex items-center gap-1 border-b border-[#1a2436] bg-[#0e1422] px-2 py-1.5 shrink-0">
@@ -2471,7 +2471,7 @@ export function IdeWorkbench() {
           }`}
         >
           <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-          OSIRIS Copilot
+          Quantum Agent Lab Copilot
         </button>
         <button
           type="button"

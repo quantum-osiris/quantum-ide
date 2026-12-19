@@ -19,7 +19,7 @@ interface TerminalLine {
 }
 
 const initialLines: TerminalLine[] = [
-  { type: "info", content: "OSIRIS Quantum CLI Terminal" },
+  { type: "info", content: "Quantum Agent Lab CLI Terminal" },
   {
     type: "info",
     content: "Type 'help' for local-daemon commands, or switch to 'Cloud CLI & Audit' or 'Backend Comparison' above.",
@@ -31,11 +31,11 @@ const commands: Record<string, (args: string[]) => string[]> = {
   help: () => [
     "Available commands:",
     "",
-    "Local OSIRIS CLI daemon (available when running the local osiris-cli service):",
+    "Local Quantum Agent Lab CLI daemon (available when running the local osiris-cli service):",
     "  ls                 - List the DNA-Lang examples shipped by the local service",
     "  cat <file>         - View an example's source from the local service",
     "  express <file>     - Run an example on the local simulator and print its receipt",
-    "  status             - Show local OSIRIS daemon status",
+    "  status             - Show local Quantum Agent Lab daemon status",
     "  osiris <command>   - status, repos, governance, jobs, receipts, claims, examples",
     "",
     "  clear              - Clear terminal",
@@ -60,7 +60,7 @@ export default function TerminalPage() {
   const [cloudFile, setCloudFile] = useState("bell_state.dna")
   const [cloudCmd, setCloudCmd] = useState<"compile" | "sim" | "inspect">("sim")
   const [activeRunId, setActiveRunId] = useState<string | null>(null)
-  const [cloudLabel, setCloudLabel] = useState<string>("OSIRIS Hosted CLI Runner")
+  const [cloudLabel, setCloudLabel] = useState<string>("Quantum Agent Lab Hosted CLI Runner")
   const [cloudError, setCloudError] = useState<string | null>(null)
   const [cloudRunning, setCloudRunning] = useState(false)
   const [fallbackChunks, setFallbackChunks] = useState<LiveChunk[]>([])
@@ -225,7 +225,7 @@ export default function TerminalPage() {
         const publicDisabled = output.some((l) => /disabled on this public deployment/i.test(l))
         const display = publicDisabled
           ? [
-              "[INFO] Available in the local CLI (osiris-cli) when connected to a local OSIRIS service. Use 'Backend Comparison' or 'Cloud CLI & Audit' above on this public site.",
+              "[INFO] Available in the local CLI (osiris-cli) when connected to a local Quantum Agent Lab service. Use 'Backend Comparison' or 'Cloud CLI & Audit' above on this public site.",
             ]
           : output
         setLines((prev) => [...prev, ...display.map((line) => ({ type: lineType(line), content: line }))])

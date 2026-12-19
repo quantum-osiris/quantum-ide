@@ -87,7 +87,7 @@ const DEFAULT_MODEL_CATALOG: DiscoveredCopilotModel[] = [
     id: "auto:router",
     provider: "auto",
     modelId: "auto",
-    label: "OSIRIS Auto-Router (Task-Aware)",
+    label: "Auto-Router (Task-Aware)",
     family: "auto",
     supportsTools: true,
     source: "platform_env",
@@ -857,7 +857,7 @@ export function OsirisCopilotPanel({
         <div className="flex min-w-0 items-center justify-between gap-2 text-[11px] font-semibold text-foreground">
           <span className="inline-flex min-w-0 items-center gap-1.5">
             <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
-            <span className="truncate">OSIRIS Quantum Copilot</span>
+            <span className="truncate">Quantum Agent Lab Copilot</span>
           </span>
           <div className="flex shrink-0 items-center gap-1">
             {hasThreadHistory && (
@@ -901,7 +901,7 @@ export function OsirisCopilotPanel({
 
         {!isAuthenticated && authStatus !== "checking" ? (
           <p className="text-[11px] text-muted-foreground leading-relaxed">
-            Sign in to use OSIRIS Copilot cloud LLMs, BYOK models, and cloud{" "}
+            Sign in to use Quantum Agent Lab Copilot cloud LLMs, BYOK models, and cloud{" "}
             <code className="font-mono">osiris-cli</code> workers. Local Governed Engine &amp; Tier 1 browser
             compilation/simulation work immediately without an account.
           </p>
@@ -1243,7 +1243,7 @@ export function OsirisCopilotPanel({
           <div className="space-y-3 py-1">
             {copilot.messages.length === 0 && localTurns.length === 0 && (
               <p className="text-muted-foreground leading-relaxed">
-                Ask OSIRIS to explain circuits, refactor DNA-Lang / OpenQASM 3.0, run Tier 1 simulations, or search
+                Ask Quantum Agent Lab to explain circuits, refactor DNA-Lang / OpenQASM 3.0, run Tier 1 simulations, or search
                 Zenodo &amp; GitHub prior art.
               </p>
             )}
@@ -1328,7 +1328,7 @@ export function OsirisCopilotPanel({
 
               <div className="space-y-2.5 rounded-md border border-border bg-card/80 p-2.5">
                 <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  <span>OSIRIS Copilot · Local Governed Tool Loop</span>
+                  <span>Quantum Agent Lab Copilot · Local Governed Tool Loop</span>
                   <span className="rounded bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300">
                     DETERMINISTIC
                   </span>
@@ -1693,7 +1693,7 @@ export function OsirisCopilotPanel({
               }`}
             >
               <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                <span>{msg.role === "user" ? "Operator" : "OSIRIS Copilot"}</span>
+                <span>{msg.role === "user" ? "Operator" : "Quantum Agent Lab Copilot"}</span>
                 {msg.role === "assistant" &&
                   (msgTrace?.selectedModel ? (
                     <span
@@ -2150,7 +2150,7 @@ export function OsirisCopilotPanel({
       <form onSubmit={handleSubmit} className="min-w-0 border-t border-border pt-2">
         <div className="flex min-w-0 items-end gap-2 rounded-md border border-border bg-background px-2.5 py-1.5 focus-within:border-cyan-400">
           <label htmlFor="osiris-copilot-prompt" className="sr-only">
-            OSIRIS Copilot prompt
+            Quantum Agent Lab Copilot prompt
           </label>
           <textarea
             id="osiris-copilot-prompt"
@@ -2172,7 +2172,7 @@ export function OsirisCopilotPanel({
                 ? `Ask Copilot to compile, simulate, or patch ${activeFile || "circuit"}...`
                 : "Ask Local Engine to optimize, synthesize QEC, or repair AST..."
             }
-            aria-label="OSIRIS Copilot prompt"
+            aria-label="Quantum Agent Lab Copilot prompt"
             className="max-h-28 min-h-[24px] min-w-0 flex-1 resize-none bg-transparent py-0.5 pr-2 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-50"
           />
           {isStreaming ? (

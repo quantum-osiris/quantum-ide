@@ -46,7 +46,7 @@ export default async function DeveloperPage() {
             ))}
           </dl>
           <div className={`${panel} space-y-2`}>
-            <h3 className="font-semibold">Process one request on your OSIRIS machine</h3>
+            <h3 className="font-semibold">Process one request on your Quantum Agent Lab machine</h3>
             <pre className="overflow-x-auto text-sm text-cyan-200"><code>python -m osiris_cli.workspace_worker</code></pre>
           </div>
         </section>

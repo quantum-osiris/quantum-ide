@@ -43,7 +43,7 @@ const STATE_STYLE: Record<GovernanceState, string> = {
 const STATE_HELP: Record<GovernanceState, string> = {
   proposed: "Written down. Not approved.",
   approved: "Approved by the operator on this machine.",
-  verified: "A receipt from the OSIRIS service is attached.",
+  verified: "A receipt from the Quantum Agent Lab service is attached.",
   unverified: "Work without a receipt.",
 }
 
@@ -92,7 +92,7 @@ function detailToProject(detail: StoreProjectDetail): Project {
     dispositions,
     activity: dispositions.map((d) => ({
       ts: d.createdAt,
-      text: `OSIRIS disposition (${d.decision}, receipt ${d.receiptHash.slice(0, 12)}…): ${d.objectiveExcerpt}`,
+      text: `Quantum Agent Lab disposition (${d.decision}, receipt ${d.receiptHash.slice(0, 12)}…): ${d.objectiveExcerpt}`,
     })),
   }
 }
@@ -123,7 +123,7 @@ function describe(project: Project): string {
   if (project.milestones.length) lines.push(`Milestones: ${project.milestones.map((m) => `${m.title}${m.due ? ` (due ${m.due})` : ""}${m.done ? " [reached]" : ""}`).join("; ")}`)
   for (const record of project.research) lines.push(`Research ${record.kind} [${record.state}${record.receiptHash ? `, receipt ${record.receiptHash.slice(0, 16)}` : ""}]: ${record.title}${record.statement ? ` -- ${record.statement}` : ""}`)
   for (const disp of (project.dispositions ?? []).slice(0, 5)) {
-    lines.push(`Prior OSIRIS disposition [${disp.decision}, receipt ${disp.receiptHash.slice(0, 16)}]: ${disp.objectiveExcerpt}`)
+    lines.push(`Prior Quantum Agent Lab disposition [${disp.decision}, receipt ${disp.receiptHash.slice(0, 16)}]: ${disp.objectiveExcerpt}`)
   }
   return lines.filter(Boolean).join("\n")
 }
@@ -299,8 +299,8 @@ export default function MissionControlPage() {
             <h1 className="text-2xl sm:text-3xl font-bold">Mission Control</h1>
             <p className="text-sm text-muted-foreground mt-1">
               {supabaseActive
-                ? `Persisted in Supabase (${storeStatus.projectRef}) via the governed OSIRIS service. Proposals remain non-executing.`
-                : "Projects, tasks, council dispositions and research records. Evidence comes from the OSIRIS service."}
+                ? `Persisted in Supabase (${storeStatus.projectRef}) via the governed Quantum Agent Lab service. Proposals remain non-executing.`
+                : "Projects, tasks, council dispositions and research records. Evidence comes from the Quantum Agent Lab service."}
             </p>
           </div>
           <nav className="ml-auto flex flex-wrap gap-2" aria-label="Workspace">
@@ -445,7 +445,7 @@ export default function MissionControlPage() {
                                       onClick={() => setTab("dispositions")}
                                       className="mt-1 block text-left text-[10px] font-mono text-sky-400 hover:underline"
                                     >
-                                      {taskDisps.length} OSIRIS disposition{taskDisps.length > 1 ? "s" : ""} · latest: {taskDisps[0].decision}
+                                      {taskDisps.length} Quantum Agent Lab disposition{taskDisps.length > 1 ? "s" : ""} · latest: {taskDisps[0].decision}
                                     </button>
                                   )}
                                   <div className="mt-2 flex items-center gap-1">
@@ -471,10 +471,10 @@ export default function MissionControlPage() {
                 {tab === "dispositions" && (
                   <section aria-label="Council dispositions" className="space-y-3">
                     <p className="text-xs text-muted-foreground">
-                      Saved OSIRIS council proposals and receipt references ({supabaseActive ? `Supabase table osiris_dispositions in ${storeStatus.projectRef}` : "local Mission Control store, verified against OSIRIS's receipt chain"}). Every record has execution authority <code>NONE</code>.
+                      Saved Quantum Agent Lab council proposals and receipt references ({supabaseActive ? `Supabase table osiris_dispositions in ${storeStatus.projectRef}` : "local Mission Control store, verified against Quantum Agent Lab's receipt chain"}). Every record has execution authority <code>NONE</code>.
                     </p>
                     {dispositions.length === 0 && (
-                      <p className="text-sm text-muted-foreground">No saved council dispositions yet. Run an objective through the OSIRIS task panel on the right.</p>
+                      <p className="text-sm text-muted-foreground">No saved council dispositions yet. Run an objective through the Quantum Agent Lab task panel on the right.</p>
                     )}
                     <ul className="space-y-2">
                       {dispositions.map((d) => {
@@ -552,7 +552,7 @@ export default function MissionControlPage() {
                             {r.state === "proposed" && <Button size="sm" variant="outline" className="bg-transparent" onClick={() => act({ type: "research.approve", recordId: r.id })}>Approve</Button>}
                             {(r.state === "approved" || r.state === "unverified") && (
                               <form className="flex flex-1 min-w-[260px] gap-2" onSubmit={async (e) => { e.preventDefault(); if (await act({ type: "research.verify", recordId: r.id, receiptHash: receiptDraft[r.id] ?? "" })) setReceiptDraft((d) => ({ ...d, [r.id]: "" })) }}>
-                                <Input value={receiptDraft[r.id] ?? ""} onChange={(e) => setReceiptDraft((d) => ({ ...d, [r.id]: e.target.value }))} placeholder="Receipt hash from the OSIRIS service (64 hex)" className="font-mono text-xs" aria-label="Receipt hash" />
+                                <Input value={receiptDraft[r.id] ?? ""} onChange={(e) => setReceiptDraft((d) => ({ ...d, [r.id]: e.target.value }))} placeholder="Receipt hash from the Quantum Agent Lab service (64 hex)" className="font-mono text-xs" aria-label="Receipt hash" />
                                 <Button type="submit" size="sm" variant="outline" className="bg-transparent" disabled={!(receiptDraft[r.id] ?? "").trim()}>Attach evidence</Button>
                               </form>
                             )}
@@ -563,7 +563,7 @@ export default function MissionControlPage() {
                       ))}
                     </ul>
                     <p className="text-[11px] text-muted-foreground">
-                      “Verified” is only set when the receipt hash is in the OSIRIS service’s receipt chain. Run a cell in the <Link href="/dna-notebook" className="underline">Notebook</Link> or <code>express bell.dna</code> in the <Link href="/ide-platform/terminal" className="underline">Terminal</Link>, then copy the full hash from <code>osiris receipts</code>.
+                      “Verified” is only set when the receipt hash is in the Quantum Agent Lab service’s receipt chain. Run a cell in the <Link href="/dna-notebook" className="underline">Notebook</Link> or <code>express bell.dna</code> in the <Link href="/ide-platform/terminal" className="underline">Terminal</Link>, then copy the full hash from <code>osiris receipts</code>.
                     </p>
                   </section>
                 )}

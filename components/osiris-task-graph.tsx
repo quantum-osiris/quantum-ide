@@ -126,7 +126,7 @@ export function OsirisTaskGraph({ className = "" }: { className?: string }) {
       {status && (
         <p className={`rounded border px-2 py-1.5 text-xs ${status.unavailable ? TONE_STYLE.muted : TONE_STYLE.warn}`} role="status">
           {status.unavailable
-            ? "LOCAL OSIRIS REQUIRED — Server-owned VERIFIED task graphs run on the loopback OSIRIS service (IDE API 1.7.0). Public hosted runs remain PREVIEW only."
+            ? "LOCAL Quantum Agent Lab REQUIRED — Server-owned VERIFIED task graphs run on the loopback Quantum Agent Lab service (IDE API 1.7.0). Public hosted runs remain PREVIEW only."
             : status.error}
         </p>
       )}
@@ -137,7 +137,7 @@ export function OsirisTaskGraph({ className = "" }: { className?: string }) {
       )}
       {list && list.graphs.length === 0 && (
         <p className="text-xs text-muted-foreground">
-          No DAG task graphs recorded yet. Create one via <code className="font-mono">POST /api/v1/tasks/graph</code> on your loopback OSIRIS service.
+          No DAG task graphs recorded yet. Create one via <code className="font-mono">POST /api/v1/tasks/graph</code> on your loopback Quantum Agent Lab service.
         </p>
       )}
       {list && list.graphs.length > 0 && (
