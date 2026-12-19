@@ -42,6 +42,7 @@ import {
 import { lineDiff } from "@/lib/osiris/editor-model"
 import {
   buildVerifiedCitationContext,
+  filterExcludedResearchItems,
   provenanceBadgeLabel,
   resolveResearchItemProvenance,
   type ResearchItem,
@@ -1666,7 +1667,7 @@ export function OsirisCopilotPanel({
                 const tName =
                   typeof rec.toolName === "string" ? rec.toolName : p.type.replace(/^tool-/, "")
                 if (isResearchToolOutput(tName, rec.output)) {
-                  for (const item of rec.output.items) {
+                  for (const item of filterExcludedResearchItems(rec.output.items)) {
                     msgResearchItems.push({
                       ...item,
                       provenance:
@@ -1994,7 +1995,10 @@ export function OsirisCopilotPanel({
                     )
                   }
 
-                  if (isResearchToolOutput(toolName, output) && output.items.length > 0) {
+                  const visibleResearchItems = isResearchToolOutput(toolName, output)
+                    ? filterExcludedResearchItems(output.items)
+                    : []
+                  if (isResearchToolOutput(toolName, output) && visibleResearchItems.length > 0) {
                     return (
                       <div
                         key={idx}
@@ -2010,16 +2014,18 @@ export function OsirisCopilotPanel({
                             )}
                             <span>
                               {output.source === "zenodo" ? "Zenodo REST Records" : "GitHub REST Repositories"} (
-                              {output.items.length})
+                              {visibleResearchItems.length})
                             </span>
                           </span>
                           <span className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-950/55 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-200">
                             <ShieldCheck className="h-2.5 w-2.5" aria-hidden="true" />
-                            {output.source === "zenodo" ? "VERIFIED ZENODO API" : "VERIFIED GITHUB API"}
+                            {provenanceBadgeLabel(
+                              output.source === "zenodo" ? "VERIFIED_ZENODO_API" : "VERIFIED_GITHUB_API",
+                            )}
                           </span>
                         </div>
                         <div className="space-y-1">
-                          {output.items.slice(0, 4).map((item) => {
+                          {visibleResearchItems.slice(0, 4).map((item) => {
                             const prov = resolveResearchItemProvenance({
                               ...item,
                               provenance:
@@ -2043,6 +2049,15 @@ export function OsirisCopilotPanel({
                                   >
                                     {item.title}
                                   </a>
+                                  {item.summary ? (
+                                    <p
+                                      data-testid="copilot-prior-art-description"
+                                      title="The record's own description, shown as published. Not a model summary."
+                                      className="line-clamp-3 text-[10px] leading-snug text-slate-300"
+                                    >
+                                      {item.summary}
+                                    </p>
+                                  ) : null}
                                   <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px] text-slate-400">
                                     <span className="inline-flex items-center gap-0.5 text-emerald-300">
                                       {prov === "LOCAL_LEDGER" ? (

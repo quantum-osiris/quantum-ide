@@ -1031,13 +1031,20 @@ export function runDeterministicCopilotTurn(params: {
       (item) =>
         `- **[${item.title}](${item.url})**${item.doi ? ` · DOI \`${item.doi}\`` : ""} — ${item.summary}`,
     )
+    const liveSearchHint = `*This is an offline answer from pinned OSIRIS records, not a live search. Sign in to have the Copilot search \`zenodo.org/api/records\` and \`api.github.com/search/repositories\` for your question.*`
     return {
       prompt,
-      replyText: [
-        `### Verified Local Evidence Ledger Prior Art (\`${activeFile}\`)`,
-        ...bulletLines,
-        `- *Sign in or use the **Research Radar** tab to run live Two-Pass REST queries against \`zenodo.org/api/records\` (**VERIFIED ZENODO API**) and \`api.github.com/search/repositories\` (**VERIFIED GITHUB API**).*`,
-      ].join("\n"),
+      replyText: (ledgerItems.length > 0
+        ? [
+            `### Pinned OSIRIS records matching your question (\`${activeFile}\`)`,
+            ...bulletLines,
+            liveSearchHint,
+          ]
+        : [
+            `### No pinned OSIRIS records match your question (\`${activeFile}\`)`,
+            liveSearchHint,
+          ]
+      ).join("\n"),
       toolCalls,
       patch: null,
       equivalenceClassification: null,
