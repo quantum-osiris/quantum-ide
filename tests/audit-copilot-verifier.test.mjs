@@ -7,7 +7,7 @@
 //    and thread controls
 // 3. DYNAMIC LOWERING exact Toffoli CX math (3x Toffoli -> 18 Toffoli CX; 26 total 2Q) & AST STALE guard
 // 4. Markdown table overflow-x-auto max-w-full wrapper & stacked BackendComparisonCards
-// 5. Research Radar & PRIOR ART provenance badges (VERIFIED ZENODO API, VERIFIED GITHUB API,
+// 5. Research Radar & PRIOR ART provenance badges (FETCHED FROM ZENODO, FETCHED FROM GITHUB,
 //    LOCAL LEDGER, UNVERIFIED MODEL CITATION)
 
 import { test } from "node:test"
@@ -288,7 +288,7 @@ test("previewAutoRouterTarget mirrors L1 task-aware routing with tenant_byok pri
   assert.equal(codegenPlatform.target?.modelId, "codestral-latest")
 })
 
-test("Research Radar & PRIOR ART provenance tags distinguish VERIFIED ZENODO API, VERIFIED GITHUB API, LOCAL LEDGER, and UNVERIFIED MODEL CITATION", async () => {
+test("Research Radar & PRIOR ART provenance tags distinguish FETCHED FROM ZENODO, FETCHED FROM GITHUB, LOCAL LEDGER, and UNVERIFIED MODEL CITATION", async () => {
   const mockFetch = async (rawUrl) => {
     const u = String(rawUrl)
     if (u.includes("zenodo.org/api/records")) {
@@ -329,9 +329,9 @@ test("Research Radar & PRIOR ART provenance tags distinguish VERIFIED ZENODO API
   const zenItems = await fetchZenodoRecords("stabilizer", 2, undefined, mockFetch)
   const ghItems = await fetchGitHubRepos("stabilizer", 2, undefined, mockFetch)
   assert.equal(zenItems[0].provenance, "VERIFIED_ZENODO_API")
-  assert.equal(provenanceBadgeLabel(resolveResearchItemProvenance(zenItems[0])), "VERIFIED ZENODO API")
+  assert.equal(provenanceBadgeLabel(resolveResearchItemProvenance(zenItems[0])), "FETCHED FROM ZENODO")
   assert.equal(ghItems[0].provenance, "VERIFIED_GITHUB_API")
-  assert.equal(provenanceBadgeLabel(resolveResearchItemProvenance(ghItems[0])), "VERIFIED GITHUB API")
+  assert.equal(provenanceBadgeLabel(resolveResearchItemProvenance(ghItems[0])), "FETCHED FROM GITHUB")
   assert.match(formatManifestEntry(zenItems[0]), /"provenance": "VERIFIED_ZENODO_API"/)
 
   const ledgerHits = searchLocalLedgerPriorArt("QEC-001 repetition syndrome", 3)

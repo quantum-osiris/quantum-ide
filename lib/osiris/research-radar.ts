@@ -7,6 +7,18 @@
  */
 
 import { VERIFIED_EVIDENCE_LEDGER, findLedgerRecord } from "../quantum/workspace-data.ts"
+import { filterExcludedResearchItems } from "./research-exclusions.ts"
+
+export {
+  EXCLUDED_RESEARCH_PATTERNS,
+  EXCLUDED_ZENODO_RECORDS,
+  filterExcludedResearchItems,
+  isExcludedCitationRef,
+  isExcludedResearchItem,
+} from "./research-exclusions.ts"
+
+/** Extra hits requested from Zenodo/GitHub so excluded records don't leave empty slots. */
+const EXCLUSION_HEADROOM = 5
 
 export type ResearchPassSource = "ecosystem" | "canonical" | "both"
 
@@ -284,7 +296,8 @@ export function fuseRankedResearchItems(opts: {
   ecosystemWeight?: number
 }): ResearchItem[] {
   const k = opts.k ?? 60
-  const ecosystemWeight = opts.ecosystemWeight ?? 1.25
+  // Neutral by default: the owner's own records should rank on relevance, not get a boost.
+  const ecosystemWeight = opts.ecosystemWeight ?? 1.0
   const limit = opts.limit ?? 6
 
   const merged = new Map<
@@ -292,7 +305,10 @@ export function fuseRankedResearchItems(opts: {
     { item: ResearchItem; score: number; inCanonical: boolean; inEcosystem: boolean }
   >()
 
-  opts.ecosystemItems.forEach((rawItem, idx) => {
+  const ecosystemInput = filterExcludedResearchItems(opts.ecosystemItems)
+  const canonicalInput = filterExcludedResearchItems(opts.canonicalItems)
+
+  ecosystemInput.forEach((rawItem, idx) => {
     const key = normalizeDedupeKey(rawItem)
     const addScore = ecosystemWeight / (k + idx + 1)
     const existing = merged.get(key)
@@ -315,7 +331,7 @@ export function fuseRankedResearchItems(opts: {
     }
   })
 
-  opts.canonicalItems.forEach((rawItem, idx) => {
+  canonicalInput.forEach((rawItem, idx) => {
     const key = normalizeDedupeKey(rawItem)
     const addScore = 1.0 / (k + idx + 1)
     const existing = merged.get(key)
@@ -366,7 +382,8 @@ export async function fetchZenodoRecords(
   const url = new URL("https://zenodo.org/api/records")
   url.searchParams.set("q", q)
   url.searchParams.set("sort", "bestmatch")
-  url.searchParams.set("size", String(size))
+  // Ask for a few extra hits so that dropping excluded records still fills `size` slots.
+  url.searchParams.set("size", String(size + EXCLUSION_HEADROOM))
 
   const headers: Record<string, string> = {
     Accept: "application/json",
@@ -398,7 +415,7 @@ export async function fetchZenodoRecords(
       }
     }
 
-    return (data.hits?.hits ?? []).map((hit) => ({
+    const items: ResearchItem[] = (data.hits?.hits ?? []).map((hit) => ({
       id: `zenodo:${hit.id}`,
       source: "zenodo",
       title: sanitizeExternalText(hit.metadata?.title, 200) || "Untitled Zenodo Record",
@@ -413,6 +430,7 @@ export async function fetchZenodoRecords(
       resourceType: hit.metadata?.resource_type?.type ?? "publication",
       provenance: "VERIFIED_ZENODO_API",
     }))
+    return filterExcludedResearchItems(items).slice(0, size)
   } catch {
     return []
   }
@@ -428,7 +446,7 @@ async function fetchGitHubReposWithStatus(
   url.searchParams.set("q", q)
   url.searchParams.set("sort", "stars")
   url.searchParams.set("order", "desc")
-  url.searchParams.set("per_page", String(perPage))
+  url.searchParams.set("per_page", String(perPage + EXCLUSION_HEADROOM))
 
   const headers: Record<string, string> = {
     Accept: "application/vnd.github+json",
@@ -470,7 +488,7 @@ async function fetchGitHubReposWithStatus(
       resourceType: "repository",
       provenance: "VERIFIED_GITHUB_API",
     }))
-    return { status: res.status, items }
+    return { status: res.status, items: filterExcludedResearchItems(items).slice(0, perPage) }
   } catch {
     return { status: 0, items: [] }
   }
@@ -520,11 +538,9 @@ export async function searchZenodoTwoPass(opts: TwoPassSearchOptions): Promise<T
     )
   }
 
-  let ecosystemItems = initialEcosystem
-  const fallbackEco = 'OSIRIS OR "DNA-Lang" OR dnalang'
-  if (ecosystemItems.length === 0 && decomposed.zenodoEcosystemQuery !== fallbackEco) {
-    ecosystemItems = await fetchZenodoRecords(fallbackEco, limit, opts.token, fetchImpl)
-  }
+  // No topic-free fallback here: if no OSIRIS / DNA-Lang record matches the query's own
+  // terms, this pass returns nothing rather than padding results with unrelated records.
+  const ecosystemItems = initialEcosystem
 
   return {
     items: fuseRankedResearchItems({ canonicalItems, ecosystemItems, limit }),
@@ -589,23 +605,8 @@ export async function searchGithubTwoPass(opts: TwoPassSearchOptions): Promise<T
     ecosystemItems = perHandle.filter((r) => r.status !== 422).flatMap((r) => r.items)
   }
 
-  // Broadened ecosystem fallback when `<coreTerms> user:...` yields 0 matching repos
-  if (ecosystemItems.length === 0 && validHandles.length > 0 && coreTerms.length > 0) {
-    const broadUserQuery = validHandles.map((h) => `user:${h}`).join(" ")
-    const broadResp = await fetchGitHubReposWithStatus(broadUserQuery, limit, opts.token, fetchImpl)
-    if (broadResp.status === 422 && validHandles.length > 1) {
-      const perBroad = await Promise.all(
-        validHandles.map(async (handle) => {
-          const r = await fetchGitHubReposWithStatus(`user:${handle}`, limit, opts.token, fetchImpl)
-          return { handle, status: r.status, items: r.items }
-        }),
-      )
-      validHandles = perBroad.filter((r) => r.status !== 422).map((r) => r.handle)
-      ecosystemItems = perBroad.filter((r) => r.status !== 422).flatMap((r) => r.items)
-    } else {
-      ecosystemItems = broadResp.items
-    }
-  }
+  // No topic-free fallback: listing every repo under the ecosystem handles when none
+  // matches the query would return the same unrelated repos for every search.
 
   return {
     items: fuseRankedResearchItems({ canonicalItems, ecosystemItems, limit }),
@@ -632,10 +633,12 @@ export function formatBibtex(item: ResearchItem): string {
 
 export function provenanceBadgeLabel(provenance: ResearchProvenance): string {
   switch (provenance) {
+    // The enum names are kept for stored manifests, but the visible label only claims
+    // what is true: the record was fetched from the live API. Its contents are not verified.
     case "VERIFIED_ZENODO_API":
-      return "VERIFIED ZENODO API"
+      return "FETCHED FROM ZENODO"
     case "VERIFIED_GITHUB_API":
-      return "VERIFIED GITHUB API"
+      return "FETCHED FROM GITHUB"
     case "LOCAL_LEDGER":
       return "LOCAL LEDGER"
     case "UNVERIFIED_MODEL_CITATION":
@@ -752,23 +755,47 @@ export function classifyCitationUrlProvenance(
   return "UNVERIFIED_MODEL_CITATION"
 }
 
+/** Words that describe the request itself, not its topic; ignored when matching the ledger. */
+const LEDGER_QUERY_FILLER = new Set([
+  "find", "search", "show", "list", "get", "me", "my", "related", "relevant", "papers", "paper",
+  "records", "record", "repos", "repo", "repositories", "zenodo", "github", "prior", "art",
+  "citations", "citation", "bibtex", "doi", "dois", "about", "any", "what", "which", "are", "is",
+  "this", "that", "file", "dna", "qasm",
+])
+
 /**
  * Deterministic offline / local-ledger search over `VERIFIED_EVIDENCE_LEDGER` records with DOIs.
  * Every returned record is explicitly tagged `provenance: "LOCAL_LEDGER"`.
  */
-export function searchLocalLedgerPriorArt(query?: string, limit = 5): ResearchItem[] {
-  const keywords = extractCoreKeywords(query?.trim() || "qec stabilizer heavy-hex", 6).map((w) =>
-    w.toLowerCase(),
+export function searchLocalLedgerPriorArt(
+  query?: string,
+  limit = 5,
+  opts: { requireMatch?: boolean } = {},
+): ResearchItem[] {
+  // requireMatch (default true): only return pinned records that share a keyword with the
+  // query, so an unrelated question gets "no match" rather than the same fixed list.
+  const requireMatch = opts.requireMatch ?? true
+  const keywords = extractCoreKeywords(query?.trim() || "qec stabilizer heavy-hex", 16)
+    .map((w) => w.toLowerCase())
+    .filter((w) => !LEDGER_QUERY_FILLER.has(w))
+    .slice(0, 8)
+  const ledger = VERIFIED_EVIDENCE_LEDGER.filter(
+    (r) =>
+      Boolean(r.doi) &&
+      filterExcludedResearchItems([
+        { doi: r.doi, title: `${r.title} ${r.zenodoTitle ?? ""}`, summary: r.summary },
+      ]).length === 1,
   )
-  const scored = VERIFIED_EVIDENCE_LEDGER.filter((r) => Boolean(r.doi)).map((rec, idx) => {
+  const scored = ledger.map((rec, idx) => {
     const hay = `${rec.id} ${rec.shortCode ?? ""} ${rec.title} ${rec.zenodoTitle ?? ""} ${rec.summary} ${rec.metrics} ${rec.backend}`.toLowerCase()
     let hits = 0
     for (const kw of keywords) {
       if (hay.includes(kw)) hits += 1
     }
-    return { rec, score: hits * 10 - idx }
+    return { rec, hits, score: hits * 10 - idx }
   })
   return scored
+    .filter((entry) => !requireMatch || entry.hits > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, limit)
     .map(({ rec }) => ({

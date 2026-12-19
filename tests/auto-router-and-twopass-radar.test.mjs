@@ -54,7 +54,7 @@ test("Two-Pass Research Radar strips proprietary DSL tokens for Pass 1 and scope
   assert.match(d.githubEcosystemQuery, /user:devinphillipdavis/)
 })
 
-test("Reciprocal Rank Fusion (k=60, 1.25x ecosystem weight) deduplicates by DOI/URL and tags provenance", () => {
+test("Reciprocal Rank Fusion (k=60, neutral default, optional 1.25x ecosystem weight) deduplicates by DOI/URL and tags provenance", () => {
   const canonicalItems = [
     {
       id: "zenodo:100",
@@ -92,7 +92,15 @@ test("Reciprocal Rank Fusion (k=60, 1.25x ecosystem weight) deduplicates by DOI/
     },
   ]
 
-  const fused = fuseRankedResearchItems({ canonicalItems, ecosystemItems, limit: 5 })
+  // The default weight is now neutral (1.0); the optional 1.25x ecosystem boost is still supported.
+  const neutral = fuseRankedResearchItems({ canonicalItems, ecosystemItems, limit: 5 })
+  assert.deepEqual(
+    neutral.map((i) => i.doi),
+    ["10.5281/zenodo.200", "10.5281/zenodo.100", "10.5281/zenodo.300"],
+    "with neutral weighting, a rank-1 canonical paper outranks a rank-2 ecosystem record",
+  )
+
+  const fused = fuseRankedResearchItems({ canonicalItems, ecosystemItems, limit: 5, ecosystemWeight: 1.25 })
   assert.equal(fused.length, 3, "duplicate DOI must merge into a single ranked item")
   assert.equal(fused[0].doi, "10.5281/zenodo.200", "dual-matched item ranks #1")
   assert.equal(fused[0].matchedPass, "both")
