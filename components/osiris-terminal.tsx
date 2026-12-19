@@ -10,7 +10,7 @@ export function OsirisTerminal() {
   const [command, setCommand] = useState("")
   const [busy, setBusy] = useState(false)
   const [transcript, setTranscript] = useState<TranscriptLine[]>([
-    { id: 0, kind: "response", text: "OSIRIS read-only console | Commands: help, status, repos, governance, jobs, receipts, claims, examples, clear\nAll execution is governed. Shell and GitHub writes are disabled." },
+    { id: 0, kind: "response", text: "Quantum Agent Lab read-only console | Commands: help, status, repos, governance, jobs, receipts, claims, examples, clear\nAll execution is governed. Shell and GitHub writes are disabled." },
   ])
   const history = useRef<string[]>([])
   const historyIndex = useRef(0)
@@ -40,10 +40,10 @@ export function OsirisTerminal() {
   }
 
   return (
-    <section className="h-full min-h-[300px] flex flex-col bg-background/70" aria-label="Read-only OSIRIS terminal">
+    <section className="h-full min-h-[300px] flex flex-col bg-background/70" aria-label="Read-only Quantum Agent Lab terminal">
       <div className="flex items-center gap-2 border-b border-border/40 p-3">
         <Terminal className="w-4 h-4 text-primary" />
-        <strong className="text-xs">OSIRIS Terminal</strong>
+        <strong className="text-xs">Quantum Agent Lab Terminal</strong>
         <span className="ml-auto text-[10px] text-muted-foreground flex items-center gap-1"><Shield className="w-3 h-3" /> READ ONLY</span>
       </div>
       <div className="flex-1 overflow-y-auto space-y-2 p-3 font-mono text-[11px] whitespace-pre-wrap break-all" role="log" aria-live="polite">

@@ -41,7 +41,7 @@ interface CapabilityFeature {
   href: string
   icon: React.ComponentType<{ className?: string }>
   highlights: string[]
-  status: "Implemented & tested" | "Implemented — local OSIRIS required" | "Simulated only" | "Planned"
+  status: "Implemented & tested" | "Implemented — local Quantum Agent Lab required" | "Simulated only" | "Planned"
 }
 
 interface CapabilityCategory {
@@ -54,17 +54,17 @@ interface CapabilityCategory {
 const capabilityCategories: Record<string, CapabilityCategory> = {
   "core-ide": {
     title: "Core IDE",
-    description: "Editor, notebook and workspace surfaces backed by the local OSIRIS service and the repo test suite.",
+    description: "Editor, notebook and workspace surfaces backed by the local Quantum Agent Lab service and the repo test suite.",
     icon: Code2,
     features: [
       {
         title: "DNA-Lang Editor",
         description:
-          "Project files with revision-guarded saves, real dnalang v0.4.0 compilation, seeded Aer simulation and SHA-256 run receipts. On a hosted deployment the backend fails closed as UNAVAILABLE until a hosted OSIRIS backend exists.",
+          "Project files with revision-guarded saves, real dnalang v0.4.0 compilation, seeded Aer simulation and SHA-256 run receipts. On a hosted deployment the backend fails closed as UNAVAILABLE until a hosted Quantum Agent Lab backend exists.",
         href: "/ide-platform/editor",
         icon: FileCode,
         highlights: ["dnalang 0.4.0 compiler", "SIMULATED-labelled runs", "hash-chained receipts", "fail-closed auth"],
-        status: "Implemented — local OSIRIS required",
+        status: "Implemented — local Quantum Agent Lab required",
       },
       {
         title: "DNA-Lang Notebook",
@@ -73,12 +73,12 @@ const capabilityCategories: Record<string, CapabilityCategory> = {
         href: "/dna-notebook",
         icon: BookOpen,
         highlights: ["cell-level runs", "stored revisions", "provenance receipts"],
-        status: "Implemented — local OSIRIS required",
+        status: "Implemented — local Quantum Agent Lab required",
       },
       {
         title: "Read-only Terminal",
         description:
-          "Allow-listed, read-only OSIRIS workbench commands; no hardware submission, no free-form shell.",
+          "Allow-listed, read-only Quantum Agent Lab workbench commands; no hardware submission, no free-form shell.",
         href: "/ide-platform/terminal",
         icon: Terminal,
         highlights: ["allow-listed verbs", "no hardware submit", "sample output marked"],
@@ -135,7 +135,7 @@ const capabilityCategories: Record<string, CapabilityCategory> = {
     icon: Workflow,
     features: [
       {
-        title: "Autonomous OSIRIS Council",
+        title: "Autonomous Quantum Agent Lab Council",
         description:
           "POST /api/osiris/council runs bounded AURA → AIDEN → IRIS loops with Tier 3 token-budget approval gates, private Realtime turn streaming, and zero autonomous file writes.",
         href: "/mission-control",
@@ -335,7 +335,7 @@ print(matrix["sourceSha256"], proof["proofDigest"])`}</pre>
         <div className="text-center mt-16 py-12 border-t border-border">
           <h2 className="text-2xl font-bold mb-4">Ready to Try the Workbench?</h2>
           <p className="text-muted-foreground mb-6">
-            Launch the IDE platform — compiler and simulator features require a connected local OSIRIS service.
+            Launch the IDE platform — compiler and simulator features require a connected local Quantum Agent Lab service.
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Link href="/ide-platform">

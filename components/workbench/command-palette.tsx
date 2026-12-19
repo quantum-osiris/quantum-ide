@@ -94,7 +94,7 @@ export function WorkbenchCommandPalette({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="OSIRIS Workbench Command Palette"
+      aria-label="Quantum Agent Lab Workbench Command Palette"
       data-testid="workbench-command-palette"
       onClick={() => onOpenChange(false)}
       className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/75 px-4 pt-[12vh] backdrop-blur-sm"
@@ -103,7 +103,7 @@ export function WorkbenchCommandPalette({
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-xl overflow-hidden rounded-xl border border-cyan-500/40 bg-[#0a0f1a] shadow-2xl"
       >
-        <Command label="OSIRIS Command Palette" className="w-full">
+        <Command label="Quantum Agent Lab Command Palette" className="w-full">
           <div className="flex items-center gap-2 border-b border-[#1a2436] px-3 py-2.5">
             <Search className="h-4 w-4 shrink-0 text-cyan-400" aria-hidden="true" />
             <Command.Input
@@ -123,7 +123,7 @@ export function WorkbenchCommandPalette({
 
           <Command.List className="max-h-[min(380px,calc(100dvh-8rem))] overflow-y-auto p-2 space-y-2">
             <Command.Empty className="px-3 py-6 text-center font-mono text-xs text-slate-400">
-              No matching OSIRIS command or circuit.
+              No matching Quantum Agent Lab command or circuit.
             </Command.Empty>
 
             <Command.Group

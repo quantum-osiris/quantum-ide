@@ -68,7 +68,7 @@ function Detail({ d }: { d: CodeRunDetail }) {
       ))}
 
       <section aria-label="Verification">
-        <h4 className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground mb-1">Acceptance (run by OSIRIS, not the model)</h4>
+        <h4 className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground mb-1">Acceptance (run by Quantum Agent Lab, not the model)</h4>
         {d.command ? (
           <>
             <p className="font-mono break-all">$ {d.command}</p>
@@ -126,7 +126,7 @@ export function OsirisCodeRuns({ className = "" }: { className?: string }) {
       className={`rounded-lg border border-border bg-card/50 p-4 ${className}`}>
       <div className="flex items-center gap-2 mb-2">
         <h2 className="text-sm font-semibold">Code runs</h2>
-        <span className="text-[11px] text-muted-foreground">governed /code tasks: model proposes, critic screens, you approve, OSIRIS verifies</span>
+        <span className="text-[11px] text-muted-foreground">governed /code tasks: model proposes, critic screens, you approve, Quantum Agent Lab verifies</span>
         <Button variant="ghost" size="sm" className="ml-auto h-7" onClick={() => void load()} disabled={loading} aria-label="Refresh code runs">
           {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
         </Button>

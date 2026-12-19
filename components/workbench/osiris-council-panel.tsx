@@ -302,7 +302,7 @@ export function OsirisCouncilPanel({ defaultOrgId = "" }: { defaultOrgId?: strin
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Bot className="h-4 w-4 text-cyan-400" />
-          <h2 className="text-sm font-semibold">Autonomous OSIRIS Council (AURA → AIDEN → IRIS)</h2>
+          <h2 className="text-sm font-semibold">Autonomous Quantum Agent Lab Council (AURA → AIDEN → IRIS)</h2>
           <Badge variant="outline" className="font-mono text-[10px]">
             Tier 3 Governed · Zero Autonomous Writes
           </Badge>

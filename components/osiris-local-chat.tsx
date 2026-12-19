@@ -33,7 +33,7 @@ export function OsirisLocalChat() {
       })
       const data = await response.json() as { ok?: boolean; result?: unknown; error?: string }
       reply = data.ok ? answerText(data.result) : `Local model unavailable: ${data.error ?? response.status}`
-    } catch { reply = "Cannot reach your local OSIRIS chat adapter." }
+    } catch { reply = "Cannot reach your local Quantum Agent Lab chat adapter." }
     setMessages(previous => [...previous, { id: nextId.current++, role: "assistant", text: reply }])
     setBusy(false)
   }
@@ -41,11 +41,11 @@ export function OsirisLocalChat() {
   return (
     <section className="flex flex-col h-full min-h-[300px]" aria-label="Local AURA assistant">
       <div className="flex items-center gap-2 px-3 py-2 border-b border-border/40">
-        <Bot className="w-4 h-4 text-primary" /> <span className="text-xs font-semibold">AURA / Local OSIRIS</span>
+        <Bot className="w-4 h-4 text-primary" /> <span className="text-xs font-semibold">AURA / Local Quantum Agent Lab</span>
         <span className="text-[9px] text-muted-foreground ml-auto">BACKEND REQUIRED</span>
       </div>
       <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3" role="log" aria-live="polite">
-        {messages.length === 0 && <p className="text-xs text-muted-foreground leading-relaxed">Chat with the model configured in your local OSIRIS console. Responses are only available when its authenticated chat API is connected. Model responses are suggestions, not governance approvals or verified scientific results.</p>}
+        {messages.length === 0 && <p className="text-xs text-muted-foreground leading-relaxed">Chat with the model configured in your local Quantum Agent Lab console. Responses are only available when its authenticated chat API is connected. Model responses are suggestions, not governance approvals or verified scientific results.</p>}
         {messages.map(message => (
           <div key={message.id} className="flex gap-2 items-start">
             {message.role === "user" ? <User className="w-4 h-4 flex-shrink-0 text-primary" /> : <Bot className="w-4 h-4 flex-shrink-0 text-secondary" />}

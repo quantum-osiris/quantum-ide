@@ -45,7 +45,7 @@ function provenanceBadgeClasses(provenance: ResearchProvenance): {
     case "LOCAL_LEDGER":
       return {
         cls: "border-violet-500/40 bg-violet-950/55 text-violet-200",
-        tooltip: "Resolved from pinned OSIRIS Published Evidence Ledger (VERIFIED_EVIDENCE_LEDGER)",
+        tooltip: "Resolved from pinned Quantum Agent Lab Published Evidence Ledger (VERIFIED_EVIDENCE_LEDGER)",
       }
     case "UNVERIFIED_MODEL_CITATION":
       return {
@@ -272,7 +272,7 @@ export function OsirisResearchRadarPanel({
             aria-label="Research radar keywords"
             placeholder={
               isAuthenticated
-                ? "Keywords (Canonical Physics + OSIRIS/DNA-Lang two-pass)"
+                ? "Keywords (Canonical Physics + Quantum Agent Lab/DNA-Lang two-pass)"
                 : "Sign in to search live Zenodo & GitHub prior art"
             }
             className="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1 text-[11px] disabled:opacity-50"
@@ -312,7 +312,7 @@ export function OsirisResearchRadarPanel({
             <p className="break-words">Pass 1 (Physics): {decomposed?.canonicalQuery ?? resolvedQuery}</p>
             {decomposed?.strippedProprietaryTerms?.length ? (
               <p className="break-words text-cyan-400/90">
-                Pass 2 (Ecosystem): OSIRIS / DNA-Lang scoped ({decomposed.strippedProprietaryTerms.join(", ")} isolated)
+                Pass 2 (Ecosystem): Quantum Agent Lab / DNA-Lang scoped ({decomposed.strippedProprietaryTerms.join(", ")} isolated)
               </p>
             ) : null}
           </div>
@@ -324,8 +324,8 @@ export function OsirisResearchRadarPanel({
         {items.length === 0 && !loading && (
           <p className="text-muted-foreground leading-relaxed">
             {isAuthenticated
-              ? "Click Scan to retrieve live Zenodo DOIs and GitHub repositories (badged VERIFIED ZENODO API / VERIFIED GITHUB API), or Browse Local Ledger for pinned OSIRIS DOIs."
-              : "Sign in to search live Zenodo & GitHub APIs, or click Browse Local Ledger to inspect pinned OSIRIS Evidence Ledger DOIs."}
+              ? "Click Scan to retrieve live Zenodo DOIs and GitHub repositories (badged VERIFIED ZENODO API / VERIFIED GITHUB API), or Browse Local Ledger for pinned Quantum Agent Lab DOIs."
+              : "Sign in to search live Zenodo & GitHub APIs, or click Browse Local Ledger to inspect pinned Quantum Agent Lab Evidence Ledger DOIs."}
           </p>
         )}
 
@@ -395,9 +395,9 @@ export function OsirisResearchRadarPanel({
                   }
                 >
                   {item.matchedPass === "both"
-                    ? "OSIRIS + Canonical"
+                    ? "Quantum Agent Lab + Canonical"
                     : isEcosystem
-                      ? "OSIRIS Ecosystem"
+                      ? "Quantum Agent Lab Ecosystem"
                       : "Canonical Physics"}
                 </span>
                 {item.doi && <span>DOI: {item.doi}</span>}

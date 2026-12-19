@@ -6,7 +6,7 @@ import { Text } from "@react-three/drei"
 import * as THREE from "three"
 
 // Governed Visualization Label (SYS-024 compliant)
-const MANIFOLD_LABEL = "OSIRIS · SIM"
+const MANIFOLD_LABEL = "Quantum Agent Lab · SIM"
 
 export function ToroidalManifold() {
   const torusRef = useRef<THREE.Mesh>(null)

@@ -308,11 +308,11 @@ function AuthPageContent() {
         <div className="text-center space-y-2">
           <Badge className="bg-cyan-500/15 text-cyan-300 border-cyan-500/30">
             <Dna className="h-3 w-3 mr-1" />
-            Quantum Agent Lab · OSIRIS
+            Quantum Agent Lab · Quantum Agent Lab
           </Badge>
           <h1 className="text-3xl font-bold tracking-tight">Sign In or Create Workspace</h1>
           <p className="text-sm text-muted-foreground">
-            Your workspace auto-provisions starter DNA-Lang &amp; OpenQASM 3.0 circuits, OSIRIS AI Copilot, and cloud{" "}
+            Your workspace auto-provisions starter DNA-Lang &amp; OpenQASM 3.0 circuits, Quantum Agent Lab AI Copilot, and cloud{" "}
             <code className="font-mono text-xs text-cyan-300">osiris-cli</code> audit history.
           </p>
         </div>

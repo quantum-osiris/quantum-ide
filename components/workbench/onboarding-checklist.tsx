@@ -122,13 +122,13 @@ export function OnboardingChecklist() {
 
   return (
     <section
-      aria-label="Getting Started with OSIRIS Checklist"
+      aria-label="Getting Started with Quantum Agent Lab Checklist"
       className="rounded-xl border border-emerald-500/30 bg-[#08131a] px-3.5 py-2.5 text-xs text-slate-200"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <div className="flex items-center gap-2">
           <Sparkles className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-          <span className="font-semibold text-slate-100">Getting Started with OSIRIS</span>
+          <span className="font-semibold text-slate-100">Getting Started with Quantum Agent Lab</span>
           <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
             {completedCount}/3 complete
           </span>
@@ -176,7 +176,7 @@ export function OnboardingChecklist() {
           )}
           <Sparkles className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
           <span className={state.steps.usedCopilot ? "line-through opacity-80" : "font-medium"}>
-            2. Try OSIRIS Copilot
+            2. Try Quantum Agent Lab Copilot
           </span>
         </div>
 

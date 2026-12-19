@@ -148,7 +148,7 @@ export default function ConsultingPage() {
                 Devin Phillip Davis — Quantum Software &amp; Governed Execution Architect
               </h1>
               <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
-                Creator of <strong>Quantum Agent Lab (OSIRIS)</strong> — an open-source reference workbench, compiler
+                Creator of <strong>Quantum Agent Lab</strong> — an open-source reference workbench, compiler
                 toolchain, and execution-governance architecture at{" "}
                 <code className="text-cyan-300">quantumagentlab.com</code>. I help quantum teams and R&amp;D
                 organizations design pre-flight circuit validation, shot budget guardrails, QEC benchmark

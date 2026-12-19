@@ -108,7 +108,7 @@ export function ScimitarDeviceArchitecture() {
             <svg
               viewBox="0 0 640 420"
               role="img"
-              aria-label="CCCE Tetrahedral Topology - Spherically Embedded with AIDEN, AURA, and OSIRIS coupling"
+              aria-label="CCCE Tetrahedral Topology - Spherically Embedded with AIDEN, AURA, and Quantum Agent Lab coupling"
               className="w-full h-auto"
             >
               <defs>

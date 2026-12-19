@@ -5,6 +5,7 @@ import Link from "next/link"
 import { ArrowLeft, ArrowRight, ClipboardCheck, FileJson, FolderKanban, RefreshCw, ShieldCheck, Upload } from "lucide-react"
 import { MAX_REVIEW_BYTES, reviewEvaluation, type Review } from "@/lib/horus/component-review"
 import { fetchTaskGraphs, type TaskGraphList } from "@/lib/osiris/task-graph"
+import { HorusLiveSessions } from "@/components/horus/live-sessions"
 
 const METRIC_LABEL = { completion: "Verified task completion", intervention: "Operator intervention", recurrence: "Recurring errors" }
 const pct = (n: number | null) => n === null ? "N/A" : (n * 100).toFixed(1) + "%"
@@ -60,13 +61,14 @@ export function HorusReviewWorkspace() {
   return (
     <div className="mx-auto w-full max-w-[1440px] space-y-5 px-3 py-5 sm:px-6 sm:py-8 lg:px-8">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Link href="/" className="inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" aria-hidden="true" /> OSIRIS Workbench</Link>
+        <Link href="/" className="inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" aria-hidden="true" /> Quantum Agent Lab Workbench</Link>
         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><ShieldCheck className="size-4" aria-hidden="true" /> Review only · no execution authority</span>
       </div>
       <header className="border-b border-border pb-5">
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">HORUS Engineering Review</h1>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">Compare a candidate component against a frozen baseline. Inspect reported task outcomes and identify which components warrant independent qualification.</p>
       </header>
+      <HorusLiveSessions />
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <section className={panel} aria-labelledby="component-review-heading">
@@ -134,12 +136,12 @@ export function HorusReviewWorkspace() {
 
         <section className={panel} aria-labelledby="graphs-heading">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex items-center gap-2"><FolderKanban className="size-5 text-primary" aria-hidden="true" /><h2 id="graphs-heading" className="text-xl font-semibold">OSIRIS task graphs</h2></div>
+            <div className="flex items-center gap-2"><FolderKanban className="size-5 text-primary" aria-hidden="true" /><h2 id="graphs-heading" className="text-xl font-semibold">Planner task graphs</h2></div>
             <button type="button" className={button} disabled={graphs.kind === "loading"} onClick={() => void refreshGraphs()}><RefreshCw className={"size-4 " + (graphs.kind === "loading" ? "animate-spin" : "")} aria-hidden="true" /> Refresh</button>
           </div>
-          <p className="mt-2 text-sm text-muted-foreground">Read-only OSIRIS bridge snapshot, separate from HORUS benchmark evidence.</p>
+          <p className="mt-2 text-sm text-muted-foreground">Read-only planner snapshot, separate from HORUS benchmark evidence.</p>
           <div className="mt-4" aria-live="polite">
-            {graphs.kind === "unchecked" && <p className="rounded-lg border border-border p-3 text-sm">Not checked. Refresh to request the configured local OSIRIS service.</p>}
+            {graphs.kind === "unchecked" && <p className="rounded-lg border border-border p-3 text-sm">Not checked. Refresh to request the configured local planner service.</p>}
             {graphs.kind === "loading" && <p role="status" className="text-sm">Checking local task graph route…</p>}
             {graphs.kind === "error" && <div role="alert" className="rounded-lg border border-border p-3"><h3 className="font-medium">Unavailable</h3><p className="mt-1 break-words text-sm text-muted-foreground">{graphs.error}</p><p className="mt-2 text-xs text-muted-foreground">No local data was substituted.</p></div>}
             {graphs.kind === "loaded" && <div className="space-y-3">

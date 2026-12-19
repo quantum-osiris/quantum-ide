@@ -120,7 +120,9 @@ import { DnaCodeEditor, type EditorLineRange } from "./dna-code-editor"
 import { DnaQasmDiffView, type PassComparisonPreview } from "./dna-qasm-diff-view"
 import { EvidenceBadge } from "./evidence-badge"
 import { FrontierDiscoveryPanel, type MintedCandidateReceiptSummary } from "./frontier-discovery-panel"
+import { HardwareStagingDrawer } from "./hardware-staging-drawer"
 import { HowItWorksDrawer } from "./how-it-works-drawer"
+import { ResearchIntegrationsPanel } from "./research-integrations-panel"
 import { OsirisCopilotPanel } from "./osiris-copilot-panel"
 import { OsirisLiveTerminal } from "./osiris-live-terminal"
 import { OsirisResearchRadarPanel } from "./osiris-research-radar"
@@ -327,12 +329,15 @@ export function IdeWorkbench() {
   const [seed, setSeed] = useState<number>(42)
   const [noiseKey, setNoiseKey] = useState<"ideal" | "heron" | "qccd">("ideal")
   const [cliModalOpen, setCliModalOpen] = useState(false)
+  const [hardwareStagingOpen, setHardwareStagingOpen] = useState(false)
+  const [hardwareStagingStatus, setHardwareStagingStatus] = useState<"none" | "HARDWARE_STAGED">("none")
   const [hardwareRequested, setHardwareRequested] = useState(false)
   const [deepQecRequested, setDeepQecRequested] = useState(false)
 
   const router = useRouter()
   const [centerTab, setCenterTab] = useState<"visualizer" | "terminal" | "benchmarks" | "receipt" | "frontier">("visualizer")
-  const [rightTab, setRightTab] = useState<"copilot" | "radar">("copilot")
+  const [rightTab, setRightTab] = useState<"copilot" | "radar" | "integrations">("copilot")
+  const [integrationTab, setIntegrationTab] = useState<"github" | "zenodo">("github")
   const [copilotOpen, setCopilotOpen] = useState(true)
   const [starterRailOpen, setStarterRailOpen] = useState(true)
   const [foldDrawerOpen, setFoldDrawerOpen] = useState(false)
@@ -2116,6 +2121,18 @@ export function IdeWorkbench() {
                   BYOK Vault
                   <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
                 </Link>
+                {executionTier === "tier3_hardware" && (
+                  <button
+                    type="button"
+                    data-testid="open-pcid-staging-btn"
+                    onClick={() => setHardwareStagingOpen(true)}
+                    className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-100 hover:bg-amber-500/25"
+                  >
+                    <ShieldCheck className="h-3 w-3 text-amber-300" aria-hidden="true" />
+                    PCID v2 Staging
+                    {hardwareStagingStatus === "HARDWARE_STAGED" ? " · STAGED" : ""}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -2457,10 +2474,10 @@ export function IdeWorkbench() {
 
   const rightCopilotContent = (
     <aside
-      aria-label="OSIRIS AI Copilot and Research Radar"
+      aria-label="Quantum Agent Lab AI Copilot and Research Radar"
       className="h-full rounded-xl border border-[#1a2436] bg-[#0b0f18] overflow-hidden flex flex-col min-h-[480px]"
     >
-      <div className="flex items-center gap-1 border-b border-[#1a2436] bg-[#0e1422] px-2 py-1.5 shrink-0">
+      <div className="flex flex-wrap items-center gap-1 border-b border-[#1a2436] bg-[#0e1422] px-2 py-1.5 shrink-0">
         <button
           type="button"
           onClick={() => setRightTab("copilot")}
@@ -2471,7 +2488,7 @@ export function IdeWorkbench() {
           }`}
         >
           <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-          OSIRIS Copilot
+          Quantum Agent Lab Copilot
         </button>
         <button
           type="button"
@@ -2484,6 +2501,19 @@ export function IdeWorkbench() {
         >
           <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
           Research Radar
+        </button>
+        <button
+          type="button"
+          data-testid="right-tab-integrations"
+          onClick={() => setRightTab("integrations")}
+          className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+            rightTab === "integrations"
+              ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
+              : "text-slate-400 hover:text-slate-100"
+          }`}
+        >
+          <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
+          GitHub &amp; Zenodo
         </button>
       </div>
 
@@ -2507,7 +2537,7 @@ export function IdeWorkbench() {
               runSimulation(updatedContent, activeCircuit.filename, shots, noiseKey, summary, seed, activeCircuit.id)
             }}
           />
-        ) : (
+        ) : rightTab === "radar" ? (
           <OsirisResearchRadarPanel
             activeFile={activeCircuit.filename}
             activeSource={source}
@@ -2535,6 +2565,34 @@ export function IdeWorkbench() {
             onAskCopilot={(prompt) => {
               setExternalPrompt(prompt)
               setRightTab("copilot")
+            }}
+          />
+        ) : (
+          <ResearchIntegrationsPanel
+            activeSource={source}
+            activeFilename={activeCircuit.filename}
+            receiptSha256={!isResultStale ? receiptBundle?.receipt.receipt_sha256 ?? null : null}
+            tab={integrationTab}
+            onTabChange={setIntegrationTab}
+            onLoadSource={(nextSource, filename, origin) => {
+              const language = filename.toLowerCase().endsWith(".qasm") ? "openqasm" : "dna-lang"
+              const compiled = compileSource(nextSource)
+              const imported: StarterCircuitFile = {
+                id: `public-import-${sha256Hex(nextSource).slice(0, 12)}`,
+                filename,
+                title: filename.replace(/\.(?:dna|qasm)$/i, ""),
+                subtitle: `Read-only import from ${origin}`,
+                qubits: compiled.numQubits || 1,
+                language,
+                source: nextSource,
+              }
+              setActiveCircuit(imported)
+              setActiveCloudProjectId(null)
+              setSavedSource(null)
+              setSource(nextSource)
+              setActiveSourceLine(null)
+              setActiveLineRange(null)
+              setDiffComparisonQasm(null)
             }}
           />
         )}
@@ -2691,6 +2749,14 @@ export function IdeWorkbench() {
           </button>
         ))}
       </nav>
+
+      <HardwareStagingDrawer
+        open={hardwareStagingOpen}
+        onClose={() => setHardwareStagingOpen(false)}
+        compiled={compiledPreview}
+        initialBackend={selectedHardwareBackend === "quantinuum_h2" ? "H2-1" : selectedHardwareBackend}
+        onStageStatus={setHardwareStagingStatus}
+      />
 
       <RunInCliModal
         open={cliModalOpen}
