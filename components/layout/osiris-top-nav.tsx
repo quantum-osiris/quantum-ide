@@ -54,7 +54,7 @@ export const UTILITY_NAV_ITEMS = [
 ] as const
 
 function isRouteActive(pathname: string, href: string, activePrefixes: readonly string[] = []): boolean {
-  if (href === "/") return pathname === "/"
+  if (href === "/") return pathname === "/" || pathname === "/workbench" || pathname.startsWith("/workbench/")
   if (pathname === href || pathname.startsWith(`${href}/`)) return true
   return activePrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
 }
@@ -171,7 +171,7 @@ export function TopNav() {
 
         {/* Utility cluster: command palette + secondary destinations + account */}
         <div className="flex items-center gap-1.5 shrink-0">
-          {pathname === "/" && (
+          {(pathname === "/" || pathname === "/workbench" || pathname.startsWith("/workbench/")) && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <button

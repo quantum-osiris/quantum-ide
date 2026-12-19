@@ -48,7 +48,7 @@ test("Android-width code-focus preset cannot leave the Copilot tab blank", async
   await page.getByText("Code & Circuit Focus", { exact: false }).first().click()
   const dock = page.getByTestId("mobile-bottom-tabbar")
   await dock.getByRole("button", { name: "Copilot" }).click()
-  await expect(page.getByRole("complementary", { name: "OSIRIS AI Copilot and Research Radar" })).toBeVisible()
+  await expect(page.getByRole("complementary", { name: "Quantum Agent Lab AI Copilot and Research Radar" })).toBeVisible()
   await expect(dock.getByRole("button", { name: "Copilot" })).toHaveAttribute("aria-pressed", "true")
 })
 

@@ -156,7 +156,7 @@ export function HorusLiveSessions() {
           <h2 id="live-heading" className="text-lg font-semibold">Live HORUS sessions</h2>
         </div>
         <button type="button" className={button} onClick={() => void refresh()}>
-          <RefreshCw className="size-4" aria-hidden="true" /> Refresh
+          <RefreshCw className="size-4" aria-hidden="true" /> Reload
         </button>
       </div>
       <p className="mt-2 text-sm text-muted-foreground">
