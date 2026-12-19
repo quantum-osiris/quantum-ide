@@ -3,7 +3,6 @@
 import { useState } from "react"
 import Link from "next/link"
 import {
-  ArrowRight,
   BarChart3,
   Briefcase,
   Check,
@@ -13,7 +12,6 @@ import {
   Github,
   Mail,
   MessageSquare,
-  Plug,
   ShieldCheck,
   Sparkles,
   Terminal,
@@ -443,12 +441,6 @@ export default function ConsultingPage() {
                 <code className="font-mono">osiris-cli</code>.
               </p>
             </div>
-            <Link
-              href="/ide-platform/quantinuum"
-              className="text-xs font-mono text-cyan-300 hover:underline inline-flex items-center gap-1"
-            >
-              <Plug className="h-3.5 w-3.5" /> Inspect QCCD Governance Console <ArrowRight className="h-3 w-3" />
-            </Link>
           </div>
 
           <div className="grid gap-4 lg:grid-cols-3">

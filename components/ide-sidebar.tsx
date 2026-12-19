@@ -32,7 +32,6 @@ const sidebarItems = [
   { icon: Cpu, label: "Workbench & Copilot", href: "/", shortcut: "W" },
   { icon: Code2, label: "Genome Editor", href: "/ide-platform/editor", shortcut: "E" },
   { icon: Terminal, label: "Terminal & Benchmarks", href: "/ide-platform/terminal", shortcut: "T" },
-  { icon: Cpu, label: "QCCD / Nexus Governance", href: "/ide-platform/quantinuum", shortcut: "Q" },
   { icon: FolderKanban, label: "Council & Tasks", href: "/mission-control", shortcut: "C" },
   { icon: LayoutDashboard, label: "Templates", href: "/ide-platform/templates", shortcut: "L" },
   { icon: Puzzle, label: "Template Registry", href: "/ide-platform/marketplace", shortcut: "M" },

@@ -13,7 +13,7 @@ import {
 const ROOT = path.resolve(import.meta.dirname, "..")
 const read = (rel) => readFileSync(path.join(ROOT, rel), "utf8")
 
-test("QNT-DASH-01: /ide-platform/quantinuum renders hydration-safe read-only guest preview and nav wiring", () => {
+test("QNT-DASH-01: /ide-platform/quantinuum renders hydration-safe read-only guest preview", () => {
   const page = read("app/ide-platform/quantinuum/page.tsx")
   assert.doesNotMatch(page, /Math\.random\(/)
   assert.match(page, /Sign In to Connect Quantinuum Nexus/)
@@ -24,14 +24,7 @@ test("QNT-DASH-01: /ide-platform/quantinuum renders hydration-safe read-only gue
   assert.match(page, /\/api\/osiris\/audit\/export/)
   // Must check auth session before calling authenticated dashboard API to avoid 401 console errors
   assert.match(page, /client\.auth\s*\n?\s*\.getUser\(\)/)
-
-  // Navigation wiring in integrations and global top nav
-  const integrations = read("app/ide-platform/integrations/page.tsx")
-  assert.match(integrations, /Open Nexus Dashboard/)
-  assert.match(integrations, /\/ide-platform\/quantinuum/)
-
-  const topNav = read("components/layout/osiris-top-nav.tsx")
-  assert.match(topNav, /\/ide-platform\/quantinuum/)
+  // The page is unlinked while taken down; audit-routes-ledger test 6 checks that no nav links to it.
 })
 
 test("QNT-DASH-02: Quantinuum API endpoints enforce fail-closed 401/403 and never return plaintext secrets", () => {

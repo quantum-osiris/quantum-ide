@@ -15,7 +15,6 @@ import {
   Menu,
   Puzzle,
   Search,
-  Server,
   Settings,
   ShieldCheck,
   UserCheck,
@@ -49,7 +48,6 @@ export const UTILITY_NAV_ITEMS = [
     short: "Integrations",
     icon: GitBranch,
   },
-  { href: "/ide-platform/quantinuum", label: "QCCD / Nexus Governance Console", short: "QCCD / Nexus", icon: Server },
   { href: "/ide-platform/settings", label: "BYOK & Settings", short: "Settings", icon: Settings },
 ] as const
 

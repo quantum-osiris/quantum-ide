@@ -76,7 +76,6 @@ test("P1-NAV: TopNav exposes exactly four primary anchors (Workbench, Benchmarks
   for (const route of [
     "/ide-platform/marketplace",
     "/ide-platform/integrations",
-    "/ide-platform/quantinuum",
     "/ide-platform/settings",
     "/mission-control/workspace",
     "/auth",

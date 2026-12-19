@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { BarChart3, LogIn, Server, ShieldCheck, Terminal } from "lucide-react"
+import { BarChart3, LogIn, ShieldCheck, Terminal } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { GlassCard } from "@/components/ui/glass-card"
@@ -79,12 +79,6 @@ export default function BenchmarksPage() {
               <Button variant="outline" size="sm" className="gap-1.5 bg-transparent">
                 <Terminal className="h-3.5 w-3.5 text-cyan-400" />
                 CLI Terminal &amp; Audit
-              </Button>
-            </Link>
-            <Link href="/ide-platform/quantinuum">
-              <Button variant="outline" size="sm" className="gap-1.5 bg-transparent">
-                <Server className="h-3.5 w-3.5 text-emerald-400" />
-                QCCD / Nexus Console
               </Button>
             </Link>
             <Link href="/verify">
