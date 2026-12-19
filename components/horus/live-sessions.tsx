@@ -1,13 +1,21 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { GitCompare, Play, Plug, RefreshCw, Square } from "lucide-react"
+import { GitCompare, Play, Plug, RefreshCw, RotateCcw, Square } from "lucide-react"
 import { HORUS_SESSIONS_ROUTE, type HorusUnavailableReason } from "@/lib/horus/sessions"
 
 const panel = "rounded-xl border border-border bg-card p-4 sm:p-5 min-w-0"
 const button =
   "inline-flex min-h-12 items-center justify-center gap-2 rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
 
+interface LastRequest {
+  request_id: string
+  kind: string
+  text: string
+  state: string
+  outcome?: string
+  resumable?: boolean
+}
 interface SessionRow {
   session_id: string
   model?: string
@@ -17,6 +25,7 @@ interface SessionRow {
   acceptance_state?: string
   running?: string | null
   updated_at?: string
+  last_request?: LastRequest | null
 }
 interface JournalEvent {
   seq: number
@@ -30,10 +39,10 @@ type Link =
 
 const GUIDANCE: Record<string, string> = {
   HOSTED: "Live sessions run on your own machine. Open Quantum Agent Lab locally to use them; this hosted site cannot reach your workstation.",
-  NOT_RUNNING: "HORUS is not running. In a terminal on this machine run:  horus serve --repo <path-to-your-repo>",
-  NO_TOKEN: "HORUS has not created its access token yet. Start it with:  horus serve --repo <path-to-your-repo>",
-  SESSIONS_OFF: "HORUS is running without a repository. Restart it with:  horus serve --repo <path-to-your-repo>",
-  REJECTED: "HORUS refused this IDE's token. Restart `horus serve` and reload this page.",
+  NOT_RUNNING: "HORUS is not running. In a terminal on this machine run:  horus up --repo <path-to-your-repo>",
+  NO_TOKEN: "HORUS has not created its access token yet. Start it with:  horus up --repo <path-to-your-repo>",
+  SESSIONS_OFF: "HORUS is running without a repository. Restart it with:  horus up --repo <path-to-your-repo>",
+  REJECTED: "HORUS refused this IDE's token. Run `horus service restart` and reload this page.",
   BAD_SERVICE_URL: "HORUS_LOCAL_URL must point at a loopback address such as http://127.0.0.1:8775.",
   ERROR: "The HORUS service returned an unexpected response.",
 }
@@ -46,8 +55,19 @@ async function call(path: string, init?: RequestInit) {
 
 function describe(ev: JournalEvent): string {
   const p = ev.payload ?? {}
-  const text = (p.text ?? p.content ?? p.message ?? p.reason ?? p.code ?? "") as string
+  const text = (p.text ?? p.content ?? p.message ?? p.reason ?? p.code ?? p.outcome ?? p.status ?? "") as string
   return `${ev.event_type}${text ? ` — ${String(text).slice(0, 160)}` : ""}`
+}
+
+// How the newest request ended, as the service read it from the journal.
+const LAST_STATE: Record<string, string> = {
+  finished: "Finished.",
+  finished_unrecorded: "Finished.",
+  interrupted: "Interrupted — HORUS stopped before this request finished.",
+  open: "Unfinished — its process ended without recording a result.",
+  failed: "Did not finish successfully.",
+  cancelled: "Cancelled.",
+  running_elsewhere: "Still running in a terminal on this machine.",
 }
 
 export function HorusLiveSessions() {
@@ -60,6 +80,9 @@ export function HorusLiveSessions() {
   const [text, setText] = useState("")
   const [notice, setNotice] = useState("")
   const [retrying, setRetrying] = useState(false)
+  const [last, setLast] = useState<LastRequest | null>(null)
+  const [reconcile, setReconcile] = useState(false)
+  const [repo, setRepo] = useState("")
   const after = useRef(0)
   const live = useRef(0)
 
@@ -86,8 +109,22 @@ export function HorusLiveSessions() {
     setLiveText("")
     setDiff("")
     setRunning(null)
+    setLast(null)
+    setReconcile(false)
     setSelected(id)
   }
+
+  // Whether the newest request finished, was interrupted (for example by a restart) or can be resumed.
+  const loadLast = useCallback(async (id: string) => {
+    const r = await call(`/${id}`)
+    if (r.ok) setLast(r.body.last_request ?? null)
+  }, [])
+
+  useEffect(() => {
+    if (!selected) return
+    const first = setTimeout(() => void loadLast(selected), 0)
+    return () => clearTimeout(first)
+  }, [selected, running, events.length, loadLast])
 
   // Follow the selected session. The journal sequence number survives reconnects and restarts.
   useEffect(() => {
@@ -120,11 +157,13 @@ export function HorusLiveSessions() {
 
   async function createSession() {
     setNotice("")
-    const r = await call("", { method: "POST", body: JSON.stringify({}) })
+    const repos = link.kind === "connected" ? link.repos : []
+    const chosen = repos.includes(repo) ? repo : repos[0]
+    const r = await call("", { method: "POST", body: JSON.stringify(repos.length > 1 && chosen ? { repo: chosen } : {}) })
     if (r.ok && r.body.session_id) {
       await refresh()
       select(r.body.session_id)
-    } else setNotice(r.body?.error ?? r.body?.detail ?? "Could not create a session. If several repositories are served, name one from the terminal.")
+    } else setNotice(r.body?.error ?? r.body?.detail ?? "Could not create a session.")
   }
 
   async function send() {
@@ -141,6 +180,22 @@ export function HorusLiveSessions() {
   async function cancel() {
     const r = await call(`/${selected}/cancel`, { method: "POST", body: "{}" })
     setNotice(r.ok ? "Cancel requested." : (r.body?.error ?? "Nothing to cancel."))
+  }
+
+  async function resume(acceptCurrentFiles = false) {
+    setNotice("")
+    const r = await call(`/${selected}/resume`, {
+      method: "POST",
+      body: JSON.stringify({ request_id: crypto.randomUUID(), accept_current_files: acceptCurrentFiles }),
+    })
+    if (r.ok) {
+      setReconcile(false)
+      setNotice(r.body.resumed ? "Resumed. HORUS re-reads the files and does not repeat finished writes." : (r.body.reason ?? "Nothing to resume."))
+      await loadLast(selected)
+    } else if (r.body?.code === "RECONCILE_REQUIRED") {
+      setReconcile(true)
+      setNotice(r.body.error ?? "Files changed since this session last saw them.")
+    } else setNotice(r.body?.error ?? "Could not resume.")
   }
 
   async function loadDiff() {
@@ -178,7 +233,21 @@ export function HorusLiveSessions() {
             <button type="button" className={`${button} w-full`} onClick={() => void createSession()}>
               <Play className="size-4" aria-hidden="true" /> New session
             </button>
-            <p className="mt-2 break-all text-xs text-muted-foreground">Repositories: {link.repos.join(", ") || "none"}</p>
+            {link.repos.length > 1 ? (
+              <div className="mt-2">
+                <label htmlFor="horus-repo" className="block text-xs text-muted-foreground">Repository for a new session</label>
+                <select
+                  id="horus-repo"
+                  value={link.repos.includes(repo) ? repo : link.repos[0]}
+                  onChange={(e) => setRepo(e.target.value)}
+                  className="mt-1 min-h-12 w-full rounded-md border border-border bg-background px-2 text-xs"
+                >
+                  {link.repos.map((r) => <option key={r} value={r}>{r}</option>)}
+                </select>
+              </div>
+            ) : (
+              <p className="mt-2 break-all text-xs text-muted-foreground">Repository: {link.repos[0] ?? "none"}</p>
+            )}
             <ul className="mt-2 space-y-1" aria-label="HORUS sessions">
               {link.sessions.length === 0 && <li className="text-sm text-muted-foreground">No sessions yet.</li>}
               {link.sessions.map((s) => (
@@ -190,7 +259,10 @@ export function HorusLiveSessions() {
                     className={`w-full rounded-md border px-3 py-2 text-left text-sm ${selected === s.session_id ? "border-primary bg-muted" : "border-border hover:bg-muted"}`}
                   >
                     <span className="block truncate font-mono text-xs">{s.session_id}</span>
-                    <span className="block truncate text-xs text-muted-foreground">{s.acceptance_state ?? "—"} · {s.engine_id ?? ""}{s.running ? " · running" : ""}</span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {link.repos.length > 1 && s.workspace_path ? `${s.workspace_path.split("/").filter(Boolean).pop()} · ` : ""}
+                      {s.acceptance_state ?? "—"} · {s.engine_id ?? ""}{s.running ? " · running" : ""}
+                    </span>
                     {s.last_objective && <span className="mt-1 block truncate text-xs">{s.last_objective}</span>}
                   </button>
                 </li>
@@ -219,6 +291,24 @@ export function HorusLiveSessions() {
                     <button type="button" className={button} onClick={() => void cancel()} disabled={!running}><Square className="size-4" aria-hidden="true" /> Cancel</button>
                   </div>
                 </div>
+                {last && !running && LAST_STATE[last.state] && (
+                  <div className="mt-2 rounded-md border border-border p-2 text-sm" data-testid="horus-last-request" data-state={last.state}>
+                    <p>{LAST_STATE[last.state]}{last.outcome ? ` (${last.outcome})` : ""}</p>
+                    <p className="mt-1 truncate text-xs text-muted-foreground">{last.kind}: {last.text}</p>
+                    {last.resumable && (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <button type="button" className={button} onClick={() => void resume(false)}>
+                          <RotateCcw className="size-4" aria-hidden="true" /> Resume
+                        </button>
+                        {reconcile && (
+                          <button type="button" className={button} onClick={() => void resume(true)}>
+                            Continue from the files as they are
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
                 {notice && <p className="mt-2 text-sm" role="status">{notice}</p>}
                 {running && <p className="mt-2 text-sm text-muted-foreground" role="status">Working… ({running})</p>}
                 {liveText && <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-md border border-border p-2 text-xs">{liveText}</pre>}

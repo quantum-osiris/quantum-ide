@@ -3,6 +3,7 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { NextResponse } from "next/server"
 import {
+  isLoopbackHost,
   isSameOriginWrite,
   reasonFromServiceError,
   resolveProxyTarget,
@@ -39,6 +40,7 @@ function reply(body: unknown, status = 200) {
 }
 
 async function forward(request: Request, ctx: { params: Promise<{ path?: string[] }> }) {
+  if (!isLoopbackHost(request.headers.get("host"))) return reply({ error: "HORUS sessions are only served to this machine.", code: "BAD_HOST" }, 403)
   const { path = [] } = await ctx.params
   const url = new URL(request.url)
   const target = resolveProxyTarget(request.method, path, url.search)

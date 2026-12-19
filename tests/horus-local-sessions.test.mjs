@@ -37,6 +37,8 @@ test("only the session endpoints the IDE needs are forwarded", () => {
   assert.equal(resolveProxyTarget("GET", ["hsess_ab12", "diff"]).path, "/api/sessions/hsess_ab12/diff")
   assert.equal(resolveProxyTarget("POST", ["hsess_ab12", "messages"]).path, "/api/sessions/hsess_ab12/messages")
   assert.equal(resolveProxyTarget("POST", ["hsess_ab12", "cancel"]).path, "/api/sessions/hsess_ab12/cancel")
+  assert.equal(resolveProxyTarget("POST", ["hsess_ab12", "resume"]).path, "/api/sessions/hsess_ab12/resume")
+  assert.equal(resolveProxyTarget("GET", ["hsess_ab12", "resume"]), null)
   // wrong verb, unknown leaf, traversal and malformed ids are refused
   assert.equal(resolveProxyTarget("POST", ["hsess_ab12", "diff"]), null)
   assert.equal(resolveProxyTarget("GET", ["hsess_ab12", "messages"]), null)
@@ -80,4 +82,10 @@ test("the bearer token stays on the server", () => {
   assert.doesNotMatch(route, /reply\([^\n]*(\$\{token\}|[ (,]token[,)])/)
   assert.equal((route.match(/\$\{token\}/g) ?? []).length, 1)
   assert.match(route, /redirect: "error"/)
+})
+
+test("proxy answers only requests addressed to this machine", async () => {
+  const { isLoopbackHost } = await import("../lib/horus/sessions.ts")
+  for (const host of ["localhost:3000", "127.0.0.1:3000", "[::1]:3000", "localhost"]) assert.equal(isLoopbackHost(host), true, host)
+  for (const host of ["192.168.1.20:3000", "evil.example", "localhost.evil.example", "", null]) assert.equal(isLoopbackHost(host), false, String(host))
 })

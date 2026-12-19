@@ -76,7 +76,9 @@ export function resolveProxyTarget(method: string, parts: string[], search = "")
   if (parts.length === 1) return verb === "GET" ? { method: verb, path: `/api/sessions/${sid}`, search: "" } : null
   if (verb === "GET" && leaf === "events") return { method: verb, path: `/api/sessions/${sid}/events`, search: cleanQuery(search) }
   if (verb === "GET" && leaf === "diff") return { method: verb, path: `/api/sessions/${sid}/diff`, search: "" }
-  if (verb === "POST" && (leaf === "messages" || leaf === "cancel")) return { method: verb, path: `/api/sessions/${sid}/${leaf}`, search: "" }
+  if (verb === "POST" && (leaf === "messages" || leaf === "cancel" || leaf === "resume")) {
+    return { method: verb, path: `/api/sessions/${sid}/${leaf}`, search: "" }
+  }
   return null
 }
 
@@ -90,6 +92,14 @@ export function cleanQuery(search: string): string {
   }
   const text = out.toString()
   return text ? `?${text}` : ""
+}
+
+/**
+ * The proxy acts with the operator's token, so it only answers requests addressed to this machine.
+ * This refuses LAN/tailnet clients and DNS-rebinding pages even if the server is bound more widely.
+ */
+export function isLoopbackHost(host: string | null | undefined): boolean {
+  return /^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/i.test(host ?? "")
 }
 
 /**
