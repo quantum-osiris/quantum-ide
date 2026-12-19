@@ -47,8 +47,8 @@ export default function TermsPage() {
             never pools, resells, or sublicenses third-party QPU access across tenants.
           </p>
           <p>
-            You may connect your own credentials for Quantinuum Nexus, IBM Quantum, IonQ, Amazon Braket, BlueQubit, Google
-            Gemini, OpenAI, Anthropic, and Mistral AI. All third-party compute bills, HQC consumption, quotas, and provider
+            You may connect your own credentials for IBM Quantum, IonQ, Amazon Braket, BlueQubit, Google Gemini, OpenAI,
+            Anthropic, and Mistral AI. All third-party compute bills, quotas, and provider
             terms for those credentials remain strictly between you and your provider. Credentials you connect are used only
             for your organization and are never shared with another tenant.
           </p>

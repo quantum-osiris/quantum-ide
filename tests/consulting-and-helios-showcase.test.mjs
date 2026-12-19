@@ -1,10 +1,9 @@
-// Consulting Profile, Contact & Quantinuum Helios QEC Showcase tests
+// Consulting Profile, Contact & 5Q QEC starter tests (Quantinuum offerings removed 2026-12-19)
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import path from "node:path"
 import { compileSource, simulateSource } from "../lib/quantum/engine.ts"
-import { lowerToQuantinuumQasm } from "../lib/osiris/providers/quantinuum.ts"
 import { COMPANY } from "../content/company.ts"
 
 const ROOT = path.resolve(import.meta.dirname, "..")
@@ -29,8 +28,9 @@ test("consulting page publishes Devin Phillip Davis profile, verified contact, h
   assert.match(page, /Not affiliated with or endorsed by Quantinuum/)
   assert.doesNotMatch(page, /from<code>SIMULATED/)
   assert.doesNotMatch(page, /Quantinuum Nexus Ready/)
-  assert.match(page, /Nexus Enterprise Governance Reference App/)
-  assert.match(page, /H-Series \(H2 \/ Helios\) & Guppy AI Copilot & Benchmark Suite/)
+  assert.match(page, /Multi-Tenant QPU Governance Reference App/)
+  assert.doesNotMatch(page, /Nexus Enterprise Governance Reference App/)
+  assert.doesNotMatch(page, /H-Series|Helios|Guppy|H2-1SC|pytket|QCCD/)
   assert.match(page, /Regulated Vertical Proof-of-Concept/)
   assert.doesNotMatch(page, /Math\.random\(/)
   assert.doesNotMatch(page, /\/archive\//)
@@ -39,7 +39,7 @@ test("consulting page publishes Devin Phillip Davis profile, verified contact, h
   assert.match(nav, /href:\s*"\/consulting"|href="\/consulting"/)
 })
 
-test("5Q Repetition Syndrome Check starter compiles, simulates (SIMULATED), and lowers to Quantinuum OpenQASM 2.0", () => {
+test("5Q Repetition Syndrome Check starter compiles and simulates (SIMULATED)", () => {
   const wb = read("components/workbench/osiris-ide-workbench.tsx")
   assert.match(wb, /5Q Repetition Syndrome Check \(All-to-All\)/)
   assert.match(wb, /h2_qccd_qec_starter\.qasm/)
@@ -69,8 +69,4 @@ test("5Q Repetition Syndrome Check starter compiles, simulates (SIMULATED), and 
   assert.equal(sim.receipt.evidence_class, "SIMULATED")
   assert.equal(sim.receipt.hardware, false)
 
-  const lowered = lowerToQuantinuumQasm(heliosQec, "openqasm3")
-  assert.equal(lowered.ok, true)
-  assert.match(lowered.qasm2, /^OPENQASM 2\.0;/)
-  assert.match(lowered.qasm2, /qreg q\[5\];/)
 })

@@ -15,6 +15,7 @@ export type VaultProvider =
   | "ibm_quantum"
   | "ionq"
   | "aws_braket"
+  // Retained only so previously stored keys can still be listed and revoked; not offered in the UI.
   | "quantinuum_nexus"
   | "bluequbit"
   | "openai"

@@ -50,10 +50,9 @@ test("invalid API key errors become a misconfiguration message", () => {
   assert.equal(describeAuthError({ message: "Email not confirmed" }), "Email not confirmed")
 })
 
-test("read-only guest views (/ide-platform/terminal, /ide-platform/quantinuum, /benchmarks) are public while tenant workspace pages stay protected", () => {
+test("read-only guest views (/ide-platform/terminal, /benchmarks) are public while tenant workspace pages stay protected", () => {
   assert.equal(isProtectedWorkspacePath("/benchmarks"), false)
   assert.equal(isProtectedWorkspacePath("/ide-platform/terminal"), false)
-  assert.equal(isProtectedWorkspacePath("/ide-platform/quantinuum"), false)
   assert.equal(isProtectedWorkspacePath("/ide-platform"), true)
   assert.equal(isProtectedWorkspacePath("/ide-platform/editor"), true)
   assert.equal(isProtectedWorkspacePath("/ide-platform/integrations"), true)

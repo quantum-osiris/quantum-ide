@@ -21,7 +21,7 @@ export interface Assumption {
 const REPO_PRESET_NOTE =
   "Repository simulator preset (NOISE_OPTIONS in components/workbench/osiris-ide-workbench.tsx and SIMULATOR_NOISE_PROFILES in lib/osiris/benchmarks.ts). Illustrative; not a vendor calibration snapshot."
 const REPO_PRICE_NOTE =
-  "Repository preset (HARDWARE_SPECS in lib/osiris/benchmarks.ts / TARGET_SPECS in lib/osiris/providers/quantinuum.ts). Illustrative; not a vendor quote."
+  "Repository preset (HARDWARE_SPECS in lib/osiris/benchmarks.ts). Illustrative; not a vendor quote."
 
 export const BACKEND_ASSUMPTIONS = {
   /** Date these values were recorded in this file. It is not a vendor publication date. */
@@ -66,7 +66,7 @@ export const BACKEND_ASSUMPTIONS = {
     hqc: {
       formula: "HQC = 5 + C·(N1q + 10·N2q + 5·Nm) / 5000",
       source:
-        "Quantinuum H-Series HQC formula as implemented in lib/osiris/providers/quantinuum.ts (estimateQuantinuumHqc). C = shots.",
+        "Published H-Series HQC pricing formula, used here only for a modeled cost comparison (no provider integration). C = shots.",
     },
     decomposition: {
       cx: { value: 1, unit: "native 2Q", label: "MODELED", source: "One CNOT = one native ZZ entangler plus single-qubit gates." } as Assumption,

@@ -12,7 +12,6 @@
 import { z } from "zod"
 import { compileSource, simulateSource, type NoiseConfig } from "../quantum/engine.ts"
 import { rowsToCsv } from "./billing.ts"
-import { estimateQuantinuumHqc } from "./providers/quantinuum.ts"
 
 const SIMULATOR_NOISE_PROFILES: Record<(typeof BENCHMARK_SIMULATOR_PROFILES)[number], Partial<NoiseConfig>> = {
   statevector: { depolarizing1Q: 0, depolarizing2Q: 0, readoutError: 0 },
@@ -37,8 +36,6 @@ export const BENCHMARK_HARDWARE_TARGETS = [
   "bluequbit_gpu",
   "bluequbit_mps_gpu",
   "bluequbit_pauli_path",
-  "quantinuum_h2_1",
-  "quantinuum_helios",
 ] as const
 
 export const BENCHMARK_BACKENDS = [
@@ -92,7 +89,6 @@ const HARDWARE_SPECS: Record<
     typicalQueueSec: number
     qubits: number
     topology: string
-    quantinuumTarget?: "H2-1" | "Helios"
   }
 > = {
   ibm_fez: { usdPer1kShots: 0.32, typicalQueueSec: 45, qubits: 156, topology: "Heron r2 heavy-hex" },
@@ -117,20 +113,6 @@ const HARDWARE_SPECS: Record<
     typicalQueueSec: 5,
     qubits: 60,
     topology: "BlueQubit 0.19.1b1 Pauli-path (thresh>=1e-5, Tier-2 SIMULATED)",
-  },
-  quantinuum_h2_1: {
-    usdPer1kShots: 140.0,
-    typicalQueueSec: 240,
-    qubits: 56,
-    topology: "All-to-all QCCD trapped-ion (H2-1)",
-    quantinuumTarget: "H2-1",
-  },
-  quantinuum_helios: {
-    usdPer1kShots: 220.0,
-    typicalQueueSec: 300,
-    qubits: 98,
-    topology: "All-to-all QCCD + real-time QEC (Helios)",
-    quantinuumTarget: "Helios",
   },
 }
 
@@ -234,21 +216,8 @@ export function runMultiBackendBenchmark(input: BenchmarkRequest): {
     } else {
       const hw = HARDWARE_SPECS[backend as (typeof BENCHMARK_HARDWARE_TARGETS)[number]]
       const fits = compiled.numQubits <= hw.qubits
-      const oneQubitGates = Math.max(0, compiled.gates.length - compiled.metrics.twoQubitGates)
-      const estimatedHqc = hw.quantinuumTarget
-        ? estimateQuantinuumHqc(
-            hw.quantinuumTarget,
-            compiled.numQubits,
-            compiled.metrics.twoQubitGates,
-            input.shots,
-            oneQubitGates,
-            compiled.numQubits,
-          )
-        : null
-      const estCost =
-        estimatedHqc !== null
-          ? Number((estimatedHqc * 10).toFixed(2))
-          : Number(((input.shots / 1000) * hw.usdPer1kShots).toFixed(2))
+      const estimatedHqc: number | null = null
+      const estCost = Number(((input.shots / 1000) * hw.usdPer1kShots).toFixed(2))
       const elapsed = Math.max(1, Math.round(performance.now() - started))
 
       results.push({
@@ -269,7 +238,7 @@ export function runMultiBackendBenchmark(input: BenchmarkRequest): {
         classicalOverlap: null,
         topOutcomes: [],
         note: fits
-          ? `Static cost/queue estimate for ${hw.topology} (${hw.qubits}q)${estimatedHqc !== null ? ` · est. ${estimatedHqc} HQC` : ""}. No hardware job was submitted; dispatch requires a signed Tier 3 approvalToken.`
+          ? `Static cost/queue estimate for ${hw.topology} (${hw.qubits}q). No hardware job was submitted; dispatch requires a signed Tier 3 approvalToken.`
           : `Circuit requires ${compiled.numQubits} qubits, exceeding ${backend}'s ${hw.qubits}-qubit capacity.`,
       })
     }

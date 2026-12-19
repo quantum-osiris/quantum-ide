@@ -51,7 +51,7 @@ const PLATFORM_CARDS: PlatformCard[] = [
     icon: Terminal,
     title: "Live Terminal & Benchmarks",
     description:
-      "Run sandboxed osiris-cli commands and compare statevector, depolarizing, QCCD, and hardware cost estimates across Quantinuum, IBM, IonQ, and Braket.",
+      "Run sandboxed osiris-cli commands and compare statevector, depolarizing, and modeled trapped-ion runs with hardware cost estimates across IBM, IonQ, and Braket.",
     href: "/ide-platform/terminal",
     iconClass: "text-emerald-400",
     tag: "CLI & Multi-QPU",
@@ -115,19 +115,19 @@ const GOVERNANCE_TIERS: GovernanceTier[] = [
     tierLabel: "Tier 1",
     title: "Tier 1: Free Pre-Flight & Simulation",
     summary:
-      "Deterministic local compilation, statevector / depolarizing / QCCD noise emulation, and Quantinuum H2-1SC / H2-2SC syntax checking with zero cloud spend.",
-    targets: ["statevector", "depolarizing", "qccd", "H2-1SC", "H2-2SC"],
+      "Deterministic local compilation, statevector / depolarizing noise simulation, and syntax checking with zero cloud spend.",
+    targets: ["statevector", "depolarizing"],
     gate: "Automatic (no approval token required)",
     evidenceClass: "SIMULATED (hardware: false)",
-    costControl: "$0 / 0 HQC — hard local qubit & shot ceilings enforced",
+    costControl: "$0 — hard local qubit & shot ceilings enforced",
     accentText: "text-cyan-300",
     accentBorder: "border-cyan-500/50",
     accentBg: "bg-cyan-500/15",
-    cliExample: `$ osiris compile circuits/bitflip_qec.dna --target H2-1SC
+    cliExample: `$ osiris compile circuits/bitflip_qec.dna
 [ok] lowered OpenQASM 2.0 (3q, mid-circuit measure + reset preserved)
 [ok] source_sha256: 7eb74da06432...
 
-$ osiris sim circuits/bitflip_qec.dna --backend qccd --shots 2048
+$ osiris sim circuits/bitflip_qec.dna --backend depolarizing --shots 2048
 [ok] disposition: PREVIEW_COMPLETE · evidence: SIMULATED · hardware: false`,
   },
   {
@@ -135,17 +135,17 @@ $ osiris sim circuits/bitflip_qec.dna --backend qccd --shots 2048
     tierLabel: "Tier 2",
     title: "Tier 2: Cloud Emulation & Budget Caps",
     summary:
-      "Managed cloud noise emulation (Quantinuum H2-1E / Helios-E, Braket SV1) with mandatory H2-1SC pre-flight validation and org-level shot and HQC budget caps.",
-    targets: ["H2-1E", "H2-2E", "Helios-E", "braket_sv1"],
-    gate: "Org membership + mandatory Tier 1 syntax pre-flight + org HQC/shot cap",
+      "Managed cloud simulation (Braket SV1) with mandatory Tier 1 pre-flight validation and org-level shot budget caps.",
+    targets: ["braket_sv1"],
+    gate: "Org membership + mandatory Tier 1 syntax pre-flight + org shot cap",
     evidenceClass: "SIMULATED (hardware: false)",
-    costControl: "Org-configurable maxShots (<=10,000) & maxHqc fail-closed ceilings",
+    costControl: "Org-configurable maxShots (<=10,000) fail-closed ceiling",
     accentText: "text-amber-300",
     accentBorder: "border-amber-500/50",
     accentBg: "bg-amber-500/15",
-    cliExample: `$ osiris sim circuits/bitflip_qec.dna --backend H2-1E --shots 1000 --max-hqc 25
-[preflight] H2-1SC syntax check passed (0 HQC)
-[budget]    estimated 6.8 HQC <= org cap 25 HQC
+    cliExample: `$ osiris sim circuits/bitflip_qec.dna --backend braket_sv1 --shots 1000
+[preflight] Tier 1 syntax check passed
+[budget]    1000 shots <= org cap 10000
 [ok]        job submitted · evidence: SIMULATED · hardware: false`,
   },
   {
@@ -153,30 +153,30 @@ $ osiris sim circuits/bitflip_qec.dna --backend qccd --shots 2048
     tierLabel: "Tier 3",
     title: "Tier 3: Signed Hardware Dispatch & Attestation",
     summary:
-      "Live QPU execution on Quantinuum H2-1 / Helios, IBM Quantum (ibm_fez, ibm_marrakesh, ibm_torino), and IonQ Aria gated by single-use HMAC-SHA256 approval tokens and SAML SSO policy.",
-    targets: ["H2-1", "H2-2", "Helios", "ibm_fez", "ibm_marrakesh", "ibm_torino", "ionq_aria"],
+      "Live QPU execution on IBM Quantum (ibm_fez, ibm_marrakesh, ibm_torino) and IonQ Aria gated by single-use HMAC-SHA256 approval tokens and SAML SSO policy.",
+    targets: ["ibm_fez", "ibm_marrakesh", "ibm_torino", "ionq_aria"],
     gate: "Owner/Admin/Operator role + SAML SSO (if enforced) + single-use HMAC approvalToken",
     evidenceClass: "HARDWARE_ATTESTED (hardware: true, provider jobId required)",
-    costControl: "Pre-flight syntax check + HQC/shot cap + replay-protected jti ledger",
+    costControl: "Pre-flight syntax check + shot cap + replay-protected jti ledger",
     accentText: "text-emerald-300",
     accentBorder: "border-emerald-500/50",
     accentBg: "bg-emerald-500/15",
-    cliExample: `$ osiris submit circuits/bitflip_qec.dna --target Helios --shots 500 --approval-token <hmac>
+    cliExample: `$ osiris submit circuits/bitflip_qec.dna --target ibm_fez --shots 500 --approval-token <hmac>
 [authz]   tier-3 approval verified (single-use jti recorded)
-[nexus]   provider_job_id: nx_helios_019a... · hardware: true
+[planned] IBM Quantum submission from osiris-cli is not wired in yet
 
 $ osiris verify 11111111-1111-4111-8111-111111111111
 [verified] SHA-256 receipt matches server ledger · badge: /api/verify/<id>?format=svg`,
   },
 ]
 
-const CLI_WORKFLOW_SNIPPET = `# 1. Compile and syntax-check locally (Tier 1 · 0 HQC)
-$ osiris compile circuits/bitflip_qec.dna --target H2-1SC
+const CLI_WORKFLOW_SNIPPET = `# 1. Compile and syntax-check locally (Tier 1 · $0)
+$ osiris compile circuits/bitflip_qec.dna
   -> lowered 3-qubit circuit (mid-circuit measure + reset preserved)
   -> source_sha256: 94f1c2e7...a803
 
-# 2. Run deterministic QCCD noise simulation and benchmark against IBM Quantum
-$ osiris sim circuits/bitflip_qec.dna --backend qccd --shots 2048
+# 2. Run deterministic noise simulation
+$ osiris sim circuits/bitflip_qec.dna --backend depolarizing --shots 2048
   -> fidelity: 0.9912 · evidence_class: SIMULATED · hardware: false
   -> receipt_sha256: 7eb74da0...1f62
 
@@ -422,14 +422,14 @@ export default function IDEPlatformPage() {
                   <CheckCircle2 className="h-4 w-4 text-emerald-400 mt-0.5 shrink-0" />
                   <span>
                     <strong className="text-foreground">Zero silent hardware spend:</strong>{" "}
-                    Syntax checking and QCCD noise simulation run at Tier 1 before any QPU dispatch.
+                    Syntax checking and local noise simulation run at Tier 1 before any QPU dispatch.
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
                   <KeyRound className="h-4 w-4 text-cyan-400 mt-0.5 shrink-0" />
                   <span>
                     <strong className="text-foreground">Tenant-isolated secret vault:</strong>{" "}
-                    GitHub, Zenodo, Quantinuum Nexus, IBM Quantum, and IonQ keys are sealed with
+                    GitHub, Zenodo, IBM Quantum, and IonQ keys are sealed with
                     AES-256-GCM under org RLS.
                   </span>
                 </li>

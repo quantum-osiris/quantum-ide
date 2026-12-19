@@ -87,9 +87,7 @@ export async function GET() {
           localOllamaAllowedUnderNoCloud: true,
           failClosedCapabilityFallback: true,
         },
-        quantinuumAndIbmResearch: {
-          quantinuumStack: ["Guppy 0.21.6", "Selene 0.2.18", "pytket 2.18.5", "pytket-quantinuum 0.59.3", "qnexus 0.51.4"],
-          vazquezBrennanPolyqubit: "137Ba+ 2-polyqubit (4 logical qubits on 2 ions, Sleepy VirtualRz, loop-drift cancellation)",
+        ibmResearch: {
           rep7PreregistrationLock: REP7_KINGSTON_LOCK,
         },
       },
