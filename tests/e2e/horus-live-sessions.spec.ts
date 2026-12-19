@@ -103,7 +103,16 @@ test("a session created in the browser can be interrupted and resumed", async ({
   await lastRequest(page).getByRole("button", { name: "Resume" }).click()
   // Until the resumed request appears, the panel still shows the cancelled one.
   await expect.poll(submitted, { timeout: 60_000 }).toBeGreaterThan(submittedBefore)
-  await expect(lastRequest(page)).not.toHaveAttribute("data-state", "cancelled", { timeout: 60_000 })
+  // The panel stops showing the cancelled request: "Working…" while the resumed one runs (the
+  // last-request block is hidden then), or that block again with how the resumed one ended.
+  await expect
+    .poll(
+      async () =>
+        (await panel(page).getByText(/Working…/).isVisible()) ||
+        ((await lastRequest(page).getAttribute("data-state").catch(() => null)) ?? "cancelled") !== "cancelled",
+      { timeout: 60_000 },
+    )
+    .toBe(true)
   const state = await settled(page, 8 * 60_000)
   expect(state).toBe("finished")
   await expect(events(page)).toContainText("stream.completed")
