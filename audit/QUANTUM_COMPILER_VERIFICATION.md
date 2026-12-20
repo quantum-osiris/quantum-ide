@@ -1,4 +1,4 @@
-# Quantum compiler verification (Phase 4, part 1)
+# Quantum compiler verification (Phase 4, parts 1 to 3)
 
 - Compiler/simulator: `lib/quantum/engine.ts` (`dna-lang-ts-statevector/1.0`) at commit `6bd627b5`.
 - Transformation passes found:
@@ -65,11 +65,88 @@ All 60 comparisons pass. The Copilot also refuses a patch whose own check is any
   round-trip form, so the same circuit exported from the editor and from a Copilot patch can differ in text and hash.
 - **Status:** CONFIRMED, UNRESOLVED.
 
+## Part 3: dynamic circuits (run 2026-12-20 on main `2019416` plus this branch, `report_dynamic.json`)
+
+**Method.** `reference_check_dynamic.py` shares no code with the engine. It has its own OpenQASM 3 reader for the
+subset these circuits use (declarations, `gate`/`def` inlining, mid-circuit `measure`, `reset`, `if (a == v && ...)`,
+compile-time `for` loops and `if (r < k)` guards, bit copies) and an exact branching statevector simulator: each
+mid-circuit measurement splits the state by its Born probabilities, so every case gives an exact distribution, not a
+sample. `dump_dynamic.mjs` records, per case, the engine's compile result, the OpenQASM 3 it emits, and its own
+sampled counts (4096 shots, the engine's cap for dynamic circuits; seed 20261220; noise off).
+
+Three comparisons per case:
+
+- **A vs B (compiler):** reference run of the original source vs reference run of the engine's emitted OpenQASM 3.
+  For DNA-Lang sources the reference can only read the emitted QASM, so B is the only compiler evidence there.
+- **C (simulator):** engine samples vs the exact distribution of the engine's own count key. Every sampled outcome
+  must have nonzero exact probability and total-variation distance must be at most 0.05.
+- **Recovery:** for a correctable fault, the data qubits must return to |0...0> with probability 1 (tolerance 1e-9).
+
+**Cases (78).**
+
+| Family | Cases | Result |
+|---|---|---|
+| [[5,1,3]] Laflamme, OpenQASM source: no fault + X/Y/Z on each of 5 data qubits, 3 input states | 48 | 48 PASS |
+| [[5,1,3]] Laflamme, DNA-Lang source via `buildLaflamme513DnaVariant` | 16 | 16 PASS |
+| 3-qubit bit-flip code, one round of feed-forward: no fault, X on each qubit, Z on each qubit | 7 | 7 PASS |
+| Same code, three rounds with ancilla reset | 7 | 7 PASS |
+
+- Largest A vs B probability difference: 1.04e-9, from the 8-decimal angle rounding in QAL-COMP-001.
+- Largest total-variation distance between engine samples and the exact distribution: 0.0095.
+- Z faults on the bit-flip code are negative controls. A bit-flip code cannot correct them, and the reference gives
+  P(data restored) = 0.25 for each, as expected (`EXPECTED_NOT_CORRECTED`).
+- The engine's own `runLaflamme513ValidationSuite` also reports 16/16.
+
+What this supports: for these 78 noiseless circuits, the engine's compile, export and simulation of mid-circuit
+measurement, reset and feed-forward agree with an independent reference, and the shipped [[5,1,3]] and bit-flip
+programs correct the faults they claim to correct, in simulation. It says nothing about noise, hardware, or
+circuits outside this subset.
+
+## Finding QAL-COMP-002 — the count key is the last measurement per qubit, not the final state
+
+- **What:** in the trajectory path of `simulateSource` (used for any circuit with mid-circuit measurement), each count
+  key is built from `cbits[q]`, the result of qubit q's last measurement, with `0` for a qubit that was never
+  measured. A qubit that is measured, reset and not measured again keeps its old result in the key.
+- **Evidence:** in 32 of the 78 cases the exact count-key distribution differs from the final-state distribution.
+  Example: [[5,1,3]] with an X fault on q[0]. The ancilla q[5] is reset to |0>, but its last syndrome bit was 1, so
+  the engine reports `100000` for every shot. The reference agrees once it models the same key, so the sampler is
+  consistent with its own definition.
+- **Impact:** a reader can take `100000` to mean the ancilla ended in |1>. The key also does not match any declared
+  classical register, which is what hardware returns. The data-qubit bits are right.
+- **Proposed fix (not made):** label the key in the UI and receipt as "last measured value per qubit", or report the
+  declared classical registers instead. Either changes `outputSha256` for dynamic circuits, so it's an owner decision.
+- **Status:** CONFIRMED, UNRESOLVED.
+
+## Finding QAL-COMP-003 — a branch on a copied classical bit never fired; the export dropped the copy
+
+- **What:** `b[0] = a[0]` was recorded only as an extra target on the earlier measurement. The simulator wrote only the
+  primary slot, so `if (b[0] == 1)` read a slot nobody wrote, and the emitted OpenQASM 3 omitted the copy, so the
+  exported program had the same fault. In the multi-round bit-flip template this dropped the `syndrome_history`
+  record from the export. No shipped template branches on a copied bit, so no shipped result changed.
+- **Evidence:** before the fix, the program `x q[0]; a[0] = measure q[0]; b[0] = a[0]; if (b[0] == 1) { x q[1]; }
+  m[0] = measure q[1];` gave `01` for all shots; the reference and the fixed engine give `11`.
+- **Fix (this branch):** copied bits get their own classical slots, the simulator writes them when the measurement
+  happens, and the emitter writes `c[dst] = c[src];` after the measurement. The emitted text is a fixed point under
+  recompilation. The multi-round template's emitted QASM now contains its 6 history copies, so its `qasmSha256`
+  changes; no other template's emitted text changes.
+- **Tests:** `tests/audit-dynamic-circuits.test.mjs` (3 tests fail on the old engine and pass on the fix).
+- **Status:** REMEDIATED (local tests; CI on the draft PR pending).
+
+## Finding QAL-COMP-004 — measurement or bit copy inside `if (...)` ran unconditionally
+
+- **What:** the QASM measurement handlers and the copy handler ignored the active condition, and DNA-Lang `cleave`
+  inside `when` did the same. `if (a[0] == 1) { m[0] = measure q[1]; }` compiled with no diagnostic and measured
+  every time.
+- **Fix (this branch):** fail closed. The compiler now refuses a measurement or bit copy inside a classical condition
+  with an error that says why. Supporting conditional measurement properly is a larger change and is not made.
+- **Tests:** two tests in `tests/audit-dynamic-circuits.test.mjs` fail on the old engine and pass on the fix. Every
+  shipped template still compiles and round-trips.
+- **Status:** REMEDIATED (refusal only; conditional measurement itself is UNRESOLVED).
+
 ## Not covered yet (NOT_TESTED)
 
-- Dynamic circuits (mid-circuit measurement, reset, classical feed-forward): the harness skips any gate list with
-  `reset` or a condition. Unitary equivalence is not sufficient there; it needs a channel/instrument comparison or
-  per-branch distribution tests against a reference with feed-forward.
+- Dynamic circuits with noise, conditional resets inside nested conditions, and `while` loops (not in the subset).
+- Circuits that branch on a bit written by more than one measurement in the same shot beyond the multi-round template.
 - Noisy simulation (depolarizing and readout channels) and shot sampling statistics.
 - Backend lowering to hardware ISAs: the site does not transpile to device gate sets (that is in osiris-cli).
 - Circuits above 3 qubits with random angles; the templates cover up to 9 qubits.

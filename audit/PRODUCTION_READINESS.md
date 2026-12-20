@@ -10,14 +10,20 @@ deployed, and what is open, with the evidence for each. Detail lives in the othe
   lint with 0 errors. After deploy: home, /consulting and /verify loaded; Vercel showed no runtime errors for the
   hour after. The changed API routes were not exercised live (the audit machine's network blocks the domain).
 
-## Fixed in open PRs (not deployed)
+## Merged and deployed after PR #72 (2026-12-20)
 
-| PR | What | Owner action first |
+| PR | Merge | What |
 |---|---|---|
-| #73 | HP-004 cites v2.1.0; E_F > 1 ebit scoped to ibm_fez; unsourced 1.124 removed | none |
-| #74 | Compiler/simulator and optimizer verification report (docs and scripts) | none |
-| #75 | MCP workspace tools fail closed without an owner id | set `OSIRIS_MCP_OWNER_ID` in Vercel |
-| this PR | Simulator results labelled `SIMULATOR_MEASURED`, not `MEASURED` | none |
+| #73 | `faab848` | HP-004 cites v2.1.0; E_F > 1 ebit scoped to ibm_fez; unsourced 1.124 removed |
+| #74 | `9646d0d` | Compiler/simulator and optimizer verification report (docs and scripts) |
+| #76 | `f1b6944` | Simulator results labelled `SIMULATOR_MEASURED`, not `MEASURED` |
+| #75 | `2019416` | MCP workspace tools fail closed without an owner id; `OSIRIS_MCP_OWNER_ID` set in Vercel (all three targets) before the deploy. A live call through the connector was not made by the audit. |
+
+## Fixed in open draft PRs (not deployed)
+
+| Branch | What | Owner action first |
+|---|---|---|
+| audit/dynamic-circuits | Dynamic-circuit verification (78/78); copied-bit branches fire and export (QAL-COMP-003); conditional measurements refused (QAL-COMP-004) | none; the multi-round template's `qasmSha256` changes |
 
 ## Open, needs a decision or access only the owner has
 
@@ -29,6 +35,7 @@ deployed, and what is open, with the evidence for each. Detail lives in the othe
 | `httpOnly` session cookies (needs moving browser data access server-side) | QAL-SEC-005 |
 | Vault: managed KMS, key versioning, ciphertext bound to org/provider, restrict ciphertext reads to admins | QAL-SEC-006 |
 | Emit full-precision angles in the engine's QASM (changes `qasmSha256` of existing circuits) | QAL-COMP-001 |
+| Label or replace the dynamic-circuit count key ("last measured value per qubit", not final state; changes `outputSha256`) | QAL-COMP-002 |
 | MCP per-client credentials | QAL-AGT-002 |
 | Revise the Zenodo v2.1.0 title wording ("Dual-Processor … >1-Ebit") | QAL-PROV-004 |
 | Rename the internal `MEASURED` evidence value in CSV/API output (UI badge fixed here) | QAL-UX-001 |
