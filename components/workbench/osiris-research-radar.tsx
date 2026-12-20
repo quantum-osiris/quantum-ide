@@ -35,12 +35,12 @@ function provenanceBadgeClasses(provenance: ResearchProvenance): {
     case "VERIFIED_ZENODO_API":
       return {
         cls: "border-emerald-500/40 bg-emerald-950/55 text-emerald-200",
-        tooltip: "Fetched live from Zenodo REST API (zenodo.org/api/records)",
+        tooltip: "Fetched live from the Zenodo REST API (zenodo.org/api/records). This shows where the record came from; its contents are not independently verified.",
       }
     case "VERIFIED_GITHUB_API":
       return {
         cls: "border-emerald-500/40 bg-emerald-950/55 text-emerald-200",
-        tooltip: "Fetched live from GitHub Search REST API (api.github.com/search/repositories)",
+        tooltip: "Fetched live from the GitHub Search REST API (api.github.com/search/repositories). This shows where the repository came from; its contents are not independently verified.",
       }
     case "LOCAL_LEDGER":
       return {
@@ -144,7 +144,8 @@ export function OsirisResearchRadarPanel({
   const isAuthenticated = authStatus === "authenticated"
 
   const loadLocalLedgerFallback = useCallback(() => {
-    const ledgerHits = searchLocalLedgerPriorArt(`${query} ${activeFile}`, 5)
+    // Explicit "Browse" action: list pinned records even when none match the query.
+    const ledgerHits = searchLocalLedgerPriorArt(`${query} ${activeFile}`, 5, { requireMatch: false })
     setItems(ledgerHits)
     setError(null)
   }, [query, activeFile])
@@ -192,7 +193,11 @@ export function OsirisResearchRadarPanel({
           })),
         )
       } else {
-        setItems(searchLocalLedgerPriorArt(data?.query ?? query, 4))
+        // Don't substitute pinned records for a live search that found nothing.
+        setItems([])
+        setError(
+          `No Zenodo records or GitHub repositories matched "${data?.query ?? query}". Try different terms, or use Browse Local Ledger for pinned OSIRIS records.`,
+        )
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error contacting Research Radar")
@@ -293,7 +298,7 @@ export function OsirisResearchRadarPanel({
         <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] text-muted-foreground">
           <span>
             Provenance badges:{" "}
-            <code className="font-mono text-emerald-300">VERIFIED ZENODO/GITHUB API</code> ·{" "}
+            <code className="font-mono text-emerald-300">FETCHED FROM ZENODO/GITHUB</code> ·{" "}
             <code className="font-mono text-violet-300">LOCAL LEDGER</code>
           </span>
           <button
@@ -324,7 +329,7 @@ export function OsirisResearchRadarPanel({
         {items.length === 0 && !loading && (
           <p className="text-muted-foreground leading-relaxed">
             {isAuthenticated
-              ? "Click Scan to retrieve live Zenodo DOIs and GitHub repositories (badged VERIFIED ZENODO API / VERIFIED GITHUB API), or Browse Local Ledger for pinned OSIRIS DOIs."
+              ? "Click Scan to retrieve live Zenodo DOIs and GitHub repositories (badged FETCHED FROM ZENODO / FETCHED FROM GITHUB), or Browse Local Ledger for pinned OSIRIS DOIs."
               : "Sign in to search live Zenodo & GitHub APIs, or click Browse Local Ledger to inspect pinned OSIRIS Evidence Ledger DOIs."}
           </p>
         )}
