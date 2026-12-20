@@ -2,6 +2,7 @@ import crypto from "node:crypto"
 import { NextResponse } from "next/server"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { hashCommandArgs, verifyApprovalToken } from "@/lib/osiris/approval-token"
+import { decideApprovalGate } from "@/lib/osiris/approval-gate"
 import {
   CliRequestSchema,
   COMMAND_TIERS,
@@ -373,13 +374,29 @@ export async function POST(req: Request) {
   let tokenVerified = false
 
   if (!retryingReserved && tier >= 2) {
-    if (approvalToken) {
-      if (!hmacSecret) {
-        return jsonNoStore(
-          { error: "Approval token signing is not configured on this server.", tier, requiresApproval: true },
-          503,
-        )
-      }
+    // Only a verified, server-signed, single-use token approves Tier >= 2. The browser's
+    // `approvedByHuman` flag is never an authorization input (lib/osiris/approval-gate.ts).
+    const gate = decideApprovalGate({
+      tier,
+      command: command.cmd,
+      approvalTokenPresent: Boolean(approvalToken),
+      hmacConfigured: Boolean(hmacSecret),
+      approvedByHuman,
+    })
+    if (gate.kind === "refuse") {
+      return jsonNoStore(
+        {
+          error: gate.message,
+          error_code: gate.errorCode,
+          tier,
+          requiresApproval: true,
+          requiresSignedToken: true,
+          argsHash,
+        },
+        gate.status,
+      )
+    }
+    if (approvalToken && hmacSecret) {
       const check = verifyApprovalToken(
         approvalToken,
         { orgId, userId: user.id, command: command.cmd, argsHash },
@@ -407,21 +424,16 @@ export async function POST(req: Request) {
         )
       }
       tokenVerified = true
-    } else if (hmacSecret || !approvedByHuman) {
-      return jsonNoStore(
-        {
-          error: `Command '${command.cmd}' is Tier ${tier} and requires explicit human approval${hmacSecret ? " with a signed approvalToken" : ""}.`,
-          tier,
-          requiresApproval: true,
-          requiresSignedToken: Boolean(hmacSecret),
-          argsHash,
-        },
-        409,
-      )
+    }
+    if (!tokenVerified) {
+      // Unreachable while decideApprovalGate refuses every Tier >= 2 request without a token and a
+      // secret; kept so that a future change to the gate cannot let an unverified request through.
+      return jsonNoStore({ error: "Approval could not be verified. Nothing was run.", tier, requiresApproval: true, argsHash }, 409)
     }
   }
 
-  const effectiveApproved = approvedByHuman || tokenVerified
+  // Recorded approval is the verified token only; the browser's approvedByHuman flag approves nothing.
+  const effectiveApproved = tokenVerified
 
   // Tier 3 additionally requires owner, admin, or operator role.
   if (!retryingReserved && tier === 3) {

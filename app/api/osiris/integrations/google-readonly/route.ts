@@ -9,6 +9,7 @@ import {
   listGoogleDriveReadonly,
   resolveServerGoogleOAuthEnv,
 } from "@/lib/osiris/google-readonly-import"
+import { mayUseOperatorCredentials } from "@/lib/osiris/server-credential-gate"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -71,7 +72,17 @@ export async function POST(request: NextRequest) {
   }
 
   const { action, accessToken, refreshToken, query, fileId, pageSize } = parsed.data
-  const envCfg = resolveServerGoogleOAuthEnv()
+  // This route has no sign-in. The operator's own Google credentials (server environment) are lent
+  // only to a loopback request on a non-Vercel server; anyone else must bring their own token.
+  const operatorGate = mayUseOperatorCredentials({
+    env: process.env,
+    host: request.headers.get("host"),
+    origin: request.headers.get("origin"),
+  })
+  const serverEnv = resolveServerGoogleOAuthEnv()
+  const envCfg = operatorGate.ok
+    ? serverEnv
+    : { clientId: "", clientSecret: "", refreshToken: "", accessToken: "" }
 
   try {
     let resolvedAccessToken = (accessToken ?? "").trim()
