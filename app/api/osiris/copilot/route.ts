@@ -98,7 +98,8 @@ Rules:
 4. When asked to explain and optimize a circuit or to add 3-qubit bit-flip QEC and simulate with depolarizing noise, call propose_patch with the complete valid DNA-Lang v0.4 or OpenQASM 3.0 source (using the deterministic verified optimization or QEC candidate provided in context when available) so the user can review the diff, syndrome recovery, and depolarizing noise counts in 1 click.
 5. Never strip reset, classical feed-forward conditionals (if (...)), or measurements to force a circuit to compile; in the Tier 1 TypeScript engine, implement syndrome-controlled QEC recovery coherently with ccx (Toffoli) gates rather than OpenQASM if (...)/reset, or state the explicit compiler diagnostic if dynamic feed-forward is specifically requested.
 6. To submit to real QPU hardware, call request_qpu_submission using active backends only; never assume hardware execution is approved.
-7. Use search_zenodo_research and search_github_context to ground scientific recommendations in real citations.`
+7. Use search_zenodo_research and search_github_context to ground scientific recommendations in real citations.
+8. When you describe a Zenodo record or GitHub repository, describe it only from that item's own summary field (its published description), quoting it where you can. Do not infer a record's subject from its title, do not add facts the summary does not state, and never say a court, institution, or reviewer has decided or verified anything unless the summary itself says so. "Fetched from Zenodo/GitHub" means only where the item came from, not that its contents are verified. If the summary is missing or too short to say what the item is, say that instead of guessing.`
 
 function jsonNoStore(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: NO_STORE })

@@ -4,13 +4,11 @@ export const developerPath = "/mission-control/developer"
 export const authPath = "/auth"
 
 /**
- * Public read-only guest workspace views: Multi-QPU Decision/Benchmark Matrix (/ide-platform/terminal)
- * and QCCD / Nexus Governance Console snapshot (/ide-platform/quantinuum).
+ * Public read-only guest workspace view: Multi-QPU Decision/Benchmark Matrix (/ide-platform/terminal).
  * Mutating or compute-spending actions remain gated behind /api/** auth and inline sign-in CTAs.
  */
 export const publicGuestWorkspacePaths = [
   "/ide-platform/terminal",
-  "/ide-platform/quantinuum",
 ] as const
 
 const protectedPagePrefixes = [

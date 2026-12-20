@@ -3,7 +3,6 @@
 import { useState } from "react"
 import Link from "next/link"
 import {
-  ArrowRight,
   BarChart3,
   Briefcase,
   Check,
@@ -13,7 +12,6 @@ import {
   Github,
   Mail,
   MessageSquare,
-  Plug,
   ShieldCheck,
   Sparkles,
   Terminal,
@@ -56,34 +54,21 @@ const GENERAL_INQUIRY_SCOPE = "General Inquiry / Custom Scope"
 
 const ENGAGEMENT_OPTIONS = [
   {
-    id: "nexus-governance",
+    id: "qpu-governance",
     code: "Option A",
     duration: "4–6 Weeks",
-    title: "Nexus Enterprise Governance Reference App",
+    title: "Multi-Tenant QPU Governance Reference App",
     summary:
-      "Deliver an open-source or white-labeled multi-tenant QPU governance starter with Supabase RLS, SAML/SSO enforcement, AES-256-GCM credential vault, HQC/shot caps, and HMAC-signed audit exports.",
+      "Deliver an open-source or white-labeled multi-tenant QPU governance starter with Supabase RLS, SAML/SSO enforcement, AES-256-GCM credential vault, shot caps, and HMAC-signed audit exports.",
     deliverables: [
       "Multi-tenant RBAC + org-isolated BYOK QPU vault architecture",
-      "Automated free syntax pre-flight & per-job HQC/shot guardrails",
+      "Local compile & simulation pre-flight with per-job shot guardrails",
       "Single-use Tier 3 HMAC approval tokens & signed CSV/JSON audit logs",
     ],
   },
   {
-    id: "helios-copilot",
-    code: "Option B",
-    duration: "4–8 Weeks",
-    title: "H-Series (H2 / Helios) & Guppy AI Copilot & Benchmark Suite",
-    summary:
-      "Build an AI-assisted OpenQASM / DNA-Lang-to-QCCD workflow and interactive simulator comparison toolkit for DevRel and Solutions Architects.",
-    deliverables: [
-      "Mid-circuit measurement & QEC starter library for all-to-all QCCD architectures",
-      "Side-by-side QCCD vs heavy-hex simulator & cost-model comparison matrix",
-      "CI GitHub PR Quantum Verification bot & reproducible workflow templates",
-    ],
-  },
-  {
     id: "regulated-poc",
-    code: "Option C",
+    code: "Option B",
     duration: "6–8 Weeks",
     title: "Regulated Vertical Proof-of-Concept (Defense / Pharma / Finance)",
     summary:
@@ -153,7 +138,7 @@ export default function ConsultingPage() {
               Quantum Software Engineering &amp; Governance Consulting
             </Badge>
             <Badge variant="outline" className="border-emerald-500/40 text-emerald-300 font-mono text-xs">
-              QCCD &amp; Multi-QPU Governance Architecture
+              Multi-QPU Governance Architecture
             </Badge>
           </div>
 
@@ -166,7 +151,7 @@ export default function ConsultingPage() {
                 Creator of <strong>Quantum Agent Lab</strong> — an open-source reference workbench, compiler
                 toolchain, and execution-governance architecture at{" "}
                 <code className="text-cyan-300">quantumagentlab.com</code>. I help quantum teams and R&amp;D
-                organizations design pre-flight circuit validation, HQC/shot budget guardrails, QEC benchmark
+                organizations design pre-flight circuit validation, shot budget guardrails, QEC benchmark
                 pipelines, and SHA-256 provenance ledgers.
               </p>
 
@@ -398,13 +383,12 @@ export default function ConsultingPage() {
           <GlassCard depth={2} className="space-y-2">
             <div className="flex items-center gap-2 text-cyan-300 font-semibold text-sm">
               <Cpu className="h-4 w-4" />
-              Pre-Flight Lowering &amp; Budget Guardrails
+              Pre-Flight Validation &amp; Budget Guardrails
             </div>
             <p className="text-xs text-slate-300 leading-relaxed">
-              Designed to compile and validate DNA-Lang and OpenQASM 3.0 via pytket / QIR for Quantinuum QCCD
-              targets (preserving mid-circuit measurement, reset, and classical feed-forward), run free{" "}
-              <code>H2-1SC</code> syntax checks and local QCCD simulation first, and enforce org shot &amp; HQC
-              caps prior to hardware dispatch.
+              Designed to compile and validate DNA-Lang and OpenQASM 3.0 locally (preserving mid-circuit measurement,
+              reset, and classical feed-forward), run local simulation first, and enforce org shot caps prior to
+              hardware dispatch.
             </p>
           </GlassCard>
 
@@ -443,15 +427,9 @@ export default function ConsultingPage() {
                 <code className="font-mono">osiris-cli</code>.
               </p>
             </div>
-            <Link
-              href="/ide-platform/quantinuum"
-              className="text-xs font-mono text-cyan-300 hover:underline inline-flex items-center gap-1"
-            >
-              <Plug className="h-3.5 w-3.5" /> Inspect QCCD Governance Console <ArrowRight className="h-3 w-3" />
-            </Link>
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-3">
+          <div className="grid gap-4 lg:grid-cols-2">
             {ENGAGEMENT_OPTIONS.map((opt) => {
               const selected = selectedScope === opt.title
               return (
@@ -494,7 +472,7 @@ export default function ConsultingPage() {
             })}
           </div>
 
-          {/* General Inquiry / Custom Scope Toggle Option alongside Options A, B, C */}
+          {/* General Inquiry / Custom Scope Toggle Option alongside Options A, B */}
           <div
             className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 transition ${
               selectedScope === GENERAL_INQUIRY_SCOPE

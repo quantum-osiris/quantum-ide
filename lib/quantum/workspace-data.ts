@@ -447,12 +447,12 @@ export const INITIAL_PROJECTS: WorkspaceProject[] = [
   {
     id: "proj-qldpc",
     name: "Routing-Free qLDPC & Syndrome Co-Design",
-    code: "QEC-HELIOS",
+    code: "QEC-QLDPC",
     objective: "Compile Steane [[7,1,3]], Tesseract [[16,6,4]], and Bivariate-Bicycle [[72,12,6]] syndrome gadgets with BP+OSD decoding.",
     status: "ACTIVE",
     shotBudget: 250000,
     shotsUsed: 67124,
-    targetBackend: "Statevector + QCCD All-to-All Target",
+    targetBackend: "Statevector + Modeled All-to-All Target",
   },
   {
     id: "proj-compiler",
@@ -569,17 +569,6 @@ export const INITIAL_OPPORTUNITIES: ResearchOpportunity[] = [
     status: "ACTIVE_TRACK",
     relevance: "Directly addresses the 3.344 μs/round spectator readout floor measured on ibm_fez in QEC-001 (Zenodo 24293756).",
     nextAction: "Submit firewalled open-science WP1–WP3 HQC workload budget (21,500 HQC) with DOE DE-AC05-00OR22725 acknowledgment.",
-  },
-  {
-    id: "opp-quantinuum",
-    projectId: "proj-qldpc",
-    organization: "Quantinuum Startup Partner Program",
-    title: "Commercial TKET & Nexus Provenance Integration + QCCD Co-Design",
-    programType: "Startup Partner",
-    sourceUrl: "https://www.quantinuum.com/products-solutions/quantinuum-systems",
-    status: "ACTIVE_TRACK",
-    relevance: "Pairs DNA-Lang OpenQASM 3.0 IR and Ed25519/SHA-256 receipt capsules with TKET passes and Helios 98-ion architecture.",
-    nextAction: "Finalize commercial Track A submission package (strictly firewalled from DOE open-science Track B).",
   },
   {
     id: "opp-nsf-pesose",
@@ -722,7 +711,7 @@ export function analyzeCircuitWithTeam(
     agentName: brand.roles.coordinator.name,
     roleTitle: brand.roles.coordinator.title,
     severity: "info",
-    headline: "Ready to link run receipt to active QEC-HELIOS / DNALANG-IR milestone",
+    headline: "Ready to link run receipt to active QEC-QLDPC / DNALANG-IR milestone",
     detail:
       "Use 'Create Task' on any finding above or export the OpenQASM 3.0 / .dnanb artifact for reproducible team review.",
   })

@@ -195,7 +195,7 @@ export function OnboardingChecklist() {
           )}
           <Plug className="h-3.5 w-3.5 text-amber-400 shrink-0" />
           <span className={state.steps.connectedProvider ? "line-through opacity-80" : "font-medium"}>
-            3. Connect GitHub, Zenodo, or Quantinuum
+            3. Connect GitHub, Zenodo, or IBM Quantum
           </span>
         </Link>
       </div>

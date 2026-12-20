@@ -161,7 +161,7 @@ export const STARTER_CIRCUITS: StarterCircuitFile[] = [
       'include "stdgates.inc";',
       "qubit[5] q;",
       "bit[5] c;",
-      "// 3 data qubits q[0..2] + 2 syndrome ancillas q[3..4] (QCCD all-to-all)",
+      "// 3 data qubits q[0..2] + 2 syndrome ancillas q[3..4] (all-to-all connectivity)",
       "h q[0];",
       "cx q[0], q[1];",
       "cx q[0], q[2];",

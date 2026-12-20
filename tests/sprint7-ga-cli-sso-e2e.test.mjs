@@ -121,8 +121,8 @@ test("S7-03: Enterprise SAML/SSO enforcement blocks password-only JWTs and permi
 
   const enforcedPolicy = {
     ssoEnforced: true,
-    ssoProviderDomain: "corp.quantinuum.com",
-    ssoIdpMetadataUrl: "https://idp.quantinuum.com/saml/metadata",
+    ssoProviderDomain: "corp.example.com",
+    ssoIdpMetadataUrl: "https://idp.example.com/saml/metadata",
   }
 
   const blocked = evaluateSsoSessionPolicy(enforcedPolicy, extractJwtAmrMethods(pwdToken))
@@ -138,7 +138,6 @@ test("S7-03: Enterprise SAML/SSO enforcement blocks password-only JWTs and permi
 
   for (const rel of [
     "app/api/osiris/audit/export/route.ts",
-    "app/api/osiris/providers/quantinuum/submit/route.ts",
     "app/api/osiris/integrations/route.ts",
     "app/api/osiris/providers/test/route.ts",
   ]) {

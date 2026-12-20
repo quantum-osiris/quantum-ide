@@ -383,13 +383,6 @@ export function RunInCliModal({
                   Connect BYOK QPU Keys in Vault
                   <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
                 </Link>
-                <Link
-                  href="/ide-platform/quantinuum"
-                  className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[10px] text-slate-300 hover:border-cyan-500/40"
-                >
-                  QCCD / Nexus Console
-                  <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
-                </Link>
               </div>
             </div>
 

@@ -8,7 +8,6 @@ import {
   QEC001_R7_DECODER_ROWS,
   VERIFIED_EVIDENCE_LEDGER,
 } from "../lib/quantum/workspace-data.ts"
-import { estimateQuantinuumHqc } from "../lib/osiris/providers/quantinuum.ts"
 import { QUANTUM_TEMPLATES } from "../lib/quantum/engine.ts"
 
 const ROOT = path.resolve(import.meta.dirname, "..")
@@ -41,15 +40,13 @@ test("AUDIT-P0: evidence ledger accurately classifies Zenodo 22870279 (NULL erra
   const verifyPage = read("app/verify/page.tsx")
   assert.match(verifyPage, /Published evidence ledger/)
   assert.match(verifyPage, /MWPM vs majority/)
-  assert.match(verifyPage, /Inspect H2-1E QEC reference proof \(SIMULATED\)/)
+  assert.match(verifyPage, /Inspect QEC reference proof \(SIMULATED\)/)
+  assert.doesNotMatch(verifyPage, /H2-1E/)
   assert.doesNotMatch(verifyPage, /Inspect Live Helios/)
   assert.doesNotMatch(verifyPage, /Reference Hardware-Attested Benchmarks/)
 })
 
-test("AUDIT-P1: HQC formula matches published H-Series equation, joint-stabilizer blurb is accurate, and /api/health hides config flags", () => {
-  // Published H-Series formula: HQC = 5 + 1024 * (2 + 10*6 + 5*5) / 5000 = 22.82
-  assert.equal(estimateQuantinuumHqc("H2-1", 5, 6, 1024, 2, 5), 22.82)
-  assert.equal(estimateQuantinuumHqc("H2-1SC", 5, 6, 1024, 2, 5), 0)
+test("AUDIT-P1: joint-stabilizer blurb is accurate and /api/health hides config flags (HQC estimator removed with the Quantinuum provider, 2026-12-19)", () => {
 
   const jsTpl = QUANTUM_TEMPLATES.find((t) => t.id === "joint-stabilizer-4q")
   assert.ok(jsTpl)

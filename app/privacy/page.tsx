@@ -39,8 +39,8 @@ export default function PrivacyPage() {
         <section className="space-y-2 text-sm text-slate-300 leading-relaxed">
           <h2 className="text-lg font-semibold text-slate-100">2. BYOK Provider Keys &amp; OAuth Tokens</h2>
           <p>
-            Bring-Your-Own-Key (BYOK) credentials (Quantinuum Nexus, IBM Quantum, IonQ, AWS Braket, BlueQubit, Google
-            Gemini, Anthropic, OpenAI, Mistral AI) and OAuth tokens (GitHub, Zenodo) are encrypted server-side with{" "}
+            Bring-Your-Own-Key (BYOK) credentials (IBM Quantum, IonQ, AWS Braket, BlueQubit, Google Gemini, Anthropic,
+            OpenAI, Mistral AI) and OAuth tokens (GitHub, Zenodo) are encrypted server-side with{" "}
             <strong>AES-256-GCM</strong> before storage in{" "}
             <code className="font-mono">tenant_provider_secrets</code>. Only a non-reversible key fingerprint is returned
             to the UI.

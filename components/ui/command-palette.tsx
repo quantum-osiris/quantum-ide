@@ -34,7 +34,6 @@ const commands: CommandItem[] = [
   { id: "home", label: "Workbench & Copilot", description: "DNA-Lang & OpenQASM 3.0 IDE", icon: Home, href: "/", category: "Navigation", shortcut: "G H" },
   { id: "editor", label: "Genome Editor", description: "Full-screen DNA-Lang editor", icon: Cpu, href: "/ide-platform/editor", category: "Platform", shortcut: "G E" },
   { id: "terminal", label: "Terminal & Benchmarks", description: "Cloud CLI & backend comparison", icon: Workflow, href: "/ide-platform/terminal", category: "Platform", shortcut: "G T" },
-  { id: "quantinuum", label: "QCCD / Nexus Governance", description: "Target health, HQC caps & receipts", icon: Shield, href: "/ide-platform/quantinuum", category: "Platform" },
   { id: "templates", label: "Circuit Templates", description: "Verified DNA-Lang & OpenQASM starters", icon: Layers, href: "/ide-platform/marketplace", category: "Platform" },
   { id: "integrations", label: "Integrations & Vault", description: "GitHub, Zenodo & QPU BYOK credentials", icon: Network, href: "/ide-platform/integrations", category: "Platform" },
   { id: "verify", label: "Verify & Evidence Ledger", description: "SHA-256 integrity checks & Zenodo DOIs", icon: Shield, href: "/verify", category: "Verification" },

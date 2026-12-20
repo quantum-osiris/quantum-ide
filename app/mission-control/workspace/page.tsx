@@ -164,7 +164,7 @@ export default async function WorkspacePage() {
           </div>
           <div className="font-semibold text-sm text-slate-100">Integrations &amp; BYOK Vault</div>
           <p className="text-xs text-slate-400">
-            Connect GitHub, Zenodo, Quantinuum Nexus, IBM Quantum, or OpenAI/Anthropic keys.
+            Connect GitHub, Zenodo, IBM Quantum, or OpenAI/Anthropic keys.
           </p>
         </Link>
 

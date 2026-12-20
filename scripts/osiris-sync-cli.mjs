@@ -6,7 +6,7 @@
  *   osiris-sync-cli login --url <url> --token <jwt> --org <uuid> --workspace <uuid>
  *   osiris-sync-cli pull [--branch main]
  *   osiris-sync-cli push <file1> [file2 ...] [--branch main]
- *   osiris-sync-cli benchmark <file> [--backends statevector,qccd,quantinuum_h2_1,quantinuum_helios,ibm_fez] [--shots 1024] [--csv]
+ *   osiris-sync-cli benchmark <file> [--backends statevector,qccd,ibm_fez] [--shots 1024] [--csv]
  *   osiris-sync-cli verify <dispositionId> [--url https://www.quantumagentlab.com]
  */
 import fs from "node:fs/promises"
@@ -66,7 +66,7 @@ Usage:
   node scripts/osiris-sync-cli.mjs login --token <jwt> --org <uuid> --workspace <uuid> [--url https://www.quantumagentlab.com]
   node scripts/osiris-sync-cli.mjs pull [--branch main]
   node scripts/osiris-sync-cli.mjs push <file...> [--branch main]
-  node scripts/osiris-sync-cli.mjs benchmark <file> [--backends statevector,qccd,quantinuum_h2_1,quantinuum_helios,ibm_fez] [--shots 1024] [--csv]
+  node scripts/osiris-sync-cli.mjs benchmark <file> [--backends statevector,qccd,ibm_fez] [--shots 1024] [--csv]
   node scripts/osiris-sync-cli.mjs verify <dispositionId> [--url https://www.quantumagentlab.com]`)
 }
 
@@ -139,14 +139,14 @@ async function main() {
   if (cmd === "benchmark") {
     const file = positionals[0]
     if (!file) {
-      console.error("Usage: benchmark <file> [--backends statevector,qccd,quantinuum_h2_1,quantinuum_helios,ibm_fez] [--shots 1024] [--csv]")
+      console.error("Usage: benchmark <file> [--backends statevector,qccd,ibm_fez] [--shots 1024] [--csv]")
       process.exit(1)
     }
     const source = await fs.readFile(path.resolve(process.cwd(), file), "utf8")
     const backends =
       typeof flags.backends === "string"
         ? flags.backends.split(",").map((s) => s.trim()).filter(Boolean)
-        : ["statevector", "qccd", "quantinuum_h2_1", "quantinuum_helios", "ibm_fez"]
+        : ["statevector", "qccd", "ibm_fez"]
     const res = await runRemoteBenchmark(cfg, {
       source,
       backends,

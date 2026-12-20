@@ -89,7 +89,7 @@ const paint = (code: string) =>
     number: "text-chart-4",
   })
 
-type SimulationTargetId = "statevector" | "depolarizing" | "qccd" | "H2-1SC" | "H2-1E" | "Helios"
+type SimulationTargetId = "statevector" | "depolarizing" | "qccd"
 
 interface TargetOption {
   id: SimulationTargetId
@@ -119,35 +119,11 @@ const TARGET_OPTIONS: TargetOption[] = [
   },
   {
     id: "qccd",
-    label: "qccd (Tier 1 Quantinuum QCCD Noise)",
+    label: "qccd (Tier 1 Modeled Trapped-Ion Noise)",
     tier: 1,
-    badgeText: "Tier 1 · QCCD",
+    badgeText: "Tier 1 · Modeled",
     badgeClass: "border-emerald-500/50 text-emerald-300",
-    description: "Local trapped-ion all-to-all QCCD noise emulation.",
-  },
-  {
-    id: "H2-1SC",
-    label: "H2-1SC (Tier 1 Quantinuum Syntax Checker)",
-    tier: 1,
-    badgeText: "Tier 1 · 0 HQC",
-    badgeClass: "border-emerald-500/50 text-emerald-300",
-    description: "Free Quantinuum H2-1SC pre-flight syntax & qubit-limit validation.",
-  },
-  {
-    id: "H2-1E",
-    label: "H2-1E (Tier 2 Quantinuum Emulator · Budget Cap)",
-    tier: 2,
-    badgeText: "Tier 2 · Cap",
-    badgeClass: "border-amber-500/50 text-amber-300",
-    description: "Quantinuum H2-1E cloud emulator governed by org shot/HQC budget caps.",
-  },
-  {
-    id: "Helios",
-    label: "Helios (Tier 3 Quantinuum 98Q · Approval Required)",
-    tier: 3,
-    badgeText: "Tier 3 · Approval",
-    badgeClass: "border-rose-500/50 text-rose-300",
-    description: "Live 98Q Quantinuum Helios hardware requires signed Tier 3 HMAC approval.",
+    description: "Local modeled all-to-all trapped-ion noise (not a vendor emulator).",
   },
 ]
 
@@ -172,7 +148,7 @@ organism Ghz4Q {
 }
 `
 
-const BITFLIP_QEC_QUANTINUUM_TEMPLATE = `// 3-qubit bit-flip QEC with mid-circuit measurement & reset (Quantinuum H2 / Helios)
+const BITFLIP_QEC_TEMPLATE = `// 3-qubit bit-flip QEC with mid-circuit measurement & reset
 OPENQASM 3.0;
 include "stdgates.inc";
 qubit[5] q;
@@ -186,7 +162,7 @@ cx q[0], q[2];
 // Inject single-qubit bit-flip on q[1]
 x q[1];
 
-// Parity checks onto ancillas q[3], q[4] (all-to-all QCCD connectivity)
+// Parity checks onto ancillas q[3], q[4]
 cx q[0], q[3];
 cx q[1], q[3];
 cx q[1], q[4];
@@ -216,10 +192,10 @@ const STARTER_CIRCUITS: StarterCircuitOption[] = [
   { id: "bell-2q", label: "Bell State (2Q)", filename: "scratch.dna", source: BELL_TEMPLATE },
   { id: "ghz-4q", label: "GHZ Entanglement (4Q)", filename: "ghz_4q.dna", source: GHZ_4Q_TEMPLATE },
   {
-    id: "bitflip-qec-quantinuum",
-    label: "Bit-Flip QEC with Mid-Circuit Reset (Quantinuum H2/Helios)",
-    filename: "bitflip_qec_helios.qasm",
-    source: BITFLIP_QEC_QUANTINUUM_TEMPLATE,
+    id: "bitflip-qec",
+    label: "Bit-Flip QEC with Mid-Circuit Reset",
+    filename: "bitflip_qec.qasm",
+    source: BITFLIP_QEC_TEMPLATE,
   },
 ]
 

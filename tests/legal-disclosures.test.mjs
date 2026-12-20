@@ -51,16 +51,13 @@ test("LEGAL-03: /privacy names the controller, hosting, and every third-party co
   ]) {
     assert.ok(privacy.includes(s), s)
   }
-  for (const s of ["Quantinuum Nexus", "IBM Quantum", "IonQ", "AWS Braket", "BlueQubit", "Google Gemini", "Anthropic", "OpenAI", "Mistral AI"]) {
+  assert.ok(!privacy.includes("Quantinuum Nexus"), "Quantinuum Nexus is no longer a connectable provider")
+  for (const s of ["IBM Quantum", "IonQ", "AWS Braket", "BlueQubit", "Google Gemini", "Anthropic", "OpenAI", "Mistral AI"]) {
     assert.ok(privacy.includes(s), s)
   }
 })
 
-test("LEGAL-04: the QCCD console and footer carry the non-affiliation wording", () => {
-  const page = read("app/ide-platform/quantinuum/page.tsx")
-  assert.ok(page.includes("QCCD Governance &amp; Pre-Flight Console (for Quantinuum Nexus)"))
-  assert.ok(page.includes("Recent QCCD Target Jobs &amp; Cryptographic Receipts"))
-  assert.ok(page.includes("never pools or resells QPU allocations across tenants"))
+test("LEGAL-04: the footer carries the non-affiliation wording (the QCCD console was removed 2026-12-19)", () => {
   const footer = read("components/layout/site-footer.tsx")
   assert.ok(footer.includes(QUANTINUUM_MARKS))
   assert.ok(footer.includes("All other trademarks belong to their respective owners."))

@@ -20,7 +20,7 @@ This workspace aggregates the repositories of the **Quantum-OSIRIS** research an
 
 | Directory | Package / Role | Key Capabilities & Verification Scope | Archive / DOI |
 | :--- | :--- | :--- | :--- |
-| [`osiris-cli/`](osiris-cli/README.md) | **Governed AI & Quantum CLI** (`osiris-cli`) | Local-first console & CLI sitting between LLMs and quantum backends (Quantinuum Nexus `H2-1`/`H2-2`/`Helios`, IBM Quantum, local QCCD/Aer simulators). Enforces `H2-1SC` pre-flight checks, HQC/shot budget gates, Tier 3 signed approval tokens, and `exec-canon-1` / RFC 8785 hash-chained receipts. | [`10.5281/zenodo.24082031`](https://doi.org/10.5281/zenodo.24082031) |
+| [`osiris-cli/`](osiris-cli/README.md) | **Governed AI & Quantum CLI** (`osiris-cli`) | Local-first console & CLI sitting between LLMs and quantum backends (IBM Quantum, local Aer simulators). Enforces pre-flight checks, shot budget gates, Tier 3 signed approval tokens, and `exec-canon-1` / RFC 8785 hash-chained receipts. | [`10.5281/zenodo.24082031`](https://doi.org/10.5281/zenodo.24082031) |
 | [`osiris-governance/`](osiris-governance/README.md) | **Capability Governor & Control Plane** (`osiris-governance`) | Provider-neutral authority boundary (`CapabilityGovernor`), `OSIRIS-CANONICAL-JSON-V1` (strict RFC 8785 subset), Ed25519 proposal byte-binding, fail-closed policy evaluation, and zero-filesystem offline `ReplayAdapter`. | — |
 | [`osiris-edge-bridge/`](osiris-edge-bridge/README.md) | **Android Edge Bridge** (`com.osiris.edge.bridge`) | Local Android micro-server (`127.0.0.1:8080`) for Samsung Galaxy Z Fold 8 (`SM-F971U1` / Snapdragon 8 Elite Gen 5) & S26 Ultra. Provides Ed25519 request verification, 300s replay protection, response attestation (`osiris.edge-attestation.v1`), SHA-256 ledger (`bridge_ledger.jsonl`), and LiteRT-LM / Ollama streaming. | — |
 | [`quantum-ide/`](quantum-ide/README.md) | **Quantum Agent Lab Web IDE & Worker** | Next.js / TypeScript web platform, Python execution worker, dual-substrate capsule schemas (`schemas/evidence-receipt.schema.json`), Supabase RLS migrations, and RC1 readiness documentation (`docs/osiris/`). | — |
@@ -31,7 +31,7 @@ This workspace aggregates the repositories of the **Quantum-OSIRIS** research an
 | :--- | :--- | :--- | :--- |
 | [`dnalang-core/`](dnalang-core/README.md) | **`dna::}{::lang` Compiler & GA** (`dnalang`) | Domain-specific language for parameterized quantum circuit families (`organism` / `gene` / `genome`), flat circuit IR lowering to Qiskit & OpenQASM 3, evolutionary search over dynamical-decoupling sequences, and write-ahead SHA-256 hardware ledgers. | [`10.5281/zenodo.22862567`](https://doi.org/10.5281/zenodo.22862567) |
 | [`osiris-qec/`](osiris-qec/README.md) | **20Q Toroidal Wen-Plaquette QEC** (`OSIRIS-QEC-002`) | Provenance-locked compiler and verification suite for the `[[16, 2, 4]]` periodic Wen-plaquette codespace preparation protocol (16 data + 4 recycled ancilla qubits, mid-circuit `Reset`, 2-round LUT feed-forward) with frozen Quantinuum `H2-1` ISA SHA-256 locks and `rfc8785==0.1.4` WAL ledgers. | [`10.5281/zenodo.24424726`](https://doi.org/10.5281/zenodo.24424726) |
-| [`quantinuum-qccd-showcase/`](quantinuum-qccd-showcase/README.md) | **Quantinuum QCCD Stack Reference** (`qccd-showcase`) | End-to-end zero-credential showcase across `pytket` (`QuantinuumAPIOffline` `H2-1` compilation), `qnexus` hash-locked submission gates, `@guppy` / `selene-sim` Hayden–Preskill benchmarks, pure-NumPy `BP+OSD` qLDPC decoding (`[[7,1,3]]`, `[[16,6,4]]`, `[[72,12,6]]` on `Helios-1`), and `Tierkreis` / `Quantum Origin` Mermin-$M_3$ certification. | [`10.5281/zenodo.24424726`](https://doi.org/10.5281/zenodo.24424726) |
+| [`quantinuum-qccd-showcase/`](quantinuum-qccd-showcase/README.md) | **Archived research: QCCD stack study** (`qccd-showcase`) | Zero-credential offline study kept for its research record (Zenodo DOI). Not a supported integration, offering or partnership. | [`10.5281/zenodo.24424726`](https://doi.org/10.5281/zenodo.24424726) |
 
 ### 3. Adaptive Systems, Artificial Life & Multi-Experiment Workflows
 
@@ -72,12 +72,12 @@ flowchart TD
         CLI["osiris-cli (Pre-Flight Verifier & Capsule Runner)"]
         IDE["quantum-ide (Web IDE, Copilot & Worker)"]
         DNA["dnalang-core & bridge (DD Search & Aer Surrogate)"]
-        QEC["osiris-qec & quantinuum-qccd-showcase (ISA Lock & BP+OSD)"]
+        QEC["osiris-qec (ISA Lock & BP+OSD)"]
     end
 
     subgraph Backends["Execution & Provenance Substrates"]
-        SIM["Local Simulators (QCCD Trajectory, Selene/Stim, Qiskit Aer)"]
-        QPU["Physical QPUs (Quantinuum Nexus H2-1/Helios, IBM Quantum)"]
+        SIM["Local Simulators (Stim, Qiskit Aer)"]
+        QPU["Physical QPUs (IBM Quantum)"]
         LEDGER["Tamper-Evident SHA-256 / RFC 8785 Ledgers"]
     end
 
@@ -87,7 +87,7 @@ flowchart TD
     CLI --> DNA
     CLI --> QEC
     CLI -->|"Tier 1 / Tier 2 (SIMULATED)"| SIM
-    CLI -->|"Tier 3 Signed Token + HQC Cap (HARDWARE_ATTESTED)"| QPU
+    CLI -->|"Tier 3 Signed Token + Shot Cap (HARDWARE_ATTESTED)"| QPU
     DNA --> LEDGER
     QEC --> LEDGER
     CLI --> LEDGER
@@ -99,7 +99,7 @@ flowchart TD
 ## Core Research & Engineering Principles
 
 1. **Falsifiability by Design:** Experiments pre-register hypotheses, evaluation procedures, and pass/fail criteria prior to execution. Negative results and refutations (e.g., `bridge` Tier 4 calibration shock, `dnalang-core` virtual-$Z$ null control, and refuted claims in the `osiris-cli` claims register) are preserved in version-controlled scorecards.
-2. **Strict `SIMULATED` vs. `HARDWARE` Provenance:** Simulated, syntax-checker (`H2-1SC`), and offline compilation runs (`QuantinuumAPIOffline`) never emit `HARDWARE_ATTESTED` or `hardware: true`. Every execution writes a hash-chained receipt verifiable offline.
+2. **Strict `SIMULATED` vs. `HARDWARE` Provenance:** Simulated and offline compilation runs never emit `HARDWARE_ATTESTED` or `hardware: true`. Every execution writes a hash-chained receipt verifiable offline.
 3. **Deterministic Byte Binding (RFC 8785):** Governance permits, claim closures, and execution ledgers bind via SHA-256 and Ed25519 over canonical JSON (`rfc8785==0.1.4` / `OSIRIS-CANONICAL-JSON-V1`).
 4. **Fail-Closed Safety & Privacy:** Path access is guarded by `SafePathGuard` (blocking `.env*`, keyrings, `.bash_history`, `*.age`, and `apikey_*.json`), dynamic code evaluation is restricted by an AST firewall, and all automated test suites run deterministically offline.
 
@@ -124,7 +124,7 @@ neon-env run -- corepack pnpm dev
 Each subproject maintains an independent, zero-network test suite:
 
 ```bash
-# 1. Governed CLI & RFC 8785 / QCCD verification suite
+# 1. Governed CLI & RFC 8785 verification suite
 pytest osiris-cli/tests/ -q
 
 # 2. Capability governor & canonical JSON conformance
@@ -142,10 +142,7 @@ pytest bridge/tests/ -q
 # 6. 20-qubit Wen-plaquette feed-forward QEC & manifest lock checks
 pytest osiris-qec/ -q
 
-# 7. Quantinuum QCCD showcase (TKET passes, Guppy/Selene, BP+OSD, Tierkreis/Origin)
-pytest quantinuum-qccd-showcase/ -q
-
-# 8. Quantum IDE TypeScript & Python worker tests
+# 7. Quantum IDE TypeScript & Python worker tests
 corepack pnpm --dir quantum-ide test
 pytest quantum-ide/worker/ quantum-ide/osiris/tests/ -q
 ```

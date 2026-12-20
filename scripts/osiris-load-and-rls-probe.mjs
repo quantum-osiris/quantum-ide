@@ -37,8 +37,6 @@ const PROTECTED_GETS = [
 
 const PROTECTED_POSTS = [
   `/api/osiris/providers/test`,
-  `/api/osiris/providers/quantinuum/test`,
-  `/api/osiris/providers/quantinuum/submit`,
 ]
 
 function percentile(sorted, p) {
@@ -94,7 +92,7 @@ async function main() {
             source: 'OPENQASM 3.0;\ninclude "stdgates.inc";\nqubit[2] q;\nh q[0];\ncx q[0], q[1];',
             shots: 256,
             seed: 42,
-            backends: ["statevector", "qccd", "quantinuum_h2_1", "ibm_fez"],
+            backends: ["statevector", "qccd", "ibm_fez"],
           }),
         }),
     },
