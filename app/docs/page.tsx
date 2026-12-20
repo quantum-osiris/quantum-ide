@@ -78,7 +78,7 @@ export default function DocsPage() {
           </div>
         </header>
 
-        <section className="space-y-3">
+        <section id="dna-lang" className="space-y-3 scroll-mt-20">
           <h2 className="text-xl font-semibold">1. Supported DNA-Lang v0.4 Syntax</h2>
           <p className="text-sm text-slate-300 leading-relaxed">
             The current compiler accepts lowercase block declarations (<code className="font-mono">organism</code>,{" "}
@@ -101,7 +101,7 @@ export default function DocsPage() {
           </p>
         </section>
 
-        <section className="space-y-3">
+        <section id="openqasm" className="space-y-3 scroll-mt-20">
           <h2 className="text-xl font-semibold">2. OpenQASM 3.0 &amp; Bitstring Ordering</h2>
           <p className="text-sm text-slate-300 leading-relaxed">
             The workbench and <code className="font-mono">osiris-cli</code> also accept OpenQASM 3.0 directly, and
@@ -115,7 +115,7 @@ export default function DocsPage() {
           </pre>
         </section>
 
-        <section className="space-y-3">
+        <section id="execution-governance" className="space-y-3 scroll-mt-20">
           <h2 className="text-xl font-semibold">3. Three-Tier Execution Governance</h2>
           <div className="grid sm:grid-cols-3 gap-3 text-xs">
             <div className="rounded-lg border border-cyan-500/30 bg-[#0b1320] p-4 space-y-1.5">

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation"
 
 import { COMPANY } from "@/content/company"
 import { DEFAULT_BRAND_CONFIG } from "@/lib/brand/config"
+import { SITE_PATHWAYS } from "@/lib/navigation/pathways"
 
 /** Legal entity shown on every page (business-verification and compliance reviewers look for it). Source: content/company.ts. */
 export const LEGAL_ENTITY = {
@@ -57,6 +58,23 @@ export function SiteFooter() {
 
   return (
     <footer className="border-t border-slate-800 bg-[#07090e] px-4 py-6 text-xs text-slate-400">
+      <nav aria-label="Pathways" className="mx-auto mb-5 grid max-w-7xl gap-4 sm:grid-cols-3">
+        {SITE_PATHWAYS.map((pathway) => (
+          <div key={pathway.title}>
+            <h2 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-300">{pathway.title}</h2>
+            <ul className="space-y-1">
+              {pathway.links.map((link) => (
+                <li key={`${pathway.title}-${link.label}`}>
+                  <Link href={link.href} className="text-slate-300 hover:text-slate-100 hover:underline">
+                    {link.label}
+                  </Link>
+                  <span className="text-slate-500"> · {link.note}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </nav>
       <div className="mx-auto flex max-w-7xl flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <address className="not-italic leading-relaxed">
           <span className="font-semibold text-slate-200">
