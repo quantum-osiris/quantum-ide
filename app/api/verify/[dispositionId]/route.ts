@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server"
+import { decidePublicProofEvidence } from "@/lib/quantum/evidence-taxonomy"
 import { createClient } from "@supabase/supabase-js"
 import { z } from "zod"
 import { workspaceConfig } from "@/lib/osiris-hosted-workspace/config"
@@ -178,6 +179,12 @@ export async function POST(
     hardware = Boolean(runRow?.hardware)
   }
 
+  // A hardware submission is not attestation; refuse rather than publish it as HARDWARE_ATTESTED (QAL-PROV-006).
+  const evidenceDecision = decidePublicProofEvidence({ hardware })
+  if (!evidenceDecision.ok) {
+    return jsonNoStore({ error: evidenceDecision.message, code: evidenceDecision.code }, evidenceDecision.status)
+  }
+
   const { data: published, error: insertError } = await supabase
     .from("public_verification_proofs")
     .insert({
@@ -186,7 +193,7 @@ export async function POST(
       project_id: projectId ?? null,
       title,
       compiler_version: compilerVersion,
-      evidence_class: hardware ? "HARDWARE_ATTESTED" : "SIMULATED",
+      evidence_class: evidenceDecision.evidenceClass,
       hardware,
       verified_status: verifiedRow.verified_status,
       input_sha256: verifiedRow.input_sha256,

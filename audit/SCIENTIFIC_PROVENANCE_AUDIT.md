@@ -1,4 +1,4 @@
-# Scientific provenance audit (Phase 5, part 1: HP-004 / 004B)
+# Scientific provenance audit (Phase 5: HP-004 / 004B and the shared evidence vocabulary)
 
 Checked 2026-12-20 against the public Zenodo record pages (zenodo.org/records/24486953 and /24287505), read with
 a page fetch; the Zenodo REST API was not reachable from the audit machine.
@@ -26,8 +26,44 @@ Neither page shows a version list, so "latest version" beyond v2.1.0 was not che
 | QAL-PROV-004 | The v2.1.0 record's own title still reads "Dual-Processor Certification of ... >1-Ebit Entanglement of Formation", which carries the same ambiguity. | UNRESOLVED: only you can revise the Zenodo record; the site shows the title verbatim |
 | QAL-PROV-005 | The v2.1.0 title in the ledger was assembled from three quoted segments of the page fetch, joined with spaces. | NOT_TESTED against the raw record JSON |
 
-Evidence class and verdict stay separate in the ledger (`evidenceClass: HARDWARE_ATTESTED`, `verdict: SUPPORTED`).
-A unified `EvidenceClass` / `ExperimentVerdict` taxonomy across UI, database and API (directive 5.2) is not done yet.
+| QAL-PROV-006 | Publishing a public verification proof (`POST /api/verify/[dispositionId]`) set `evidence_class: HARDWARE_ATTESTED` whenever the linked run had `hardware: true`. The runs ledger sets that flag for any non-dry-run `submit`, including refused ones. No provider-signed job record was checked. Production has 0 public proofs and 0 hardware runs (read-only query 2026-12-20), so nothing was mislabelled. | REMEDIATED on branch audit/evidence-taxonomy: a hardware run is refused (409 `HARDWARE_ATTESTATION_UNAVAILABLE`) until an attestation path exists. Test in `tests/audit-evidence-taxonomy.test.mjs` |
+| QAL-PROV-007 | The ledger's `HARDWARE_ATTESTED` means "hardware jobs and DOI deposited by the author". The site does not verify those jobs against a provider-signed record, so under the directive's definitions it is `HARDWARE_REPORTED`. /verify, /consulting and the public ledger API still say `HARDWARE_ATTESTED`. | UNRESOLVED (owner decision): the shared mapping and the new API fields say `HARDWARE_REPORTED`; renaming the ledger value and the page badges is left to you |
+
+## Part 2: shared evidence vocabulary (directive 5.2 and Phase 7)
+
+`lib/quantum/evidence-taxonomy.ts` defines three independent dimensions, exactly as the directive lists them:
+
+- **EvidenceClass:** SIMULATED, MODELED, HARDWARE_REPORTED, HARDWARE_ATTESTED, INDEPENDENTLY_REPLICATED.
+- **ExperimentVerdict:** SUPPORTED, PARTIALLY_SUPPORTED, NOT_SUPPORTED, NULL_RESULT, WITHDRAWN.
+- **ResultLabel** (one displayed value): SIMULATOR_MEASURED, HARDWARE_MEASURED, ANALYTIC_MODEL, HEURISTIC_ESTIMATE, UNAVAILABLE.
+
+It also carries the sentence "Cryptographic integrity shows a record was not altered. It does not establish that
+the scientific claim is valid." Nothing in the module derives a verdict from a hash, signature or ledger proof.
+
+How the existing vocabularies map (conservative: never to a stronger class than the source supports):
+
+| Source value | Shared value | Note |
+|---|---|---|
+| Ledger `HARDWARE_ATTESTED` | HARDWARE_REPORTED | QAL-PROV-007 |
+| Ledger `SIMULATED_BENCHMARK` | SIMULATED | |
+| Ledger `FALSIFIED_QUARANTINED` (register) | no evidence class; verdict NOT_SUPPORTED | a verdict, not an evidence source |
+| Ledger verdict SUPPORTED / PARTIAL / NULL / REFUTED | SUPPORTED / PARTIALLY_SUPPORTED / NULL_RESULT / NOT_SUPPORTED | |
+| Receipt `HARDWARE_VERIFIED` | HARDWARE_ATTESTED only with `hardware: true` and a verified, trusted signature; otherwise HARDWARE_REPORTED | same rule `verifyEvidenceReceipt` already uses |
+| Receipt `MODELED`, `ESTIMATED`, `MIXED_ESTIMATE` | MODELED | the directive has no separate estimate class |
+| Decision-matrix MEASURED / MODELED / ESTIMATED | SIMULATOR_MEASURED / ANALYTIC_MODEL / HEURISTIC_ESTIMATE | matches the matrix's own definitions |
+
+ERRATA-KINGSTON-40Q keeps NULL_RESULT, not WITHDRAWN. Its label "ERRATA / WITHDRAWN" refers to the earlier
+40-qubit claim it corrects; the re-execution itself is a null result.
+
+What changed on the branch:
+
+- The decision-matrix badge now reads ANALYTIC_MODEL and HEURISTIC_ESTIMATE (SIMULATOR_MEASURED was already done).
+- `GET /api/osiris/public-ledger` adds `canonicalEvidenceClass`, `experimentVerdict`, `evidenceBasis` and an
+  `integrity` sentence. Existing fields are unchanged.
+- Proof publishing refuses hardware runs (QAL-PROV-006).
+
+Not changed (NOT_TESTED or owner decision): the database columns and their check constraints, the CSV export's
+`MEASURED` value (QAL-UX-001), and the ledger's own `HARDWARE_ATTESTED` value and page badges (QAL-PROV-007).
 
 Tests: `tests/audit-hp004-provenance.test.mjs` (2 tests). `tests/consulting-and-helios-showcase.test.mjs` now
 expects the v2.1.0 DOI on /consulting and the superseded-DOI line, because the page's cited DOI changed on
