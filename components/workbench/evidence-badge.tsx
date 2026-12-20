@@ -8,8 +8,10 @@ const STYLES: Record<EvidenceLabel, string> = {
   NOT_APPLICABLE: "border-slate-600 bg-slate-800/40 text-slate-400",
 }
 
+// "MEASURED" here always means measured by running the in-browser simulator, never a hardware measurement.
+// The badge says so, because it also appears in the IBM Heron r2 and QCCD model columns (audit QAL-UX-001).
 const TEXT: Record<EvidenceLabel, string> = {
-  MEASURED: "MEASURED",
+  MEASURED: "SIMULATOR_MEASURED",
   MODELED: "MODELED",
   ESTIMATED: "ESTIMATED",
   UNAVAILABLE: "UNAVAILABLE",
