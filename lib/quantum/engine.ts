@@ -52,6 +52,8 @@ export interface CompiledGate {
   params: number[]
   clbit?: string
   flatClbit?: number
+  /** Further classical slots that receive this measurement's result through bit copies (`b[i] = a[j]`). */
+  extraFlatClbits?: number[]
   condition?: ClassicalCondition
   column: number
   line: number
@@ -881,6 +883,10 @@ function compileDnaLang(cleaned: string, sourceSha256: string, options?: Compile
       /^cleave\s+([A-Za-z_][A-Za-z0-9_]*)\s*->\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s*\[\s*([^\]]+)\s*\])?$/.exec(
         bodyStmt.text,
       )
+    if (cleaveMatch && activeCondition) {
+      diagnostics.push({ line: bodyStmt.line, column: 1, severity: "error", message: "Measurement inside a classical condition is not supported: the compiler would run it unconditionally. Measure outside the conditional block." })
+      return
+    }
     if (cleaveMatch) {
       const qSym = cleaveMatch[1]
       const clName = cleaveMatch[2]
@@ -1603,6 +1609,16 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
       return
     }
 
+    // Fail closed: measurement and bit copies do not carry a classical condition (audit QAL-COMP-004).
+    if (activeCondition && /(^|[\s=])measure\s/.test(t)) {
+      diagnostics.push({ line: stmt.line, column: 1, severity: "error", message: "Measurement inside a classical condition is not supported: the compiler would run it unconditionally. Measure outside the conditional block." })
+      return
+    }
+    if (activeCondition && /^[A-Za-z_][A-Za-z0-9_]*\s*\[[^\]]+\]\s*=\s*[A-Za-z_][A-Za-z0-9_]*\s*\[[^\]]+\]$/.test(t)) {
+      diagnostics.push({ line: stmt.line, column: 1, severity: "error", message: "Classical bit copy inside a classical condition is not supported: the compiler would run it unconditionally. Copy outside the conditional block." })
+      return
+    }
+
     // 7. Measurement forms:
     //    `s[idxExpr] = measure q[qExpr]`
     //    `out = measure q[0:5]` or `c = measure q`
@@ -2034,6 +2050,11 @@ function finalizeCompiledCircuit(
     }
     for (const ins of rawInstructions) {
       if (ins.clReg) collectNamed(ins.clReg.reg, ins.clReg.bit)
+      for (const extra of ins.extraClRegs ?? []) {
+        if (extra.reg === "c") {
+          if (extra.bit > maxFlatBit) maxFlatBit = extra.bit
+        } else collectNamed(extra.reg, extra.bit)
+      }
       if (ins.condition) {
         for (const chk of ins.condition.checks) collectNamed(chk.reg, chk.bit)
       }
@@ -2099,6 +2120,18 @@ function finalizeCompiledCircuit(
       }
       if (flatClbit > maxFlatBit) maxFlatBit = flatClbit
     }
+    let extraFlatClbits: number[] | undefined
+    if (hasClassicalFeedForward && ins.op === "measure" && ins.extraClRegs?.length) {
+      extraFlatClbits = []
+      for (const extra of ins.extraClRegs) {
+        const slot = extra.reg === "c" ? extra.bit : flatSlotByRegBit.get(`${extra.reg}:${extra.bit}`)
+        if (slot !== undefined && slot !== flatClbit && !extraFlatClbits.includes(slot)) {
+          extraFlatClbits.push(slot)
+          if (slot > maxFlatBit) maxFlatBit = slot
+        }
+      }
+      if (extraFlatClbits.length === 0) extraFlatClbits = undefined
+    }
 
     let canonicalCondition: ClassicalCondition | undefined
     if (ins.condition) {
@@ -2119,6 +2152,7 @@ function finalizeCompiledCircuit(
       params: ins.params,
       clbit: ins.clbit,
       ...(flatClbit !== undefined ? { flatClbit } : {}),
+      ...(extraFlatClbits !== undefined ? { extraFlatClbits } : {}),
       ...(canonicalCondition !== undefined ? { condition: canonicalCondition } : {}),
       column: col,
       line: ins.line,
@@ -2142,6 +2176,7 @@ function finalizeCompiledCircuit(
       const targetBit =
         g.flatClbit !== undefined ? g.flatClbit : g.qubits[0] < numQubits ? g.qubits[0] : measIdx
       qasmLines.push(`c[${targetBit}] = measure q[${g.qubits[0]}];`)
+      for (const extra of g.extraFlatClbits ?? []) qasmLines.push(`c[${extra}] = c[${targetBit}];`)
       measIdx++
     } else if (g.op === "reset") {
       qasmLines.push(`${condPrefix}reset q[${g.qubits[0]}];`)
@@ -2645,6 +2680,7 @@ export function simulateSource(
     let maxFlatSlot = n - 1
     for (const g of compile.gates) {
       if (g.flatClbit !== undefined && g.flatClbit > maxFlatSlot) maxFlatSlot = g.flatClbit
+      for (const extra of g.extraFlatClbits ?? []) if (extra > maxFlatSlot) maxFlatSlot = extra
       if (g.condition) {
         for (const chk of g.condition.checks) {
           if (chk.bit > maxFlatSlot) maxFlatSlot = chk.bit
@@ -2680,6 +2716,7 @@ export function simulateSource(
           }
           cbits[q] = bit
           flatCbits[g.flatClbit !== undefined ? g.flatClbit : q] = bit
+          for (const extra of g.extraFlatClbits ?? []) flatCbits[extra] = bit
         } else if (g.op === "reset") {
           const q = g.qubits[0]
           const bit = collapseQubit(trajRe, trajIm, n, q, rng)

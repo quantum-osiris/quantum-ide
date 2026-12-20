@@ -1,0 +1,1985 @@
+{
+ "method": "exact branching statevector reference (numpy), independent OpenQASM 3 reader",
+ "tolerances": {
+  "A_vs_B_prob": 1e-06,
+  "deterministic": 1e-09,
+  "tv_max": 0.05
+ },
+ "engineShotsPerCase": 4096,
+ "engineSeed": 20261220,
+ "engineSelfCheck": {
+  "ok": true,
+  "cases": 16,
+  "passed": 16
+ },
+ "summary": {
+  "laflamme513_qasm": {
+   "cases": 48,
+   "pass": 48,
+   "fail": 0
+  },
+  "laflamme513_dna": {
+   "cases": 16,
+   "pass": 16,
+   "fail": 0
+  },
+  "bitflip_dynamic": {
+   "cases": 7,
+   "pass": 7,
+   "fail": 0
+  },
+  "bitflip_multiround": {
+   "cases": 7,
+   "pass": 7,
+   "fail": 0
+  }
+ },
+ "cases": [
+  {
+   "id": "laf-qasm[pi / 3|pi / 5]-I",
+   "family": "laflamme513_qasm",
+   "fault": "I",
+   "faultQubit": null,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 4.440892098500626e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999971,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.4432899320127035e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[pi / 3|pi / 5]-X0",
+   "family": "laflamme513_qasm",
+   "fault": "X",
+   "faultQubit": 0,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 4.440892098500626e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999971,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.4432899320127035e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[pi / 3|pi / 5]-X1",
+   "family": "laflamme513_qasm",
+   "fault": "X",
+   "faultQubit": 1,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 4.440892098500626e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999971,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.4432899320127035e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[pi / 3|pi / 5]-X2",
+   "family": "laflamme513_qasm",
+   "fault": "X",
+   "faultQubit": 2,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 4.440892098500626e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999971,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.4432899320127035e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[pi / 3|pi / 5]-X3",
+   "family": "laflamme513_qasm",
+   "fault": "X",
+   "faultQubit": 3,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 4.440892098500626e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999971,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.4432899320127035e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[pi / 3|pi / 5]-X4",
+   "family": "laflamme513_qasm",
+   "fault": "X",
+   "faultQubit": 4,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 4.440892098500626e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999971,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.4432899320127035e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[pi / 3|pi / 5]-Y0",
+   "family": "laflamme513_qasm",
+   "fault": "Y",
+   "faultQubit": 0,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 4.440892098500626e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999971,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.4432899320127035e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[pi / 3|pi / 5]-Y1",
+   "family": "laflamme513_qasm",
+   "fault": "Y",
+   "faultQubit": 1,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 4.440892098500626e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999971,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.4432899320127035e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[pi / 3|pi / 5]-Y2",
+   "family": "laflamme513_qasm",
+   "fault": "Y",
+   "faultQubit": 2,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 4.440892098500626e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999971,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.4432899320127035e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[pi / 3|pi / 5]-Y3",
+   "family": "laflamme513_qasm",
+   "fault": "Y",
+   "faultQubit": 3,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 4.440892098500626e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999971,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.4432899320127035e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[pi / 3|pi / 5]-Y4",
+   "family": "laflamme513_qasm",
+   "fault": "Y",
+   "faultQubit": 4,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 4.440892098500626e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999971,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.4432899320127035e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[pi / 3|pi / 5]-Z0",
+   "family": "laflamme513_qasm",
+   "fault": "Z",
+   "faultQubit": 0,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 4.440892098500626e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999971,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.4432899320127035e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[pi / 3|pi / 5]-Z1",
+   "family": "laflamme513_qasm",
+   "fault": "Z",
+   "faultQubit": 1,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 4.440892098500626e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999971,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.4432899320127035e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[pi / 3|pi / 5]-Z2",
+   "family": "laflamme513_qasm",
+   "fault": "Z",
+   "faultQubit": 2,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 4.440892098500626e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999971,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.4432899320127035e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[pi / 3|pi / 5]-Z3",
+   "family": "laflamme513_qasm",
+   "fault": "Z",
+   "faultQubit": 3,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 4.440892098500626e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999971,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.4432899320127035e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[pi / 3|pi / 5]-Z4",
+   "family": "laflamme513_qasm",
+   "fault": "Z",
+   "faultQubit": 4,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 4.440892098500626e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999971,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.4432899320127035e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[1.234|-0.777]-I",
+   "family": "laflamme513_qasm",
+   "fault": "I",
+   "faultQubit": null,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[1.234|-0.777]-X0",
+   "family": "laflamme513_qasm",
+   "fault": "X",
+   "faultQubit": 0,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[1.234|-0.777]-X1",
+   "family": "laflamme513_qasm",
+   "fault": "X",
+   "faultQubit": 1,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[1.234|-0.777]-X2",
+   "family": "laflamme513_qasm",
+   "fault": "X",
+   "faultQubit": 2,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[1.234|-0.777]-X3",
+   "family": "laflamme513_qasm",
+   "fault": "X",
+   "faultQubit": 3,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[1.234|-0.777]-X4",
+   "family": "laflamme513_qasm",
+   "fault": "X",
+   "faultQubit": 4,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[1.234|-0.777]-Y0",
+   "family": "laflamme513_qasm",
+   "fault": "Y",
+   "faultQubit": 0,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[1.234|-0.777]-Y1",
+   "family": "laflamme513_qasm",
+   "fault": "Y",
+   "faultQubit": 1,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[1.234|-0.777]-Y2",
+   "family": "laflamme513_qasm",
+   "fault": "Y",
+   "faultQubit": 2,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[1.234|-0.777]-Y3",
+   "family": "laflamme513_qasm",
+   "fault": "Y",
+   "faultQubit": 3,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[1.234|-0.777]-Y4",
+   "family": "laflamme513_qasm",
+   "fault": "Y",
+   "faultQubit": 4,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[1.234|-0.777]-Z0",
+   "family": "laflamme513_qasm",
+   "fault": "Z",
+   "faultQubit": 0,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[1.234|-0.777]-Z1",
+   "family": "laflamme513_qasm",
+   "fault": "Z",
+   "faultQubit": 1,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[1.234|-0.777]-Z2",
+   "family": "laflamme513_qasm",
+   "fault": "Z",
+   "faultQubit": 2,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[1.234|-0.777]-Z3",
+   "family": "laflamme513_qasm",
+   "fault": "Z",
+   "faultQubit": 3,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[1.234|-0.777]-Z4",
+   "family": "laflamme513_qasm",
+   "fault": "Z",
+   "faultQubit": 4,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[2.9|0.41]-I",
+   "family": "laflamme513_qasm",
+   "fault": "I",
+   "faultQubit": null,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.999999999999999,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 4.996003610813204e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[2.9|0.41]-X0",
+   "family": "laflamme513_qasm",
+   "fault": "X",
+   "faultQubit": 0,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.999999999999999,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 4.996003610813204e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[2.9|0.41]-X1",
+   "family": "laflamme513_qasm",
+   "fault": "X",
+   "faultQubit": 1,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.999999999999999,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 4.996003610813204e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[2.9|0.41]-X2",
+   "family": "laflamme513_qasm",
+   "fault": "X",
+   "faultQubit": 2,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.999999999999999,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 4.996003610813204e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[2.9|0.41]-X3",
+   "family": "laflamme513_qasm",
+   "fault": "X",
+   "faultQubit": 3,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.999999999999999,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 4.996003610813204e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[2.9|0.41]-X4",
+   "family": "laflamme513_qasm",
+   "fault": "X",
+   "faultQubit": 4,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.999999999999999,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 4.996003610813204e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[2.9|0.41]-Y0",
+   "family": "laflamme513_qasm",
+   "fault": "Y",
+   "faultQubit": 0,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.999999999999999,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 4.996003610813204e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[2.9|0.41]-Y1",
+   "family": "laflamme513_qasm",
+   "fault": "Y",
+   "faultQubit": 1,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.999999999999999,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 4.996003610813204e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[2.9|0.41]-Y2",
+   "family": "laflamme513_qasm",
+   "fault": "Y",
+   "faultQubit": 2,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.999999999999999,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 4.996003610813204e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[2.9|0.41]-Y3",
+   "family": "laflamme513_qasm",
+   "fault": "Y",
+   "faultQubit": 3,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.999999999999999,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 4.996003610813204e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[2.9|0.41]-Y4",
+   "family": "laflamme513_qasm",
+   "fault": "Y",
+   "faultQubit": 4,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.999999999999999,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 4.996003610813204e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[2.9|0.41]-Z0",
+   "family": "laflamme513_qasm",
+   "fault": "Z",
+   "faultQubit": 0,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.999999999999999,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 4.996003610813204e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[2.9|0.41]-Z1",
+   "family": "laflamme513_qasm",
+   "fault": "Z",
+   "faultQubit": 1,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.999999999999999,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 4.996003610813204e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[2.9|0.41]-Z2",
+   "family": "laflamme513_qasm",
+   "fault": "Z",
+   "faultQubit": 2,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.999999999999999,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 4.996003610813204e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[2.9|0.41]-Z3",
+   "family": "laflamme513_qasm",
+   "fault": "Z",
+   "faultQubit": 3,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.999999999999999,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 4.996003610813204e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-qasm[2.9|0.41]-Z4",
+   "family": "laflamme513_qasm",
+   "fault": "Z",
+   "faultQubit": 4,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 0.0,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.999999999999999,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 4.996003610813204e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-dna-I",
+   "family": "laflamme513_dna",
+   "fault": "I",
+   "faultQubit": null,
+   "correctable": true,
+   "checks": {
+    "A_vs_B": "n/a (DNA-Lang source; reference reads the emitted OpenQASM 3)",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-dna-X0",
+   "family": "laflamme513_dna",
+   "fault": "X",
+   "faultQubit": 0,
+   "correctable": true,
+   "checks": {
+    "A_vs_B": "n/a (DNA-Lang source; reference reads the emitted OpenQASM 3)",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-dna-X1",
+   "family": "laflamme513_dna",
+   "fault": "X",
+   "faultQubit": 1,
+   "correctable": true,
+   "checks": {
+    "A_vs_B": "n/a (DNA-Lang source; reference reads the emitted OpenQASM 3)",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-dna-X2",
+   "family": "laflamme513_dna",
+   "fault": "X",
+   "faultQubit": 2,
+   "correctable": true,
+   "checks": {
+    "A_vs_B": "n/a (DNA-Lang source; reference reads the emitted OpenQASM 3)",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-dna-X3",
+   "family": "laflamme513_dna",
+   "fault": "X",
+   "faultQubit": 3,
+   "correctable": true,
+   "checks": {
+    "A_vs_B": "n/a (DNA-Lang source; reference reads the emitted OpenQASM 3)",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-dna-X4",
+   "family": "laflamme513_dna",
+   "fault": "X",
+   "faultQubit": 4,
+   "correctable": true,
+   "checks": {
+    "A_vs_B": "n/a (DNA-Lang source; reference reads the emitted OpenQASM 3)",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-dna-Y0",
+   "family": "laflamme513_dna",
+   "fault": "Y",
+   "faultQubit": 0,
+   "correctable": true,
+   "checks": {
+    "A_vs_B": "n/a (DNA-Lang source; reference reads the emitted OpenQASM 3)",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-dna-Y1",
+   "family": "laflamme513_dna",
+   "fault": "Y",
+   "faultQubit": 1,
+   "correctable": true,
+   "checks": {
+    "A_vs_B": "n/a (DNA-Lang source; reference reads the emitted OpenQASM 3)",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-dna-Y2",
+   "family": "laflamme513_dna",
+   "fault": "Y",
+   "faultQubit": 2,
+   "correctable": true,
+   "checks": {
+    "A_vs_B": "n/a (DNA-Lang source; reference reads the emitted OpenQASM 3)",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-dna-Y3",
+   "family": "laflamme513_dna",
+   "fault": "Y",
+   "faultQubit": 3,
+   "correctable": true,
+   "checks": {
+    "A_vs_B": "n/a (DNA-Lang source; reference reads the emitted OpenQASM 3)",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-dna-Y4",
+   "family": "laflamme513_dna",
+   "fault": "Y",
+   "faultQubit": 4,
+   "correctable": true,
+   "checks": {
+    "A_vs_B": "n/a (DNA-Lang source; reference reads the emitted OpenQASM 3)",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-dna-Z0",
+   "family": "laflamme513_dna",
+   "fault": "Z",
+   "faultQubit": 0,
+   "correctable": true,
+   "checks": {
+    "A_vs_B": "n/a (DNA-Lang source; reference reads the emitted OpenQASM 3)",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-dna-Z1",
+   "family": "laflamme513_dna",
+   "fault": "Z",
+   "faultQubit": 1,
+   "correctable": true,
+   "checks": {
+    "A_vs_B": "n/a (DNA-Lang source; reference reads the emitted OpenQASM 3)",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-dna-Z2",
+   "family": "laflamme513_dna",
+   "fault": "Z",
+   "faultQubit": 2,
+   "correctable": true,
+   "checks": {
+    "A_vs_B": "n/a (DNA-Lang source; reference reads the emitted OpenQASM 3)",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-dna-Z3",
+   "family": "laflamme513_dna",
+   "fault": "Z",
+   "faultQubit": 3,
+   "correctable": true,
+   "checks": {
+    "A_vs_B": "n/a (DNA-Lang source; reference reads the emitted OpenQASM 3)",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": true,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "100000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "laf-dna-Z4",
+   "family": "laflamme513_dna",
+   "fault": "Z",
+   "faultQubit": 4,
+   "correctable": true,
+   "checks": {
+    "A_vs_B": "n/a (DNA-Lang source; reference reads the emitted OpenQASM 3)",
+    "P_data_restored_exact": 0.9999999999999967,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 1.6653345369377348e-15,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "000000": 1.0
+   },
+   "exactCountKey": {
+    "000000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "bitflip_dynamic-I",
+   "family": "bitflip_dynamic",
+   "fault": "I",
+   "faultQubit": null,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 1.1102230246251565e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999993,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 3.3306690738754696e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "00000": 1.0
+   },
+   "exactCountKey": {
+    "00000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "bitflip_dynamic-X0",
+   "family": "bitflip_dynamic",
+   "fault": "X",
+   "faultQubit": 0,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 1.1102230246251565e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999993,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 3.3306690738754696e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "01000": 1.0
+   },
+   "exactCountKey": {
+    "01000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "bitflip_dynamic-X1",
+   "family": "bitflip_dynamic",
+   "fault": "X",
+   "faultQubit": 1,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 1.1102230246251565e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999993,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 3.3306690738754696e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "11000": 1.0
+   },
+   "exactCountKey": {
+    "11000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "bitflip_dynamic-X2",
+   "family": "bitflip_dynamic",
+   "fault": "X",
+   "faultQubit": 2,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 1.1102230246251565e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.9999999999999993,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 3.3306690738754696e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "10000": 1.0
+   },
+   "exactCountKey": {
+    "10000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "bitflip_dynamic-Z0",
+   "family": "bitflip_dynamic",
+   "fault": "Z",
+   "faultQubit": 0,
+   "correctable": false,
+   "checks": {
+    "A_vs_B_maxProbDiff": 1.036284058564263e-09,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.24999999999999994,
+    "recovery": "EXPECTED_NOT_CORRECTED",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 0.00952148437500025,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "00000": 0.25,
+    "00001": 0.75
+   },
+   "exactCountKey": {
+    "00000": 0.25,
+    "00001": 0.75
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "bitflip_dynamic-Z1",
+   "family": "bitflip_dynamic",
+   "fault": "Z",
+   "faultQubit": 1,
+   "correctable": false,
+   "checks": {
+    "A_vs_B_maxProbDiff": 1.036284058564263e-09,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.24999999999999994,
+    "recovery": "EXPECTED_NOT_CORRECTED",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 0.00952148437500025,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "00000": 0.25,
+    "00001": 0.75
+   },
+   "exactCountKey": {
+    "00000": 0.25,
+    "00001": 0.75
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "bitflip_dynamic-Z2",
+   "family": "bitflip_dynamic",
+   "fault": "Z",
+   "faultQubit": 2,
+   "correctable": false,
+   "checks": {
+    "A_vs_B_maxProbDiff": 1.036284058564263e-09,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.24999999999999994,
+    "recovery": "EXPECTED_NOT_CORRECTED",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 0.00952148437500025,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "00000": 0.25,
+    "00001": 0.75
+   },
+   "exactCountKey": {
+    "00000": 0.25,
+    "00001": 0.75
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "bitflip_multiround-I",
+   "family": "bitflip_multiround",
+   "fault": "I",
+   "faultQubit": null,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 1.1102230246251565e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.999999999999998,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 9.992007221626409e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "00000": 1.0
+   },
+   "exactCountKey": {
+    "00000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "bitflip_multiround-X0",
+   "family": "bitflip_multiround",
+   "fault": "X",
+   "faultQubit": 0,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 1.1102230246251565e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.999999999999998,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 9.992007221626409e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "00000": 1.0
+   },
+   "exactCountKey": {
+    "00000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "bitflip_multiround-X1",
+   "family": "bitflip_multiround",
+   "fault": "X",
+   "faultQubit": 1,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 1.1102230246251565e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.999999999999998,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 9.992007221626409e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "00000": 1.0
+   },
+   "exactCountKey": {
+    "00000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "bitflip_multiround-X2",
+   "family": "bitflip_multiround",
+   "fault": "X",
+   "faultQubit": 2,
+   "correctable": true,
+   "checks": {
+    "A_vs_B_maxProbDiff": 1.1102230246251565e-16,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.999999999999998,
+    "recovery": "PASS",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 9.992007221626409e-16,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "00000": 1.0
+   },
+   "exactCountKey": {
+    "00000": 1.0
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "bitflip_multiround-Z0",
+   "family": "bitflip_multiround",
+   "fault": "Z",
+   "faultQubit": 0,
+   "correctable": false,
+   "checks": {
+    "A_vs_B_maxProbDiff": 1.0362839475419605e-09,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.2499999999999996,
+    "recovery": "EXPECTED_NOT_CORRECTED",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 0.004150390624999417,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "00000": 0.25,
+    "00001": 0.75
+   },
+   "exactCountKey": {
+    "00000": 0.25,
+    "00001": 0.75
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "bitflip_multiround-Z1",
+   "family": "bitflip_multiround",
+   "fault": "Z",
+   "faultQubit": 1,
+   "correctable": false,
+   "checks": {
+    "A_vs_B_maxProbDiff": 1.0362839475419605e-09,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.2499999999999996,
+    "recovery": "EXPECTED_NOT_CORRECTED",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 0.004150390624999417,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "00000": 0.25,
+    "00001": 0.75
+   },
+   "exactCountKey": {
+    "00000": 0.25,
+    "00001": 0.75
+   },
+   "verdict": "PASS"
+  },
+  {
+   "id": "bitflip_multiround-Z2",
+   "family": "bitflip_multiround",
+   "fault": "Z",
+   "faultQubit": 2,
+   "correctable": false,
+   "checks": {
+    "A_vs_B_maxProbDiff": 1.0362839475419605e-09,
+    "A_vs_B": "PASS",
+    "P_data_restored_exact": 0.2499999999999996,
+    "recovery": "EXPECTED_NOT_CORRECTED",
+    "countKeyDiffersFromFinalState": false,
+    "C_engineShots": 4096,
+    "C_outsideSupport": {},
+    "C_totalVariation": 0.004150390624999417,
+    "C": "PASS"
+   },
+   "exactFinalState": {
+    "00000": 0.25,
+    "00001": 0.75
+   },
+   "exactCountKey": {
+    "00000": 0.25,
+    "00001": 0.75
+   },
+   "verdict": "PASS"
+  }
+ ]
+}
