@@ -86,6 +86,11 @@ function workspaceReady(env: McpEnv): string | null {
   if (!env.supabaseUrl || !env.supabaseSecretKey) {
     return "The OSIRIS workspace store is not connected to the MCP server yet (OSIRIS_MCP_SUPABASE_SECRET_KEY is not set on this deployment)."
   }
+  // The workspace tools read with a secret key, which bypasses row-level security. Without an owner to filter
+  // on they would return every owner's projects, so they fail closed until OSIRIS_MCP_OWNER_ID names one.
+  if (!env.ownerId || !UUID.test(env.ownerId)) {
+    return "The OSIRIS workspace tools are disabled until OSIRIS_MCP_OWNER_ID is set to the owner's user id on this deployment."
+  }
   return null
 }
 
