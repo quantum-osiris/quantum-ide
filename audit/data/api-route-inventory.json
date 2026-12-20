@@ -1,0 +1,1480 @@
+[
+ {
+  "route": "11dcrsm/process",
+  "methods": [
+   "POST",
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 20,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "11dcrsm/security",
+  "methods": [
+   "POST",
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 20,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "billing/checkout",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [
+   "api.stripe.com"
+  ],
+  "lines": 118,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/billing"
+  ]
+ },
+ {
+  "route": "billing/webhook",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": true,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 121,
+  "imports": [
+   "@/lib/osiris/billing",
+   "@/lib/osiris/cli-contracts"
+  ]
+ },
+ {
+  "route": "ccce/metrics",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 20,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "data/query",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 13,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "dna-evolve",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 13,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "dna-health",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 20,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "dnalang-quantum/backends",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 24,
+  "imports": [
+   "@/lib/osiris/contracts",
+   "@/lib/osiris/workbench"
+  ]
+ },
+ {
+  "route": "dnalang-quantum/status/[jobId]",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 44,
+  "imports": [
+   "@/lib/osiris/contracts",
+   "@/lib/osiris/workbench"
+  ]
+ },
+ {
+  "route": "dnalang-quantum/submit",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 71,
+  "imports": [
+   "@/lib/osiris/contracts",
+   "@/lib/osiris/workbench"
+  ]
+ },
+ {
+  "route": "health",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 37,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/config"
+  ]
+ },
+ {
+  "route": "integrations/zenodo/callback",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [
+   "www.quantumagentlab.com"
+  ],
+  "lines": 30,
+  "imports": [
+   "@/lib/osiris/oauth-providers"
+  ]
+ },
+ {
+  "route": "integrations/zenodo/mint-pr",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": true,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 86,
+  "imports": [
+   "@/lib/osiris/zenodo-release-gate"
+  ]
+ },
+ {
+  "route": "lambda-phi/consciousness",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 13,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "lambda-phi/health",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 13,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "mcp",
+  "methods": [
+   "POST",
+   "GET",
+   "DELETE"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 52,
+  "imports": [
+   "@/lib/osiris/mcp-server"
+  ]
+ },
+ {
+  "route": "mission",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 46,
+  "imports": [
+   "@/lib/osiris/workbench",
+   "@/lib/osiris/mission-file",
+   "@/lib/osiris/mission-store"
+  ]
+ },
+ {
+  "route": "nclm/infer",
+  "methods": [
+   "POST",
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 20,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "noncausal-lm/chat",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 13,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "noncausal-lm/telemetry",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 13,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "notebook-chat",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 14,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "osiris/agents/task",
+  "methods": [
+   "POST",
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 42,
+  "imports": [
+   "@/lib/osiris/workbench"
+  ]
+ },
+ {
+  "route": "osiris/approvals",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 199,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/approval-token",
+   "@/lib/osiris/cli-contracts",
+   "@/lib/osiris/zenodo-deposit",
+   "@/lib/osiris/council-runner",
+   "@/lib/osiris/github-sync"
+  ]
+ },
+ {
+  "route": "osiris/audit-export",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 143,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/billing",
+   "@/lib/osiris/cli-contracts"
+  ]
+ },
+ {
+  "route": "osiris/audit/export",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 263,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/billing",
+   "@/lib/osiris/cli-contracts",
+   "@/lib/osiris/sso-enforcement"
+  ]
+ },
+ {
+  "route": "osiris/auth/providers",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 64,
+  "imports": []
+ },
+ {
+  "route": "osiris/auth/sso-lookup",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": true,
+  "spawn": false,
+  "hosts": [],
+  "lines": 78,
+  "imports": [
+   "@/lib/osiris/onboarding"
+  ]
+ },
+ {
+  "route": "osiris/benchmarks",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 150,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/benchmarks",
+   "@/lib/osiris/cli-contracts"
+  ]
+ },
+ {
+  "route": "osiris/capabilities",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 256,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/capabilities",
+   "@/lib/osiris/ai-model-resolver"
+  ]
+ },
+ {
+  "route": "osiris/cli",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": true,
+  "spawn": false,
+  "hosts": [],
+  "lines": 782,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/approval-token",
+   "@/lib/osiris/cli-contracts",
+   "@/lib/osiris/cli-runner",
+   "@/lib/osiris/cli-fallback-policy",
+   "@/lib/osiris/cli-worker-client",
+   "@/lib/osiris/run-inputs",
+   "@/lib/osiris/run-identity",
+   "@/lib/osiris/cli-contracts",
+   "@/lib/osiris-hosted-workspace/config",
+   "@/lib/osiris/run-ledger"
+  ]
+ },
+ {
+  "route": "osiris/cli/queue",
+  "methods": [
+   "GET",
+   "POST",
+   "DELETE"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 318,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/approval-token",
+   "@/lib/osiris/cli-contracts",
+   "@/lib/osiris/run-inputs",
+   "@/lib/osiris/queue-inputs"
+  ]
+ },
+ {
+  "route": "osiris/code-runs",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 31,
+  "imports": [
+   "@/lib/osiris/code-runs",
+   "@/lib/osiris/workbench"
+  ]
+ },
+ {
+  "route": "osiris/copilot",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": true,
+  "spawn": false,
+  "hosts": [
+   "sandbox.zenodo.org",
+   "zenodo.org"
+  ],
+  "lines": 993,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/config",
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/ai-model-resolver",
+   "@/lib/osiris/router",
+   "@/lib/osiris/cli-contracts",
+   "@/lib/osiris/cli-runner",
+   "@/lib/osiris/cli-fallback-policy",
+   "@/lib/osiris/copilot-circuit",
+   "@/lib/osiris/copilot-tools",
+   "@/lib/osiris/workbench-context",
+   "@/lib/osiris/cli-worker-client",
+   "@/lib/osiris/capabilities",
+   "@/lib/osiris/run-inputs",
+   "@/lib/osiris/oauth-providers",
+   "@/lib/osiris/onboarding-server",
+   "@/lib/osiris/research-radar",
+   "@/lib/osiris/github-sync"
+  ]
+ },
+ {
+  "route": "osiris/copilot/sessions",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 164,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/cli-contracts"
+  ]
+ },
+ {
+  "route": "osiris/council",
+  "methods": [
+   "GET",
+   "POST",
+   "DELETE"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 389,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/ai-model-resolver",
+   "@/lib/osiris/approval-token",
+   "@/lib/osiris/cli-contracts",
+   "@/lib/osiris/council-runner"
+  ]
+ },
+ {
+  "route": "osiris/editor",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 97,
+  "imports": [
+   "@/lib/osiris/editor-model",
+   "@/lib/osiris/workbench",
+   "@/lib/osiris/editor-server"
+  ]
+ },
+ {
+  "route": "osiris/execution-receipts",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 203,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/cli-contracts",
+   "@/lib/osiris/research-execution-status"
+  ]
+ },
+ {
+  "route": "osiris/github/pr-export",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 190,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/approval-token",
+   "@/lib/osiris/github-sync",
+   "@/lib/osiris/oauth-providers",
+   "@/lib/osiris/sso-enforcement"
+  ]
+ },
+ {
+  "route": "osiris/grounding-snapshot",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 16,
+  "imports": [
+   "@/lib/osiris/grounding-corpus"
+  ]
+ },
+ {
+  "route": "osiris/integrations",
+  "methods": [
+   "GET",
+   "POST",
+   "DELETE",
+   "PATCH"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [
+   "api.github.com",
+   "sandbox.zenodo.org",
+   "www.quantumagentlab.com",
+   "zenodo.org"
+  ],
+  "lines": 461,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/cli-contracts",
+   "@/lib/osiris/oauth-providers",
+   "@/lib/osiris/sso-enforcement"
+  ]
+ },
+ {
+  "route": "osiris/integrations/google-readonly",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 137,
+  "imports": [
+   "@/lib/osiris/google-readonly-import"
+  ]
+ },
+ {
+  "route": "osiris/marketplace",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 302,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/config",
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/cli-contracts",
+   "@/lib/osiris/marketplace"
+  ]
+ },
+ {
+  "route": "osiris/memory",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 138,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/cli-contracts",
+   "@/lib/osiris/provenance-manifest"
+  ]
+ },
+ {
+  "route": "osiris/models",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 40,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/worker-client"
+  ]
+ },
+ {
+  "route": "osiris/oauth/[provider]/callback",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [
+   "quantumagentlab.com"
+  ],
+  "lines": 246,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/config",
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/cli-contracts",
+   "@/lib/osiris/oauth-providers",
+   "@/lib/osiris/vault-crypto"
+  ]
+ },
+ {
+  "route": "osiris/oauth/[provider]/start",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 107,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/config",
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/cli-contracts",
+   "@/lib/osiris/oauth-providers"
+  ]
+ },
+ {
+  "route": "osiris/onboarding",
+  "methods": [
+   "GET",
+   "POST",
+   "PATCH"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 248,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/onboarding-server",
+   "@/lib/osiris/onboarding"
+  ]
+ },
+ {
+  "route": "osiris/org/governance",
+  "methods": [
+   "GET",
+   "PATCH"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 206,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/cli-contracts"
+  ]
+ },
+ {
+  "route": "osiris/plan",
+  "methods": [
+   "POST",
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 118,
+  "imports": [
+   "@/lib/osiris/contracts",
+   "@/lib/osiris/evidence",
+   "@/lib/osiris/plan"
+  ]
+ },
+ {
+  "route": "osiris/plugins",
+  "methods": [
+   "GET",
+   "POST",
+   "DELETE"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 170,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/cli-contracts",
+   "@/lib/osiris/plugins"
+  ]
+ },
+ {
+  "route": "osiris/projects",
+  "methods": [
+   "GET",
+   "POST",
+   "PATCH"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 234,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/onboarding-server",
+   "@/lib/quantum/engine"
+  ]
+ },
+ {
+  "route": "osiris/providers/test",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 102,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/oauth-providers",
+   "@/lib/osiris/providers/ibm-ionq",
+   "@/lib/osiris/sso-enforcement"
+  ]
+ },
+ {
+  "route": "osiris/research-radar",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 130,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/oauth-providers",
+   "@/lib/osiris/onboarding-server",
+   "@/lib/osiris/research-radar"
+  ]
+ },
+ {
+  "route": "osiris/substrate/dispatch",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 220,
+  "imports": [
+   "@/lib/osiris/android-keyboard-bridge",
+   "@/lib/osiris/polyqubit",
+   "@/lib/quantum/engine",
+   "@/lib/quantum/evidence-receipt"
+  ]
+ },
+ {
+  "route": "osiris/sync",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 209,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/cli-contracts"
+  ]
+ },
+ {
+  "route": "osiris/tasks",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 40,
+  "imports": [
+   "@/lib/osiris/task-runtime"
+  ]
+ },
+ {
+  "route": "osiris/usage",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 68,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/cli-contracts"
+  ]
+ },
+ {
+  "route": "osiris/webhooks",
+  "methods": [
+   "GET",
+   "POST",
+   "DELETE"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 274,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/cli-contracts",
+   "@/lib/osiris/tenant-webhooks",
+   "@/lib/osiris/vault-crypto"
+  ]
+ },
+ {
+  "route": "osiris/webhooks/github",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": true,
+  "service_role": true,
+  "spawn": false,
+  "hosts": [
+   "api.github.com",
+   "www.quantumagentlab.com"
+  ],
+  "lines": 353,
+  "imports": [
+   "@/lib/quantum/engine",
+   "@/lib/osiris/github-webhook",
+   "@/lib/osiris/github-pr-reporter",
+   "@/lib/osiris/vault-crypto"
+  ]
+ },
+ {
+  "route": "osiris/workbench/chat",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 14,
+  "imports": [
+   "@/lib/osiris/workbench"
+  ]
+ },
+ {
+  "route": "osiris/workbench/execute",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 15,
+  "imports": [
+   "@/lib/osiris/workbench"
+  ]
+ },
+ {
+  "route": "osiris/workbench/status",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 17,
+  "imports": [
+   "@/lib/osiris/workbench"
+  ]
+ },
+ {
+  "route": "osiris/workbench/store",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 82,
+  "imports": [
+   "@/lib/osiris/workbench"
+  ]
+ },
+ {
+  "route": "osiris/workbench/task-graph",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 124,
+  "imports": [
+   "@/lib/osiris/task-graph",
+   "@/lib/osiris/workbench"
+  ]
+ },
+ {
+  "route": "osiris/workbench/terminal",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 27,
+  "imports": [
+   "@/lib/osiris/workbench",
+   "@/lib/osiris/evidence"
+  ]
+ },
+ {
+  "route": "osiris/zenodo/deposit",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 340,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/approval-token",
+   "@/lib/osiris/oauth-providers",
+   "@/lib/osiris/provenance-manifest",
+   "@/lib/osiris/zenodo-deposit"
+  ]
+ },
+ {
+  "route": "performance",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 18,
+  "imports": [
+   "@/lib/osiris/contracts",
+   "@/lib/osiris/host-metrics"
+  ]
+ },
+ {
+  "route": "peripherals/scimitar",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 20,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "pqa/submit",
+  "methods": [
+   "POST",
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 20,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "pqa/verify",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 99,
+  "imports": [
+   "@/lib/osiris/local-origin",
+   "@/lib/osiris/pqa-verify",
+   "@/lib/osiris/workbench"
+  ]
+ },
+ {
+  "route": "quantum-bridge/status",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 24,
+  "imports": [
+   "@/lib/osiris/contracts",
+   "@/lib/osiris/workbench"
+  ]
+ },
+ {
+  "route": "quantum/run",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 107,
+  "imports": [
+   "@/lib/quantum/engine"
+  ]
+ },
+ {
+  "route": "scimitar-ion/manifold/tension",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 13,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "scimitar-ion/piezo/coupling",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 13,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "scimitar-ion/status",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 13,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "scimitar-ion/sweep/data",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 13,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "scimitar-ion/sweep/start",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 13,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "telemetry/metrics",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 13,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "telemetry/stream",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 13,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "verify/[dispositionId]",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "auth_in_file": true,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 228,
+  "imports": [
+   "@/lib/osiris-hosted-workspace/config",
+   "@/lib/osiris-hosted-workspace/session",
+   "@/lib/osiris/cli-contracts",
+   "@/lib/osiris/public-proof"
+  ]
+ },
+ {
+  "route": "verify/zenodo",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": true,
+  "hosts": [
+   "sandbox.zenodo.org",
+   "www.quantumagentlab.com",
+   "zenodo.org"
+  ],
+  "lines": 276,
+  "imports": [
+   "@/lib/osiris/provenance-manifest",
+   "@/lib/osiris/public-proof",
+   "@/lib/quantum/evidence-receipt",
+   "@/lib/quantum/workspace-data"
+  ]
+ },
+ {
+  "route": "world-engine/bind",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 13,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "world-engine/collapse",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 13,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "world-engine/evolve",
+  "methods": [
+   "POST"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 13,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ },
+ {
+  "route": "world-engine/status",
+  "methods": [
+   "GET"
+  ],
+  "auth_in_file": false,
+  "secret_auth": false,
+  "service_role": false,
+  "spawn": false,
+  "hosts": [],
+  "lines": 13,
+  "imports": [
+   "@/lib/osiris/contracts"
+  ]
+ }
+]
