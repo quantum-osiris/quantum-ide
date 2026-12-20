@@ -46,33 +46,37 @@ def compare(a, b):
     phase = ov/abs(ov) if abs(ov) > 1e-15 else 1
     maxdiff = float(np.max(np.abs(a*phase - b)))
     return float(1-fid), maxdiff
-specs = {s["id"]: s for s in json.load(open(sys.argv[1]))}
-eng = json.load(open(sys.argv[2]))
-rows = []
-for e in eng["specs"]:
-    s = specs[e["id"]]
-    if not e["ok"]:
-        rows.append({"circuit": e["id"], "check": "spec vs independent numpy reference", "status": "FAIL", "detail": "engine refused to compile"}); continue
-    parsed_same = [(g["op"], g["qubits"]) for g in e["gates"]] == [(g["op"], g["qubits"]) for g in s["gates"]]
-    params_same = all(np.allclose(a["params"], b["params"], atol=1e-12) for a, b in zip(e["gates"], s["gates"]))
-    eng_state = np.array(e["re"]) + 1j*np.array(e["im"])
-    infid, md = compare(run(s["n"], s["gates"]), eng_state)
-    ok = parsed_same and params_same and md < TOL
-    rows.append({"circuit": e["id"], "check": "spec -> OpenQASM 3 text -> engine vs independent numpy reference (up to global phase)",
-                 "gates_parsed_as_written": parsed_same and params_same, "infidelity": infid, "max_abs_diff": md, "tolerance": TOL, "status": "PASS" if ok else "FAIL"})
-for t in eng["templates"]:
-    if "direct" not in t or "re" not in t.get("direct", {}):
-        rows.append({"circuit": f"template:{t['id']}", "check": "template", "status": "NOT_TESTED", "detail": t.get("note") or t.get("direct", {}).get("skipped")}); continue
-    d = t["direct"]; ds = np.array(d["re"]) + 1j*np.array(d["im"])
-    infid, md = compare(run(d["n"], d["gates"]), ds)
-    rows.append({"circuit": f"template:{t['id']}", "check": "engine gate application vs numpy on the compiled gate list", "infidelity": infid, "max_abs_diff": md, "tolerance": TOL, "status": "PASS" if md < TOL else "FAIL"})
-    r = t.get("roundtrip", {})
-    if t.get("roundtripOk") and "re" in r:
-        rs = np.array(r["re"]) + 1j*np.array(r["im"])
-        same_n = len(rs) == len(ds)
-        infid2, md2 = compare(ds, rs) if same_n else (1.0, float("inf"))
-        rows.append({"circuit": f"template:{t['id']}", "check": f"{t['language']} -> emitted OpenQASM 3 -> recompile, statevector equal up to global phase", "infidelity": infid2, "max_abs_diff": md2, "tolerance": TOL, "status": "PASS" if md2 < TOL else "FAIL"})
-    else:
-        rows.append({"circuit": f"template:{t['id']}", "check": "lowering round-trip", "status": "FAIL" if not t.get("roundtripOk") else "NOT_TESTED", "detail": json.dumps(r.get("diagnostics") or r.get("skipped"))[:300]})
-json.dump(rows, open(sys.argv[3], "w"), indent=1)
-for r in rows: print(f"{r['status']:10} {r['circuit']:34} {r.get('max_abs_diff','')!s:24} {r['check'][:70]} {r.get('detail','') or ''}")
+def main():
+    specs = {s["id"]: s for s in json.load(open(sys.argv[1]))}
+    eng = json.load(open(sys.argv[2]))
+    rows = []
+    for e in eng["specs"]:
+        s = specs[e["id"]]
+        if not e["ok"]:
+            rows.append({"circuit": e["id"], "check": "spec vs independent numpy reference", "status": "FAIL", "detail": "engine refused to compile"}); continue
+        parsed_same = [(g["op"], g["qubits"]) for g in e["gates"]] == [(g["op"], g["qubits"]) for g in s["gates"]]
+        params_same = all(np.allclose(a["params"], b["params"], atol=1e-12) for a, b in zip(e["gates"], s["gates"]))
+        eng_state = np.array(e["re"]) + 1j*np.array(e["im"])
+        infid, md = compare(run(s["n"], s["gates"]), eng_state)
+        ok = parsed_same and params_same and md < TOL
+        rows.append({"circuit": e["id"], "check": "spec -> OpenQASM 3 text -> engine vs independent numpy reference (up to global phase)",
+                     "gates_parsed_as_written": parsed_same and params_same, "infidelity": infid, "max_abs_diff": md, "tolerance": TOL, "status": "PASS" if ok else "FAIL"})
+    for t in eng["templates"]:
+        if "direct" not in t or "re" not in t.get("direct", {}):
+            rows.append({"circuit": f"template:{t['id']}", "check": "template", "status": "NOT_TESTED", "detail": t.get("note") or t.get("direct", {}).get("skipped")}); continue
+        d = t["direct"]; ds = np.array(d["re"]) + 1j*np.array(d["im"])
+        infid, md = compare(run(d["n"], d["gates"]), ds)
+        rows.append({"circuit": f"template:{t['id']}", "check": "engine gate application vs numpy on the compiled gate list", "infidelity": infid, "max_abs_diff": md, "tolerance": TOL, "status": "PASS" if md < TOL else "FAIL"})
+        r = t.get("roundtrip", {})
+        if t.get("roundtripOk") and "re" in r:
+            rs = np.array(r["re"]) + 1j*np.array(r["im"])
+            same_n = len(rs) == len(ds)
+            infid2, md2 = compare(ds, rs) if same_n else (1.0, float("inf"))
+            rows.append({"circuit": f"template:{t['id']}", "check": f"{t['language']} -> emitted OpenQASM 3 -> recompile, statevector equal up to global phase", "infidelity": infid2, "max_abs_diff": md2, "tolerance": TOL, "status": "PASS" if md2 < TOL else "FAIL"})
+        else:
+            rows.append({"circuit": f"template:{t['id']}", "check": "lowering round-trip", "status": "FAIL" if not t.get("roundtripOk") else "NOT_TESTED", "detail": json.dumps(r.get("diagnostics") or r.get("skipped"))[:300]})
+    json.dump(rows, open(sys.argv[3], "w"), indent=1)
+    for r in rows: print(f"{r['status']:10} {r['circuit']:34} {r.get('max_abs_diff','')!s:24} {r['check'][:70]} {r.get('detail','') or ''}")
+
+if __name__ == "__main__":
+    main()

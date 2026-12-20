@@ -81,6 +81,33 @@
   "status": "PASS"
  },
  {
+  "circuit": "opt_cancellable",
+  "check": "spec -> OpenQASM 3 text -> engine vs independent numpy reference (up to global phase)",
+  "gates_parsed_as_written": true,
+  "infidelity": 0.0,
+  "max_abs_diff": 4.440892098500626e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "opt_fusable",
+  "check": "spec -> OpenQASM 3 text -> engine vs independent numpy reference (up to global phase)",
+  "gates_parsed_as_written": true,
+  "infidelity": 0.0,
+  "max_abs_diff": 1.6697558267765785e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "opt_commuting",
+  "check": "spec -> OpenQASM 3 text -> engine vs independent numpy reference (up to global phase)",
+  "gates_parsed_as_written": true,
+  "infidelity": 0.0,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
   "circuit": "template:bell-2q",
   "check": "engine gate application vs numpy on the compiled gate list",
   "infidelity": 0.0,

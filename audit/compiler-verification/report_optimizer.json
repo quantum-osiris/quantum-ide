@@ -1,0 +1,542 @@
+[
+ {
+  "circuit": "bell",
+  "check": "pass cancel-inverses: full unitary vs original (global phase removed)",
+  "gates_before": 2,
+  "gates_after": 2,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "bell",
+  "check": "pass fuse-rotations: full unitary vs original (global phase removed)",
+  "gates_before": 2,
+  "gates_after": 2,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "bell",
+  "check": "pass commute-schedule: full unitary vs original (global phase removed)",
+  "gates_before": 2,
+  "gates_after": 2,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "bell",
+  "check": "search best [identity]: full unitary vs original (global phase removed)",
+  "gates_before": 2,
+  "gates_after": 2,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "bell",
+  "check": "search best, emitted QASM recompiled: full unitary vs original (global phase removed)",
+  "gates_before": 2,
+  "gates_after": 2,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "ghz4",
+  "check": "pass cancel-inverses: full unitary vs original (global phase removed)",
+  "gates_before": 4,
+  "gates_after": 4,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "ghz4",
+  "check": "pass fuse-rotations: full unitary vs original (global phase removed)",
+  "gates_before": 4,
+  "gates_after": 4,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "ghz4",
+  "check": "pass commute-schedule: full unitary vs original (global phase removed)",
+  "gates_before": 4,
+  "gates_after": 4,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "ghz4",
+  "check": "search best [identity]: full unitary vs original (global phase removed)",
+  "gates_before": 4,
+  "gates_after": 4,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "ghz4",
+  "check": "search best, emitted QASM recompiled: full unitary vs original (global phase removed)",
+  "gates_before": 4,
+  "gates_after": 4,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "clifford_t_mix",
+  "check": "pass cancel-inverses: full unitary vs original (global phase removed)",
+  "gates_before": 10,
+  "gates_after": 10,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "clifford_t_mix",
+  "check": "pass fuse-rotations: full unitary vs original (global phase removed)",
+  "gates_before": 10,
+  "gates_after": 8,
+  "max_abs_diff": 2.355138688025663e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "clifford_t_mix",
+  "check": "pass commute-schedule: full unitary vs original (global phase removed)",
+  "gates_before": 10,
+  "gates_after": 10,
+  "max_abs_diff": 5.551115123125783e-17,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "clifford_t_mix",
+  "check": "search best [fuse-rotations]: full unitary vs original (global phase removed)",
+  "gates_before": 10,
+  "gates_after": 8,
+  "max_abs_diff": 2.355138688025663e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "clifford_t_mix",
+  "check": "search best, emitted QASM recompiled: full unitary vs original (global phase removed)",
+  "gates_before": 10,
+  "gates_after": 8,
+  "max_abs_diff": 2.355138688025663e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "toffoli",
+  "check": "pass cancel-inverses: full unitary vs original (global phase removed)",
+  "gates_before": 3,
+  "gates_after": 3,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "toffoli",
+  "check": "pass fuse-rotations: full unitary vs original (global phase removed)",
+  "gates_before": 3,
+  "gates_after": 3,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "toffoli",
+  "check": "pass commute-schedule: full unitary vs original (global phase removed)",
+  "gates_before": 3,
+  "gates_after": 3,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "toffoli",
+  "check": "search best [identity]: full unitary vs original (global phase removed)",
+  "gates_before": 3,
+  "gates_after": 3,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "toffoli",
+  "check": "search best, emitted QASM recompiled: full unitary vs original (global phase removed)",
+  "gates_before": 3,
+  "gates_after": 3,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_0",
+  "check": "pass cancel-inverses: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 12,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_0",
+  "check": "pass fuse-rotations: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 10,
+  "max_abs_diff": 4.910462595695867e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_0",
+  "check": "pass commute-schedule: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 12,
+  "max_abs_diff": 2.482534153247273e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_0",
+  "check": "search best [fuse-rotations]: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 10,
+  "max_abs_diff": 4.910462595695867e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_0",
+  "check": "search best, emitted QASM recompiled: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 10,
+  "max_abs_diff": 4.910462595695867e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_1",
+  "check": "pass cancel-inverses: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 12,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_1",
+  "check": "pass fuse-rotations: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 10,
+  "max_abs_diff": 2.482534153247273e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_1",
+  "check": "pass commute-schedule: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 12,
+  "max_abs_diff": 1.6653345369377348e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_1",
+  "check": "search best [fuse-rotations]: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 10,
+  "max_abs_diff": 2.482534153247273e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_1",
+  "check": "search best, emitted QASM recompiled: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 10,
+  "max_abs_diff": 2.482534153247273e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_2",
+  "check": "pass cancel-inverses: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 12,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_2",
+  "check": "pass fuse-rotations: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 12,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_2",
+  "check": "pass commute-schedule: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 12,
+  "max_abs_diff": 2.3714374201337736e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_2",
+  "check": "search best [identity]: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 12,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_2",
+  "check": "search best, emitted QASM recompiled: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 12,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_3",
+  "check": "pass cancel-inverses: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 12,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_3",
+  "check": "pass fuse-rotations: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 12,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_3",
+  "check": "pass commute-schedule: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 12,
+  "max_abs_diff": 2.7755575615628914e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_3",
+  "check": "search best [identity]: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 12,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_3",
+  "check": "search best, emitted QASM recompiled: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 12,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_4",
+  "check": "pass cancel-inverses: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 12,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_4",
+  "check": "pass fuse-rotations: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 12,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_4",
+  "check": "pass commute-schedule: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 12,
+  "max_abs_diff": 3.608224830031759e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_4",
+  "check": "search best [commute-schedule]: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 12,
+  "max_abs_diff": 3.608224830031759e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_4",
+  "check": "search best, emitted QASM recompiled: full unitary vs original (global phase removed)",
+  "gates_before": 12,
+  "gates_after": 12,
+  "max_abs_diff": 3.608224830031759e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "opt_cancellable",
+  "check": "pass cancel-inverses: full unitary vs original (global phase removed)",
+  "gates_before": 10,
+  "gates_after": 2,
+  "max_abs_diff": 2.220446049250313e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "opt_cancellable",
+  "check": "pass fuse-rotations: full unitary vs original (global phase removed)",
+  "gates_before": 10,
+  "gates_after": 6,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "opt_cancellable",
+  "check": "pass commute-schedule: full unitary vs original (global phase removed)",
+  "gates_before": 10,
+  "gates_after": 10,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "opt_cancellable",
+  "check": "search best [cancel-inverses]: full unitary vs original (global phase removed)",
+  "gates_before": 10,
+  "gates_after": 2,
+  "max_abs_diff": 2.220446049250313e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "opt_cancellable",
+  "check": "search best, emitted QASM recompiled: full unitary vs original (global phase removed)",
+  "gates_before": 10,
+  "gates_after": 2,
+  "max_abs_diff": 2.220446049250313e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "opt_fusable",
+  "check": "pass cancel-inverses: full unitary vs original (global phase removed)",
+  "gates_before": 9,
+  "gates_after": 9,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "opt_fusable",
+  "check": "pass fuse-rotations: full unitary vs original (global phase removed)",
+  "gates_before": 9,
+  "gates_after": 5,
+  "max_abs_diff": 6.684427777288335e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "opt_fusable",
+  "check": "pass commute-schedule: full unitary vs original (global phase removed)",
+  "gates_before": 9,
+  "gates_after": 9,
+  "max_abs_diff": 1.5700924586837752e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "opt_fusable",
+  "check": "search best [commute-schedule -> fuse-rotations]: full unitary vs original (global phase removed)",
+  "gates_before": 9,
+  "gates_after": 5,
+  "max_abs_diff": 6.684427777288335e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "opt_fusable",
+  "check": "search best, emitted QASM recompiled: full unitary vs original (global phase removed)",
+  "gates_before": 9,
+  "gates_after": 5,
+  "max_abs_diff": 6.684427777288335e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "opt_commuting",
+  "check": "pass cancel-inverses: full unitary vs original (global phase removed)",
+  "gates_before": 9,
+  "gates_after": 9,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "opt_commuting",
+  "check": "pass fuse-rotations: full unitary vs original (global phase removed)",
+  "gates_before": 9,
+  "gates_after": 9,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "opt_commuting",
+  "check": "pass commute-schedule: full unitary vs original (global phase removed)",
+  "gates_before": 9,
+  "gates_after": 9,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "opt_commuting",
+  "check": "search best [commute-schedule -> fuse-rotations]: full unitary vs original (global phase removed)",
+  "gates_before": 9,
+  "gates_after": 8,
+  "max_abs_diff": 1.5700924586837752e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "opt_commuting",
+  "check": "search best, emitted QASM recompiled: full unitary vs original (global phase removed)",
+  "gates_before": 9,
+  "gates_after": 8,
+  "max_abs_diff": 1.5700924586837752e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ }
+]
