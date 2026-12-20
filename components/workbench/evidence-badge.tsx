@@ -10,10 +10,11 @@ const STYLES: Record<EvidenceLabel, string> = {
 
 // "MEASURED" here always means measured by running the in-browser simulator, never a hardware measurement.
 // The badge says so, because it also appears in the IBM Heron r2 and QCCD model columns (audit QAL-UX-001).
+// The text uses the shared result labels in lib/quantum/evidence-taxonomy.ts (resultLabelFor); a test keeps them equal.
 const TEXT: Record<EvidenceLabel, string> = {
   MEASURED: "SIMULATOR_MEASURED",
-  MODELED: "MODELED",
-  ESTIMATED: "ESTIMATED",
+  MODELED: "ANALYTIC_MODEL",
+  ESTIMATED: "HEURISTIC_ESTIMATE",
   UNAVAILABLE: "UNAVAILABLE",
   NOT_APPLICABLE: "N/A",
 }
