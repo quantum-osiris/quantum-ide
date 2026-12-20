@@ -29,7 +29,7 @@ export default function AboutPage() {
       <div className="mx-auto max-w-3xl space-y-6">
         <header className="space-y-2 border-b border-border pb-5">
           <Badge variant="outline" className="border-cyan-500/40 text-cyan-300 font-mono text-xs">
-            Quantum Agent Lab · OSIRIS
+            Quantum Agent Lab · Quantum Agent Lab
           </Badge>
           <h1 className="text-3xl font-bold tracking-tight">About Quantum Agent Lab</h1>
           <p className="text-sm text-slate-300 leading-relaxed">

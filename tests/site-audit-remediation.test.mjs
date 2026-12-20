@@ -66,7 +66,7 @@ test("AUDIT-P1: joint-stabilizer blurb is accurate and /api/health hides config 
 test("AUDIT-P2 & P3: Copilot anon gate, accessible vault labels, standard SEO/policy routes, and security headers", () => {
   const copilot = read("components/workbench/osiris-copilot-panel.tsx")
   assert.doesNotMatch(copilot, /AI SDK v6/)
-  assert.match(copilot, /Sign in to use OSIRIS Copilot/)
+  assert.match(copilot, /Sign in to use Quantum Agent Lab Copilot/)
 
   const integrations = read("app/ide-platform/integrations/page.tsx")
   assert.match(integrations, /Access Key ID/)

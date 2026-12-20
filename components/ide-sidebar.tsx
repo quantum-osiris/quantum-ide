@@ -147,7 +147,7 @@ export function IDESidebar() {
                 <div className="flex items-center justify-between text-xs text-muted-foreground">
                   <span>DNA-Lang v0.4</span>
                   <Badge variant="outline" className="text-[10px] px-1.5 py-0">
-                    OSIRIS
+                    HORUS
                   </Badge>
                 </div>
               </div>
@@ -204,7 +204,7 @@ export function IDESidebar() {
                 <div className="flex items-center justify-between text-xs text-muted-foreground">
                   <span>DNA-Lang v0.4</span>
                   <Badge variant="outline" className="text-[10px] px-1.5 py-0">
-                    OSIRIS
+                    HORUS
                   </Badge>
                 </div>
               </div>

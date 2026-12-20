@@ -130,7 +130,7 @@ const triadicPillars = [
     color: "bg-amber-500/20 border-amber-500/30",
     textColor: "text-amber-400",
     features: [
-      "Hardened Infrastructure: Air-gapped OSIRIS bridge deployment",
+      "Hardened Infrastructure: Air-gapped Quantum Agent Lab bridge deployment",
       "Statute-Mapped Security: Criminal liability under 1030/1832/1343/1519",
       "SK-0 Forensic Tooling: Incident response & QPU access monitoring",
       "QWC & QIF Engines: Mission-critical quantum control",
@@ -240,7 +240,7 @@ export default function SovereignStackPage() {
             {claimStatus("PHI_THRESHOLD")}; {claimStatus("THETA_LOCK")}.
           </p>
 
-          {/* Actual service and governance state, from the local OSIRIS service */}
+          {/* Actual service and governance state, from the local Quantum Agent Lab service */}
           <OsirisServiceState className="bg-card/50 max-w-4xl mx-auto mb-12" />
 
           {/* Strategic Positioning */}

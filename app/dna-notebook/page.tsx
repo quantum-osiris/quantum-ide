@@ -62,7 +62,7 @@ function trace(ev: string, data: TraceEvent = {}) {
 }
 let actSeq = 0
 const SAVE_TIMEOUT_MS = 30_000
-const RUN_TIMEOUT_MS = 150_000   // the web server gives OSIRIS 120 s
+const RUN_TIMEOUT_MS = 150_000   // the web server gives Quantum Agent Lab 120 s
 const ASSIST_TIMEOUT_MS = 120_000
 
 async function sha256Hex(text: string): Promise<string | null> {
@@ -118,7 +118,7 @@ interface LogLine { at: string; who: "client" | "osiris"; text: string; level: "
 const SAVE_TEXT: Record<string, string> = { saved: "Saved", unsaved: "Unsaved changes", saving: "Saving…", error: "Save failed", conflict: "Conflict: saved elsewhere" }
 
 export default function OsirisNotebook() {
-  const [conn, setConn] = useState<{ state: "checking" | "connected" | "unavailable"; message: string; cause?: "web" | "osiris" }>({ state: "checking", message: "Checking the OSIRIS service…" })
+  const [conn, setConn] = useState<{ state: "checking" | "connected" | "unavailable"; message: string; cause?: "web" | "osiris" }>({ state: "checking", message: "Checking the Quantum Agent Lab service…" })
   const [runNotice, setRunNotice] = useState<string | null>(null)
   const [refusedFor, setRefusedFor] = useState<string[]>([])   // cells whose Run was pressed while another run was open
   const runningRef = useRef(false)
@@ -250,7 +250,7 @@ export default function OsirisNotebook() {
     await createNotebook(open.storedText, `${base}-copy-${Date.now().toString(36).slice(-4)}`)
   }
   const removeNotebook = async () => {
-    if (!open || !window.confirm(`Delete ${open.file.path}? Its run receipts stay in the OSIRIS receipt chain.`)) return
+    if (!open || !window.confirm(`Delete ${open.file.path}? Its run receipts stay in the Quantum Agent Lab receipt chain.`)) return
     const res = await api("files.delete", { file_id: open.file.id })
     if (!res.ok) { log("osiris", `Not deleted: ${res.error}`, "error"); return }
     log("osiris", `Deleted ${open.file.path}.`); setOpen(null); setHist(null); if (projectId) void loadFiles(projectId)
@@ -313,7 +313,7 @@ export default function OsirisNotebook() {
       const cur = Number(rec(res.current).revision); setSaveState({ kind: "conflict", currentRevision: cur })
       log("osiris", `Not saved: the notebook is at revision ${cur} in the store (changed elsewhere).`, "error"); return null
     }
-    if (res.status !== "SAVED") { setSaveState({ kind: "error", message: "OSIRIS did not confirm the save." }); return null }
+    if (res.status !== "SAVED") { setSaveState({ kind: "error", message: "Quantum Agent Lab did not confirm the save." }); return null }
     const file = storedFile(rec(res.file))
     openRef.current = { file, storedText: sent }          // the next queued save must see this revision now, not after a render
     setOpen({ file, storedText: sent })
@@ -430,7 +430,7 @@ export default function OsirisNotebook() {
         const id = runIds[k]
         const cell = h.present.cells.find((c) => c.id === id)
         if (!cell) { trace("run.skip", { act, cell: id, reason: "cell-gone" }); log("client", `Cell ${id} is no longer in the notebook; not run.`); continue }
-        set(id, { state: "RUNNING", phase: "submitted", result: null, message: `Submitted to OSIRIS for revision ${file.revision}. It is running or waiting for the simulator; this page cannot tell which. An admitted run cannot be cancelled.`, source: cell.source })
+        set(id, { state: "RUNNING", phase: "submitted", result: null, message: `Submitted to Quantum Agent Lab for revision ${file.revision}. It is running or waiting for the simulator; this page cannot tell which. An admitted run cannot be cancelled.`, source: cell.source })
         log("client", `Run cell ${id}: revision ${file.revision}, ${shots} shots, seed ${seed}.`)
         trace("run.request", { act, cell: id, revision: file.revision })
         const res = await api("notebook.run", { file_id: file.id, revision: file.revision, cell_id: id, shots, seed }, RUN_TIMEOUT_MS)
@@ -550,7 +550,7 @@ export default function OsirisNotebook() {
     <div className="min-h-screen bg-background text-foreground">
       <header style={{ top: shellH }} className="sticky z-20 border-b border-border bg-background/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-2">
-          <Link href="/" className="flex items-center gap-2 font-semibold"><BookOpen className="h-5 w-5 text-primary" /> OSIRIS Notebook</Link>
+          <Link href="/" className="flex items-center gap-2 font-semibold"><BookOpen className="h-5 w-5 text-primary" /> Quantum Agent Lab Notebook</Link>
           <nav className="flex flex-wrap gap-3 text-sm text-muted-foreground">
             <Link href="/ide-platform/editor" className="hover:text-foreground">Editor</Link>
             <Link href="/mission-control" className="hover:text-foreground">Mission Control</Link>
@@ -558,7 +558,7 @@ export default function OsirisNotebook() {
           </nav>
           <div className="ml-auto flex flex-wrap items-center gap-2 text-xs">
             <Badge variant="outline" className={conn.state === "connected" ? "border-secondary text-secondary" : conn.state === "unavailable" ? "border-destructive text-destructive" : ""}>
-              {conn.state === "connected" ? `OSIRIS connected · dnalang ${String(rec(info?.compiler).version ?? "?")}` : conn.state === "unavailable" ? "OSIRIS unavailable" : "Checking…"}
+              {conn.state === "connected" ? `Quantum Agent Lab connected · dnalang ${String(rec(info?.compiler).version ?? "?")}` : conn.state === "unavailable" ? "Quantum Agent Lab unavailable" : "Checking…"}
             </Badge>
             <Badge variant="outline">Simulator only · no QPU</Badge>
             {user && <span className="text-muted-foreground">{user.email}</span>}
@@ -569,7 +569,7 @@ export default function OsirisNotebook() {
 
       {conn.state === "unavailable" && (
         <div role="alert" className="mx-auto mt-4 max-w-3xl rounded border border-destructive/50 bg-destructive/10 p-4 text-sm">
-          <p className="font-medium">{conn.cause === "web" ? "This page cannot reach the notebook's web server. OSIRIS itself may be fine." : "The notebook's web server answered, but the OSIRIS service behind it did not."}</p>
+          <p className="font-medium">{conn.cause === "web" ? "This page cannot reach the notebook's web server. Quantum Agent Lab itself may be fine." : "The notebook's web server answered, but the Quantum Agent Lab service behind it did not."}</p>
           <p className="mt-1 text-muted-foreground">{conn.message} Nothing on this page runs without it; no results are made up in its place.</p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Button size="sm" variant="outline" onClick={() => void refresh()}><RefreshCw className="mr-1 h-3 w-3" /> Try again</Button>
@@ -626,7 +626,7 @@ export default function OsirisNotebook() {
           </>}
           <Section title="What runs here">
             <ul className="space-y-1 text-xs text-muted-foreground">
-              <li>Only DNA-Lang cells beginning with an organism declaration are compiled by dnalang and executed on {simLabel ?? "the OSIRIS simulator"}.</li>
+              <li>Only DNA-Lang cells beginning with an organism declaration are compiled by dnalang and executed on {simLabel ?? "the Quantum Agent Lab simulator"}.</li>
               <li>DNA sequence, CCCE, Python and SQL examples inside DNA-Lang cells are editable templates, not executable programs.</li>
               <li>Text cells: Markdown, not executed.</li>
               <li>Python, Qiskit and OpenQASM cells are not offered: no sandboxed kernel for them is connected yet.</li>
@@ -644,7 +644,7 @@ export default function OsirisNotebook() {
             </div>
           )}
           {!nb && <div className="rounded border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-            {conn.state !== "connected" ? "Waiting for the OSIRIS service." : !user ? "Sign in to create and open notebooks." : "Create or open a notebook from the sidebar."}
+            {conn.state !== "connected" ? "Waiting for the Quantum Agent Lab service." : !user ? "Sign in to create and open notebooks." : "Create or open a notebook from the sidebar."}
           </div>}
           {nb && open && <>
             <div style={{ top: shellH + 49 }} className="sticky z-10 flex flex-wrap items-center gap-2 rounded border border-border bg-background/95 p-2">
@@ -707,7 +707,7 @@ export default function OsirisNotebook() {
               </div>
             )}
             {saveState.kind === "error" && <p role="alert" className="text-sm text-destructive">Save failed: {saveState.message}</p>}
-            {receipts.chainValid === false && <p role="alert" className="text-sm text-destructive">OSIRIS reports that its receipt chain does not verify. Treat recovered results with suspicion.</p>}
+            {receipts.chainValid === false && <p role="alert" className="text-sm text-destructive">Quantum Agent Lab reports that its receipt chain does not verify. Treat recovered results with suspicion.</p>}
 
             <InsertBar onAdd={(t) => addCell(0, t)} />
             {nb.cells.map((cell, idx) => {
@@ -858,7 +858,7 @@ export default function OsirisNotebook() {
           <details className="rounded border border-border p-2 text-xs">
             <summary className="cursor-pointer text-muted-foreground">Activity ({logLines.length})</summary>
             <ol className="mt-2 max-h-60 space-y-0.5 overflow-auto font-mono">
-              {logLines.map((l, i) => <li key={i} className={l.level === "error" ? "text-destructive" : ""}>{l.at} {l.who === "osiris" ? "OSIRIS" : "page"}: {l.text}</li>)}
+              {logLines.map((l, i) => <li key={i} className={l.level === "error" ? "text-destructive" : ""}>{l.at} {l.who === "osiris" ? "Quantum Agent Lab" : "page"}: {l.text}</li>)}
             </ol>
           </details>
         </main>
@@ -945,7 +945,7 @@ function CountsBars({ rows, total }: { rows: { outcome: string; count: number; s
 
 function RecoveredReceipt({ run }: { run: CellRun }) {
   return (
-    <Section title="Receipt (from the OSIRIS receipt chain)">
+    <Section title="Receipt (from the Quantum Agent Lab receipt chain)">
       <dl className="grid grid-cols-[140px_1fr] gap-1 font-mono text-xs">
         <dt className="text-muted-foreground">Run id</dt><dd>{run.runId}</dd>
         <dt className="text-muted-foreground">Kind</dt><dd>{run.kind}</dd>
@@ -1012,7 +1012,7 @@ function Provenance({ live, liveAt, recovered }: { live: unknown | null; liveAt:
   const r = rec(live), sim = rec(r.simulation), b = rec(r.source_binding), rcpt = rec(r.receipt)
   const compiled = live ? rec(r.compile).ok === true : recovered ? true : null
   const executed = live ? r.status === "COMPLETED" : recovered ? true : null
-  const backend = typeof sim.backend === "string" ? sim.backend : recovered ? "OSIRIS simulator (from receipt)" : null
+  const backend = typeof sim.backend === "string" ? sim.backend : recovered ? "Quantum Agent Lab simulator (from receipt)" : null
   const ts = typeof rcpt.ts === "string" ? rcpt.ts : liveAt ?? recovered?.ts ?? null
   const receiptHash = typeof rcpt.hash === "string" ? rcpt.hash : recovered?.receiptHash ?? null
   return (

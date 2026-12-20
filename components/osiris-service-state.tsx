@@ -41,15 +41,15 @@ export function OsirisServiceState({ className = "" }: { className?: string }) {
   }, [load])
 
   return (
-    <section className={`rounded-xl border border-border p-4 text-left ${className}`} aria-label="OSIRIS service state">
+    <section className={`rounded-xl border border-border p-4 text-left ${className}`} aria-label="Quantum Agent Lab service state">
       <div className="flex items-center gap-2">
         <Shield className="h-4 w-4 shrink-0 text-primary" />
-        <h3 className="text-sm font-semibold whitespace-nowrap">OSIRIS service</h3>
+        <h3 className="text-sm font-semibold whitespace-nowrap">Quantum Agent Lab service</h3>
         <button
           type="button"
           onClick={() => void load()}
           disabled={loading}
-          aria-label="Refresh OSIRIS service state"
+          aria-label="Refresh Quantum Agent Lab service state"
           className="ml-auto text-muted-foreground hover:text-foreground disabled:opacity-40"
         >
           <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
@@ -59,7 +59,7 @@ export function OsirisServiceState({ className = "" }: { className?: string }) {
 
       {service === null ? (
         <p className="text-xs text-muted-foreground" data-osiris-service="checking">
-          Checking the local OSIRIS service...
+          Checking the local Quantum Agent Lab service...
         </p>
       ) : !service.connected ? (
         <p className="text-xs text-muted-foreground" data-osiris-service="disconnected">

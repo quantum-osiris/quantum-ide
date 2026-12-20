@@ -294,9 +294,9 @@ test("run path: one activation, one visible outcome; no second concurrent run; t
 
 test("disconnection says which hop failed", () => {
   const page = readFileSync(new URL("../app/dna-notebook/page.tsx", import.meta.url), "utf8")
-  assert.match(page, /cannot reach the notebook's web server\. OSIRIS itself may be fine\./)
-  assert.match(page, /The notebook's web server answered, but the OSIRIS service behind it did not\./)
-  assert.doesNotMatch(page, /The notebook needs the local OSIRIS service, and it did not answer\./)
+  assert.match(page, /cannot reach the notebook's web server\. Quantum Agent Lab itself may be fine\./)
+  assert.match(page, /The notebook's web server answered, but the Quantum Agent Lab service behind it did not\./)
+  assert.doesNotMatch(page, /The notebook needs the local Quantum Agent Lab service, and it did not answer\./)
 })
 
 test("the run trace never records cell text or credentials", () => {

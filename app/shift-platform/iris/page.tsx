@@ -50,7 +50,7 @@ export default function IRISEnginePage() {
       id: "1",
       role: "iris",
       content:
-        "State an objective. OSIRIS runs it through AURA (proposes), AIDEN (reviews) and IRIS (briefs you), checks every output and records the decision. Nothing is executed.",
+        "State an objective. Quantum Agent Lab runs it through AURA (proposes), AIDEN (reviews) and IRIS (briefs you), checks every output and records the decision. Nothing is executed.",
     },
   ])
 
@@ -58,12 +58,12 @@ export default function IRISEnginePage() {
     { id: "1", name: "Proposal", agent: "AURA proposes", role: "AURA", status: "pending" },
     { id: "2", name: "Review", agent: "AIDEN reviews", role: "AIDEN", status: "pending" },
     { id: "3", name: "Brief", agent: "IRIS briefs the operator", role: "IRIS", status: "pending" },
-    { id: "4", name: "Firewall and decision", agent: "OSIRIS checks every output and decides", role: "OSIRIS", status: "pending" },
-    { id: "5", name: "Receipt", agent: "OSIRIS records the task", role: "OSIRIS", status: "pending" },
+    { id: "4", name: "Firewall and decision", agent: "Quantum Agent Lab checks every output and decides", role: "OSIRIS", status: "pending" },
+    { id: "5", name: "Receipt", agent: "Quantum Agent Lab records the task", role: "OSIRIS", status: "pending" },
   ])
 
   const [agentPool] = useState([
-    { name: "OSIRIS", icon: BarChart3, specialty: "Orchestrates, checks every output, decides, records", available: true },
+    { name: "Quantum Agent Lab", icon: BarChart3, specialty: "Orchestrates, checks every output, decides, records", available: true },
     { name: "AURA", icon: FlaskConical, specialty: "Proposes (model role, no authority)", available: true },
     { name: "AIDEN", icon: Code2, specialty: "Reviews (model role, no authority)", available: true },
     { name: "IRIS", icon: FileText, specialty: "Briefs the operator (model role, no authority)", available: true },
@@ -101,7 +101,7 @@ export default function IRISEnginePage() {
     const brief = task.agents.find((a) => a.role === "IRIS")
     say({
       role: "iris",
-      content: `${brief ? `${brief.text}\n\n` : ""}OSIRIS decision: ${task.decision.replace(/_/g, " ")}. ${DECISION_TEXT[task.decision]}\nReason: ${task.reason}\nReceipt: ${task.receipt.kind} ${task.receipt.hash.slice(0, 16)}... (${task.receipt.chainValid ? "chain valid" : "CHAIN NOT VALID"})`,
+      content: `${brief ? `${brief.text}\n\n` : ""}Quantum Agent Lab decision: ${task.decision.replace(/_/g, " ")}. ${DECISION_TEXT[task.decision]}\nReason: ${task.reason}\nReceipt: ${task.receipt.kind} ${task.receipt.hash.slice(0, 16)}... (${task.receipt.chainValid ? "chain valid" : "CHAIN NOT VALID"})`,
     })
     setIsProcessing(false)
   }
@@ -134,7 +134,7 @@ export default function IRISEnginePage() {
             <div className="flex items-center gap-2">
               <Badge variant="outline" className="border-primary/50">
                 <Activity className="h-3 w-3 mr-1" />
-                Runs through OSIRIS
+                Runs through Quantum Agent Lab
               </Badge>
               <Button variant="outline" size="sm" onClick={resetWorkflow}>
                 <RotateCcw className="h-4 w-4 mr-2" />

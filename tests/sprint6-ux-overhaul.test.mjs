@@ -33,10 +33,10 @@ test("S6-01: persistent global top nav includes all 5 primary routes, Settings, 
   assert.doesNotMatch(nav, /href="\/archive/)
   assert.match(nav, /pathname\.startsWith\("\/archive"\)/)
   assert.match(nav, /Quantum Agent Lab/)
-  assert.match(nav, />\s*OSIRIS\s*</)
+  assert.match(nav, />\s*HORUS\s*</)
 })
 
-test("S6-02..S6-05: homepage renders 3-pane OSIRIS IDE workbench without static audit clutter", () => {
+test("S6-02..S6-05: homepage renders 3-pane Quantum Agent Lab IDE workbench without static audit clutter", () => {
   const home = read("app/page.tsx")
   assert.match(home, /IdeWorkbench/)
   assert.doesNotMatch(home, /Engineering Team Live Audit/)
@@ -49,7 +49,7 @@ test("S6-02..S6-05: homepage renders 3-pane OSIRIS IDE workbench without static 
   // Collapsed-by-default guide and compact status replace the former guest banner.
   const drawer = read("components/workbench/how-it-works-drawer.tsx")
   assert.match(wb, /<HowItWorksDrawer/)
-  assert.match(drawer, /Build, simulate, and verify quantum programs with OSIRIS AI\./)
+  assert.match(drawer, /Build, simulate, and verify quantum programs with Quantum Agent Lab\./)
   assert.match(wb, /useState<DrawerState>\("collapsed"\)/)
   assert.match(wb, /open=\{drawerState === "open"\}/)
   assert.match(wb, /simResult\?\.ok \? \(simExecutor === EXECUTOR_WORKER \? "Last simulation: Web Worker" : "Last simulation: UI thread"\) : "Simulator not verified"/)

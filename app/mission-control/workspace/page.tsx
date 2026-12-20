@@ -148,7 +148,7 @@ export default async function WorkspacePage() {
             <Cpu className="h-4 w-4" />
             <span className="font-mono text-[10px]">IDE + AI</span>
           </div>
-          <div className="font-semibold text-sm text-slate-100">Workbench &amp; OSIRIS Copilot</div>
+          <div className="font-semibold text-sm text-slate-100">Workbench &amp; Quantum Agent Lab Copilot</div>
           <p className="text-xs text-slate-400">
             Edit DNA-Lang &amp; OpenQASM 3.0, simulate with noise models, and refactor with AI.
           </p>
@@ -190,7 +190,7 @@ export default async function WorkspacePage() {
             <Bot className="h-4 w-4" />
             <span className="font-mono text-[10px]">Tier 3 Governed</span>
           </div>
-          <div className="font-semibold text-sm text-slate-100">Autonomous OSIRIS Council</div>
+          <div className="font-semibold text-sm text-slate-100">Autonomous Quantum Agent Lab Council</div>
           <p className="text-xs text-slate-400">
             Run AURA → AIDEN → IRIS multi-agent circuit synthesis &amp; QEC verification.
           </p>
@@ -265,7 +265,7 @@ export default async function WorkspacePage() {
 
             {runs.length === 0 ? (
               <p className="text-xs text-slate-400">
-                No cloud CLI runs recorded yet. Prompt OSIRIS Copilot or dispatch a run in Terminal.
+                No cloud CLI runs recorded yet. Prompt Quantum Agent Lab Copilot or dispatch a run in Terminal.
               </p>
             ) : (
               <ul className="space-y-2 text-xs">

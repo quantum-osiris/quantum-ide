@@ -72,7 +72,7 @@ export function OsirisLiveTerminal({
   const handleExport = useCallback(() => {
     if (!hasOutput || typeof document === "undefined") return
     const header = [
-      `# OSIRIS Quantum IDE — CLI Execution Log`,
+      `# Quantum Agent Lab — CLI Execution Log`,
       `# Run ID:          ${activeRunId ?? "n/a"}`,
       `# Command:         ${commandLabel ?? "osiris-cli"}`,
       `# Exit Code:       ${completion?.exitCode ?? "running"}`,
@@ -128,7 +128,7 @@ export function OsirisLiveTerminal({
         <div className="flex items-center gap-2">
           <span className={`h-2 w-2 rounded-full ${STATUS_DOT[status] ?? "bg-zinc-600"}`} />
           <span className="font-semibold text-zinc-200">
-            {commandLabel ?? "OSIRIS Live Terminal"}
+            {commandLabel ?? "Quantum Agent Lab Live Terminal"}
           </span>
           {activeRunId && (
             <span className="text-[10px] text-zinc-500">run:{activeRunId.slice(0, 8)}</span>
@@ -182,7 +182,7 @@ export function OsirisLiveTerminal({
               ? "Awaiting sandboxed osiris-cli output..."
               : status === "unconfigured"
                 ? "Realtime broadcast channel unconfigured (NEXT_PUBLIC_SUPABASE_URL not set). Final CLI output will appear here on completion."
-                : "Select or execute an OSIRIS CLI command to stream live ANSI output."}
+                : "Select or execute an Quantum Agent Lab CLI command to stream live ANSI output."}
           </span>
         ) : (
           parsedChunks.map((chunk) => (

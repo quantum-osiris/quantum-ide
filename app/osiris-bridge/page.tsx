@@ -555,7 +555,7 @@ bridge.sync_manifold();`)
                                   NOT AUTHORIZED · nothing was executed
                                 </p>
                                 <p className="text-[10px] text-muted-foreground mb-1">
-                                  OSIRIS plan (proposal): <span className="font-mono">{seed.plan.planId}</span> · intent{" "}
+                                  Quantum Agent Lab plan (proposal): <span className="font-mono">{seed.plan.planId}</span> · intent{" "}
                                   <span className="font-mono">{seed.plan.intentId}</span>
                                 </p>
                                 <p className="text-[10px] font-mono text-muted-foreground mb-1">
@@ -578,7 +578,7 @@ bridge.sync_manifold();`)
                                 </ul>
                               </>
                             ) : (
-                              <p className="text-[10px] text-muted-foreground">OSIRIS plan unavailable: {seed.plan.error}</p>
+                              <p className="text-[10px] text-muted-foreground">Quantum Agent Lab plan unavailable: {seed.plan.error}</p>
                             )}
                           </div>
                         )}
@@ -655,7 +655,7 @@ bridge.sync_manifold();`)
               </div>
             </div>
 
-            {/* Receipts and status from the governed OSIRIS service */}
+            {/* Receipts and status from the governed Quantum Agent Lab service */}
             <OsirisServiceState className="glass" />
 
             {/* Forensic Witness Log */}
@@ -670,7 +670,7 @@ bridge.sync_manifold();`)
 
               <p className="text-[10px] text-muted-foreground mb-2">
                 Session log of this page, kept in this browser tab. It is not a receipt chain; receipts are in the
-                OSIRIS service panel above.
+                Quantum Agent Lab service panel above.
               </p>
 
               <ScrollArea className="h-[250px]">

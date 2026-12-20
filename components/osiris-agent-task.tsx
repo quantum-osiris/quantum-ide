@@ -22,6 +22,9 @@ const DECISION_STYLE: Record<Decision, string> = {
  *
  * `context` is plain text about the open project, sent along with the objective.
  */
+/** The backend still reports its orchestrator role as "OSIRIS"; the product shows the current name. */
+const roleLabel = (role: string) => (role === "OSIRIS" ? "Quantum Agent Lab" : role)
+
 export function OsirisAgentTask({
   context = null,
   projectId = null,
@@ -74,8 +77,8 @@ export function OsirisAgentTask({
 
   return (
     <div className={`rounded-lg border border-border bg-card/50 p-4 ${className}`} data-osiris-task={busy ? "running" : task ? "done" : "idle"}>
-      <h3 className="text-sm font-semibold flex items-center gap-2"><Workflow className="h-4 w-4 text-primary" /> OSIRIS task</h3>
-      <p className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground mt-1 mb-3">OSIRIS orchestrates AURA · AIDEN · IRIS</p>
+      <h3 className="text-sm font-semibold flex items-center gap-2"><Workflow className="h-4 w-4 text-primary" /> Quantum Agent Lab task</h3>
+      <p className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground mt-1 mb-3">Quantum Agent Lab orchestrates AURA · AIDEN · IRIS</p>
 
       <form onSubmit={(e) => { e.preventDefault(); void run() }} className="space-y-2">
         {tasks.length > 0 && (
@@ -100,7 +103,7 @@ export function OsirisAgentTask({
         <Textarea
           value={objective}
           onChange={(e) => setObjective(e.target.value)}
-          placeholder="State an objective. AURA proposes, AIDEN reviews, IRIS briefs you, and OSIRIS decides what may go to you for approval."
+          placeholder="State an objective. AURA proposes, AIDEN reviews, IRIS briefs you, and Quantum Agent Lab decides what may go to you for approval."
           rows={3}
           maxLength={4000}
           disabled={busy}
@@ -109,10 +112,10 @@ export function OsirisAgentTask({
         />
         <label className="flex items-start gap-2 text-[11px] text-muted-foreground">
           <input type="checkbox" className="mt-0.5" checked={allowCloud} disabled={busy} onChange={(e) => setAllowCloud(e.target.checked)} />
-          <span>Allow Google Gemini if a local model is unavailable. Off: restricts execution to local self-hosted models when a local OSIRIS service is connected.</span>
+          <span>Allow Google Gemini if a local model is unavailable. Off: restricts execution to local self-hosted models when a local Quantum Agent Lab service is connected.</span>
         </label>
         <Button type="submit" size="sm" className="w-full" disabled={busy || !objective.trim()}>
-          {busy ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> OSIRIS is running the task…</> : <><Play className="h-4 w-4 mr-2" /> Run through OSIRIS</>}
+          {busy ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Quantum Agent Lab is running the task…</> : <><Play className="h-4 w-4 mr-2" /> Run through Quantum Agent Lab</>}
         </Button>
       </form>
       {busy && <p className="mt-2 text-[11px] text-muted-foreground">Three model calls in sequence on local models; the first run loads them and can take a few minutes.</p>}
@@ -123,7 +126,7 @@ export function OsirisAgentTask({
           <div className={`rounded-md border px-3 py-2 ${DECISION_STYLE[task.decision]}`}>
             <p className="text-xs font-mono font-semibold">{task.decision.replace(/_/g, " ")}</p>
             <p className="text-xs mt-0.5">{DECISION_TEXT[task.decision]}</p>
-            <p className="text-[11px] opacity-80 mt-0.5">OSIRIS: {task.reason}</p>
+            <p className="text-[11px] opacity-80 mt-0.5">Quantum Agent Lab: {task.reason}</p>
           </div>
 
           <div>
@@ -131,7 +134,7 @@ export function OsirisAgentTask({
               {task.agents.map((a) => (
                 <button key={a.role} type="button" role="tab" aria-selected={open === a.role} onClick={() => setOpen(a.role)}
                   className={`rounded-t-md border-b-2 px-2.5 py-1 text-xs font-semibold ${open === a.role ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
-                  {a.role}
+                  {roleLabel(a.role)}
                   {a.firewall !== "ACCEPT" && <span className="ml-1 text-red-400">!</span>}
                 </button>
               ))}
@@ -139,7 +142,7 @@ export function OsirisAgentTask({
             {task.agents.filter((a) => a.role === open).map((a) => (
               <div key={a.role} className="rounded-b-md rounded-tr-md bg-muted/40 p-3">
                 <p className="text-[10px] font-mono text-muted-foreground mb-2">
-                  {a.role} {ROLE_PURPOSE[a.role]} · {a.provider} · firewall {a.firewall} · model output, not evidence
+                  {roleLabel(a.role)} {ROLE_PURPOSE[a.role]} · {a.provider} · firewall {a.firewall} · model output, not evidence
                 </p>
                 {a.route && (
                   <p className={`text-[10px] font-mono mb-2 ${a.route.leftDevice ? "text-amber-300" : "text-muted-foreground"}`} data-left-device={a.route.leftDevice}>
@@ -165,7 +168,7 @@ export function OsirisAgentTask({
               {task.events.map((e) => (
                 <li key={e.seq} className="text-[11px] font-mono break-words">
                   <span className="text-muted-foreground">{String(e.seq).padStart(2, "0")}</span>{" "}
-                  <span className={e.actor === "OSIRIS" ? "text-primary" : "text-foreground"}>{e.actor}</span>{" "}
+                  <span className={e.actor === "OSIRIS" ? "text-primary" : "text-foreground"}>{roleLabel(e.actor)}</span>{" "}
                   {e.event} <span className="text-muted-foreground">— {e.detail}</span>
                 </li>
               ))}

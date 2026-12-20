@@ -254,7 +254,7 @@ export function VerifiedCodeProposalCard({
   const targetLabel = activeFile ? ` to ${activeFile}` : ""
 
   const renderVerdictTitle = () => {
-    if (!verification) return "⟳ VERIFYING IN OSIRIS WORKER…"
+    if (!verification) return "⟳ VERIFYING IN Quantum Agent Lab WORKER…"
     switch (verification.kind) {
       case "PARSE_ERROR":
         return "✕ COMPILER GATE REJECTED · PARSE_ERROR"

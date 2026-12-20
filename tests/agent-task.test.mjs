@@ -82,7 +82,7 @@ test("the IRIS page runs tasks through OSIRIS and no longer scripts its stages",
   const page = read("app/shift-platform/iris/page.tsx")
   assert.match(page, /const reply = await runAgentTask\(objective, null\)/)
   assert.doesNotMatch(page, /Math\.random|setTimeout|Simulate workflow execution|Brain Agent/)
-  assert.match(page, /OSIRIS decision:/)
+  assert.match(page, /Quantum Agent Lab decision:/)
 })
 
 test("a route record is parsed, a malformed one hides the task, and cloud use is opt-in", async () => {
