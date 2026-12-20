@@ -34,7 +34,7 @@ const CONTACT_EMAIL = COMPANY.contactEmail
 const CONTACT_PHONE_DISPLAY = COMPANY.contactPhoneDisplay
 const CONTACT_PHONE_E164 = COMPANY.contactPhoneE164
 
-const HP004_RECORD = requireLedgerRecord("10.5281/zenodo.24287505")
+const HP004_RECORD = requireLedgerRecord("10.5281/zenodo.24486953")
 const QEC001_RECORD = requireLedgerRecord("10.5281/zenodo.24293756")
 const HERON_R2_AB_RECORD = requireLedgerRecord("10.5281/zenodo.25181946")
 const ECHO_FEZ_RECORD = requireLedgerRecord("10.5281/zenodo.24988612")
@@ -355,6 +355,11 @@ export default function ConsultingPage() {
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   )}
+                  {rec.supersededDois?.length ? (
+                    <p data-testid="superseded-dois" className="font-mono text-[10px] text-slate-500">
+                      Supersedes earlier version: {rec.supersededDois.join(", ")}
+                    </p>
+                  ) : null}
                 </GlassCard>
               )
             })}

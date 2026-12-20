@@ -635,6 +635,11 @@ export default function VerifyPage() {
                           >
                             {rec.doi}
                           </a>
+                          {rec.supersededDois?.length ? (
+                            <span className="block text-[10px] text-slate-500">
+                              supersedes {rec.supersededDois.join(", ")}
+                            </span>
+                          ) : null}
                           <button
                             type="button"
                             onClick={() => void resolveZenodoDoi(rec.doi!)}

@@ -85,6 +85,11 @@ export interface EvidenceRecord {
   evidenceClass: "HARDWARE_ATTESTED" | "SIMULATED_BENCHMARK" | "FALSIFIED_QUARANTINED"
   evidenceTag?: "HARDWARE" | "SIMULATED" | "REGISTER"
   doi?: string
+  /**
+   * Earlier DOIs of the same work that the current `doi` supersedes (Zenodo "is new version of").
+   * Kept for citation history; lookups by an old DOI resolve to this record.
+   */
+  supersededDois?: string[]
   backend: string
   /** Total shots across all circuits in the record. */
   shots: number
@@ -192,21 +197,27 @@ export const VERIFIED_EVIDENCE_LEDGER: EvidenceRecord[] = [
   {
     id: "HP-004-004B",
     shortCode: "HP-004 / 004B",
+    // Checked 2026-12-20 against the Zenodo record pages: 10.5281/zenodo.24486953 is v2.1.0 and
+    // "is new version of" 10.5281/zenodo.24287505 (v2.0.0). Title as shown on the v2.1.0 record.
     zenodoTitle:
-      "Dual-Processor Certification of Schmidt Number >= 3 and >1-Ebit Entanglement of Formation in Hayden-Preskill Recovery via Layout-Locked Nine-Basis Stabilizer Tomography on Heavy-Hex Superconducting Processors (OSIRIS-HP-004 & HP-004B, v2.0)",
-    zenodoVersion: "2.0.0",
+      "Dual-Processor Certification of Schmidt Number >= 3 and >1-Ebit Entanglement of Formation in Hayden-Preskill Recovery via Layout-Locked Nine-Basis Stabilizer Tomography on Heavy-Hex Superconducting Processors (OSIRIS-HP-004 & HP-004B, v2.1)",
+    zenodoVersion: "2.1.0",
     title: "Joint-Stabilizer High-Dimensional Entanglement Certification (HP-004 / 004B)",
     verdict: "SUPPORTED",
     verdictLabel: "SUPPORTED",
     evidenceClass: "HARDWARE_ATTESTED",
     evidenceTag: "HARDWARE",
-    doi: "10.5281/zenodo.24287505",
+    doi: "10.5281/zenodo.24486953",
+    supersededDois: ["10.5281/zenodo.24287505"],
     backend: "ibm_marrakesh & ibm_fez (156Q Heron r2; jobs dbti1fbsbsbs73cb2vu0, dbtj61bnlcms73ajc380)",
     shots: 585728,
     shotsBreakdown: "2 processors × 286 circuits × 1,024 shots",
+    // Scope per processor: Schmidt number >= 3 is certified on both; entanglement of formation above
+    // 1 ebit is established on ibm_fez only (ibm_marrakesh's lower bound is 0.8451 ebits).
     summary:
-      "Pre-registered nine-basis stabilizer tomography and F_joint > 0.5 witness certifying Schmidt number d_S ≥ 3 across two independent processors and Terhal–Vollbrecht entanglement of formation above 1 ebit.",
-    metrics: "F_joint = 0.6334 (marrakesh), 0.7307 (fez vs 0.5000 d_S≤2 bound); E_F ≥ 1.147 ebits (95% LCL 1.124 ebits)",
+      "Pre-registered nine-basis stabilizer tomography. The F_joint > 0.5 witness certifies Schmidt number d_S ≥ 3 on both ibm_marrakesh and ibm_fez. The Terhal–Vollbrecht entanglement-of-formation lower bound exceeds 1 ebit on ibm_fez only; on ibm_marrakesh it is below 1 ebit.",
+    metrics:
+      "F_joint = 0.6334 ± 0.0026 (marrakesh), 0.7307 ± 0.0027 (fez) vs 0.5000 d_S≤2 bound; SN ≥ 3 at +50.64σ (marrakesh), +84.45σ (fez); E_F ≥ 0.8451 ± 0.0080 ebits (marrakesh), E_F ≥ 1.1465 ± 0.0086 ebits (fez; 5σ lower bound 1.1035 ebits)",
   },
   {
     id: "QEC-001",
@@ -333,7 +344,11 @@ export function findLedgerRecord(
 ): EvidenceRecord | undefined {
   const k = key.trim().toLowerCase()
   return ledger.find(
-    (r) => r.id.toLowerCase() === k || r.shortCode?.toLowerCase() === k || r.doi?.toLowerCase() === k,
+    (r) =>
+      r.id.toLowerCase() === k ||
+      r.shortCode?.toLowerCase() === k ||
+      r.doi?.toLowerCase() === k ||
+      (r.supersededDois ?? []).some((d) => d.toLowerCase() === k),
   )
 }
 
@@ -497,7 +512,7 @@ export const INITIAL_TASKS: WorkspaceTask[] = [
     priority: "P0",
     assignee: "Architect",
     linkedTemplateId: "ghz-4q",
-    linkedDoi: "10.5281/zenodo.24287505",
+    linkedDoi: "10.5281/zenodo.24486953",
     createdAt: "2026-11-17T06:05:00Z",
   },
   {
@@ -508,7 +523,7 @@ export const INITIAL_TASKS: WorkspaceTask[] = [
     priority: "P1",
     assignee: "Verifier",
     linkedTemplateId: "joint-stabilizer-4q",
-    linkedDoi: "10.5281/zenodo.24287505",
+    linkedDoi: "10.5281/zenodo.24486953",
     createdAt: "2026-11-17T06:10:00Z",
   },
   {

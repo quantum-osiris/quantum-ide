@@ -23,7 +23,9 @@ test("consulting page publishes Devin Phillip Davis profile, verified contact, h
   assert.match(page, /mailto:/)
   assert.match(page, /sms:/)
   assert.match(page, /github\.com\/quantum-osiris/)
-  assert.match(page, /10\.5281\/zenodo\.24287505/)
+  // HP-004/004B: v2.1.0 (24486953) supersedes v2.0.0 (24287505); the old DOI is shown as history from the ledger.
+  assert.match(page, /10\.5281\/zenodo\.24486953/)
+  assert.match(page, /supersededDois/)
   assert.match(page, /10\.5281\/zenodo\.24293756/)
   assert.match(page, /Not affiliated with or endorsed by Quantinuum/)
   assert.doesNotMatch(page, /from<code>SIMULATED/)
