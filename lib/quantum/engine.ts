@@ -3100,7 +3100,7 @@ export const QUANTUM_TEMPLATES: QuantumTemplate[] = [
     qubits: 4,
     category: "Benchmark",
     summary:
-      "Four-qubit parallel Bell-pair circuit prepared for nine-basis stabilizer tomography (HP-004 F_joint > 0.5 witness certifying Schmidt number d_S ≥ 3; DOI 10.5281/zenodo.24287505).",
+      "Four-qubit parallel Bell-pair circuit prepared for nine-basis stabilizer tomography (HP-004 F_joint > 0.5 witness certifying Schmidt number d_S ≥ 3; DOI 10.5281/zenodo.24486953, v2.1.0).",
     source: `OPENQASM 3.0;
 include "stdgates.inc";
 qubit[4] q;

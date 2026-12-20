@@ -11,7 +11,7 @@ import {
 } from "@/lib/quantum/workspace-data"
 
 const FEATURED_HARDWARE_RECORDS = [
-  requireLedgerRecord("10.5281/zenodo.24287505"),
+  requireLedgerRecord("10.5281/zenodo.24486953"),
   requireLedgerRecord("10.5281/zenodo.24293756"),
 ]
 
@@ -92,6 +92,7 @@ export default function AboutPage() {
                         </a>
                       </>
                     )}
+                    {rec.supersededDois?.length ? ` (supersedes ${rec.supersededDois.join(", ")})` : null}
                   </div>
                 </li>
               )
