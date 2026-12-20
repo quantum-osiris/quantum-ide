@@ -1,0 +1,988 @@
+[
+ {
+  "id": "bell",
+  "n": 2,
+  "gates": [
+   {
+    "op": "h",
+    "qubits": [
+     0
+    ],
+    "params": []
+   },
+   {
+    "op": "cx",
+    "qubits": [
+     0,
+     1
+    ],
+    "params": []
+   }
+  ],
+  "qasm": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[2] q;\nh q[0];\ncx q[0], q[1];"
+ },
+ {
+  "id": "ghz4",
+  "n": 4,
+  "gates": [
+   {
+    "op": "h",
+    "qubits": [
+     0
+    ],
+    "params": []
+   },
+   {
+    "op": "cx",
+    "qubits": [
+     0,
+     1
+    ],
+    "params": []
+   },
+   {
+    "op": "cx",
+    "qubits": [
+     1,
+     2
+    ],
+    "params": []
+   },
+   {
+    "op": "cx",
+    "qubits": [
+     2,
+     3
+    ],
+    "params": []
+   }
+  ],
+  "qasm": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[4] q;\nh q[0];\ncx q[0], q[1];\ncx q[1], q[2];\ncx q[2], q[3];"
+ },
+ {
+  "id": "clifford_t_mix",
+  "n": 3,
+  "gates": [
+   {
+    "op": "h",
+    "qubits": [
+     0
+    ],
+    "params": []
+   },
+   {
+    "op": "s",
+    "qubits": [
+     1
+    ],
+    "params": []
+   },
+   {
+    "op": "t",
+    "qubits": [
+     2
+    ],
+    "params": []
+   },
+   {
+    "op": "sdg",
+    "qubits": [
+     0
+    ],
+    "params": []
+   },
+   {
+    "op": "tdg",
+    "qubits": [
+     1
+    ],
+    "params": []
+   },
+   {
+    "op": "sx",
+    "qubits": [
+     2
+    ],
+    "params": []
+   },
+   {
+    "op": "y",
+    "qubits": [
+     0
+    ],
+    "params": []
+   },
+   {
+    "op": "z",
+    "qubits": [
+     1
+    ],
+    "params": []
+   },
+   {
+    "op": "cz",
+    "qubits": [
+     0,
+     2
+    ],
+    "params": []
+   },
+   {
+    "op": "swap",
+    "qubits": [
+     1,
+     2
+    ],
+    "params": []
+   }
+  ],
+  "qasm": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[3] q;\nh q[0];\ns q[1];\nt q[2];\nsdg q[0];\ntdg q[1];\nsx q[2];\ny q[0];\nz q[1];\ncz q[0], q[2];\nswap q[1], q[2];"
+ },
+ {
+  "id": "toffoli",
+  "n": 3,
+  "gates": [
+   {
+    "op": "x",
+    "qubits": [
+     0
+    ],
+    "params": []
+   },
+   {
+    "op": "h",
+    "qubits": [
+     1
+    ],
+    "params": []
+   },
+   {
+    "op": "ccx",
+    "qubits": [
+     0,
+     1,
+     2
+    ],
+    "params": []
+   }
+  ],
+  "qasm": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[3] q;\nx q[0];\nh q[1];\nccx q[0], q[1], q[2];"
+ },
+ {
+  "id": "param_random_0",
+  "n": 3,
+  "gates": [
+   {
+    "op": "rzz",
+    "qubits": [
+     0,
+     2
+    ],
+    "params": [
+     -1.31948970529
+    ]
+   },
+   {
+    "op": "p",
+    "qubits": [
+     2
+    ],
+    "params": [
+     -1.295384737044
+    ]
+   },
+   {
+    "op": "rzz",
+    "qubits": [
+     1,
+     0
+    ],
+    "params": [
+     0.647309190553
+    ]
+   },
+   {
+    "op": "rzz",
+    "qubits": [
+     0,
+     1
+    ],
+    "params": [
+     3.121461132915
+    ]
+   },
+   {
+    "op": "ry",
+    "qubits": [
+     2
+    ],
+    "params": [
+     -0.164384216847
+    ]
+   },
+   {
+    "op": "h",
+    "qubits": [
+     1
+    ],
+    "params": []
+   },
+   {
+    "op": "ry",
+    "qubits": [
+     0
+    ],
+    "params": [
+     -0.090115469376
+    ]
+   },
+   {
+    "op": "ry",
+    "qubits": [
+     0
+    ],
+    "params": [
+     1.403070262949
+    ]
+   },
+   {
+    "op": "rzz",
+    "qubits": [
+     0,
+     2
+    ],
+    "params": [
+     2.692102614356
+    ]
+   },
+   {
+    "op": "ry",
+    "qubits": [
+     0
+    ],
+    "params": [
+     -2.879979399613
+    ]
+   },
+   {
+    "op": "p",
+    "qubits": [
+     0
+    ],
+    "params": [
+     -1.899604085601
+    ]
+   },
+   {
+    "op": "cx",
+    "qubits": [
+     2,
+     0
+    ],
+    "params": []
+   }
+  ],
+  "qasm": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[3] q;\nrzz(-1.31948970529) q[0], q[2];\np(-1.295384737044) q[2];\nrzz(0.647309190553) q[1], q[0];\nrzz(3.121461132915) q[0], q[1];\nry(-0.164384216847) q[2];\nh q[1];\nry(-0.090115469376) q[0];\nry(1.403070262949) q[0];\nrzz(2.692102614356) q[0], q[2];\nry(-2.879979399613) q[0];\np(-1.899604085601) q[0];\ncx q[2], q[0];"
+ },
+ {
+  "id": "param_random_1",
+  "n": 3,
+  "gates": [
+   {
+    "op": "rz",
+    "qubits": [
+     0
+    ],
+    "params": [
+     2.478446287859
+    ]
+   },
+   {
+    "op": "rz",
+    "qubits": [
+     0
+    ],
+    "params": [
+     -1.111620882796
+    ]
+   },
+   {
+    "op": "p",
+    "qubits": [
+     0
+    ],
+    "params": [
+     0.321831423401
+    ]
+   },
+   {
+    "op": "p",
+    "qubits": [
+     2
+    ],
+    "params": [
+     -1.639422456322
+    ]
+   },
+   {
+    "op": "p",
+    "qubits": [
+     0
+    ],
+    "params": [
+     -2.447715099195
+    ]
+   },
+   {
+    "op": "h",
+    "qubits": [
+     0
+    ],
+    "params": []
+   },
+   {
+    "op": "ry",
+    "qubits": [
+     1
+    ],
+    "params": [
+     -1.402445853552
+    ]
+   },
+   {
+    "op": "p",
+    "qubits": [
+     0
+    ],
+    "params": [
+     -1.705439775625
+    ]
+   },
+   {
+    "op": "ry",
+    "qubits": [
+     2
+    ],
+    "params": [
+     -0.908433886991
+    ]
+   },
+   {
+    "op": "p",
+    "qubits": [
+     2
+    ],
+    "params": [
+     -2.159590501874
+    ]
+   },
+   {
+    "op": "rx",
+    "qubits": [
+     2
+    ],
+    "params": [
+     2.397058411097
+    ]
+   },
+   {
+    "op": "rz",
+    "qubits": [
+     2
+    ],
+    "params": [
+     -2.211896181399
+    ]
+   }
+  ],
+  "qasm": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[3] q;\nrz(2.478446287859) q[0];\nrz(-1.111620882796) q[0];\np(0.321831423401) q[0];\np(-1.639422456322) q[2];\np(-2.447715099195) q[0];\nh q[0];\nry(-1.402445853552) q[1];\np(-1.705439775625) q[0];\nry(-0.908433886991) q[2];\np(-2.159590501874) q[2];\nrx(2.397058411097) q[2];\nrz(-2.211896181399) q[2];"
+ },
+ {
+  "id": "param_random_2",
+  "n": 3,
+  "gates": [
+   {
+    "op": "cx",
+    "qubits": [
+     0,
+     2
+    ],
+    "params": []
+   },
+   {
+    "op": "ry",
+    "qubits": [
+     2
+    ],
+    "params": [
+     -2.999437212055
+    ]
+   },
+   {
+    "op": "rx",
+    "qubits": [
+     0
+    ],
+    "params": [
+     2.589502512949
+    ]
+   },
+   {
+    "op": "rx",
+    "qubits": [
+     2
+    ],
+    "params": [
+     -2.040468931505
+    ]
+   },
+   {
+    "op": "h",
+    "qubits": [
+     2
+    ],
+    "params": []
+   },
+   {
+    "op": "rz",
+    "qubits": [
+     0
+    ],
+    "params": [
+     1.5840816505
+    ]
+   },
+   {
+    "op": "p",
+    "qubits": [
+     0
+    ],
+    "params": [
+     -1.352420533261
+    ]
+   },
+   {
+    "op": "rz",
+    "qubits": [
+     2
+    ],
+    "params": [
+     2.531526905824
+    ]
+   },
+   {
+    "op": "cx",
+    "qubits": [
+     1,
+     0
+    ],
+    "params": []
+   },
+   {
+    "op": "cx",
+    "qubits": [
+     2,
+     1
+    ],
+    "params": []
+   },
+   {
+    "op": "rz",
+    "qubits": [
+     0
+    ],
+    "params": [
+     -1.201544265211
+    ]
+   },
+   {
+    "op": "rzz",
+    "qubits": [
+     1,
+     0
+    ],
+    "params": [
+     2.697946950066
+    ]
+   }
+  ],
+  "qasm": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[3] q;\ncx q[0], q[2];\nry(-2.999437212055) q[2];\nrx(2.589502512949) q[0];\nrx(-2.040468931505) q[2];\nh q[2];\nrz(1.5840816505) q[0];\np(-1.352420533261) q[0];\nrz(2.531526905824) q[2];\ncx q[1], q[0];\ncx q[2], q[1];\nrz(-1.201544265211) q[0];\nrzz(2.697946950066) q[1], q[0];"
+ },
+ {
+  "id": "param_random_3",
+  "n": 3,
+  "gates": [
+   {
+    "op": "p",
+    "qubits": [
+     2
+    ],
+    "params": [
+     2.118689818053
+    ]
+   },
+   {
+    "op": "rx",
+    "qubits": [
+     2
+    ],
+    "params": [
+     0.582947316139
+    ]
+   },
+   {
+    "op": "h",
+    "qubits": [
+     0
+    ],
+    "params": []
+   },
+   {
+    "op": "ry",
+    "qubits": [
+     1
+    ],
+    "params": [
+     -2.447450611338
+    ]
+   },
+   {
+    "op": "cx",
+    "qubits": [
+     2,
+     0
+    ],
+    "params": []
+   },
+   {
+    "op": "p",
+    "qubits": [
+     0
+    ],
+    "params": [
+     1.06334927776
+    ]
+   },
+   {
+    "op": "rzz",
+    "qubits": [
+     0,
+     1
+    ],
+    "params": [
+     -1.565873837453
+    ]
+   },
+   {
+    "op": "cx",
+    "qubits": [
+     0,
+     1
+    ],
+    "params": []
+   },
+   {
+    "op": "p",
+    "qubits": [
+     2
+    ],
+    "params": [
+     2.766190881998
+    ]
+   },
+   {
+    "op": "rzz",
+    "qubits": [
+     1,
+     0
+    ],
+    "params": [
+     -0.931881188001
+    ]
+   },
+   {
+    "op": "rz",
+    "qubits": [
+     1
+    ],
+    "params": [
+     -1.313817134626
+    ]
+   },
+   {
+    "op": "p",
+    "qubits": [
+     0
+    ],
+    "params": [
+     -1.66055154097
+    ]
+   }
+  ],
+  "qasm": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[3] q;\np(2.118689818053) q[2];\nrx(0.582947316139) q[2];\nh q[0];\nry(-2.447450611338) q[1];\ncx q[2], q[0];\np(1.06334927776) q[0];\nrzz(-1.565873837453) q[0], q[1];\ncx q[0], q[1];\np(2.766190881998) q[2];\nrzz(-0.931881188001) q[1], q[0];\nrz(-1.313817134626) q[1];\np(-1.66055154097) q[0];"
+ },
+ {
+  "id": "param_random_4",
+  "n": 3,
+  "gates": [
+   {
+    "op": "cx",
+    "qubits": [
+     2,
+     0
+    ],
+    "params": []
+   },
+   {
+    "op": "rzz",
+    "qubits": [
+     1,
+     0
+    ],
+    "params": [
+     0.714111442632
+    ]
+   },
+   {
+    "op": "rzz",
+    "qubits": [
+     2,
+     1
+    ],
+    "params": [
+     0.713176640734
+    ]
+   },
+   {
+    "op": "ry",
+    "qubits": [
+     1
+    ],
+    "params": [
+     0.767971566926
+    ]
+   },
+   {
+    "op": "rx",
+    "qubits": [
+     2
+    ],
+    "params": [
+     0.581904100459
+    ]
+   },
+   {
+    "op": "rz",
+    "qubits": [
+     2
+    ],
+    "params": [
+     -2.931767794941
+    ]
+   },
+   {
+    "op": "rzz",
+    "qubits": [
+     0,
+     2
+    ],
+    "params": [
+     -2.592946820302
+    ]
+   },
+   {
+    "op": "rz",
+    "qubits": [
+     0
+    ],
+    "params": [
+     0.190433944674
+    ]
+   },
+   {
+    "op": "ry",
+    "qubits": [
+     0
+    ],
+    "params": [
+     -1.876855278811
+    ]
+   },
+   {
+    "op": "cx",
+    "qubits": [
+     0,
+     2
+    ],
+    "params": []
+   },
+   {
+    "op": "rz",
+    "qubits": [
+     1
+    ],
+    "params": [
+     -1.155280871439
+    ]
+   },
+   {
+    "op": "p",
+    "qubits": [
+     2
+    ],
+    "params": [
+     -3.032156188475
+    ]
+   }
+  ],
+  "qasm": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[3] q;\ncx q[2], q[0];\nrzz(0.714111442632) q[1], q[0];\nrzz(0.713176640734) q[2], q[1];\nry(0.767971566926) q[1];\nrx(0.581904100459) q[2];\nrz(-2.931767794941) q[2];\nrzz(-2.592946820302) q[0], q[2];\nrz(0.190433944674) q[0];\nry(-1.876855278811) q[0];\ncx q[0], q[2];\nrz(-1.155280871439) q[1];\np(-3.032156188475) q[2];"
+ },
+ {
+  "id": "opt_cancellable",
+  "n": 3,
+  "gates": [
+   {
+    "op": "h",
+    "qubits": [
+     0
+    ],
+    "params": []
+   },
+   {
+    "op": "h",
+    "qubits": [
+     0
+    ],
+    "params": []
+   },
+   {
+    "op": "cx",
+    "qubits": [
+     0,
+     1
+    ],
+    "params": []
+   },
+   {
+    "op": "cx",
+    "qubits": [
+     0,
+     1
+    ],
+    "params": []
+   },
+   {
+    "op": "s",
+    "qubits": [
+     2
+    ],
+    "params": []
+   },
+   {
+    "op": "sdg",
+    "qubits": [
+     2
+    ],
+    "params": []
+   },
+   {
+    "op": "x",
+    "qubits": [
+     1
+    ],
+    "params": []
+   },
+   {
+    "op": "t",
+    "qubits": [
+     1
+    ],
+    "params": []
+   },
+   {
+    "op": "tdg",
+    "qubits": [
+     1
+    ],
+    "params": []
+   },
+   {
+    "op": "cx",
+    "qubits": [
+     1,
+     2
+    ],
+    "params": []
+   }
+  ],
+  "qasm": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[3] q;\nh q[0];\nh q[0];\ncx q[0], q[1];\ncx q[0], q[1];\ns q[2];\nsdg q[2];\nx q[1];\nt q[1];\ntdg q[1];\ncx q[1], q[2];"
+ },
+ {
+  "id": "opt_fusable",
+  "n": 2,
+  "gates": [
+   {
+    "op": "rz",
+    "qubits": [
+     0
+    ],
+    "params": [
+     0.3
+    ]
+   },
+   {
+    "op": "rz",
+    "qubits": [
+     0
+    ],
+    "params": [
+     0.4
+    ]
+   },
+   {
+    "op": "rx",
+    "qubits": [
+     1
+    ],
+    "params": [
+     1.1
+    ]
+   },
+   {
+    "op": "rx",
+    "qubits": [
+     1
+    ],
+    "params": [
+     -0.2
+    ]
+   },
+   {
+    "op": "p",
+    "qubits": [
+     0
+    ],
+    "params": [
+     0.5
+    ]
+   },
+   {
+    "op": "p",
+    "qubits": [
+     0
+    ],
+    "params": [
+     2.9
+    ]
+   },
+   {
+    "op": "cx",
+    "qubits": [
+     0,
+     1
+    ],
+    "params": []
+   },
+   {
+    "op": "ry",
+    "qubits": [
+     1
+    ],
+    "params": [
+     0.7
+    ]
+   },
+   {
+    "op": "ry",
+    "qubits": [
+     1
+    ],
+    "params": [
+     5.9
+    ]
+   }
+  ],
+  "qasm": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[2] q;\nrz(0.3) q[0];\nrz(0.4) q[0];\nrx(1.1) q[1];\nrx(-0.2) q[1];\np(0.5) q[0];\np(2.9) q[0];\ncx q[0], q[1];\nry(0.7) q[1];\nry(5.9) q[1];"
+ },
+ {
+  "id": "opt_commuting",
+  "n": 3,
+  "gates": [
+   {
+    "op": "rz",
+    "qubits": [
+     0
+    ],
+    "params": [
+     0.2
+    ]
+   },
+   {
+    "op": "cx",
+    "qubits": [
+     0,
+     1
+    ],
+    "params": []
+   },
+   {
+    "op": "rz",
+    "qubits": [
+     0
+    ],
+    "params": [
+     0.9
+    ]
+   },
+   {
+    "op": "x",
+    "qubits": [
+     1
+    ],
+    "params": []
+   },
+   {
+    "op": "cz",
+    "qubits": [
+     1,
+     2
+    ],
+    "params": []
+   },
+   {
+    "op": "z",
+    "qubits": [
+     2
+    ],
+    "params": []
+   },
+   {
+    "op": "h",
+    "qubits": [
+     2
+    ],
+    "params": []
+   },
+   {
+    "op": "rzz",
+    "qubits": [
+     0,
+     2
+    ],
+    "params": [
+     0.6
+    ]
+   },
+   {
+    "op": "rz",
+    "qubits": [
+     2
+    ],
+    "params": [
+     1.3
+    ]
+   }
+  ],
+  "qasm": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[3] q;\nrz(0.2) q[0];\ncx q[0], q[1];\nrz(0.9) q[0];\nx q[1];\ncz q[1], q[2];\nz q[2];\nh q[2];\nrzz(0.6) q[0], q[2];\nrz(1.3) q[2];"
+ }
+]

@@ -1,0 +1,238 @@
+[
+ {
+  "circuit": "bell",
+  "check": "spec -> OpenQASM 3 text -> engine vs independent numpy reference (up to global phase)",
+  "gates_parsed_as_written": true,
+  "infidelity": 0.0,
+  "max_abs_diff": 1.1102230246251565e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "ghz4",
+  "check": "spec -> OpenQASM 3 text -> engine vs independent numpy reference (up to global phase)",
+  "gates_parsed_as_written": true,
+  "infidelity": 0.0,
+  "max_abs_diff": 1.1102230246251565e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "clifford_t_mix",
+  "check": "spec -> OpenQASM 3 text -> engine vs independent numpy reference (up to global phase)",
+  "gates_parsed_as_written": true,
+  "infidelity": 0.0,
+  "max_abs_diff": 7.850462293418876e-17,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "toffoli",
+  "check": "spec -> OpenQASM 3 text -> engine vs independent numpy reference (up to global phase)",
+  "gates_parsed_as_written": true,
+  "infidelity": 0.0,
+  "max_abs_diff": 1.1102230246251565e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_0",
+  "check": "spec -> OpenQASM 3 text -> engine vs independent numpy reference (up to global phase)",
+  "gates_parsed_as_written": true,
+  "infidelity": 0.0,
+  "max_abs_diff": 1.1150912609939193e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_1",
+  "check": "spec -> OpenQASM 3 text -> engine vs independent numpy reference (up to global phase)",
+  "gates_parsed_as_written": true,
+  "infidelity": 4.440892098500626e-16,
+  "max_abs_diff": 6.736447455048117e-17,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_2",
+  "check": "spec -> OpenQASM 3 text -> engine vs independent numpy reference (up to global phase)",
+  "gates_parsed_as_written": true,
+  "infidelity": 1.5543122344752192e-15,
+  "max_abs_diff": 1.4304896245381993e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_3",
+  "check": "spec -> OpenQASM 3 text -> engine vs independent numpy reference (up to global phase)",
+  "gates_parsed_as_written": true,
+  "infidelity": 4.440892098500626e-16,
+  "max_abs_diff": 5.551115123125783e-17,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "param_random_4",
+  "check": "spec -> OpenQASM 3 text -> engine vs independent numpy reference (up to global phase)",
+  "gates_parsed_as_written": true,
+  "infidelity": -8.881784197001252e-16,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "opt_cancellable",
+  "check": "spec -> OpenQASM 3 text -> engine vs independent numpy reference (up to global phase)",
+  "gates_parsed_as_written": true,
+  "infidelity": 0.0,
+  "max_abs_diff": 4.440892098500626e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "opt_fusable",
+  "check": "spec -> OpenQASM 3 text -> engine vs independent numpy reference (up to global phase)",
+  "gates_parsed_as_written": true,
+  "infidelity": 0.0,
+  "max_abs_diff": 1.6697558267765785e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "opt_commuting",
+  "check": "spec -> OpenQASM 3 text -> engine vs independent numpy reference (up to global phase)",
+  "gates_parsed_as_written": true,
+  "infidelity": 0.0,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "template:bell-2q",
+  "check": "engine gate application vs numpy on the compiled gate list",
+  "infidelity": 0.0,
+  "max_abs_diff": 1.1102230246251565e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "template:bell-2q",
+  "check": "dna-lang -> emitted OpenQASM 3 -> recompile, statevector equal up to global phase",
+  "infidelity": -4.440892098500626e-16,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "template:ghz-4q",
+  "check": "engine gate application vs numpy on the compiled gate list",
+  "infidelity": 0.0,
+  "max_abs_diff": 1.1102230246251565e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "template:ghz-4q",
+  "check": "dna-lang -> emitted OpenQASM 3 -> recompile, statevector equal up to global phase",
+  "infidelity": -4.440892098500626e-16,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "template:joint-stabilizer-4q",
+  "check": "engine gate application vs numpy on the compiled gate list",
+  "infidelity": 4.440892098500626e-16,
+  "max_abs_diff": 3.3306690738754696e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "template:joint-stabilizer-4q",
+  "check": "openqasm -> emitted OpenQASM 3 -> recompile, statevector equal up to global phase",
+  "infidelity": -8.881784197001252e-16,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "template:steane-7q",
+  "check": "engine gate application vs numpy on the compiled gate list",
+  "infidelity": 0.0,
+  "max_abs_diff": 1.6653345369377348e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "template:steane-7q",
+  "check": "dna-lang -> emitted OpenQASM 3 -> recompile, statevector equal up to global phase",
+  "infidelity": -8.881784197001252e-16,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "template:rep-d3-syndrome",
+  "check": "engine gate application vs numpy on the compiled gate list",
+  "infidelity": 0.0,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "template:rep-d3-syndrome",
+  "check": "dna-lang -> emitted OpenQASM 3 -> recompile, statevector equal up to global phase",
+  "infidelity": 0.0,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "template:bitflip-3q-recovery",
+  "check": "engine gate application vs numpy on the compiled gate list",
+  "infidelity": 0.0,
+  "max_abs_diff": 1.1102230246251565e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "template:bitflip-3q-recovery",
+  "check": "openqasm -> emitted OpenQASM 3 -> recompile, statevector equal up to global phase",
+  "infidelity": -4.440892098500626e-16,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "template:shor-9q",
+  "check": "engine gate application vs numpy on the compiled gate list",
+  "infidelity": 8.881784197001252e-16,
+  "max_abs_diff": 8.881784197001252e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "template:shor-9q",
+  "check": "dna-lang -> emitted OpenQASM 3 -> recompile, statevector equal up to global phase",
+  "infidelity": -8.881784197001252e-16,
+  "max_abs_diff": 0.0,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "template:ising-trotter-4q",
+  "check": "engine gate application vs numpy on the compiled gate list",
+  "infidelity": 0.0,
+  "max_abs_diff": 4.518280359883027e-16,
+  "tolerance": 1e-10,
+  "status": "PASS"
+ },
+ {
+  "circuit": "template:ising-trotter-4q",
+  "check": "openqasm -> emitted OpenQASM 3 -> recompile, statevector equal up to global phase",
+  "infidelity": -1.3322676295501878e-15,
+  "max_abs_diff": 1.5635637489069667e-09,
+  "tolerance": 1e-10,
+  "status": "FAIL"
+ }
+]
