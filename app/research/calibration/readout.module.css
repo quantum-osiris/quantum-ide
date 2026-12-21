@@ -1,0 +1,5 @@
+.matrix{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:6px;margin:20px 0;font:clamp(13px,1.2vw,17px) var(--mono)}
+.matrix th{font-size:.86em;font-weight:400;letter-spacing:.04em;text-align:center;color:#afd1ec;padding:5px 0}
+.matrix td{height:clamp(46px,4.7vw,62px);text-align:center;border-radius:7px;font-weight:500;font-variant-numeric:tabular-nums}
+.warn{color:#ffc779}
+@media(max-width:540px){.matrix{border-spacing:3px;margin:14px 0}.matrix th{letter-spacing:0}.matrix td{height:38px}}

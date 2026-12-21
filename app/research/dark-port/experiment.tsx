@@ -77,6 +77,7 @@ export function DarkPort() {
       <div className={s.nav}>
         <Link href="/research"><ArrowLeft size={15}/> Research lab</Link>
         <span>HORUS &nbsp; / &nbsp; EXPERIMENT 01</span>
+        <Link href="/research/calibration">02 · Wire Check <ArrowUpRight size={14}/></Link>
       </div>
       <div className={s.hero}>
         <div>

@@ -28,11 +28,19 @@ export default function ResearchPage() {
       </header>
       <Link href="/research/dark-port" className="mb-6 flex items-center justify-between gap-4 rounded-xl border border-teal-300/30 bg-gradient-to-r from-teal-300/10 to-indigo-400/10 p-5 hover:border-teal-200">
         <div>
-          <div className="font-mono text-xs uppercase tracking-widest text-teal-200">HORUS · Featured experiment</div>
+          <div className="font-mono text-xs uppercase tracking-widest text-teal-200">HORUS · Experiment 01</div>
           <h2 className="mt-2 text-2xl font-semibold">Dark Port</h2>
           <p className="mt-1 text-sm text-slate-300">Run a four-path interferometer and test a quantum strategy for the magic-square game.</p>
         </div>
         <ArrowUpRight size={24} className="shrink-0 text-teal-200" aria-hidden />
+      </Link>
+      <Link href="/research/calibration" className="mb-6 flex items-center justify-between gap-4 rounded-xl border border-sky-300/30 bg-gradient-to-r from-sky-300/10 to-indigo-400/10 p-5 hover:border-sky-200">
+        <div>
+          <div className="font-mono text-xs uppercase tracking-widest text-sky-200">HORUS · Experiment 02</div>
+          <h2 className="mt-2 text-2xl font-semibold">Wire Check</h2>
+          <p className="mt-1 text-sm text-slate-300">Trace four qubits to their readout positions and compare the two matched-depth Dark Port echoes.</p>
+        </div>
+        <ArrowUpRight size={24} className="shrink-0 text-sky-200" aria-hidden />
       </Link>
       <ResearchLab />
       <ReferenceLibrary />

@@ -1,0 +1,90 @@
+{
+  "schema": "horus.calibration.v1",
+  "compiler": "65a5e5a007220a8487790ec35a6f55fa21a47919",
+  "shots": 1000,
+  "bitOrder": "q3q2q1q0",
+  "cases": [
+    {
+      "id": "probe_q0",
+      "dna": "lang dna 0.5;\norganism probe_q0 {\n  gene experiment() on q0, q1, q2, q3 {\n    x q0;\n  }\n  gene readout() on q { cleave q -> c; }\n  genome {\n    experiment() @ [0, 1, 2, 3];\n    readout() @ [0];\n    readout() @ [1];\n    readout() @ [2];\n    readout() @ [3];\n  }\n}\n",
+      "qasm": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[4] q;\nbit[4] c;\nx q[0];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\n",
+      "sourceSha256": "7b01aa69a00db104791631a1d44316b1e71c51b005d0c1fc5632ff5ece75e229",
+      "qasmSha256": "3ffb9ec850a14ddf6037dc34c5b8d1d189090d307b5f87bedd4b0b1fa9585361",
+      "irSha256": "a732b7aa2312ae957a80e39e1cd3491cc247d605c7fd78a20534bfc1c0634fdc",
+      "depth": 2,
+      "twoQubit": 0,
+      "oracle": {
+        "0001": 1.0
+      }
+    },
+    {
+      "id": "probe_q1",
+      "dna": "lang dna 0.5;\norganism probe_q1 {\n  gene experiment() on q0, q1, q2, q3 {\n    x q1;\n  }\n  gene readout() on q { cleave q -> c; }\n  genome {\n    experiment() @ [0, 1, 2, 3];\n    readout() @ [0];\n    readout() @ [1];\n    readout() @ [2];\n    readout() @ [3];\n  }\n}\n",
+      "qasm": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[4] q;\nbit[4] c;\nx q[1];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\n",
+      "sourceSha256": "f764a51e54fbac60fb4090de44453a7573fad3d5bd62488ab838a68ccfd1a759",
+      "qasmSha256": "89e067541708df19d7dc917e1a51595e7f2774d482d2a608d1963fd202b64898",
+      "irSha256": "12547284819c035b00572a0f5ed92b9a436140f30ac6d50dc16c5ecb7f2d5b41",
+      "depth": 2,
+      "twoQubit": 0,
+      "oracle": {
+        "0010": 1.0
+      }
+    },
+    {
+      "id": "probe_q2",
+      "dna": "lang dna 0.5;\norganism probe_q2 {\n  gene experiment() on q0, q1, q2, q3 {\n    x q2;\n  }\n  gene readout() on q { cleave q -> c; }\n  genome {\n    experiment() @ [0, 1, 2, 3];\n    readout() @ [0];\n    readout() @ [1];\n    readout() @ [2];\n    readout() @ [3];\n  }\n}\n",
+      "qasm": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[4] q;\nbit[4] c;\nx q[2];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\n",
+      "sourceSha256": "074695be1b3bcce569a2c8a7dda69feeec490b645f154c4db901e621ed11a303",
+      "qasmSha256": "dbf3cd17834e1f6204061860f2466c3484afc984afe8e90ddbe84a2f5ea4076b",
+      "irSha256": "4f248fc4f64abaec2db0a4df72512d51de122c14fa114dafcf2a87cdc270698a",
+      "depth": 2,
+      "twoQubit": 0,
+      "oracle": {
+        "0100": 1.0
+      }
+    },
+    {
+      "id": "probe_q3",
+      "dna": "lang dna 0.5;\norganism probe_q3 {\n  gene experiment() on q0, q1, q2, q3 {\n    x q3;\n  }\n  gene readout() on q { cleave q -> c; }\n  genome {\n    experiment() @ [0, 1, 2, 3];\n    readout() @ [0];\n    readout() @ [1];\n    readout() @ [2];\n    readout() @ [3];\n  }\n}\n",
+      "qasm": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[4] q;\nbit[4] c;\nx q[3];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\n",
+      "sourceSha256": "d78c1197215a65f1bf8ce5908b96f26d3ed39cdd3741e60ab000fafe48c3c75c",
+      "qasmSha256": "df8145cd577d5685495c25e087be694872af99f2fff00224c0d3e1accfd1e4a1",
+      "irSha256": "d3d4fb910bcbb1aae03ebe5317aea14fcbb0f79f9c2d67a822f2e43b8a5275b1",
+      "depth": 2,
+      "twoQubit": 0,
+      "oracle": {
+        "1000": 1.0
+      }
+    },
+    {
+      "id": "echo_null",
+      "dna": "lang dna 0.5;\norganism echo_null {\n  gene experiment() on q0, q1, q2, q3 {\n    helix q0;\n    helix q1;\n    helix q2;\n    helix q3;\n    z q0;\n    z q1;\n    z q2;\n    z q3;\n    bond q0, q2;\n    bond q1, q3;\n    x q2;\n    x q3;\n    twist(0.7853981633974483) q2;\n    twist(0.7853981633974483) q3;\n    bond q2, q3;\n    twist(-0.7853981633974483) q3;\n    bond q2, q3;\n    x q3;\n    x q2;\n    bond q1, q3;\n    bond q0, q2;\n    bond q2, q0;\n    bond q3, q1;\n    x q0;\n    x q1;\n    twist(-0.7853981633974483) q0;\n    twist(-0.7853981633974483) q1;\n    bond q0, q1;\n    twist(0.7853981633974483) q1;\n    bond q0, q1;\n    x q1;\n    x q0;\n    bond q3, q1;\n    bond q2, q0;\n    helix q0;\n    helix q1;\n    helix q2;\n    helix q3;\n  }\n  gene readout() on q { cleave q -> c; }\n  genome {\n    experiment() @ [0, 1, 2, 3];\n    readout() @ [0];\n    readout() @ [1];\n    readout() @ [2];\n    readout() @ [3];\n  }\n}\n",
+      "qasm": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[4] q;\nbit[4] c;\nh q[0];\nh q[1];\nh q[2];\nh q[3];\nz q[0];\nz q[1];\nz q[2];\nz q[3];\ncx q[0], q[2];\ncx q[1], q[3];\nx q[2];\nx q[3];\nrz(0.7853981633974483) q[2];\nrz(0.7853981633974483) q[3];\ncx q[2], q[3];\nrz(-0.7853981633974483) q[3];\ncx q[2], q[3];\nx q[3];\nx q[2];\ncx q[1], q[3];\ncx q[0], q[2];\ncx q[2], q[0];\ncx q[3], q[1];\nx q[0];\nx q[1];\nrz(-0.7853981633974483) q[0];\nrz(-0.7853981633974483) q[1];\ncx q[0], q[1];\nrz(0.7853981633974483) q[1];\ncx q[0], q[1];\nx q[1];\nx q[0];\ncx q[3], q[1];\ncx q[2], q[0];\nh q[0];\nh q[1];\nh q[2];\nh q[3];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\n",
+      "sourceSha256": "a4b4a092bc2ff1d7639a74973e3c961f72e6ebc6d4b1a57b193beb219fb1cf54",
+      "qasmSha256": "691c53e97a36da8ca49b99905c45766379c8abe8ade7a46346195052e22d58a1",
+      "irSha256": "6853578481335d99cef05e30d92ddc17cbd0d94d2c1ee97587f5a06e9e37b5ce",
+      "depth": 20,
+      "twoQubit": 12,
+      "oracle": {
+        "1111": 1
+      }
+    },
+    {
+      "id": "echo_pi",
+      "dna": "lang dna 0.5;\norganism echo_pi {\n  gene experiment() on q0, q1, q2, q3 {\n    helix q0;\n    helix q1;\n    helix q2;\n    helix q3;\n    z q0;\n    z q1;\n    z q2;\n    z q3;\n    bond q0, q2;\n    bond q1, q3;\n    x q2;\n    x q3;\n    twist(0.7853981633974483) q2;\n    twist(0.7853981633974483) q3;\n    bond q2, q3;\n    twist(-0.7853981633974483) q3;\n    bond q2, q3;\n    x q3;\n    x q2;\n    bond q1, q3;\n    bond q0, q2;\n    bond q2, q0;\n    bond q3, q1;\n    x q0;\n    x q1;\n    twist(0.7853981633974483) q0;\n    twist(0.7853981633974483) q1;\n    bond q0, q1;\n    twist(-0.7853981633974483) q1;\n    bond q0, q1;\n    x q1;\n    x q0;\n    bond q3, q1;\n    bond q2, q0;\n    helix q0;\n    helix q1;\n    helix q2;\n    helix q3;\n  }\n  gene readout() on q { cleave q -> c; }\n  genome {\n    experiment() @ [0, 1, 2, 3];\n    readout() @ [0];\n    readout() @ [1];\n    readout() @ [2];\n    readout() @ [3];\n  }\n}\n",
+      "qasm": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[4] q;\nbit[4] c;\nh q[0];\nh q[1];\nh q[2];\nh q[3];\nz q[0];\nz q[1];\nz q[2];\nz q[3];\ncx q[0], q[2];\ncx q[1], q[3];\nx q[2];\nx q[3];\nrz(0.7853981633974483) q[2];\nrz(0.7853981633974483) q[3];\ncx q[2], q[3];\nrz(-0.7853981633974483) q[3];\ncx q[2], q[3];\nx q[3];\nx q[2];\ncx q[1], q[3];\ncx q[0], q[2];\ncx q[2], q[0];\ncx q[3], q[1];\nx q[0];\nx q[1];\nrz(0.7853981633974483) q[0];\nrz(0.7853981633974483) q[1];\ncx q[0], q[1];\nrz(-0.7853981633974483) q[1];\ncx q[0], q[1];\nx q[1];\nx q[0];\ncx q[3], q[1];\ncx q[2], q[0];\nh q[0];\nh q[1];\nh q[2];\nh q[3];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\n",
+      "sourceSha256": "221a723792503a411b7076d5f0e899830301686e19faf8a9b9c9b99554827e67",
+      "qasmSha256": "bffecc800179cde9c20d57e116cce44383e3b96e59cffeb78546128ecf873a7b",
+      "irSha256": "f873be281c67b651c111464fd9489ea55149ebfcff05d1d255997e60f2ce1754",
+      "depth": 20,
+      "twoQubit": 12,
+      "oracle": {
+        "0000": 0.25,
+        "0101": 0.25,
+        "1010": 0.25,
+        "1111": 0.25
+      }
+    }
+  ],
+  "planSha256": "fd9f748c45992bd822cc61a593ab4a1ae6078694c73043623a157ecc3c60521d"
+}
