@@ -157,6 +157,18 @@ def request_digest(org_id: str, workspace_id: str, argv: list[str], verified: li
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def metrics_digest(argv: list[str], verified: list[dict], exit_code: int, stdout: str, stderr: str) -> str:
+    """Hash full program output before stream truncation, excluding worker and run metadata."""
+    body = {
+        "argv": argv,
+        "inputs": sorted((v["path"], v["sha256"]) for v in verified),
+        "exitCode": exit_code,
+        "stdout": stdout,
+        "stderr": stderr,
+    }
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
 def claim_job(workdir: Path, run_id, digest: str, boot_id: str = BOOT_ID):
     """Create jobs/<runId>/ for a new run, or describe the existing run with that id.
 
@@ -274,7 +286,7 @@ def parse_sim(argv: list[str], workdir: Path | None) -> dict:
         raise Refusal(f"file escapes the job's input directory: {exc}", error_code=exc.error_code) from None
     if not src.is_file():
         raise Refusal(f"file {argv[1]!r} was not among the delivered inputs")
-    cmd = [str(Path(sys.executable).resolve()), "-m", "dnalang.cli", "run", str(src), "--shots", opts["--shots"]]
+    cmd = [sys.executable, "-m", "dnalang.cli", "run", str(src), "--shots", opts["--shots"]]
     if opts["--seed"] is not None:
         cmd += ["--seed", opts["--seed"]]
     return {"cmd": cmd, "file": src, "shots": int(opts["--shots"]), "seed": opts["--seed"]}
@@ -362,12 +374,20 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/x-ndjson")
         self.end_headers()
         frames: list[dict] = []
+        disconnected = False
 
         def emit(obj: dict, record: bool = True) -> None:
+            nonlocal disconnected
             if record:
                 frames.append(obj)
-            self.wfile.write((json.dumps(obj) + "\n").encode())
-            self.wfile.flush()
+            if disconnected:
+                return
+            try:
+                self.wfile.write((json.dumps(obj) + "\n").encode())
+                self.wfile.flush()
+            except ConnectionError:
+                # A restarted consumer needs the complete result for replay.
+                disconnected = True
 
         started = time.time()
         jobdir = None
@@ -471,6 +491,7 @@ class Handler(BaseHTTPRequestHandler):
             {
                 "type": "done",
                 "exitCode": res.returncode,
+                "metrics_sha256": metrics_digest(argv, verified, res.returncode, res.stdout, res.stderr),
                 "boundary": res.boundary,
                 **({"truncated": True} if (t1 or t2) else {}),
             }

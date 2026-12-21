@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import shutil
+import sys
 import uuid
 import tempfile
 import threading
@@ -17,6 +18,7 @@ import urllib.request
 from pathlib import Path
 
 import osiris_cli_worker as w
+import osiris_isolation_boundary as boundary
 
 ORG_A = "11111111-1111-4111-8111-111111111111"
 ORG_B = "44444444-4444-4444-8444-444444444444"
@@ -50,6 +52,29 @@ GHZ3 = """organism Ghz3 {
 
 def inp(path, content, sha=None):
     return {"path": path, "content": content, "sha256": sha or hashlib.sha256(content.encode()).hexdigest()}
+
+
+class IsolationProbeTest(unittest.TestCase):
+    def test_probe_verifies_limits_without_allowing_multiline_arguments(self):
+        with self.assertRaises(boundary.BoundaryRefusal) as refusal:
+            boundary.validate_allowlisted_command(
+                [sys.executable, "-c", "import sys\nprint(sys.version)"], {Path(sys.executable).resolve()}
+            )
+        self.assertEqual(refusal.exception.error_code, "UNSAFE_ARGV")
+        probe = boundary.probe_isolation_boundary()
+        self.assertTrue(probe["probe_verified"])
+        self.assertEqual(probe["rlimits_applied"]["RLIMIT_CORE"], {"soft": 0, "hard": 0})
+
+
+class MetricsDigestTest(unittest.TestCase):
+    def test_digest_binds_program_output_and_verified_inputs(self):
+        argv = ["sim", "bell.dna"]
+        inputs = w.validate_inputs([inp("bell.dna", BELL), inp("other.dna", GHZ3)])
+        digest = w.metrics_digest(argv, inputs, 0, "output", "")
+        self.assertEqual(digest, w.metrics_digest(argv, inputs[::-1], 0, "output", ""))
+        self.assertNotEqual(digest, w.metrics_digest(argv, inputs[:1], 0, "output", ""))
+        self.assertNotEqual(digest, w.metrics_digest(argv, inputs, 0, "different", ""))
+        self.assertNotEqual(digest, w.metrics_digest(argv, inputs, 1, "output", ""))
 
 
 class WorkerTest(unittest.TestCase):
