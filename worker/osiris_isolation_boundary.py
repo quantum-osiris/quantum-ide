@@ -548,7 +548,7 @@ def probe_isolation_boundary(
     effective_limits = limits or IsolationLimits()
     exe = Path(python_executable or sys.executable)
     validated_argv = validate_allowlisted_command(
-        [str(exe.resolve()), "-I", "-S", "-c", _CHILD_PROBE_CODE],
+        [str(exe.resolve()), "-I", "-S", "-"],
         {exe.resolve()},
     )
     plan = _compute_rlimit_plan(effective_limits)
@@ -558,6 +558,8 @@ def probe_isolation_boundary(
     try:
         proc = subprocess.run(
             validated_argv,
+            # Keep the fixed multiline probe out of argv, where control characters are forbidden.
+            input=_CHILD_PROBE_CODE,
             shell=False,
             preexec_fn=preexec,
             env={"PATH": "/usr/bin:/bin", "PYTHONNOUSERSITE": "1", "LANG": "C.UTF-8"},
@@ -713,8 +715,14 @@ def execute_confined_command(
     }
 
     started = time.monotonic()
+    # Python uses argv[0] to locate pyvenv.cfg. Keep the worker's venv path
+    # while executing the resolved binary checked against the allowlist.
+    executable = validated_argv[0]
+    if argv[0] == sys.executable:
+        validated_argv[0] = sys.executable
     proc = subprocess.run(
         validated_argv,
+        executable=executable,
         cwd=resolved_cwd,
         env=scrubbed_env,
         shell=False,
