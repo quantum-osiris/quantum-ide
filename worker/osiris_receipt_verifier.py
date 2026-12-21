@@ -301,9 +301,37 @@ def extract_receipt_v2_preimage(receipt: dict[str, Any]) -> dict[str, Any]:
 
 MIN_HARDWARE_SHOTS = 4096
 MIN_HARDWARE_TRIALS = 5
+_MAX_SAFE_INTEGER = 2**53 - 1
 _BACKEND_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$")
 # Broker/device aliases that must never be accepted as a physical backend id (G2).
-BROKER_ALIAS_DENYLIST = {"quantum", "cpu", "gpu", "mps", "sim", "simulator", "mock", "test"}
+BROKER_ALIAS_DENYLIST = frozenset({
+    "cpu", "gpu", "mps.cpu", "mps.gpu", "pauli-path", "pauli-path.gpu",
+    "quantum", "mps", "pps", "pps.cpu", "pps.gpu", "sim", "simulator", "mock", "test",
+})
+
+
+def is_physical_backend_id(value: object) -> bool:
+    """Match the router's identifier policy. Provider confirmation is separate."""
+    return (
+        isinstance(value, str)
+        and _BACKEND_ID_RE.fullmatch(value) is not None
+        and value.lower() not in BROKER_ALIAS_DENYLIST
+    )
+
+
+def validate_routing_depth(rd: object) -> list[str]:
+    """Check G5 telemetry supplied by the worker or the receipt sidecar."""
+    if not isinstance(rd, dict):
+        return ["PHYSICAL_QPU requires verification_extension.routing_depth telemetry (G5)."]
+    violations = []
+    for field in ("logical_depth", "physical_depth", "physical_2q_gates", "swap_count"):
+        value = rd.get(field)
+        if type(value) not in (int, float) or not 0 <= value <= _MAX_SAFE_INTEGER or int(value) != value:
+            violations.append(f"routing_depth.{field} must be a non-negative safe integer.")
+    dd = rd.get("dd_sequence")
+    if not isinstance(dd, str) or not dd.strip():
+        violations.append('routing_depth.dd_sequence must be a non-empty string (use "NONE" when no DD was applied).')
+    return violations
 
 
 def validate_hardware_release_requirements(receipt: dict[str, Any], bundle_extension: Any = None) -> list[str]:
@@ -331,16 +359,16 @@ def validate_hardware_release_requirements(receipt: dict[str, Any], bundle_exten
             "Execution-class mismatch: executor.hardware and evidence_class=HARDWARE_VERIFIED must agree (impersonation rejected)."
         )
     shots = params.get("shots")
-    if not isinstance(shots, int) or isinstance(shots, bool) or shots < MIN_HARDWARE_SHOTS:
+    if type(shots) is not int or not MIN_HARDWARE_SHOTS <= shots <= _MAX_SAFE_INTEGER:
         violations.append(f"PHYSICAL_QPU requires shots >= {MIN_HARDWARE_SHOTS} (got {shots!r}).")
     trials = params.get("trials")
-    if not isinstance(trials, int) or isinstance(trials, bool) or trials < MIN_HARDWARE_TRIALS:
+    if type(trials) is not int or not MIN_HARDWARE_TRIALS <= trials <= _MAX_SAFE_INTEGER:
         violations.append(f"PHYSICAL_QPU requires trials >= {MIN_HARDWARE_TRIALS} (got {trials!r}).")
     ci = params.get("bootstrap_ci95")
     if (
         not isinstance(ci, list)
         or len(ci) != 2
-        or not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in ci)
+        or not all(type(x) in (int, float) and -sys.float_info.max <= x <= sys.float_info.max for x in ci)
         or not ci[1] > ci[0]
     ):
         violations.append("PHYSICAL_QPU requires a non-degenerate bootstrap_ci95 [lower, upper] (non-zero trial variance).")
@@ -348,26 +376,11 @@ def validate_hardware_release_requirements(receipt: dict[str, Any], bundle_exten
     if not isinstance(p, (int, float)) or isinstance(p, bool) or not 0 <= p <= 1:
         violations.append("PHYSICAL_QPU requires permutation_p_value in [0, 1] against the matched baseline.")
     job_id = params.get("provider_job_id")
-    if not isinstance(job_id, str) or not job_id:
+    if not isinstance(job_id, str) or not job_id.strip():
         violations.append("PHYSICAL_QPU requires provider_job_id (job & shot lineage, G3).")
-    backend_id = params.get("backend_id")
-    if (
-        not isinstance(backend_id, str)
-        or not _BACKEND_ID_RE.match(backend_id)
-        or backend_id.lower() in BROKER_ALIAS_DENYLIST
-    ):
+    if not is_physical_backend_id(params.get("backend_id")):
         violations.append("PHYSICAL_QPU requires an explicit physical backend_id (opaque broker aliases rejected, G2).")
-    rd = ext.get("routing_depth") if ext is not None else None
-    if not isinstance(rd, dict):
-        violations.append("PHYSICAL_QPU requires verification_extension.routing_depth telemetry (G5).")
-    else:
-        for f in ("logical_depth", "physical_depth", "physical_2q_gates", "swap_count"):
-            v = rd.get(f)
-            if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or v < 0:
-                violations.append(f"routing_depth.{f} must be a non-negative finite number.")
-        dd = rd.get("dd_sequence")
-        if not isinstance(dd, str) or not dd:
-            violations.append('routing_depth.dd_sequence must be a non-empty string (use "NONE" when no DD was applied).')
+    violations.extend(validate_routing_depth(ext.get("routing_depth") if ext is not None else None))
     return violations
 
 

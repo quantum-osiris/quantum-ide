@@ -19,6 +19,9 @@ export default function ResearchPage() {
           </div>
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Research lab</h1>
         </div>
+        <Link className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-cyan-500/40 px-3 py-2 text-sm text-cyan-200 hover:bg-cyan-400/5" href="/horus/studies">
+          HORUS circuit studies and QPU costs <ArrowUpRight size={16} aria-hidden />
+        </Link>
         <Link className="inline-flex min-h-10 items-center gap-1 text-sm text-slate-300 hover:text-cyan-300" href="/verify">
           Evidence ledger <ArrowUpRight size={16} aria-hidden />
         </Link>

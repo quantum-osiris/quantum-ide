@@ -40,7 +40,10 @@ export const MIN_HARDWARE_TRIALS = 5
 export const PHYSICAL_BACKEND_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$/
 
 /** Broker/device aliases that must never be accepted as a physical backend id. */
-export const BROKER_ALIAS_DENYLIST = new Set(["quantum", "cpu", "gpu", "mps", "sim", "simulator", "mock", "test"])
+export const BROKER_ALIAS_DENYLIST = new Set([
+  ...BLUEQUBIT_CLASSICAL_DEVICES,
+  "quantum", "mps", "pps", "pps.cpu", "pps.gpu", "sim", "simulator", "mock", "test",
+])
 
 export type ExecutionClassLabel = "CLASSICAL_SIMULATOR" | "PHYSICAL_QPU"
 
@@ -92,7 +95,7 @@ export function resolveBlueQubitDevice(req: BlueQubitRouteRequest, env: RouteEnv
   if (!Number.isInteger(req.qubits) || req.qubits < 1 || req.qubits > PAULI_PATH_MAX_QUBITS) {
     return { ok: false, errorCode: "INVALID_QUBIT_COUNT", reason: `qubits must be an integer in 1..${PAULI_PATH_MAX_QUBITS}` }
   }
-  if (!Number.isInteger(req.shots) || req.shots < 1) {
+  if (!Number.isSafeInteger(req.shots) || req.shots < 1) {
     return { ok: false, errorCode: "INVALID_SHOTS", reason: "shots must be a positive integer" }
   }
 
@@ -122,7 +125,7 @@ export function resolveBlueQubitDevice(req: BlueQubitRouteRequest, env: RouteEnv
     if (req.shots < MIN_HARDWARE_SHOTS) {
       return { ok: false, errorCode: "INSUFFICIENT_POWER", reason: `PHYSICAL_QPU requires shots >= ${MIN_HARDWARE_SHOTS} (got ${req.shots})` }
     }
-    if (!Number.isInteger(req.trials) || (req.trials as number) < MIN_HARDWARE_TRIALS) {
+    if (!Number.isSafeInteger(req.trials) || (req.trials as number) < MIN_HARDWARE_TRIALS) {
       return { ok: false, errorCode: "INSUFFICIENT_POWER", reason: `PHYSICAL_QPU requires trials >= ${MIN_HARDWARE_TRIALS}` }
     }
     return { ok: true, device, executionClass: "PHYSICAL_QPU", physicalBackendId: req.backendId, expectationsOnly: false }

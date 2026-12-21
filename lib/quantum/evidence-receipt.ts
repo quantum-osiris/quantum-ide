@@ -29,6 +29,7 @@ import {
   computeCertificatesMerkleRoot,
 } from "./equivalence.ts"
 import type { HardwareFitnessBreakdown } from "./optimizer.ts"
+import { isPhysicalBackendId, MIN_HARDWARE_SHOTS, MIN_HARDWARE_TRIALS } from "../bluequbit/router.ts"
 import { jcsCanonicalize, jcsSha256Hex, parseJsonStrict } from "../osiris/jcs.ts"
 
 export type ReceiptEvidenceClass = "SIMULATED" | "MODELED" | "ESTIMATED" | "HARDWARE_VERIFIED"
@@ -79,8 +80,7 @@ export interface ReceiptExecutionParameters {
 }
 
 /** Physical-QPU release minimums (G4 statistical power). Simulator receipts are exempt. */
-export const MIN_HARDWARE_SHOTS = 4096
-export const MIN_HARDWARE_TRIALS = 5
+export { MIN_HARDWARE_SHOTS, MIN_HARDWARE_TRIALS }
 
 /** Dual depth / routing / dynamical-decoupling telemetry required on PHYSICAL_QPU receipts (G5). */
 export interface RoutingDepthTelemetry {
@@ -637,19 +637,19 @@ export function validateHardwareReleaseRequirements(
     )
   }
   const shots = params.shots
-  if (typeof shots !== "number" || !Number.isInteger(shots) || shots < MIN_HARDWARE_SHOTS) {
+  if (typeof shots !== "number" || !Number.isSafeInteger(shots) || shots < MIN_HARDWARE_SHOTS) {
     violations.push(`PHYSICAL_QPU requires shots >= ${MIN_HARDWARE_SHOTS} (got ${String(shots)}).`)
   }
   const trials = params.trials
-  if (typeof trials !== "number" || !Number.isInteger(trials) || trials < MIN_HARDWARE_TRIALS) {
+  if (typeof trials !== "number" || !Number.isSafeInteger(trials) || trials < MIN_HARDWARE_TRIALS) {
     violations.push(`PHYSICAL_QPU requires trials >= ${MIN_HARDWARE_TRIALS} (got ${String(trials)}).`)
   }
   const ci = params.bootstrap_ci95
   if (
     !Array.isArray(ci) ||
     ci.length !== 2 ||
-    typeof ci[0] !== "number" ||
-    typeof ci[1] !== "number" ||
+    !Number.isFinite(ci[0]) ||
+    !Number.isFinite(ci[1]) ||
     !(ci[1] > ci[0])
   ) {
     violations.push("PHYSICAL_QPU requires a non-degenerate bootstrap_ci95 [lower, upper] (non-zero trial variance).")
@@ -659,11 +659,11 @@ export function validateHardwareReleaseRequirements(
     violations.push("PHYSICAL_QPU requires permutation_p_value in [0, 1] against the matched baseline.")
   }
   const jobId = params.provider_job_id
-  if (typeof jobId !== "string" || jobId.length === 0) {
+  if (typeof jobId !== "string" || jobId.trim().length === 0) {
     violations.push("PHYSICAL_QPU requires provider_job_id (job & shot lineage, G3).")
   }
   const backendId = params.backend_id
-  if (typeof backendId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$/.test(backendId)) {
+  if (!isPhysicalBackendId(backendId)) {
     violations.push("PHYSICAL_QPU requires an explicit physical backend_id (opaque broker aliases rejected, G2).")
   }
   const rd = ext && isPlainObj(ext.routing_depth) ? ext.routing_depth : null
@@ -671,11 +671,11 @@ export function validateHardwareReleaseRequirements(
     violations.push("PHYSICAL_QPU requires verification_extension.routing_depth telemetry (G5).")
   } else {
     for (const f of ["logical_depth", "physical_depth", "physical_2q_gates", "swap_count"] as const) {
-      if (typeof rd[f] !== "number" || !Number.isFinite(rd[f]) || (rd[f] as number) < 0) {
-        violations.push(`routing_depth.${f} must be a non-negative finite number.`)
+      if (!Number.isSafeInteger(rd[f]) || (rd[f] as number) < 0) {
+        violations.push(`routing_depth.${f} must be a non-negative safe integer.`)
       }
     }
-    if (typeof rd.dd_sequence !== "string" || rd.dd_sequence.length === 0) {
+    if (typeof rd.dd_sequence !== "string" || rd.dd_sequence.trim().length === 0) {
       violations.push("routing_depth.dd_sequence must be a non-empty string (use \"NONE\" when no DD was applied).")
     }
   }

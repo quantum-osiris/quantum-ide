@@ -514,7 +514,8 @@ function IntegrationsContent() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="max-w-xl space-y-1">
                 <h2 className="font-semibold text-cyan-200">BlueQubit · Cloud CPU simulator</h2>
-                <p className="text-sm text-slate-300">Manage your private key in this workspace. Open the IDE to preview a circuit and approve a run.</p>
+                <p className="text-sm text-slate-300">Manage your private CPU simulator key here. Hardware pricing uses a separate one-time key.
+                  {" "}<Link href="/horus/studies#cost" className="text-cyan-300 underline">Review HORUS studies and QPU costs</Link></p>
               </div>
               {personal && personal.orgId === orgId.trim() ? <BlueQubitPanel {...personal} />
                 : <Link href="/" className="text-sm text-cyan-300 underline">Open your personal workspace</Link>}

@@ -79,6 +79,9 @@ export function BlueQubitPanel(props: PanelProps) {
           </SheetDescription>
         </SheetHeader>
         <div className="space-y-4 p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-sm sm:p-5">
+          <Link href="/horus/studies#cost" className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-cyan-300 hover:underline">
+            HORUS studies and QPU cost preview <ChevronRight size={15} aria-hidden />
+          </Link>
           {changed ? <p role="alert">The signed-in account changed. Reload to reconnect.</p>
             : !ownerId ? <p><Link className="text-cyan-300 underline" href="/auth?next=/" target="_blank" rel="noopener noreferrer">Sign in</Link> to manage a personal key. Your editor stays open here.</p>
             : !orgId || !workspaceId ? <p role="status">Waiting for your workspace. Refresh the page if it stays unavailable.</p>

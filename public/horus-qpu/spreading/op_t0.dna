@@ -1,0 +1,64 @@
+lang dna 0.5;
+organism op_t0 {
+  gene experiment() on q0, q1, q2, q3, q4, q5, q6, q7, q8, q9, q10, q11, q12, q13, q14, q15, q16, q17 {
+    helix q0;
+    helix q1;
+    helix q2;
+    helix q3;
+    helix q4;
+    helix q5;
+    helix q6;
+    helix q7;
+    helix q8;
+    bond q0, q9;
+    bond q1, q10;
+    bond q2, q11;
+    bond q3, q12;
+    bond q4, q13;
+    bond q5, q14;
+    bond q6, q15;
+    bond q7, q16;
+    bond q8, q17;
+    x q4;
+    bond q0, q9;
+    bond q1, q10;
+    bond q2, q11;
+    bond q3, q12;
+    bond q4, q13;
+    bond q5, q14;
+    bond q6, q15;
+    bond q7, q16;
+    bond q8, q17;
+    helix q0;
+    helix q1;
+    helix q2;
+    helix q3;
+    helix q4;
+    helix q5;
+    helix q6;
+    helix q7;
+    helix q8;
+  }
+  gene readout() on q { cleave q -> c; }
+  genome {
+    experiment() @ [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+    readout() @ [0];
+    readout() @ [1];
+    readout() @ [2];
+    readout() @ [3];
+    readout() @ [4];
+    readout() @ [5];
+    readout() @ [6];
+    readout() @ [7];
+    readout() @ [8];
+    readout() @ [9];
+    readout() @ [10];
+    readout() @ [11];
+    readout() @ [12];
+    readout() @ [13];
+    readout() @ [14];
+    readout() @ [15];
+    readout() @ [16];
+    readout() @ [17];
+  }
+}
