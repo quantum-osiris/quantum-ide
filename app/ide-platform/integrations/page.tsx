@@ -28,9 +28,10 @@ import {
   OAUTH_ERROR_MESSAGES,
   normalizeOAuthConnected,
   normalizeOAuthErrorCode,
-  type VaultProvider,
-} from "@/lib/osiris/oauth-providers"
+} from "@/lib/osiris/oauth-display"
+import type { VaultProvider } from "@/lib/osiris/oauth-providers"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
+import { BlueQubitPanel } from "@/components/workbench/bluequbit-panel"
 import { GoogleReadonlyKnowledgeCard } from "@/components/osiris/google-readonly-knowledge-card"
 
 interface StoredIntegration {
@@ -130,16 +131,6 @@ const PROVIDER_CATALOG: ProviderCardSpec[] = [
     placeholder: "Mistral API key",
   },
   {
-    id: "bluequbit",
-    name: "BlueQubit",
-    description: "BYOK API token for GPU-accelerated statevector/MPS tensor-network simulation and quantum cloud execution.",
-    category: "Quantum Hardware",
-    authKind: "api_key",
-    icon: Cpu,
-    color: "text-indigo-400",
-    placeholder: "BlueQubit API token (encrypted at rest)",
-  },
-  {
     id: "google",
     name: "Google Gemini",
     description: "Tenant BYOK key for Gemini 2.5 Pro / Flash quantum reasoning and literature synthesis via Auto-Router.",
@@ -169,6 +160,7 @@ function IntegrationsContent() {
   const errorCode = normalizeOAuthErrorCode(searchParams.get("error"))
 
   const [authStatus, setAuthStatus] = useState<"checking" | "guest" | "authenticated">("checking")
+  const [personal, setPersonal] = useState<{ ownerId: string; orgId: string; workspaceId: string } | null>(null)
   const [orgId, setOrgId] = useState("")
   const [selectedCategory, setSelectedCategory] = useState<(typeof CATEGORIES)[number]>("All")
   const [records, setRecords] = useState<StoredIntegration[]>([])
@@ -229,9 +221,12 @@ function IntegrationsContent() {
         setAuthStatus("authenticated")
         try {
           const res = await fetch("/api/osiris/onboarding", { cache: "no-store" })
-          const payload = (await res.json().catch(() => null)) as { orgId?: string } | null
+          const payload = (await res.json().catch(() => null)) as { orgId?: string; workspaceId?: string } | null
           if (!cancelled && res.ok && typeof payload?.orgId === "string" && payload.orgId.length === 36) {
             setOrgId((prev) => (prev.trim() ? prev : payload.orgId!))
+            if (typeof payload.workspaceId === "string" && payload.workspaceId.length === 36) {
+              setPersonal({ ownerId: data.user.id, orgId: payload.orgId, workspaceId: payload.workspaceId })
+            }
           }
         } catch {
           // Non-fatal: user can enter or refresh their workspace UUID manually.
@@ -392,13 +387,13 @@ function IntegrationsContent() {
   const filtered = PROVIDER_CATALOG.filter(
     (p) => selectedCategory === "All" || p.category === selectedCategory,
   )
-  const connectedCount = records.length
+  const legacyBlueQubit = recordByProvider.get("bluequbit")
 
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-card">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-border bg-card">
+        <div className="flex flex-wrap items-center gap-2">
           <Link href="/ide-platform">
             <Button variant="ghost" size="sm">
               <ChevronRight className="h-4 w-4 rotate-180" />
@@ -408,7 +403,7 @@ function IntegrationsContent() {
           <span className="font-semibold">Encrypted BYOK &amp; OAuth Vault</span>
           <Badge variant="outline" className="ml-2">
             <Shield className="h-3 w-3 mr-1 text-secondary" />
-            AES-256-GCM · {connectedCount} connected
+            AES-256-GCM · {records.length} stored
           </Badge>
         </div>
         <div className="flex items-center gap-2">
@@ -513,6 +508,27 @@ function IntegrationsContent() {
           {statusMsg && <p className="text-xs text-emerald-400">{statusMsg}</p>}
           {errorMsg && <p className="text-xs text-destructive">{errorMsg}</p>}
         </GlassCard>
+
+        {authStatus === "authenticated" && (
+          <section className="rounded-xl border border-cyan-600/40 bg-[#0b1420] p-4 text-slate-200" aria-label="Personal cloud simulator">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="max-w-xl space-y-1">
+                <h2 className="font-semibold text-cyan-200">BlueQubit · Cloud CPU simulator</h2>
+                <p className="text-sm text-slate-300">Manage your private key in this workspace. Open the IDE to preview a circuit and approve a run.</p>
+              </div>
+              {personal && personal.orgId === orgId.trim() ? <BlueQubitPanel {...personal} />
+                : <Link href="/" className="text-sm text-cyan-300 underline">Open your personal workspace</Link>}
+            </div>
+            {legacyBlueQubit && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-700 pt-3">
+                <p className="text-xs text-amber-200">Legacy organization key · Stored only · Excluded from personal runs</p>
+                <Button variant="outline" disabled={busyProvider === "bluequbit"} onClick={() => {
+                  if (window.confirm("Revoke the legacy organization key? Personal keys stay unchanged.")) void revokeSecret("bluequbit", "legacy BlueQubit")
+                }}>Revoke organization key</Button>
+              </div>
+            )}
+          </section>
+        )}
 
         {/* Category Filter */}
         <div className="flex flex-wrap gap-2">

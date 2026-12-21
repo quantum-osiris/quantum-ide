@@ -218,6 +218,14 @@ export async function POST(request: NextRequest) {
   }
 
   const { action, orgId, provider, label, apiKey, live, zenodoEnvironment, config } = parsed.data
+  // Keep GET and DELETE available for existing organization records. This
+  // route must never save or test a new personal BlueQubit credential.
+  if (provider === "bluequbit") {
+    return jsonNoStore({
+      ok: false, liveVerified: false, error_code: "PERSONAL_KEY_REQUIRED",
+      error: "Use the personal BlueQubit panel in the IDE to connect your account.",
+    }, 409)
+  }
 
   const { data: membership } = await supabase
     .from("organization_members")

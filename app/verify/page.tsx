@@ -1,5 +1,6 @@
 "use client"
 
+import { BlueQubitReceiptCheck } from "@/components/workbench/bluequbit-receipt-check"
 import { canonicalFromLedger } from "@/lib/quantum/evidence-taxonomy"
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
@@ -213,6 +214,8 @@ export default function VerifyPage() {
         ledger records both. It is an integrity check only: it does not show that hardware ran anything or that a
         result is scientifically valid.
       </p>
+
+      <BlueQubitReceiptCheck />
 
       {/* Mobile & Permalink Client-Side RFC 8785 Receipt Card (QR / #bundle= / #r=) */}
       {hashFullVerify && (

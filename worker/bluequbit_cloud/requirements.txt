@@ -1,0 +1,3 @@
+# Primary artifacts only. CPython 3.12 on amd64 glibc Linux.
+bluequbit==0.20.0b1 --hash=sha256:6903de42d107bc91350f88fda652dfd9d380dfc6cd4e6ac1fb73033e9d423029
+qiskit==2.6.3 --hash=sha256:f7eb5f642918c9e0c71a637f468d5df66e6b4a442e500d8bf70f50606c9e9b81

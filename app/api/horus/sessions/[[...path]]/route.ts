@@ -40,13 +40,15 @@ function reply(body: unknown, status = 200) {
 }
 
 async function forward(request: Request, ctx: { params: Promise<{ path?: string[] }> }) {
+  // A hosted denial never reads the token, parses a body or contacts loopback.
+  const config = resolveServiceConfig(process.env)
+  if (config.reason === "HOSTED") return reply(unavailable("HOSTED", config.detail ?? ""), 503)
   if (!isLoopbackHost(request.headers.get("host"))) return reply({ error: "HORUS sessions are only served to this machine.", code: "BAD_HOST" }, 403)
   const { path = [] } = await ctx.params
   const url = new URL(request.url)
   const target = resolveProxyTarget(request.method, path, url.search)
   if (!target) return reply({ error: "Unknown or disallowed HORUS endpoint.", code: "UNKNOWN_ENDPOINT" }, 404)
 
-  const config = resolveServiceConfig(process.env)
   if (!config.enabled) return reply(unavailable(config.reason!, config.detail ?? ""), 503)
 
   if (target.method === "POST" && !isSameOriginWrite({ origin: request.headers.get("origin"), host: request.headers.get("host") })) {

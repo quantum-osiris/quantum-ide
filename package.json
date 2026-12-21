@@ -10,7 +10,7 @@
     "start": "next start",
     "test": "node scripts/run-tests.mjs",
     "test:planner": "python3 -B -m unittest discover -s osiris/tests",
-    "test:worker": "cd worker && python3 -B -m unittest test_phase2_conformance test_receipt_provenance_defaults"
+    "test:worker": "cd worker && python3 -B -m unittest test_phase2_conformance test_receipt_provenance_defaults && cd .. && python3 -B -m unittest discover -s tests -p test_bluequbit_cloud.py"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^3.0.143",
