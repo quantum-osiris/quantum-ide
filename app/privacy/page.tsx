@@ -39,29 +39,40 @@ export default function PrivacyPage() {
         <section className="space-y-2 text-sm text-slate-300 leading-relaxed">
           <h2 className="text-lg font-semibold text-slate-100">2. BYOK Provider Keys &amp; OAuth Tokens</h2>
           <p>
-            Bring-Your-Own-Key (BYOK) credentials (IBM Quantum, IonQ, AWS Braket, BlueQubit, Google Gemini, Anthropic,
+            Organization Bring-Your-Own-Key (BYOK) credentials (IBM Quantum, IonQ, AWS Braket, Google Gemini, Anthropic,
             OpenAI, Mistral AI) and OAuth tokens (GitHub, Zenodo) are encrypted server-side with{" "}
             <strong>AES-256-GCM</strong> before storage in{" "}
             <code className="font-mono">tenant_provider_secrets</code>. Only a non-reversible key fingerprint is returned
             to the UI.
           </p>
           <p>
-            Stored secrets are decrypted ephemerally in isolated server memory, solely for the duration of an authorized
+            Stored organization secrets are decrypted ephemerally in isolated server memory, solely for the duration of an authorized
             outbound API request or a credential check you start. Plaintext keys are never cached, logged, written to
             database columns, or exposed to client bundles or API responses.
           </p>
           <p>
             Only organization <code className="font-mono">owner</code> and <code className="font-mono">admin</code> roles
-            can add, rotate, or revoke credentials, with optional SAML SSO session enforcement. Requests from other
+            can add, rotate, or revoke organization credentials, with optional SAML SSO session enforcement. Requests from other
             members of your organization may use its stored credentials through our server, but members are never shown
             the plaintext key.
           </p>
           <p>
-            You may rotate or revoke any stored credential at any time from{" "}
+            An administrator can manage organization credentials from{" "}
             <Link href="/ide-platform/integrations" className="text-cyan-400 hover:underline">
               /ide-platform/integrations
             </Link>
-            . Revoked credentials are immediately excluded from decryption and dispatch.
+            . Legacy organization BlueQubit keys can be revoked there.
+          </p>
+          <p>
+            <strong>Personal BlueQubit CPU accounts.</strong> When enabled, your key is encrypted separately for your
+            user and workspace. The service decrypts it for an authorized worker over HTTPS. Testing the key checks
+            account access and discards search results. A cost preview stores the editor snapshot and sends the compiled
+            circuit to BlueQubit. You approve each run separately. The provider receives a random job identifier.
+          </p>
+          <p>
+            Disconnecting prevents new runs under this key. It cannot recall data already sent, cancel a submission
+            in progress or erase job history, which can include source code, counts and provider identifiers.
+            Revoke the token at BlueQubit to invalidate it there. Downloaded receipts include source code.
           </p>
         </section>
 

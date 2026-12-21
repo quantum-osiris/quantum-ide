@@ -128,6 +128,9 @@ import { OsirisCopilotPanel } from "./osiris-copilot-panel"
 import { OsirisLiveTerminal } from "./osiris-live-terminal"
 import { OsirisResearchRadarPanel } from "./osiris-research-radar"
 import { AdaptiveQecPanel, PassSearchPanel, type PassSearchActionPayload } from "./pass-search-panel"
+import { HorusCapture } from "./horus-capture"
+import { resolveRunWorkspace } from "./bluequbit-client"
+import { BlueQubitPanel } from "./bluequbit-panel"
 import { WorkspacePresenceBar } from "./workspace-presence"
 
 export interface StarterCircuitFile {
@@ -138,6 +141,28 @@ export interface StarterCircuitFile {
   qubits: number
   language: "dna-lang" | "openqasm"
   source: string
+}
+
+const BLUEQUBIT_EXAMPLE: StarterCircuitFile = {
+  id: "bluequbit-check",
+  filename: "bluequbit_check.dna",
+  title: "BlueQubit bit order",
+  subtitle: "3 qubits · Expect 001 and 111 · 4,096 shots",
+  qubits: 3,
+  language: "dna-lang",
+  source: `organism BlueQubitCheck {
+  gene check() on a, b, c {
+    flip a;
+    helix b;
+    bond b, c;
+    cleave a -> ca;
+    cleave b -> cb;
+    cleave c -> cc;
+  }
+  genome {
+    check() @ [0, 1, 2];
+  }
+}`,
 }
 
 export const STARTER_CIRCUITS: StarterCircuitFile[] = [
@@ -269,6 +294,7 @@ export const STARTER_CIRCUITS: StarterCircuitFile[] = [
     language: "openqasm",
     source: ADAPTIVE_QEC_DYNAMIC_QASM_SOURCE,
   },
+  BLUEQUBIT_EXAMPLE,
 ]
 
 const HERON_A = BACKEND_ASSUMPTIONS.heron_r2_heavy_hex
@@ -287,6 +313,7 @@ const NOISE_OPTIONS: Record<"ideal" | "heron" | "qccd", { label: string; config:
 }
 
 interface CloudProjectItem {
+  workspaceId: string
   id: string
   name: string
   language: "dnalang" | "openqasm3"
@@ -314,6 +341,7 @@ export function IdeWorkbench() {
   const simReqIdRef = useRef(0)
 
   const [isSignedIn, setIsSignedIn] = useState<boolean | null>(null)
+  const [ownerId, setOwnerId] = useState<string | null>(null)
   const [orgId, setOrgId] = useState("")
   const [workspaceId, setWorkspaceId] = useState("")
   const [cloudProjects, setCloudProjects] = useState<CloudProjectItem[]>([])
@@ -908,6 +936,7 @@ export function IdeWorkbench() {
       .then(({ data }) => {
         if (cancelled) return
         const authed = Boolean(data.user)
+        setOwnerId(data.user?.id ?? null)
         setIsSignedIn(authed)
         if (authed) {
           void loadCloudWorkspace(wantedProject)
@@ -920,10 +949,13 @@ export function IdeWorkbench() {
     const { data: sub } = client.auth.onAuthStateChange((_ev, session) => {
       if (cancelled) return
       const authed = Boolean(session?.user)
+      setOwnerId(session?.user.id ?? null)
       setIsSignedIn(authed)
       if (authed) {
         void loadCloudWorkspace(wantedProject)
       } else {
+        setOrgId("")
+        setWorkspaceId("")
         setCloudProjects([])
         setActiveCloudProjectId(null)
         setSavedSource(null)
@@ -1009,7 +1041,15 @@ export function IdeWorkbench() {
     setActiveLineRange(null)
     setDiffComparisonQasm(null)
     setFoldDrawerOpen(false)
-    runSimulation(item.source, item.filename, shots, noiseKey, undefined, seed, item.id)
+    if (item.id === BLUEQUBIT_EXAMPLE.id || item.id === "horus-capture") {
+      setShots(4096)
+      setNoiseKey("ideal")
+      setExecutionTier("tier1_browser")
+      setHardwareRequested(false)
+      runSimulation(item.source, item.filename, 4096, "ideal", undefined, seed, item.id)
+    } else {
+      runSimulation(item.source, item.filename, shots, noiseKey, undefined, seed, item.id)
+    }
     setMobilePane("editor")
   }
 
@@ -1500,6 +1540,19 @@ export function IdeWorkbench() {
         </div>
       )}
 
+      <HorusCapture key={isSignedIn ? ownerId : "guest"} onDraft={(draft) => {
+        const checked = compileSource(draft)
+        if (!checked.ok) {
+          window.alert("This draft did not compile. The current editor is unchanged.")
+          return
+        }
+        if (source !== (savedSource ?? activeCircuit.source) && !window.confirm("Replace your unsaved editor changes with this draft?")) return
+        selectStarter({
+          id: "horus-capture", filename: "capture.dna", title: "HORUS Capture",
+          subtitle: "Local circuit draft", language: "dna-lang", source: draft, qubits: checked.numQubits,
+        })
+      }} />
+
       <div className="flex items-center justify-between">
         <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400">Starter Circuits</span>
         <FileCode2 className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
@@ -1707,6 +1760,13 @@ export function IdeWorkbench() {
                 ))}
               </select>
             </label>
+
+            <BlueQubitPanel key={ownerId ?? "guest"} ownerId={isSignedIn ? ownerId : null} orgId={orgId}
+              workspaceId={resolveRunWorkspace(cloudProjects, activeCloudProjectId, workspaceId)} projectId={activeCloudProjectId} source={source} shots={shots}
+              onLoadExample={() => {
+                if (source !== (savedSource ?? activeCircuit.source) && !window.confirm("Replace your unsaved editor changes with the example?")) return
+                selectStarter(BLUEQUBIT_EXAMPLE)
+              }} />
 
             {/* Dynamic Primary CTA bound to active Execution Target Tier */}
             {executionTier === "tier1_browser" ? (
