@@ -6,6 +6,9 @@
  * identically in Next.js serverless routes (Vercel), client components, and `node --test`.
  */
 
+import { matchTauSource } from "./tau-family.ts"
+import { readIdleSchedule, type IdleSchedule } from "./idle-schedule.ts"
+
 export type GateOp =
   | "h"
   | "x"
@@ -73,6 +76,9 @@ export interface CircuitMetrics {
 }
 
 export interface CompileResult {
+  /** Present only on the supported flat profile. gates is the ideal kernel. */
+  schedule?: IdleSchedule
+  fixtureId?: string
   ok: boolean
   language: "dna-lang" | "openqasm"
   programName: string
@@ -1425,7 +1431,25 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
     if (!t) return
     if (/^OPENQASM\s+[23](?:\.\d+)?$/i.test(t)) return
     if (/^include\s+"[^"]+"$/i.test(t)) return
-    if (/^barrier\b/i.test(t)) return
+    if (/^barrier\b/i.test(t)) {
+      // Outside the lossless schedule profile, validate operands before
+      // omitting this compiler directive from the ideal kernel.
+      const operands = t.slice(7).trim()
+      const seen = new Set<number>()
+      for (const operand of operands ? operands.split(",") : []) {
+        const wires = resolveQubitRef(operand, qubitEnv, angleEnv, stmt.line)
+        if (!wires) return
+        for (const wire of wires) {
+          if (seen.has(wire)) {
+            diagnostics.push({ line: stmt.line, column: 1, severity: "error", message: "Duplicate barrier wire." })
+            return
+          }
+          seen.add(wire)
+        }
+      }
+      diagnostics.push({ line: stmt.line, column: 1, severity: "warning", message: "This barrier is omitted outside the flat schedule profile." })
+      return
+    }
 
     // 1. Qubit register declarations
     const q3 = /^qubit\s*\[\s*(\d+)\s*\]\s*([A-Za-z_][A-Za-z0-9_]*)$/.exec(t)
@@ -1997,7 +2021,7 @@ function buildRejectedCompile(
 }
 
 function formatQasmAngle(rad: number): string {
-  return Number(rad.toFixed(8)).toString()
+  return rad.toString()
 }
 
 function finalizeCompiledCircuit(
@@ -2119,6 +2143,13 @@ function finalizeCompiledCircuit(
         flatClbit = ins.qubits[0]
       }
       if (flatClbit > maxFlatBit) maxFlatBit = flatClbit
+    } else if (
+      language === "openqasm" && ins.op === "measure" &&
+      ins.clReg?.reg === "c" && ins.clReg.bit >= 0 && ins.clReg.bit < numQubits
+    ) {
+      // Preserve explicit in-range output slots even without classical control.
+      // The simulator's histogram remains indexed by qubit.
+      flatClbit = ins.clReg.bit
     }
     let extraFlatClbits: number[] | undefined
     if (hasClassicalFeedForward && ins.op === "measure" && ins.extraClRegs?.length) {
@@ -2236,7 +2267,37 @@ export function compileSource(source: string, options?: CompileOptions): Compile
       sourceSha256,
     )
   }
+  const fixture = matchTauSource(source)
+  if (!fixture && /^\s*lang\s+dna\b/.test(source)) {
+    return buildRejectedCompile("dna-lang", "UnsupportedDialect", [{
+      line: 1, column: 1, severity: "error",
+      message: "Only exact research catalog sources are supported for versioned dna::}{::lang. Compile other files with dnalang-core and import the emitted OpenQASM.",
+    }], sourceSha256)
+  }
+  const scheduledSource = fixture?.qasm ?? source
+  const flat = readIdleSchedule(scheduledSource)
+  if (flat) {
+    const result = compileOpenQasm(flat.kernel, sourceSha256, options)
+    if (!result.ok) return result
+    if (result.gates.length !== flat.gates) {
+      return buildRejectedCompile("openqasm", "UnsupportedSchedule", [{
+        line: 1, column: 1, severity: "error", message: "The ideal kernel does not match the scheduled operations.",
+      }], sourceSha256)
+    }
+    return {
+      ...result, ...(fixture ? { language: "dna-lang" as const, programName: fixture.id, fixtureId: fixture.id } : {}),
+      schedule: flat.schedule, openqasm3: scheduledSource, qasmSha256: sha256Hex(scheduledSource),
+      diagnostics: [...result.diagnostics, { line: 1, column: 1, severity: "warning",
+        message: "Timing retained in QASM. The simulator treats idle time as identity. No physical schedule was verified." }],
+    }
+  }
   const cleaned = stripCommentsPreserveLines(source)
+  if (/\bdelay\s*\[/i.test(cleaned)) {
+    return buildRejectedCompile("openqasm", "UnsupportedSchedule", [{
+      line: 1, column: 1, severity: "error",
+      message: "Invalid or unsupported delay. Use the flat OpenQASM 3 schedule profile with positive ns waits and terminal measurements.",
+    }], sourceSha256)
+  }
   if (/^\s*OPENQASM\b/i.test(cleaned) || /^\s*(?:qubit\s*\[|qreg\s+)/m.test(cleaned)) {
     return compileOpenQasm(cleaned, sourceSha256, options)
   }
@@ -2810,7 +2871,9 @@ export function simulateSource(
     qubitExpectations,
     correlators,
     bellWitness,
-    scientificNote: useTrajectories
+    scientificNote: compile.schedule
+      ? "SIMULATED · hardware=false. Timing and barriers are retained in QASM. Idle time has no physical evolution in this simulation."
+      : useTrajectories
       ? "Executed via seeded Monte Carlo quantum trajectories with configured depolarizing/readout channels (SIMULATED, hardware=false). Bitstring order is MSB-first q[n-1]...q[0]."
       : "Executed via exact 2^N statevector evolution + deterministic seeded shot sampling (SIMULATED, hardware=false). Bitstring order is MSB-first q[n-1]...q[0].",
     receipt: {

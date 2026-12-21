@@ -21,7 +21,7 @@ export const SITE_PATHWAYS: readonly Pathway[] = [
   {
     title: "Research",
     links: [
-      { label: "Quantum experiments", href: "/verify", note: "Evidence ledger: hardware and simulation records with their verdicts" },
+      { label: "Quantum experiments", href: "/research", note: "Explore timed circuits, Floquet dynamics and independent checks in simulation" },
       { label: "Published evidence", href: "/verify#zenodo-doi-resolver-card", note: "Resolve a Zenodo DOI from the ledger" },
       { label: "Reproducibility", href: "/verify#client-hash-receipt-card", note: "Recompute a receipt hash; checks integrity, not scientific validity" },
     ],

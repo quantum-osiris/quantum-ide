@@ -62,6 +62,7 @@ import {
   LAFLAMME_513_ID,
   LAFLAMME_513_TITLE,
 } from "@/lib/quantum/laflamme-513"
+import { tauEditorFile } from "@/lib/quantum/tau-family"
 import { searchPassOrderings } from "@/lib/quantum/optimizer"
 import { classifyExecutionTier } from "@/lib/quantum/tier-classifier"
 import {
@@ -746,6 +747,11 @@ export function IdeWorkbench() {
       setTerminalCompletion(null)
       return
     }
+    if (compileSource(savedSource).schedule) {
+      setTerminalChunks([{ stream: "stderr", text: "This schedule is available in local simulation only. Export OpenQASM to preserve waits and barriers.", seq: 1 }])
+      setTerminalCompletion(null)
+      return
+    }
     setWorkerRunning(true)
     const started = performance.now()
     // The hash of the revision this editor saved or loaded; the server refuses if the stored project differs.
@@ -852,6 +858,14 @@ export function IdeWorkbench() {
       setDrawerState(initialDrawer)
       setEditorHeight(readEditorHeight(storage))
       setDrawerHydrated(true)
+
+      const researchFile = params && tauEditorFile(params)
+      if (researchFile) {
+        setActiveCircuit(researchFile)
+        setSource(researchFile.source)
+        runSimulation(researchFile.source, researchFile.filename, 1024, "ideal")
+        return
+      }
 
       if (wantedTemplate) {
         const pkg = BUILTIN_MARKETPLACE_PACKAGES.find((p) => p.slug === wantedTemplate)
@@ -2038,6 +2052,9 @@ export function IdeWorkbench() {
           )}
           {compiledPreview.ok && (
             <span className="ml-auto flex items-center gap-1.5 text-slate-300">
+              {compiledPreview.schedule && (
+                <span className="rounded bg-cyan-950 px-2 py-1 text-[11px] text-cyan-200">Ideal idle · QASM retains timing</span>
+              )}
               {tierDecision.isDynamicCptp && (
                 <button
                   type="button"
