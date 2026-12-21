@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { useEffect, useMemo, useState } from "react"
 import { Activity, ArrowRight, Check, CircleCheck, Clipboard, Download, ListChecks, Play, Waves } from "lucide-react"
 import { applyUnitaryGate, compileSource, sha256Hex, simulateSource } from "@/lib/quantum/engine"
@@ -89,7 +90,7 @@ function TauPanel() {
   const bases = Array.from(new Set(family.map(c => c.basis)))
   const delays = Array.from(new Set(family.map(c => c.waitNs))).sort((a, b) => a - b)
   const angles = Array.from(new Set(family.map(c => c.angle))).sort((a, b) => a - b)
-  const circuit = useMemo(() => buildTauCircuit(selected), [selected])
+  const circuit = buildTauCircuit(selected)
   function change(key: "basis" | "angle" | "waitNs", value: string | number) {
     const next = { ...selected, [key]: value }
     const match = family.find(c => c.basis === next.basis && c.angle === next.angle && c.waitNs === next.waitNs)
@@ -327,7 +328,11 @@ function CaseView({ circuit }: { circuit: Circuit }) {
               </button>
             ))}
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Link className={utility} target="_blank" rel="noopener noreferrer" prefetch={false}
+              href={`/?tau=${circuit.id}&format=${format}`} aria-label="Open in IDE in a new tab">
+              Open in IDE <ArrowRight size={14} aria-hidden />
+            </Link>
             <button type="button" onClick={copy} className={utility}>{clipboard.startsWith("Copied") ? <Check size={14} aria-hidden /> : <Clipboard size={14} aria-hidden />} Copy</button>
             <button type="button" className={utility} onClick={() => download(file, text)}><Download size={14} aria-hidden /> Save .{format}</button>
           </div>

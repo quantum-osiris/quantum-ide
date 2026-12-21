@@ -62,6 +62,7 @@ import {
   LAFLAMME_513_ID,
   LAFLAMME_513_TITLE,
 } from "@/lib/quantum/laflamme-513"
+import { tauEditorFile } from "@/lib/quantum/tau-family"
 import { searchPassOrderings } from "@/lib/quantum/optimizer"
 import { classifyExecutionTier } from "@/lib/quantum/tier-classifier"
 import {
@@ -857,6 +858,14 @@ export function IdeWorkbench() {
       setDrawerState(initialDrawer)
       setEditorHeight(readEditorHeight(storage))
       setDrawerHydrated(true)
+
+      const researchFile = params && tauEditorFile(params)
+      if (researchFile) {
+        setActiveCircuit(researchFile)
+        setSource(researchFile.source)
+        runSimulation(researchFile.source, researchFile.filename, 1024, "ideal")
+        return
+      }
 
       if (wantedTemplate) {
         const pkg = BUILTIN_MARKETPLACE_PACKAGES.find((p) => p.slug === wantedTemplate)

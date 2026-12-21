@@ -2,7 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { compileSource, simulateSource, applyUnitaryGate } from "../lib/quantum/engine.ts"
-import { TAU_CASES, buildTauCircuit } from "../lib/quantum/tau-family.ts"
+import { TAU_CASES, buildTauCircuit, tauEditorFile } from "../lib/quantum/tau-family.ts"
 import { REFERENCE_INDEX } from "../lib/quantum/reference-index.ts"
 
 const hash = s => createHash("sha256").update(s).digest("hex")
@@ -89,4 +89,20 @@ test("malformed zero-wait barrier operands and unsupported time units are reject
   assert.equal(compileSource(qasm.replace("barrier q[0], q[1]", "barrier q[0], q[8]")).ok, false)
   assert.equal(compileSource(qasm.replace("barrier q[0], q[1]", "barrier q[0], q[0]")).ok, false)
   assert.equal(compileSource(qasm.replace("barrier", "delay[0ns] q[0];\nbarrier")).ok, false)
+})
+
+test("IDE links select a known local source without accepting code or conflicting projects", () => {
+  for (const entry of TAU_CASES) {
+    const fixture = buildTauCircuit(entry)
+    for (const format of ["dna","qasm"]) {
+      const f = tauEditorFile(new URLSearchParams({tau:entry.id,format,source:"untrusted"}))
+      assert.equal(f.source,fixture[format])
+      assert.equal(f.filename,entry.id+"."+format)
+    }
+  }
+  const id = TAU_CASES[0].id
+  for(const query of ["tau=missing&format=dna","tau="+id,"tau="+id+"&format=py",
+    ...["&project=p","&template=t","&format=qasm","&tau="+id].map(s=>"tau="+id+"&format=dna"+s)]) {
+    assert.equal(tauEditorFile(new URLSearchParams(query)),null)
+  }
 })

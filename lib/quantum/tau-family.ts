@@ -144,3 +144,17 @@ export function matchTauSource(dna: string): TauCircuit | null {
   const fixture = buildTauCircuit(item)
   return (normalized.endsWith("\n") ? normalized : normalized + "\n") === fixture.dna ? fixture : null
 }
+
+/** Rebuild the selected fixture from the local catalog. Never take code from a URL. */
+export function tauEditorFile(params: URLSearchParams) {
+  if (params.has("project") || params.has("template") ||
+      params.getAll("tau").length !== 1 || params.getAll("format").length !== 1) return null
+  const item = byId.get(params.get("tau") ?? "")
+  const format = params.get("format")
+  if (!item || (format !== "dna" && format !== "qasm")) return null
+  const source = buildTauCircuit(item)[format]
+  return {
+    id: item.id, filename: item.id + "." + format, title: item.id, subtitle: "τ-phase · local simulation",
+    qubits: 2, language: format === "dna" ? "dna-lang" as const : "openqasm" as const, source,
+  }
+}
