@@ -551,7 +551,7 @@ export default function VerifyPage() {
               {VERIFIED_EVIDENCE_LEDGER.map((rec) => {
                 const tag =
                   rec.evidenceTag ??
-                  (rec.evidenceClass === "HARDWARE_ATTESTED"
+                  (rec.evidenceClass === "HARDWARE_REPORTED"
                     ? "HARDWARE"
                     : rec.evidenceClass === "SIMULATED_BENCHMARK"
                       ? "SIMULATED"

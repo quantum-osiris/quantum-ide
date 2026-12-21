@@ -34,9 +34,6 @@ export function EnterpriseNav() {
                 <DropdownMenuItem asChild>
                   <Link href="/dna-lang">DNA-Lang</Link>
                 </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link href="/quantum-hardware">Hardware</Link>
-                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
 
@@ -105,9 +102,6 @@ export function EnterpriseNav() {
             </Link>
             <Link href="/dna-lang" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">
               DNA-Lang
-            </Link>
-            <Link href="/quantum-hardware" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">
-              Hardware
             </Link>
             <Link href="/analytics" className="block px-3 py-2.5 hover:bg-muted rounded-md transition-colors">
               Analytics & Monitoring

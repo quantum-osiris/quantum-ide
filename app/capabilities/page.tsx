@@ -121,7 +121,7 @@ const capabilityCategories: Record<string, CapabilityCategory> = {
         title: "Hardware / QPU submission",
         description:
           "Not available: no QPU job is submitted from the IDE. Requires a separately approved job manifest.",
-        href: "/quantum-hardware",
+        href: "/verify",
         icon: Plug,
         highlights: ["no live QPU calls"],
         status: "Planned",

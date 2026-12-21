@@ -130,6 +130,12 @@ export interface ExecutionReceipt {
   shots: number
   seed: number
   noise: NoiseConfig
+  /**
+   * Number of reset operations in the compiled circuit, present only when there is at least one. It is fixed by the
+   * circuit that `qasm_sha256` commits to, so it is left out of the `receipt_sha256` preimage: the legacy v1 hash
+   * stays identical across the TypeScript engine, the TypeScript verifier and the Python worker.
+   */
+  reset_count?: number
 }
 
 export interface SimulationResult {
@@ -155,6 +161,25 @@ export interface SimulationResult {
   } | null
   scientificNote: string
   receipt: ExecutionReceipt | null
+  /**
+   * One entry per reset operation in the compiled circuit (empty when there is none). The counts histogram keys
+   * each qubit by its last measurement, so a reset wire can show an old result there; this list says where the
+   * resets were and what they discarded.
+   */
+  resetEvents: ResetEvent[]
+}
+
+export interface ResetEvent {
+  qubit: number
+  /** 0-based index of the reset in `compile.gates`. */
+  step: number
+  line: number
+  /** Shots in which the reset ran (fewer than `shots` when it sits under a classical condition). */
+  firedShots: number
+  /** Probability of |1> on the qubit just before the reset, averaged over the shots in which it ran. */
+  meanPreResetP1: number | null
+  /** The qubit is |0> after every reset. */
+  postReset: 0
 }
 
 export interface QuantumTemplate {
@@ -2670,6 +2695,7 @@ export function simulateSource(
       qubitExpectations: [],
       correlators: [],
       bellWitness: null,
+      resetEvents: [],
       scientificNote: overLimit
         ? `Circuit requires ${compile.numQubits} qubits (> ${MAX_QUBITS} browser statevector limit); route to osiris-cli execution capsule.`
         : "Rejected at compile validation; no quantum simulation was executed.",
@@ -2688,6 +2714,7 @@ export function simulateSource(
   refRe[0] = 1
 
   const useTrajectories = hasNoise || compile.metrics.hasMidCircuitMeasurement
+  const resetStats = new Map<CompiledGate, { step: number; sumP1: number; fired: number }>()
   let exactProbs: Float64Array | null = null
 
   if (!useTrajectories) {
@@ -2749,6 +2776,11 @@ export function simulateSource(
       }
     }
     const flatCbits = new Uint8Array(Math.max(n, maxFlatSlot + 1))
+    // Reset bookkeeping: pre-reset |1> probability per reset op. Reads the state only; consumes no randomness,
+    // so counts are unchanged.
+    for (let i = 0; i < compile.gates.length; i++) {
+      if (compile.gates[i].op === "reset") resetStats.set(compile.gates[i], { step: i, sumP1: 0, fired: 0 })
+    }
 
     for (let s = 0; s < shots; s++) {
       trajRe.fill(0)
@@ -2780,6 +2812,14 @@ export function simulateSource(
           for (const extra of g.extraFlatClbits ?? []) flatCbits[extra] = bit
         } else if (g.op === "reset") {
           const q = g.qubits[0]
+          const stat = resetStats.get(g)
+          if (stat) {
+            const mask = 1 << q
+            let p1 = 0
+            for (let i = 0; i < trajRe.length; i++) if (i & mask) p1 += trajRe[i] * trajRe[i] + trajIm[i] * trajIm[i]
+            stat.sumP1 += p1
+            stat.fired++
+          }
           const bit = collapseQubit(trajRe, trajIm, n, q, rng)
           if (bit === 1) {
             applyUnitaryGate(trajRe, trajIm, n, { op: "x", qubits: [q], params: [], column: 0, line: 0 })
@@ -2856,6 +2896,17 @@ export function simulateSource(
     timestamp,
   })
   const receiptSha256 = sha256Hex(receiptPayload)
+  const resetEvents: ResetEvent[] = Array.from(resetStats.entries())
+    .map(([g, st]) => ({
+      qubit: g.qubits[0],
+      step: st.step,
+      line: g.line,
+      firedShots: st.fired,
+      meanPreResetP1: st.fired > 0 ? Number((st.sumP1 / st.fired).toFixed(6)) : null,
+      postReset: 0 as const,
+    }))
+    .sort((a, b) => a.step - b.step)
+  const resetCount = compile.metrics.resets
 
   return {
     ok: true,
@@ -2890,7 +2941,9 @@ export function simulateSource(
       shots,
       seed,
       noise,
+      ...(resetCount > 0 ? { reset_count: resetCount } : {}),
     },
+    resetEvents,
   }
 }
 

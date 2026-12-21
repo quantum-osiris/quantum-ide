@@ -7,7 +7,7 @@
  *   That is SIMULATED evidence, and the card says so.
  * - Converted opportunities go to the project the opportunity names, not to whichever project
  *   happens to be first.
- * - The QPU evidence figure is computed from the ledger, counting only HARDWARE_ATTESTED records.
+ * - The QPU evidence figure is computed from the ledger, counting only HARDWARE_REPORTED (archived hardware) records.
  *
  * Erasable TypeScript and type-only imports, so `node --test` can import it; the engine's
  * templates and SHA-256 are passed in.
@@ -65,7 +65,7 @@ export function projectForOpportunity(opp: ResearchOpportunity, projectIds: stri
 }
 
 export function qpuEvidenceSummary(ledger: EvidenceRecord[]): { shots: number; dois: number } {
-  const hw = ledger.filter((r) => r.evidenceClass === "HARDWARE_ATTESTED" && r.verdict === "SUPPORTED")
+  const hw = ledger.filter((r) => r.evidenceClass === "HARDWARE_REPORTED" && r.verdict === "SUPPORTED")
   return { shots: hw.reduce((n, r) => n + r.shots, 0), dois: new Set(hw.map((r) => r.doi).filter(Boolean)).size }
 }
 

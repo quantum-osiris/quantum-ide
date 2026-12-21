@@ -58,6 +58,11 @@ const nextConfig = {
   },
   async redirects() {
     return [
+      // Hardware submission is not offered here; the server refuses it. The old page is retired and its URL
+      // goes to the evidence ledger, which holds the archived (HARDWARE_REPORTED) records. `permanent: true`
+      // makes Next.js answer 308 (owner decision, 2026-12-21).
+      { source: "/quantum-hardware", destination: "/verify", permanent: true },
+      { source: "/quantum-hardware/:path*", destination: "/verify", permanent: true },
       // Quarantine: if this project ever serves quantumosiris.com, every path permanently redirects to the
       // canonical Quantum Agent Lab domain. Effective only on the Vercel project that serves that host.
       {

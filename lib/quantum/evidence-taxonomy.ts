@@ -61,7 +61,7 @@ export interface CanonicalEvidence {
 
 /** The fields of a ledger record this mapping reads (see EvidenceRecord in workspace-data.ts). */
 export interface LedgerLikeRecord {
-  evidenceClass: "HARDWARE_ATTESTED" | "SIMULATED_BENCHMARK" | "FALSIFIED_QUARANTINED"
+  evidenceClass: "HARDWARE_REPORTED" | "SIMULATED_BENCHMARK" | "FALSIFIED_QUARANTINED"
   evidenceTag?: "HARDWARE" | "SIMULATED" | "REGISTER"
   verdict: "SUPPORTED" | "PARTIAL" | "NULL" | "REFUTED"
   withdrawn?: boolean
@@ -77,13 +77,14 @@ const LEDGER_VERDICT: Record<LedgerLikeRecord["verdict"], ExperimentVerdict> = {
 /**
  * Map a curated ledger record to the shared vocabulary.
  *
- * The ledger's `HARDWARE_ATTESTED` means "hardware run with job IDs and a DOI deposited by the author". The site
- * does not check those jobs against a provider-signed record, so the conservative class is HARDWARE_REPORTED.
+ * The ledger's `HARDWARE_REPORTED` means "hardware run with job IDs and a DOI deposited by the author". The site
+ * does not check those jobs against IBM Quantum's job API or another provider-signed record, so it stays
+ * HARDWARE_REPORTED; HARDWARE_ATTESTED is reserved for provider-verified jobs (owner decision, 2026-12-21).
  * `FALSIFIED_QUARANTINED` is a verdict, not an evidence source; register entries carry no evidence class.
  */
 export function canonicalFromLedger(record: LedgerLikeRecord): CanonicalEvidence {
   const verdict: ExperimentVerdict = record.withdrawn ? "WITHDRAWN" : LEDGER_VERDICT[record.verdict]
-  if (record.evidenceClass === "HARDWARE_ATTESTED" || record.evidenceTag === "HARDWARE") {
+  if (record.evidenceClass === "HARDWARE_REPORTED" || record.evidenceTag === "HARDWARE") {
     return { evidenceClass: "HARDWARE_REPORTED", verdict, basis: "Hardware job IDs and DOI from the author's deposit; not verified against a provider-signed record by this platform." }
   }
   if (record.evidenceClass === "SIMULATED_BENCHMARK" || record.evidenceTag === "SIMULATED") {

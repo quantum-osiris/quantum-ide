@@ -82,7 +82,7 @@ export interface EvidenceRecord {
   verdictLabel?: string
   /** Per-hypothesis outcomes for PARTIAL records; the single source for sub-badges on every route. */
   hypotheses?: HypothesisOutcome[]
-  evidenceClass: "HARDWARE_ATTESTED" | "SIMULATED_BENCHMARK" | "FALSIFIED_QUARANTINED"
+  evidenceClass: "HARDWARE_REPORTED" | "SIMULATED_BENCHMARK" | "FALSIFIED_QUARANTINED"
   evidenceTag?: "HARDWARE" | "SIMULATED" | "REGISTER"
   doi?: string
   /**
@@ -122,7 +122,7 @@ export const VERIFIED_EVIDENCE_LEDGER: EvidenceRecord[] = [
       "Topology-Native Spanning-Tree GHZ Preparation and Distance-7 Repetition-Code Memory on IBM Heron r2 Processors",
     verdict: "SUPPORTED",
     verdictLabel: "SUPPORTED",
-    evidenceClass: "HARDWARE_ATTESTED",
+    evidenceClass: "HARDWARE_REPORTED",
     evidenceTag: "HARDWARE",
     doi: "10.5281/zenodo.25181946",
     backend:
@@ -143,7 +143,7 @@ export const VERIFIED_EVIDENCE_LEDGER: EvidenceRecord[] = [
     zenodoVersion: "1.0.0",
     verdict: "SUPPORTED",
     verdictLabel: "SUPPORTED (MODEST)",
-    evidenceClass: "HARDWARE_ATTESTED",
+    evidenceClass: "HARDWARE_REPORTED",
     evidenceTag: "HARDWARE",
     doi: "10.5281/zenodo.24988612",
     backend: "ibm_fez (156Q Heron r2; 6 jobs over 8.3 days)",
@@ -163,7 +163,7 @@ export const VERIFIED_EVIDENCE_LEDGER: EvidenceRecord[] = [
     zenodoVersion: "1.0.0",
     verdict: "SUPPORTED",
     verdictLabel: "SUPPORTED",
-    evidenceClass: "HARDWARE_ATTESTED",
+    evidenceClass: "HARDWARE_REPORTED",
     evidenceTag: "HARDWARE",
     doi: "10.5281/zenodo.24531362",
     backend: "ibm_fez (156Q Heron r2; jobs dc3bmlinj2vs73di19s0, dc35d4inj2vs73dhmsog)",
@@ -183,7 +183,7 @@ export const VERIFIED_EVIDENCE_LEDGER: EvidenceRecord[] = [
     zenodoVersion: "1.0.0",
     verdict: "SUPPORTED",
     verdictLabel: "SUPPORTED",
-    evidenceClass: "HARDWARE_ATTESTED",
+    evidenceClass: "HARDWARE_REPORTED",
     evidenceTag: "HARDWARE",
     doi: "10.5281/zenodo.24525501",
     backend: "ibm_fez (156Q Heron r2; job dc38nreq4uuc73a6g0k0)",
@@ -205,7 +205,7 @@ export const VERIFIED_EVIDENCE_LEDGER: EvidenceRecord[] = [
     title: "Joint-Stabilizer High-Dimensional Entanglement Certification (HP-004 / 004B)",
     verdict: "SUPPORTED",
     verdictLabel: "SUPPORTED",
-    evidenceClass: "HARDWARE_ATTESTED",
+    evidenceClass: "HARDWARE_REPORTED",
     evidenceTag: "HARDWARE",
     doi: "10.5281/zenodo.24486953",
     supersededDois: ["10.5281/zenodo.24287505"],
@@ -233,7 +233,7 @@ export const VERIFIED_EVIDENCE_LEDGER: EvidenceRecord[] = [
       { id: "H2", outcome: "PASS" },
       { id: "H3", outcome: "FAIL" },
     ],
-    evidenceClass: "HARDWARE_ATTESTED",
+    evidenceClass: "HARDWARE_REPORTED",
     evidenceTag: "HARDWARE",
     doi: "10.5281/zenodo.24293756",
     backend: "ibm_fez (156Q Heron r2, job dbtl2vb2kf8s73c9a0d0)",
@@ -259,7 +259,7 @@ export const VERIFIED_EVIDENCE_LEDGER: EvidenceRecord[] = [
       { id: "H3", outcome: "PASS", scope: "DD" },
       { id: "H4", outcome: "FAIL", scope: "encoding" },
     ],
-    evidenceClass: "HARDWARE_ATTESTED",
+    evidenceClass: "HARDWARE_REPORTED",
     evidenceTag: "HARDWARE",
     doi: "10.5281/zenodo.24425627",
     backend: "ibm_marrakesh (156Q Heron r2, job dc0uhdts2omc7389tmt0)",
@@ -281,7 +281,7 @@ export const VERIFIED_EVIDENCE_LEDGER: EvidenceRecord[] = [
     zenodoVersion: "2.0.0",
     verdict: "NULL",
     verdictLabel: "NULL (ERRATA / WITHDRAWN)",
-    evidenceClass: "HARDWARE_ATTESTED",
+    evidenceClass: "HARDWARE_REPORTED",
     evidenceTag: "HARDWARE",
     doi: "10.5281/zenodo.22870279",
     backend: "ibm_kingston (156Q Heron r2, job dansntf8gn2s739n32e0)",
@@ -371,7 +371,7 @@ export function formatHypothesisBadges(rec: EvidenceRecord): string {
 
 /** Errata / null hardware records (withdrawn claims) — what /about lists as "errata withdrawals". */
 export function ledgerErrataRecords(ledger: readonly EvidenceRecord[] = VERIFIED_EVIDENCE_LEDGER): EvidenceRecord[] {
-  return ledger.filter((r) => r.verdict === "NULL" && r.evidenceClass === "HARDWARE_ATTESTED")
+  return ledger.filter((r) => r.verdict === "NULL" && r.evidenceClass === "HARDWARE_REPORTED")
 }
 
 /** Canonical R=7 distance-scaling Λ(3→7) and d=7,R=7 MWPM-vs-majority decoder gains for QEC-001. */
