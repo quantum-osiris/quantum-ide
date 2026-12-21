@@ -838,6 +838,9 @@ export function searchPassOrderings(source: string, options: PassSearchOptions =
   }
 
   const compiled = compileSource(source)
+  if (compiled.schedule) {
+    return { ...empty, error: "Optimization is unavailable for schedules with barriers or delays. Export the original OpenQASM to preserve timing." }
+  }
   if (!compiled.ok) {
     return {
       ...empty,

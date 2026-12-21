@@ -9,6 +9,7 @@ import {
   Cpu,
   Dna,
   FolderKanban,
+  FlaskConical,
   GitBranch,
   LogIn,
   LogOut,
@@ -39,6 +40,7 @@ export const PRIMARY_NAV_ITEMS = [
 
 /** Every destination that used to be in the top bar stays reachable from the utility cluster. */
 export const UTILITY_NAV_ITEMS = [
+  { href: "/research", label: "Research lab", short: "Research", icon: FlaskConical },
   { href: "/horus", label: "HORUS Engineering", short: "HORUS", icon: FolderKanban },
   { href: "/mission-control", label: "Council & Tasks", short: "Council & Tasks", icon: FolderKanban },
   { href: "/ide-platform/marketplace", label: "Templates & Marketplace", short: "Marketplace", icon: Puzzle },

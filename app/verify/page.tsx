@@ -1,5 +1,6 @@
 "use client"
 
+import { canonicalFromLedger } from "@/lib/quantum/evidence-taxonomy"
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { ArrowRight, CheckCircle2, ExternalLink, FileSearch, Loader2, QrCode, ShieldAlert, ShieldCheck } from "lucide-react"
@@ -390,7 +391,7 @@ export default function VerifyPage() {
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
           <span>
-            Compare with a hardware-attested record: {QEC001_RECORD.shortCode} on {QEC001_RECORD.backend} ·{" "}
+            Compare with a reported hardware record from the archive, {QEC001_RECORD.shortCode} on {QEC001_RECORD.backend} ·{" "}
             {QEC001_RECORD.shots.toLocaleString()} shots · {ledgerVerdictLabel(QEC001_RECORD)} (Zenodo archive with job
             ID and SHA-256 manifest):
           </span>
@@ -402,7 +403,7 @@ export default function VerifyPage() {
             onClick={() => void resolveZenodoDoi(QEC001_DOI)}
             className="gap-1.5 text-xs bg-transparent border-emerald-500/40 text-emerald-300"
           >
-            Inspect hardware-attested record ({QEC001_RECORD.shortCode}) <ArrowRight className="h-3.5 w-3.5" />
+            Inspect reported hardware record ({QEC001_RECORD.shortCode}) <ArrowRight className="h-3.5 w-3.5" />
           </Button>
         </div>
       </section>
@@ -559,6 +560,7 @@ export default function VerifyPage() {
                   <tr key={rec.id} className="align-top">
                     <td className="py-2.5 pr-3 font-mono">
                       <Badge
+                        title={canonicalFromLedger(rec).basis}
                         variant="outline"
                         className={
                           tag === "HARDWARE"
@@ -568,7 +570,7 @@ export default function VerifyPage() {
                               : "border-rose-500/40 text-rose-300 text-[10px]"
                         }
                       >
-                        {tag}
+                        {canonicalFromLedger(rec).evidenceClass ?? tag}
                       </Badge>
                     </td>
                     <td className="py-2.5 pr-3 space-y-1">

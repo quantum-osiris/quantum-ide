@@ -746,6 +746,11 @@ export function IdeWorkbench() {
       setTerminalCompletion(null)
       return
     }
+    if (compileSource(savedSource).schedule) {
+      setTerminalChunks([{ stream: "stderr", text: "This schedule is available in local simulation only. Export OpenQASM to preserve waits and barriers.", seq: 1 }])
+      setTerminalCompletion(null)
+      return
+    }
     setWorkerRunning(true)
     const started = performance.now()
     // The hash of the revision this editor saved or loaded; the server refuses if the stored project differs.
@@ -2038,6 +2043,9 @@ export function IdeWorkbench() {
           )}
           {compiledPreview.ok && (
             <span className="ml-auto flex items-center gap-1.5 text-slate-300">
+              {compiledPreview.schedule && (
+                <span className="rounded bg-cyan-950 px-2 py-1 text-[11px] text-cyan-200">Ideal idle · QASM retains timing</span>
+              )}
               {tierDecision.isDynamicCptp && (
                 <button
                   type="button"

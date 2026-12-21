@@ -1,0 +1,30 @@
+import type { Metadata } from "next"
+import Link from "next/link"
+import { ArrowUpRight, Monitor } from "lucide-react"
+import { ResearchLab } from "@/components/research/tau-panel"
+import { ReferenceLibrary } from "@/components/research/reference-library"
+
+export const metadata: Metadata = {
+  title: "Research lab",
+  description: "Explore τ-phase circuits, compare Floquet simulations and check circuit behavior locally in your browser.",
+}
+
+export default function ResearchPage() {
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-6 text-slate-100 sm:px-6 sm:py-9">
+      <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="mb-1 flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-cyan-300">
+            <Monitor size={14} aria-hidden /> Browser simulation
+          </div>
+          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Research lab</h1>
+        </div>
+        <Link className="inline-flex min-h-10 items-center gap-1 text-sm text-slate-300 hover:text-cyan-300" href="/verify">
+          Evidence ledger <ArrowUpRight size={16} aria-hidden />
+        </Link>
+      </header>
+      <ResearchLab />
+      <ReferenceLibrary />
+    </div>
+  )
+}
