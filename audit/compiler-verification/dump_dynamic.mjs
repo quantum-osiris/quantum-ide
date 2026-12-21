@@ -62,6 +62,16 @@ for (const [family, base] of [["bitflip_dynamic", laf.ADAPTIVE_QEC_DYNAMIC_QASM_
   }
 }
 
+// 5. Reset probes: resets on superposed qubits (no prior measurement) and a reset under a classical condition,
+// to check the reset metadata (pre-reset |1> probability, shots in which it ran) against exact values.
+const RESET_PROBES = [
+  ["reset-superposed", `OPENQASM 3.0;\nqubit[2] q;\nbit[1] m;\nry(1.1) q[0];\nreset q[0];\nh q[1];\nreset q[1];\nx q[1];\nm[0] = measure q[1];\n`],
+  ["reset-conditional", `OPENQASM 3.0;\nqubit[2] q;\nbit[1] a;\nbit[1] b;\nry(1.1) q[0];\nreset q[0];\nh q[1];\na[0] = measure q[1];\nry(0.7) q[0];\nif (a[0] == 1) { reset q[0]; }\nb[0] = measure q[0];\n`],
+]
+for (const [id, src] of RESET_PROBES) {
+  cases.push({ family: "reset_probe", id, fault: "I", faultQubit: null, correctable: true, dataQubits: [], source: src })
+}
+
 const out = { shots: SHOTS, seed: SEED, cases: [] }
 for (const c of cases) {
   const compile = eng.compileSource(c.source)
@@ -73,6 +83,9 @@ for (const c of cases) {
     entry.simOk = sim.ok
     entry.simShots = sim.shots
     entry.counts = sim.counts
+    entry.resetEvents = sim.resetEvents
+    entry.receiptResetCount = sim.receipt?.reset_count ?? null
+    entry.compiledResets = compile.metrics.resets
   }
   out.cases.push(entry)
 }

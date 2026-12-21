@@ -19,11 +19,18 @@ deployed, and what is open, with the evidence for each. Detail lives in the othe
 | #76 | `f1b6944` | Simulator results labelled `SIMULATOR_MEASURED`, not `MEASURED` |
 | #75 | `2019416` | MCP workspace tools fail closed without an owner id; `OSIRIS_MCP_OWNER_ID` set in Vercel (all three targets) before the deploy. A live call through the connector was not made by the audit. |
 
-## Fixed in open draft PRs (not deployed)
+## Merged and deployed 2026-12-20 (later)
 
-| Branch | What | Owner action first |
+PRs #77 (`dc2d637`), #78 (`f57bb83`) and #79 (`0cbbe23`): dynamic-circuit verification and two compiler fixes, the
+shared evidence vocabulary, and the footer pathways. PR #80 (`d3a016d`, not part of the audit) followed.
+
+## Owner decisions of 2026-12-21 (branch audit/owner-decisions, draft PR, not deployed)
+
+| Decision | Change | Ref |
 |---|---|---|
-| audit/dynamic-circuits | Dynamic-circuit verification (78/78); copied-bit branches fire and export (QAL-COMP-003); conditional measurements refused (QAL-COMP-004) | none; the multi-round template's `qasmSha256` changes |
+| Archived hardware records are HARDWARE_REPORTED; HARDWARE_ATTESTED only for provider-verified jobs | Ledger value renamed; /workspace heading reworded | QAL-PROV-007 |
+| Retire /quantum-hardware with a 308 to /verify | Page removed; redirect in `next.config.mjs`; /capabilities link moved | QAL-UX-003 |
+| Keep the histogram; add reset metadata and `reset_count` | `resetEvents` in results and the workbench; `reset_count` in the receipt (outside its hash) | QAL-COMP-002 |
 
 ## Open, needs a decision or access only the owner has
 
@@ -34,8 +41,7 @@ deployed, and what is open, with the evidence for each. Detail lives in the othe
 | Turn on leaked-password protection in Supabase Auth | QAL-SEC-007 |
 | `httpOnly` session cookies (needs moving browser data access server-side) | QAL-SEC-005 |
 | Vault: managed KMS, key versioning, ciphertext bound to org/provider, restrict ciphertext reads to admins | QAL-SEC-006 |
-| Emit full-precision angles in the engine's QASM (changes `qasmSha256` of existing circuits) | QAL-COMP-001 |
-| Label or replace the dynamic-circuit count key ("last measured value per qubit", not final state; changes `outputSha256`) | QAL-COMP-002 |
+| Switch the dynamic-circuit histogram from "last measurement per qubit" to declared classical registers (changes `outputSha256`; reset metadata was added on 2026-12-21) | QAL-COMP-002 |
 | MCP per-client credentials | QAL-AGT-002 |
 | Revise the Zenodo v2.1.0 title wording ("Dual-Processor … >1-Ebit") | QAL-PROV-004 |
 | Rename the internal `MEASURED` evidence value in CSV/API output (UI badge fixed here) | QAL-UX-001 |

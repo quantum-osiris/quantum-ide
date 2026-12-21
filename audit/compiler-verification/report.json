@@ -230,9 +230,9 @@
  {
   "circuit": "template:ising-trotter-4q",
   "check": "openqasm -> emitted OpenQASM 3 -> recompile, statevector equal up to global phase",
-  "infidelity": -1.3322676295501878e-15,
-  "max_abs_diff": 1.5635637489069667e-09,
+  "infidelity": -1.7763568394002505e-15,
+  "max_abs_diff": 0.0,
   "tolerance": 1e-10,
-  "status": "FAIL"
+  "status": "PASS"
  }
 ]

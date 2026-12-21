@@ -62,7 +62,12 @@ test("next.config.mjs quarantines quantumosiris.com hosts with permanent redirec
   assert.match(hostRule.destination, /^https:\/\/www\.quantumagentlab\.com/)
   // Legacy demo paths are deleted and must return 404, not redirect to /archive/*
   assert.equal(rules.some((r) => String(r.destination).startsWith("/archive/")), false)
-  assert.deepEqual(rules.filter((r) => r.permanent && !r.has), [])
+  // The only unconditional permanent redirects are the retired /quantum-hardware page -> /verify
+  // (owner decision 2026-12-21, audit QAL-UX-003). Any other legacy path still returns 404.
+  assert.deepEqual(
+    rules.filter((r) => r.permanent && !r.has).map((r) => [r.source, r.destination]),
+    [["/quantum-hardware", "/verify"], ["/quantum-hardware/:path*", "/verify"]],
+  )
 })
 
 test("tasks route wires the runtime and stays no-store/dynamic", () => {

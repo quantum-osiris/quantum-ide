@@ -328,7 +328,16 @@ def run(prog):
     psi = np.zeros(1 << n, dtype=complex)
     psi[0] = 1
     branches = [(1.0, psi, {})]
+    resets = []  # per reset op, in program order: [qubit, sum of weight * P(|1>), total weight in which it ran]
     for op in prog.ops:
+        if op[0] == "reset":
+            stat = [op[1], 0.0, 0.0]
+            resets.append(stat)
+            for w, psi_b, cl in branches:
+                if cond_ok(op[-1], cl):
+                    bits = (np.arange(len(psi_b)) >> op[1]) & 1
+                    stat[1] += w * float(np.sum(np.abs(psi_b[bits == 1]) ** 2))
+                    stat[2] += w
         nxt = []
         for w, psi, cl in branches:
             cond = op[-1]
@@ -367,6 +376,7 @@ def run(prog):
         rkey = "".join(str(cl.get(("__lastmeas__", q), 0)) for q in range(n - 1, -1, -1))
         record[rkey] = record.get(rkey, 0.0) + w
     run.last_record = record
+    run.last_resets = [{"qubit": q, "meanPreResetP1": (sp / sw if sw > 0 else None), "ranProbability": sw} for q, sp, sw in resets]
     return n, dist
 
 
@@ -402,6 +412,7 @@ def main():
             rows.append(row)
             continue
         record_b = run.last_record
+        resets_b = run.last_resets
         if dna:
             n_a, dist_a, record_a = n_b, dist_b, record_b
             checks["A_vs_B"] = "n/a (DNA-Lang source; reference reads the emitted OpenQASM 3)"
@@ -415,7 +426,9 @@ def main():
         # data recovery
         p0 = data_zero_prob(dist_a, n_a, c["dataQubits"])
         checks["P_data_restored_exact"] = p0
-        if c["correctable"]:
+        if not c["dataQubits"]:
+            checks["recovery"] = "n/a"
+        elif c["correctable"]:
             checks["recovery"] = "PASS" if abs(p0 - 1) <= TOL_EXACT else "FAIL"
         else:
             checks["recovery"] = "EXPECTED_NOT_CORRECTED" if p0 < 1 - TOL_EXACT else "UNEXPECTED_FULL_RECOVERY"
@@ -431,10 +444,26 @@ def main():
         checks["C_outsideSupport"] = outside
         checks["C_totalVariation"] = tv
         checks["C"] = "PASS" if (shots > 0 and not outside and tv <= TV_MAX) else "FAIL"
+        # R: reset metadata (engine resetEvents and receipt reset_count) vs the reference
+        ev = c.get("resetEvents") or []
+        r_ok = len(ev) == len(resets_b) == c.get("compiledResets", len(ev))
+        r_ok = r_ok and (c.get("receiptResetCount") == (len(ev) if ev else None))
+        r_diff = 0.0
+        for e, ref in zip(ev, resets_b):
+            r_ok = r_ok and e["qubit"] == ref["qubit"] and e["postReset"] == 0
+            if ref["meanPreResetP1"] is None or e["meanPreResetP1"] is None:
+                r_ok = r_ok and ref["meanPreResetP1"] is None and e["meanPreResetP1"] is None
+            else:
+                r_diff = max(r_diff, abs(e["meanPreResetP1"] - ref["meanPreResetP1"]))
+            if abs(ref["ranProbability"] - 1) < 1e-12:
+                r_ok = r_ok and e["firedShots"] == shots
+        checks["R_resets"] = len(ev)
+        checks["R_maxPreResetP1Diff"] = r_diff
+        checks["R"] = "PASS" if (r_ok and r_diff <= TV_MAX) else "FAIL"
         row["checks"] = checks
         row["exactFinalState"] = {k: round(v, 12) for k, v in sorted(dist_a.items()) if v > 1e-12}
         row["exactCountKey"] = {k: round(v, 12) for k, v in sorted(record_a.items()) if v > 1e-12}
-        bad = [k for k in ("A_vs_B", "C") if checks.get(k) == "FAIL"] + (["recovery"] if checks["recovery"] in ("FAIL", "UNEXPECTED_FULL_RECOVERY") else [])
+        bad = [k for k in ("A_vs_B", "C", "R") if checks.get(k) == "FAIL"] + (["recovery"] if checks["recovery"] in ("FAIL", "UNEXPECTED_FULL_RECOVERY") else [])
         row["verdict"] = "FAIL" if bad else "PASS"
         if bad:
             row["reason"] = ", ".join(bad)

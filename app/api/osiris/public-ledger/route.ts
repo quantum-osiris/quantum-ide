@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic"
 
 export async function GET() {
   const items = VERIFIED_EVIDENCE_LEDGER
-    .filter((entry) => entry.evidenceClass === "HARDWARE_ATTESTED" && entry.evidenceTag === "HARDWARE" && typeof entry.doi === "string")
+    .filter((entry) => entry.evidenceClass === "HARDWARE_REPORTED" && entry.evidenceTag === "HARDWARE" && typeof entry.doi === "string")
     .slice(0, 12)
     .map((entry) => {
       const canonical = canonicalFromLedger(entry)

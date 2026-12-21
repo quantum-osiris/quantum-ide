@@ -523,6 +523,9 @@ export function IdeWorkbench() {
           `\x1b[32m[compile]\x1b[0m ${compiled.numQubits} qubits · depth=${compiled.metrics.depth} · 2Q=${compiled.metrics.twoQubitGates} · gates=${compiled.gates.length}`,
           `\x1b[32m[evidence]\x1b[0m SIMULATED (hardware=false, PREVIEW_COMPLETE — not a hardware QPU run)`,
           `[counts]\n${topLines}`,
+          (sim.resetEvents?.length ?? 0) > 0
+            ? `\x1b[33m[resets]\x1b[0m ${sim.resetEvents.map((ev) => `q[${ev.qubit}]@step${ev.step} P1=${ev.meanPreResetP1 === null ? "n/a" : ev.meanPreResetP1.toFixed(3)}`).join(", ")} (bits show each qubit's last measurement; reset qubits end in |0⟩)`
+            : null,
           `[sha256] source=${compiled.sourceSha256.slice(0, 24)}… receipt_v2=${v2Bundle?.receipt.receipt_sha256.slice(0, 24) ?? "n/a"}…`,
           "",
         ]
@@ -2406,6 +2409,21 @@ export function IdeWorkbench() {
                       </div>
                     ))}
                   </div>
+                  {(simResult.resetEvents?.length ?? 0) > 0 && (
+                    <div className="space-y-1 rounded border border-amber-500/30 bg-amber-500/5 p-2 font-mono text-[11px] text-amber-200" data-testid="reset-events">
+                      <div>
+                        {simResult.resetEvents.length} reset{simResult.resetEvents.length === 1 ? "" : "s"}. Each bit above is
+                        that qubit&apos;s last measurement; a reset qubit ends in |0⟩ even when its bit reads 1.
+                      </div>
+                      {simResult.resetEvents.map((ev) => (
+                        <div key={ev.step} className="text-amber-300/90">
+                          reset q[{ev.qubit}] · step {ev.step} · P(|1⟩) before reset{" "}
+                          {ev.meanPreResetP1 === null ? "n/a (never ran)" : ev.meanPreResetP1.toFixed(3)}
+                          {ev.firedShots < simResult.shots ? ` · ran in ${ev.firedShots}/${simResult.shots} shots` : ""} · after: 0
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

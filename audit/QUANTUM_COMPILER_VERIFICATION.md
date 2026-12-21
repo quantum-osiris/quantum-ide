@@ -63,7 +63,8 @@ All 60 comparisons pass. The Copilot also refuses a patch whose own check is any
   text or hashes would change. That's a decision for the owner, so it isn't in a PR yet.
 - **Two emitters disagree:** the optimizer's emitter (`circuit-ops.ts`, `formatAngle`) already prints the shortest
   round-trip form, so the same circuit exported from the editor and from a Copilot patch can differ in text and hash.
-- **Status:** CONFIRMED, UNRESOLVED.
+- **Status:** REMEDIATED by PR #80 (`d3a016d`, 2026-12-21), which emits `rad.toString()`. Rerun on branch
+  audit/owner-decisions: engine and lowering checks 28/28 PASS (was 27/28); dynamic-circuit A vs B difference 0.
 
 ## Part 3: dynamic circuits (run 2026-12-20 on main `2019416` plus this branch, `report_dynamic.json`)
 
@@ -82,7 +83,7 @@ Three comparisons per case:
   must have nonzero exact probability and total-variation distance must be at most 0.05.
 - **Recovery:** for a correctable fault, the data qubits must return to |0...0> with probability 1 (tolerance 1e-9).
 
-**Cases (78).**
+**Cases (78, plus 2 reset probes added 2026-12-21).**
 
 | Family | Cases | Result |
 |---|---|---|
@@ -91,7 +92,8 @@ Three comparisons per case:
 | 3-qubit bit-flip code, one round of feed-forward: no fault, X on each qubit, Z on each qubit | 7 | 7 PASS |
 | Same code, three rounds with ancilla reset | 7 | 7 PASS |
 
-- Largest A vs B probability difference: 1.04e-9, from the 8-decimal angle rounding in QAL-COMP-001.
+- Largest A vs B probability difference: 1.04e-9 on 2026-12-20, from the 8-decimal angle rounding in QAL-COMP-001;
+  0 on the 2026-12-21 rerun after PR #80 removed the rounding.
 - Largest total-variation distance between engine samples and the exact distribution: 0.0095.
 - Z faults on the bit-flip code are negative controls. A bit-flip code cannot correct them, and the reference gives
   P(data restored) = 0.25 for each, as expected (`EXPECTED_NOT_CORRECTED`).
@@ -113,9 +115,23 @@ circuits outside this subset.
   consistent with its own definition.
 - **Impact:** a reader can take `100000` to mean the ancilla ended in |1>. The key also does not match any declared
   classical register, which is what hardware returns. The data-qubit bits are right.
-- **Proposed fix (not made):** label the key in the UI and receipt as "last measured value per qubit", or report the
-  declared classical registers instead. Either changes `outputSha256` for dynamic circuits, so it's an owner decision.
-- **Status:** CONFIRMED, UNRESOLVED.
+- **Owner decision (2026-12-21):** keep the histogram, add reset metadata beside it, and record `reset_count` in the
+  simulation receipt.
+- **Done on branch audit/owner-decisions:** `simulateSource` now returns `resetEvents`, one entry per reset op: qubit,
+  step (index in the compiled gate list), source line, shots in which it ran, mean pre-reset P(|1>) and `postReset: 0`.
+  The workbench shows them under the histogram with a line saying that each bit is that qubit's last measurement and
+  that a reset qubit ends in |0>. The receipt carries `reset_count` when there is at least one reset. It is left out of
+  the `receipt_sha256` preimage, because the legacy v1 hash is recomputed identically by the engine, the TypeScript
+  verifier and the Python worker; the count is fixed by the circuit that `qasm_sha256` commits to. Counts,
+  `output_sha256` and `receipt_sha256` are unchanged for every circuit.
+- **Verified:** the reference now computes each reset's exact pre-reset P(|1>) and the probability that it ran. Over
+  80 cases (73 with resets, including two new probes with a reset on a superposed qubit and a reset under a
+  condition) the engine's values agree to within 1e-7, `firedShots` equals the shot count wherever the reset always
+  runs, and `reset_count` matches the compiled circuit (`report_dynamic.json`, check `R`).
+- **Not changed:** the decision text describes the histogram as classical-register counts. It is not: it is keyed by
+  each qubit's last measurement (see above). Switching to declared classical registers would change `output_sha256`
+  and was not part of the decision, so it waits for a separate yes.
+- **Status:** REMEDIATED as decided (metadata added); the histogram semantics are UNRESOLVED.
 
 ## Finding QAL-COMP-003 — a branch on a copied classical bit never fired; the export dropped the copy
 

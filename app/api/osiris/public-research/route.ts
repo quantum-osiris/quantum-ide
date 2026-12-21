@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
       searchGithubTwoPass({ query, limit }),
     ])
     const ledgerFallback = VERIFIED_EVIDENCE_LEDGER
-      .filter((entry) => entry.evidenceClass === "HARDWARE_ATTESTED" && typeof entry.doi === "string")
+      .filter((entry) => entry.evidenceClass === "HARDWARE_REPORTED" && typeof entry.doi === "string")
       .slice(0, 4)
       .map((entry) => ({
         id: `ledger:${entry.id}`,

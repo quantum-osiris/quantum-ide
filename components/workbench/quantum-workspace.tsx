@@ -1276,7 +1276,7 @@ export function QuantumWorkspace({ initialView = "command" }: { initialView?: Wo
               <div className="flex items-center justify-between border-b border-[#182234] pb-2.5">
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="h-4 w-4 text-emerald-400" aria-hidden="true" />
-                  <h2 className="text-sm font-semibold text-slate-100">Hardware-Attested QPU Benchmarks</h2>
+                  <h2 className="text-sm font-semibold text-slate-100">Reported QPU Hardware Records</h2>
                 </div>
                 <button
                   type="button"

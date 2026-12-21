@@ -40,7 +40,7 @@ test("evidence class and verdict are independent: hardware evidence can carry a 
   assert.deepEqual([byId["ERRATA-KINGSTON-40Q"].evidenceClass, byId["ERRATA-KINGSTON-40Q"].verdict], ["HARDWARE_REPORTED", "NULL_RESULT"])
   assert.deepEqual([byId["QEC-001"].evidenceClass, byId["QEC-001"].verdict], ["HARDWARE_REPORTED", "PARTIALLY_SUPPORTED"])
   assert.deepEqual([byId["FIREWALL-THETA-LOCK"].evidenceClass, byId["FIREWALL-THETA-LOCK"].verdict], [null, "NOT_SUPPORTED"])
-  assert.equal(canonicalFromLedger({ evidenceClass: "HARDWARE_ATTESTED", evidenceTag: "HARDWARE", verdict: "SUPPORTED", withdrawn: true }).verdict, "WITHDRAWN")
+  assert.equal(canonicalFromLedger({ evidenceClass: "HARDWARE_REPORTED", evidenceTag: "HARDWARE", verdict: "SUPPORTED", withdrawn: true }).verdict, "WITHDRAWN")
 })
 
 test("a receipt is HARDWARE_ATTESTED only with the hardware flag and a verified, trusted signature", () => {

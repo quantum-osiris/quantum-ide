@@ -73,7 +73,7 @@ export const CURRENT_OPPORTUNITIES: readonly OpportunityRecord[] = [
 /** Minimal structural type for evidence records (compatible with lib/quantum/workspace-data.ts). */
 export interface EvidenceKpiRecord {
   verdict: "SUPPORTED" | "PARTIAL" | "NULL" | "REFUTED"
-  evidenceClass: "HARDWARE_ATTESTED" | "SIMULATED_BENCHMARK" | "FALSIFIED_QUARANTINED"
+  evidenceClass: "HARDWARE_REPORTED" | "SIMULATED_BENCHMARK" | "FALSIFIED_QUARANTINED"
   doi?: string
   shots: number
 }
@@ -92,7 +92,7 @@ export function summarizeEvidenceKpi(records: readonly EvidenceKpiRecord[]): Evi
   let quarantinedCount = 0
   const hardwareDois = new Set<string>()
   for (const r of records) {
-    if (r.evidenceClass === "HARDWARE_ATTESTED") {
+    if (r.evidenceClass === "HARDWARE_REPORTED") {
       hardwareQpuShots += r.shots
       if (r.doi) hardwareDois.add(r.doi)
     } else if (r.evidenceClass === "SIMULATED_BENCHMARK") {

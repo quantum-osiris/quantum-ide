@@ -1,6 +1,6 @@
 // December 2026 Heron r2 ledger integrity tests (offline, deterministic):
 // - errata DOI 10.5281/zenodo.22870279 is NULL (ERRATA / WITHDRAWN), never SUPPORTED
-// - the four Dec-2026 hardware records are prepended, SUPPORTED + HARDWARE_ATTESTED
+// - the four Dec-2026 hardware records are prepended, SUPPORTED + HARDWARE_REPORTED (owner decision 2026-12-21: archived hardware records are reported, not provider-attested)
 // - the public reference proof stays strictly SIMULATED with the h2_qccd starter
 import { test } from "node:test"
 import assert from "node:assert/strict"
@@ -28,12 +28,12 @@ test("errata DOI 22870279 is NULL (ERRATA / WITHDRAWN), not SUPPORTED", () => {
   assert.ok(ledgerErrataRecords().some((r) => r.doi === "10.5281/zenodo.22870279"))
 })
 
-test("Dec-2026 Heron r2 hardware records are prepended, SUPPORTED and HARDWARE_ATTESTED", () => {
+test("Dec-2026 Heron r2 hardware records are prepended, SUPPORTED and HARDWARE_REPORTED", () => {
   for (const doi of NEW_DOIS) {
     const rec = findLedgerRecord(doi)
     assert.ok(rec, `ledger record for ${doi}`)
     assert.equal(rec.verdict, "SUPPORTED", doi)
-    assert.equal(rec.evidenceClass, "HARDWARE_ATTESTED", doi)
+    assert.equal(rec.evidenceClass, "HARDWARE_REPORTED", doi)
     assert.ok(rec.backend.includes("ibm_"), doi)
     assert.ok(rec.zenodoTitle && rec.zenodoTitle.length > 20, doi)
   }
