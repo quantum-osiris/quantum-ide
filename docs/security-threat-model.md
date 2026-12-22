@@ -15,6 +15,24 @@
 
 ---
 
-## 2. Content Security Policy (Report-Only)
+## 2. Content Security Policy (enforced baseline + Report-Only)
 
-`next.config.mjs` attaches both the baseline `Content-Security-Policy` (`frame-ancestors 'none'; base-uri 'self'; form-action 'self'`) and a comprehensive `Content-Security-Policy-Report-Only` header restricting `worker-src` to `'self' blob:` and `connect-src` to `'self'`, optional loopback `http://127.0.0.1:8788`, Supabase, Zenodo, and GitHub APIs.
+`next.config.mjs` attaches two headers:
+
+- **Enforced `Content-Security-Policy`:**
+  - `object-src 'none'`
+  - `script-src 'self' 'unsafe-inline'`, plus `'unsafe-eval'` only under `next dev` and `https://vercel.live` only on
+    Vercel preview deployments
+  - `worker-src 'self' blob:`
+  - `frame-ancestors 'none'`, `base-uri 'self'`, `form-action 'self'`
+
+  Pages are prerendered without per-request nonces, so Next.js's inline bootstrap scripts need `'unsafe-inline'`. The
+  policy still blocks third-party script origins, `eval` in production, plugins, framing and `<base>` hijacking.
+  `instrumentation-client.ts` sets zod to `jitless`, so its `new Function` probe never trips `script-src`.
+  `tests/csp-policy.test.mjs` pins all of this.
+
+- **`Content-Security-Policy-Report-Only`:** the comprehensive policy. It limits `worker-src` to `'self' blob:` and
+  `connect-src` to `'self'`, optional loopback `http://127.0.0.1:8788`, Supabase, Zenodo and the GitHub APIs.
+  - The only Report-Only violation seen across all 41 static routes (2026-12-22) is the HDR environment map that
+    `components/dna-helix-background.tsx` fetches from raw.githack.com.
+  - Self-host it before enforcing this policy.
