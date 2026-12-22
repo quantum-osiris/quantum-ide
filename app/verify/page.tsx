@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
-import { DEMO_H2_QEC_PROOF_ID } from "@/lib/osiris/public-proof"
+import { DEMO_H2_QEC_PROOF_ID } from "@/lib/osiris/public-proof-ids"
 import {
   decodeCompactReceiptHash,
   decodeFullReceiptBundleHash,

@@ -109,18 +109,6 @@ export function verifyStripeWebhookSignature(
   return { ok: false, reason: "Stripe webhook signature mismatch" }
 }
 
-/** Neutralizes spreadsheet formula injection (`=`, `+`, `-`, `@`, tab, CR) and quotes CSV fields. */
-export function escapeCsvCell(value: unknown): string {
-  const raw = value === null || value === undefined ? "" : String(value)
-  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw
-  if (/[",\r\n]/.test(neutralized)) {
-    return `"${neutralized.replace(/"/g, '""')}"`
-  }
-  return neutralized
-}
-
-export function rowsToCsv(columns: readonly string[], rows: Array<Record<string, unknown>>): string {
-  const header = columns.map((c) => escapeCsvCell(c)).join(",")
-  const body = rows.map((row) => columns.map((col) => escapeCsvCell(row[col])).join(","))
-  return [header, ...body].join("\n") + "\n"
-}
+// The CSV helpers live in the Node-free ./csv.ts so client code can use them without pulling
+// `node:crypto` (and its crypto-browserify polyfill) into the browser bundle.
+export { escapeCsvCell, rowsToCsv } from "./csv.ts"

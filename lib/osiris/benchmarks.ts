@@ -11,7 +11,7 @@
  */
 import { z } from "zod"
 import { compileSource, simulateSource, type NoiseConfig } from "../quantum/engine.ts"
-import { rowsToCsv } from "./billing.ts"
+import { rowsToCsv } from "./csv.ts"
 
 const SIMULATOR_NOISE_PROFILES: Record<(typeof BENCHMARK_SIMULATOR_PROFILES)[number], Partial<NoiseConfig>> = {
   statevector: { depolarizing1Q: 0, depolarizing2Q: 0, readoutError: 0 },
