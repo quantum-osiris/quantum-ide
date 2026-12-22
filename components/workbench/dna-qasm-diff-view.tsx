@@ -117,7 +117,7 @@ export function DnaQasmDiffView({
     const line = idx + 1
     const base = `flex w-full text-left font-mono text-[11px] leading-5 ${hi ? "bg-cyan-500/20 text-cyan-100" : mapped ? "text-slate-200 hover:bg-slate-800/60" : "text-slate-500"}`
     const gutter = (
-      <span className={`w-9 shrink-0 select-none pr-2 text-right ${mapped ? "text-cyan-500/70" : "text-slate-600"}`}>{line}</span>
+      <span className={`w-9 shrink-0 select-none pr-2 text-right ${mapped ? "text-cyan-500/70" : "text-slate-500"}`}>{line}</span>
     )
     const body = <span className="whitespace-pre pr-3">{text || " "}</span>
     if (!mapped) {

@@ -97,9 +97,22 @@
   --sidebar-ring: oklch(0.7 0.15 195);
 }
 
+/*
+ * WCAG 2.2 AA (SC 1.4.3) muted-text token. The site is dark-only (<html class="dark">) and uses
+ * `text-slate-500` for 10-12px secondary text (editor gutter and splitter, telemetry badges, panel
+ * captions, footer). Tailwind's default slate-500, oklch(55.4% 0.046 257.417) = #62748e, measures
+ * 4.08:1 on #090d16 and 3.72:1 on zinc-900. Only the lightness is raised (same chroma and hue), giving
+ * 4.89:1 on zinc-900 and 5.37:1 on #090d16. tests/contrast-tokens.test.mjs pins every surface.
+ */
+@theme {
+  --color-slate-500: oklch(62% 0.046 257.417);
+}
+
 @theme inline {
-  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", monospace;
+  /* next/font variables carry the metric-matched "IBM Plex * Fallback" faces (size-adjust and ascent
+     overrides) that limit layout shift while the web fonts load; a bare family name would skip them. */
+  --font-sans: var(--font-ibm-plex-sans), system-ui, sans-serif;
+  --font-mono: var(--font-ibm-plex-mono), monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
