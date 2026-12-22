@@ -1385,7 +1385,7 @@ export function FrontierDiscoveryPanel({
                     onClick={() => toggleCurveVisibility(curve.codeId)}
                     className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 font-mono text-[10px] transition ${
                       hidden
-                        ? "border-slate-800 bg-slate-950 text-slate-600"
+                        ? "border-slate-800 bg-slate-950 text-slate-500"
                         : "border-[#1e2b42] bg-[#0b101b] text-slate-200"
                     }`}
                   >
