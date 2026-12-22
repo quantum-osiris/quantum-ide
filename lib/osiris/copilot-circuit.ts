@@ -1,5 +1,7 @@
-import { compileSource, simulateSource, type CircuitMetrics, type NoiseConfig } from "../quantum/engine.ts"
-import { sha256Utf8 } from "./run-inputs.ts"
+// sha256Hex is the engine's pure FIPS 180-4 SHA-256 over UTF-8 (byte-identical to node:crypto).
+// This module is reachable from the Copilot panel, so it must not import node:crypto: that would ship the
+// crypto-browserify polyfill to the browser (tests/client-bundle-node-builtins.test.mjs).
+import { compileSource, sha256Hex, simulateSource, type CircuitMetrics, type NoiseConfig } from "../quantum/engine.ts"
 import type { OsirisCliCommand } from "./cli-contracts.ts"
 
 type CircuitCommand = Extract<OsirisCliCommand, { cmd: "compile" | "sim" }>
@@ -220,7 +222,7 @@ export async function validateCircuitProposal<T extends CircuitRunResult>(
   },
 ) {
   const source = extractProposedCircuit(opts.rawSource)
-  const sourceSha256 = sha256Utf8(source)
+  const sourceSha256 = sha256Hex(source)
   const compile = await opts.run({ cmd: "compile", file: opts.filePath, target: "openqasm3" }, source)
   const simulation =
     compile.ok && compile.exitCode === 0

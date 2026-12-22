@@ -5,6 +5,10 @@
  * components can import it directly.
  */
 import { createHash } from "node:crypto"
+import { DEMO_H2_QEC_PROOF_ID } from "./public-proof-ids.ts"
+
+// Re-exported for server callers; client code imports it from ./public-proof-ids.ts (no node:crypto).
+export { DEMO_H2_QEC_PROOF_ID }
 
 export interface PublicProofRecord {
   disposition_id: string
@@ -20,8 +24,6 @@ export interface PublicProofRecord {
   zenodo_doi: string | null
   published_at: string
 }
-
-export const DEMO_H2_QEC_PROOF_ID = "11111111-1111-4111-8111-111111111111"
 
 const HELIOS_QEC_REFERENCE_SOURCE = [
   "OPENQASM 3.0;",
