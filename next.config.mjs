@@ -1,3 +1,23 @@
+// Enforced baseline Content-Security-Policy.
+// Pages are prerendered, so there is no per-request nonce. A nonce would force dynamic rendering on every
+// route and give up CDN caching (see the Next.js CSP guide). Without a nonce, Next.js's inline bootstrap and
+// RSC payload scripts need 'unsafe-inline'. This policy cannot stop injected inline script; it does block
+// third-party script origins, eval and other string-to-code sinks (production), plugins (<object>/<embed>),
+// <base> hijacking, framing and cross-origin form posts. The stricter whole-site policy below stays
+// Report-Only until its connect/img/style sources are confirmed in production.
+// 'unsafe-eval' is development-only: React uses eval for dev error stacks. Vercel preview deployments
+// load the Vercel toolbar from vercel.live.
+const isDevelopment = process.env.NODE_ENV === "development"
+const isVercelPreview = process.env.VERCEL_ENV === "preview"
+const enforcedContentSecurityPolicy = [
+  "object-src 'none'",
+  `script-src 'self' 'unsafe-inline'${isDevelopment ? " 'unsafe-eval'" : ""}${isVercelPreview ? " https://vercel.live" : ""}`,
+  "worker-src 'self' blob:",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join("; ")
+
 /** @type {import('next').NextConfig} */
 const securityHeaders = [
   {
@@ -22,7 +42,7 @@ const securityHeaders = [
   },
   {
     key: "Content-Security-Policy",
-    value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+    value: enforcedContentSecurityPolicy,
   },
   {
     key: "Content-Security-Policy-Report-Only",
