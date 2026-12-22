@@ -42,6 +42,14 @@ export default function ResearchPage() {
         </div>
         <ArrowUpRight size={24} className="shrink-0 text-sky-200" aria-hidden />
       </Link>
+      <Link href="/research/echo" className="mb-6 flex items-center justify-between gap-4 rounded-xl border border-violet-300/30 bg-gradient-to-r from-violet-300/10 to-indigo-400/10 p-5 hover:border-violet-200">
+        <div>
+          <div className="font-mono text-xs uppercase tracking-widest text-violet-200">HORUS · Experiment 03</div>
+          <h2 className="mt-2 text-2xl font-semibold">Echo Drift</h2>
+          <p className="mt-1 text-sm text-slate-300">Compare four readout probes before and after a randomized pair of matched-depth echoes.</p>
+        </div>
+        <ArrowUpRight size={24} className="shrink-0 text-violet-200" aria-hidden />
+      </Link>
       <ResearchLab />
       <ReferenceLibrary />
     </div>

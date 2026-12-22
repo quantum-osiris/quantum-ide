@@ -1,0 +1,24 @@
+.diagram{display:grid;grid-template-columns:0.5fr 1.4fr 1fr 1fr 1.4fr;grid-template-rows:22px repeat(4,60px);gap:9px;margin:20px 0 24px;font:14px var(--mono);text-align:center;align-items:center;color:#b7cadd}
+.diagram button{border-radius:9px;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:1px solid #255055;background:#102e36;color:var(--mint);font:500 16px var(--mono)}
+.diagram button:hover{border-color:currentColor;filter:brightness(1.16)}
+.diagram small{font:11px var(--mono);color:#b3c9dc}
+.bridge{grid-column:3/5}
+.row{display:contents}
+.diagram .echo{grid-row:2/6;border-color:#475282;background:linear-gradient(#101a33,#253661,#101a33);font-size:30px;color:#b4c7ff}
+.diagram .probe[data-weak=true]{background:#322827;color:#ffc779;border-color:#66452c}
+.warn{color:#ffc779}
+.changes{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:18px 0}
+.changes div{border-left:2px solid #405e76;padding:8px 14px;color:#a7bbd3;font:14px var(--mono)}
+.changes strong{display:block;font-size:21px;color:var(--mint);margin-top:7px;font-weight:500}
+@media(max-width:1000px){
+ .diagram{gap:5px;font-size:12px}
+ .diagram button{font-size:14px}
+ .diagram small{font-size:10px}
+ .diagram .echo{font-size:21px}
+}
+@media(max-width:550px){
+ .diagram{grid-template-rows:22px repeat(4,54px);font-size:11px;gap:4px}
+ .diagram button{font-size:13px}
+ .diagram small{font-size:9px}
+ .changes{grid-template-columns:repeat(2,1fr)}
+}
