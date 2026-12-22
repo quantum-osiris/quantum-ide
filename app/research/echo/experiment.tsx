@@ -113,6 +113,7 @@ export function EchoDrift() {
       <nav className={s.nav}>
         <Link href="/research"><ArrowLeft size={15}/> Research lab</Link>
         <Link href="/research/calibration">02 · Wire Check <ArrowUpRight size={14}/></Link>
+        <Link href="/research/reversal">04 · Bit Order <ArrowUpRight size={14}/></Link>
       </nav>
       <div className={s.hero}>
         <div>

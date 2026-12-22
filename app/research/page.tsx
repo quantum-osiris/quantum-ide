@@ -50,6 +50,14 @@ export default function ResearchPage() {
         </div>
         <ArrowUpRight size={24} className="shrink-0 text-violet-200" aria-hidden />
       </Link>
+      <Link href="/research/reversal" className="mb-6 flex items-center justify-between gap-4 rounded-xl border border-amber-300/30 bg-gradient-to-r from-amber-300/10 to-indigo-400/10 p-5 hover:border-amber-200">
+        <div>
+          <div className="font-mono text-xs uppercase tracking-widest text-amber-200">HORUS · Experiment 04</div>
+          <h2 className="mt-2 text-2xl font-semibold">Bit Order</h2>
+          <p className="mt-1 text-sm text-slate-300">Test the reversed bit order and compare two matched-depth echo blocks with opposite phase sequences.</p>
+        </div>
+        <ArrowUpRight size={24} className="shrink-0 text-amber-200" aria-hidden />
+      </Link>
       <ResearchLab />
       <ReferenceLibrary />
     </div>
