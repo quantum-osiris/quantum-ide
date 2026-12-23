@@ -46,3 +46,7 @@ Known gaps until `proposals/cli_runs_execution_identity.sql` is approved and app
 - Input identity and request identity live in the worker's `[input]` stdout line, not in columns.
 - Any org member can insert a run row directly through the REST API.
 - A run id is global, so a collision with another tenant's id gets a generic 409 after the run has executed.
+
+## Signed evidence and capsules
+
+Run `python3 -m pip install -r worker/requirements-signatures.txt` from the repository root in the operator’s virtual environment. Ed25519 keys and signatures keep their current wire format. The capsule handler uses the native provider in `cryptography`. Unsigned simulation and digest verification remain available without it. Missing provider support rejects signed inputs and prevents signing. Keep the key on the operator’s host outside the checkout.

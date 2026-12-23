@@ -2284,7 +2284,7 @@ export function compileSource(source: string, options?: CompileOptions): Compile
       sourceSha256,
     )
   }
-  if (source.length > 65536) {
+  if (source.length > 65536 || new TextEncoder().encode(source).length > 65536) {
     return buildRejectedCompile(
       "dna-lang",
       "OversizedProgram",

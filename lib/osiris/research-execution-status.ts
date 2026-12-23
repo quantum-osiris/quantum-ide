@@ -83,7 +83,7 @@ export const ExecutionReceiptV2SubmissionSchema = z.object({
   evidenceClass: z.enum(RECEIPT_EVIDENCE_CLASSES),
   signatureStatus: z.enum(["UNSIGNED", "SIGNED"]).default("UNSIGNED"),
   signerKeyId: z.string().min(2).max(128).nullable().optional(),
-  ledgerSequence: z.number().int().min(0),
+  ledgerSequence: z.number().int().safe().min(0),
   entrySha256: z.string().regex(SHA256_HEX_RE),
   previousEntrySha256: z.string().regex(SHA256_HEX_RE),
   receiptJson: z.record(z.string(), z.unknown()),
@@ -258,7 +258,17 @@ export function verifyPersistedReceiptSequence(
         reason: `Receipt ${row.receipt_id} failed RFC 8785 JCS digest check at sequence ${row.ledger_sequence}.`,
       }
     }
-    if (i > 0 && ordered[i - 1].ledger_sequence === row.ledger_sequence - 1) {
+    if (!Number.isSafeInteger(row.ledger_sequence) || row.ledger_sequence < 0 ||
+        (i > 0 && (ordered[i - 1].ledger_sequence !== row.ledger_sequence - 1 ||
+          ordered[i - 1].org_id !== row.org_id)) ||
+        (row.ledger_sequence === 0 && row.previous_entry_sha256 !== GENESIS_PREV_HASH)) {
+      return {
+        ok: false, verifiedCount: i, brokenAtSequence: row.ledger_sequence,
+        reason: "Invalid receipt sequence, organization or genesis link.",
+      }
+    }
+    // The API returns a window. Do not assume the first row of a nonzero window is genesis.
+    if (i > 0) {
       if (row.previous_entry_sha256 !== ordered[i - 1].entry_sha256) {
         return {
           ok: false,

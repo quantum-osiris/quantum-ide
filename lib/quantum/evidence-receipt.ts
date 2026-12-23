@@ -62,7 +62,7 @@ export interface ReceiptExecutionParameters {
   ancilla_carrier_isolation_verified?: boolean
   shots: number
   seed: number
-  noise: {
+  noise: NoiseConfig | {
     depolarizing: number
     dephasing: number
     readout: number
@@ -121,7 +121,7 @@ export interface ReceiptLedgerProof {
  * Excludes self-referential / post-digest fields: `receipt_id`, `receipt_sha256`, `signature`, `ledger_proof`.
  */
 export interface EvidenceReceiptV2Preimage {
-  schema_version: "osiris.evidence-receipt.v2"
+  schema_version: "osiris.evidence-receipt.v2" | "osiris.evidence-receipt.v3"
   canonicalization: "RFC-8785-JCS"
   evidence_class: ReceiptEvidenceClass
   scientific_validity: "NOT_ESTABLISHED_BY_RECEIPT"
@@ -167,7 +167,7 @@ export interface ReceiptVerificationExtensionV2 {
 }
 
 export interface EvidenceReceiptBundleV2 {
-  bundle_version: "osiris.evidence-bundle.v2"
+  bundle_version: "osiris.evidence-bundle.v2" | "osiris.evidence-bundle.v3"
   template_id: string | null
   source: string
   openqasm3: string
@@ -295,6 +295,20 @@ export function buildEvidenceReceiptV2(
   sim: SimulationResult,
   options: BuildReceiptV2Options,
 ): EvidenceReceiptBundleV2 {
+  return buildSimulationReceipt(sim, options, false)
+}
+
+/** v3 names the two independent depolarizing channels. Never reuse a v2 signature or proof. */
+export function buildEvidenceReceiptV3(
+  sim: SimulationResult,
+  options: Omit<BuildReceiptV2Options, "executionOverrides" | "signature" | "ledgerProof">,
+): EvidenceReceiptBundleV2 {
+  return buildSimulationReceipt(sim, {
+    ...options, executionOverrides: undefined, signature: undefined, ledgerProof: undefined,
+  }, true)
+}
+
+function buildSimulationReceipt(sim: SimulationResult, options: BuildReceiptV2Options, v3: boolean): EvidenceReceiptBundleV2 {
   const source = options.source
   const openqasm3 = sim.compile.openqasm3
   const sourceSha256 = sha256Hex(source)
@@ -350,7 +364,7 @@ export function buildEvidenceReceiptV2(
   ]
 
   const preimage: EvidenceReceiptV2Preimage = {
-    schema_version: "osiris.evidence-receipt.v2",
+    schema_version: v3 ? "osiris.evidence-receipt.v3" : "osiris.evidence-receipt.v2",
     canonicalization: "RFC-8785-JCS",
     evidence_class: "SIMULATED",
     scientific_validity: "NOT_ESTABLISHED_BY_RECEIPT",
@@ -372,7 +386,11 @@ export function buildEvidenceReceiptV2(
       num_qubits: sim.compile.numQubits,
       shots: sim.shots,
       seed: sim.seed,
-      noise: {
+      noise: v3 ? {
+        depolarizing1Q: sim.noise.depolarizing1Q,
+        depolarizing2Q: sim.noise.depolarizing2Q,
+        readoutError: sim.noise.readoutError,
+      } : {
         depolarizing: sim.noise.depolarizing1Q,
         dephasing: sim.noise.depolarizing2Q,
         readout: sim.noise.readoutError,
@@ -386,7 +404,7 @@ export function buildEvidenceReceiptV2(
   }
 
   const receiptSha256 = jcsSha256Hex(preimage)
-  const receiptId = `osiris-rcpt-v2-${receiptSha256.slice(0, 16)}`
+  const receiptId = `osiris-rcpt-v${v3 ? 3 : 2}-${receiptSha256.slice(0, 16)}`
 
   const receipt: EvidenceReceiptV2 = {
     ...preimage,
@@ -437,7 +455,7 @@ export function buildEvidenceReceiptV2(
   const extSha = extPayload ? jcsSha256Hex(extPayload) : undefined
 
   return {
-    bundle_version: "osiris.evidence-bundle.v2",
+    bundle_version: v3 ? "osiris.evidence-bundle.v3" : "osiris.evidence-bundle.v2",
     template_id: options.templateId ?? null,
     source,
     openqasm3,
@@ -477,7 +495,7 @@ export interface ReceiptFieldCheck {
 
 export interface ReceiptVerificationReport {
   ok: boolean
-  detected_version: "v2-rfc8785" | "v1-legacy" | "unknown"
+  detected_version: "v3-rfc8785" | "v2-rfc8785" | "v1-legacy" | "unknown"
   dimensions: ReceiptVerificationDimensions
   checks: ReceiptFieldCheck[]
   errors: string[]
@@ -572,7 +590,8 @@ function verifyLedgerEntriesChainAndProof(
     if (!e || e.ledger_id !== ledgerId || e.sequence !== i || e.previous_entry_sha256 !== prev) {
       return false
     }
-    const { entry_sha256: _omit, ...body } = e as unknown as Record<string, unknown>
+    const body: Record<string, unknown> = { ...e }
+    delete body.entry_sha256
     if (jcsSha256Hex(body) !== e.entry_sha256) {
       return false
     }
@@ -756,13 +775,13 @@ export function verifyEvidenceReceiptBundle(
     return verifyLegacyV1Object(parsed, maybeV1, checks, errors)
   }
 
-  // Case B: v2 bundle or standalone v2 receipt
+  const knownSchema = (v: unknown) => v === "osiris.evidence-receipt.v2" || v === "osiris.evidence-receipt.v3"
   const bundleSource = typeof parsed.source === "string" ? parsed.source : null
   const bundleQasm = typeof parsed.openqasm3 === "string" ? parsed.openqasm3 : null
   const receiptObj =
-    parsed.schema_version === "osiris.evidence-receipt.v2"
+    knownSchema(parsed.schema_version)
       ? parsed
-      : isPlainObj(parsed.receipt) && parsed.receipt.schema_version === "osiris.evidence-receipt.v2"
+      : isPlainObj(parsed.receipt) && knownSchema(parsed.receipt.schema_version)
         ? parsed.receipt
         : null
 
@@ -779,7 +798,7 @@ export function verifyEvidenceReceiptBundle(
         hardware_provenance: "SIMULATION_ONLY",
       },
       checks: [],
-      errors: ['Unrecognized receipt schema_version (expected "osiris.evidence-receipt.v2" or legacy "1.0").'],
+      errors: ['Unrecognized receipt schema_version (expected v3, v2 or legacy "1.0").'],
       canonical_preimage_json: null,
       computed_receipt_sha256: null,
       computed_output_sha256: null,
@@ -806,7 +825,7 @@ export function verifyEvidenceReceiptBundle(
   ) {
     return {
       ok: false,
-      detected_version: "v2-rfc8785",
+      detected_version: receiptObj.schema_version === "osiris.evidence-receipt.v3" ? "v3-rfc8785" : "v2-rfc8785",
       dimensions: {
         payload_integrity: "MALFORMED_PAYLOAD",
         signature_validity: "UNSIGNED",
@@ -816,7 +835,7 @@ export function verifyEvidenceReceiptBundle(
         hardware_provenance: "SIMULATION_ONLY",
       },
       checks: [],
-      errors: ["Receipt v2 is missing required fields or contains invalid SHA-256 hex digests."],
+      errors: ["Receipt is missing required fields or contains invalid SHA-256 hex digests."],
       canonical_preimage_json: null,
       computed_receipt_sha256: null,
       computed_output_sha256: null,
@@ -827,6 +846,21 @@ export function verifyEvidenceReceiptBundle(
   }
 
   const typedReceipt = receiptObj as unknown as EvidenceReceiptV2
+  const v3 = typedReceipt.schema_version === "osiris.evidence-receipt.v3"
+  if (parsed.bundle_version !== undefined &&
+      parsed.bundle_version !== (v3 ? "osiris.evidence-bundle.v3" : "osiris.evidence-bundle.v2")) {
+    errors.push("Receipt and bundle versions disagree.")
+  }
+  const rawNoise: unknown = typedReceipt.execution_parameters.noise
+  const keys = v3 ? ["depolarizing1Q", "depolarizing2Q", "readoutError"] : ["depolarizing", "dephasing", "readout"]
+  const noiseValues = keys.map((key) => isPlainObj(rawNoise) ? rawNoise[key] : undefined)
+  const validNoise = isPlainObj(rawNoise) && Object.keys(rawNoise).length === keys.length &&
+    noiseValues.every((x) => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1)
+  if (v3 && (!validNoise || typeof typedReceipt.legacy_v1_output_sha256 !== "string" ||
+      !HEX64.test(typedReceipt.legacy_v1_output_sha256) || typedReceipt.executor.hardware !== false ||
+      typedReceipt.evidence_class !== "SIMULATED")) {
+    errors.push("Invalid v3 simulator evidence or noise channels.")
+  }
 
   // 1. Source SHA-256 check (if source provided in bundle)
   let computedSourceSha256: string | null = null
@@ -961,10 +995,12 @@ export function verifyEvidenceReceiptBundle(
     HEX64.test(typedReceipt.legacy_v1_output_sha256) &&
     isPlainObj(countsObj)
   ) {
+    // In v2 the historical dephasing field stored the second depolarizing channel.
+    if (!validNoise) errors.push("Noise does not match receipt version.")
     const noiseConfig: NoiseConfig = {
-      depolarizing1Q: typedReceipt.execution_parameters.noise.depolarizing,
-      depolarizing2Q: typedReceipt.execution_parameters.noise.dephasing,
-      readoutError: typedReceipt.execution_parameters.noise.readout,
+      depolarizing1Q: validNoise ? Number(noiseValues[0]) : 0,
+      depolarizing2Q: validNoise ? Number(noiseValues[1]) : 0,
+      readoutError: validNoise ? Number(noiseValues[2]) : 0,
     }
     const computedLegacyOut = computeLegacyV1OutputSha256(
       countsObj as Record<string, number>,
@@ -1141,7 +1177,7 @@ export function verifyEvidenceReceiptBundle(
 
   return {
     ok: payloadIntegrity === "INTEGRITY_VERIFIED" && signatureValidity !== "SIGNATURE_INVALID" && ledgerInclusion !== "INCLUSION_MISMATCH" && hardwareReleaseViolations.length === 0,
-    detected_version: "v2-rfc8785",
+    detected_version: receiptObj.schema_version === "osiris.evidence-receipt.v3" ? "v3-rfc8785" : "v2-rfc8785",
     dimensions: {
       payload_integrity: payloadIntegrity,
       signature_validity: signatureValidity,

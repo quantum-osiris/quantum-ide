@@ -1,5 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server"
-import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
+import { signedIn, principal,storageFailure,workspace } from "@/lib/neon/identity"
+import { transact } from "@/lib/neon/database"
+import { readReceipts,recordReceipt } from "@/lib/neon/receipts"
+import { parseJsonStrict } from "@/lib/osiris/jcs"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
 import {
   ExecutionReceiptV2SubmissionSchema,
@@ -22,19 +25,9 @@ function jsonNoStore(body: unknown, status = 200) {
 }
 
 export async function GET(request: NextRequest) {
-  const supabase = await workspaceClient({ writable: false })
-  if (!supabase) {
-    return jsonNoStore(
-      { error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" },
-      503,
-    )
-  }
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
-  if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
+  const auth = await signedIn(request, false).catch(storageFailure)
+  if (auth instanceof Response) return auth
+  const { supabase, user } = auth
 
   const url = new URL(request.url)
   const orgId = url.searchParams.get("orgId") ?? ""
@@ -42,8 +35,16 @@ export async function GET(request: NextRequest) {
     return jsonNoStore({ error: "Valid orgId query parameter is required" }, 400)
   }
 
+  const useNeon = process.env.FF_NEON_RECEIPTS === "1"
+  let neonRows: ExecutionReceiptV2Row[] | undefined
+  if (useNeon) {
+    try {
+      const actor = await principal(supabase,user.id,orgId)
+      neonRows = await transact(actor,tx => readReceipts(tx,orgId))
+    } catch (error) { return storageFailure(error) }
+  }
   const [receiptsRes, benchmarksRes, nodesRes] = await Promise.all([
-    supabase
+    neonRows ? {data:neonRows,error:null} : supabase
       .from("execution_receipts_v2")
       .select(
         "receipt_id, org_id, workspace_id, node_id, capsule_sha256, receipt_sha256, source_sha256, qasm_sha256, output_sha256, evidence_class, signature_status, signer_key_id, ledger_sequence, entry_sha256, previous_entry_sha256, receipt_json, created_at",
@@ -97,7 +98,7 @@ export async function POST(request: NextRequest) {
 
   let body: unknown
   try {
-    body = JSON.parse(rawText)
+    body = parseJsonStrict(rawText, { maxBytes: MAX_BODY_BYTES })
   } catch {
     return jsonNoStore({ error: "Invalid JSON body" }, 400)
   }
@@ -118,19 +119,20 @@ export async function POST(request: NextRequest) {
     )
   }
 
-  const supabase = await workspaceClient({ writable: false })
-  if (!supabase) {
-    return jsonNoStore(
-      { error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" },
-      503,
-    )
-  }
+  const auth = await signedIn(request, false).catch(storageFailure)
+  if (auth instanceof Response) return auth
+  const { supabase, user } = auth
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
-  if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
+  if (process.env.FF_NEON_RECEIPTS === "1") {
+    try {
+      const r = parsed.data
+      const actor = await principal(supabase,user.id,r.orgId,true)
+      if (r.workspaceId) await workspace(supabase,r.orgId,r.workspaceId)
+      const disposition = await transact(actor,tx => recordReceipt(tx,r))
+      return jsonNoStore({ok:true,disposition,receiptId:r.receiptId,receiptSha256:r.receiptSha256},
+        disposition === "INSERTED" ? 201 : 200)
+    } catch (error) { return storageFailure(error) }
+  }
 
   const { data: existing, error: lookupError } = await supabase
     .from("execution_receipts_v2")

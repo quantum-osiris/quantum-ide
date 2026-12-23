@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "start": "next start",
     "test": "node scripts/run-tests.mjs",
+    "test:neon": "node scripts/check-neon-branch.mjs",
     "test:planner": "python3 -B -m unittest discover -s osiris/tests",
     "test:worker": "cd worker && python3 -B -m unittest test_phase2_conformance test_receipt_provenance_defaults && cd .. && python3 -B -m unittest discover -s tests -p test_bluequbit_cloud.py"
   },
@@ -87,7 +88,8 @@
     "tailwindcss-animate": "1.0.7",
     "three": "0.183.1",
     "vaul": "0.9.9",
-    "zod": "3.25.76"
+    "zod": "3.25.76",
+    "pg": "8.23.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
@@ -100,6 +102,7 @@
     "postcss": "8.5.6",
     "tailwindcss": "4.2.0",
     "tw-animate-css": "1.3.3",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "@types/pg": "8.23.1"
   }
 }
