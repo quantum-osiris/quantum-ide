@@ -29,6 +29,18 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 class Phase2Rfc8785AndReceiptConformanceTests(unittest.TestCase):
+    def test_shared_rfc8785_byte_and_digest_controls(self) -> None:
+        data = json.loads((REPO_ROOT / "tests/fixtures/jcs-vectors.json").read_text("utf-8"))
+        self.assertEqual((len(data["valid"]), len(data["invalid"])), (100, 12))
+        for case in data["valid"]:
+            with self.subTest(name=case["name"]):
+                value = parse_json_strict(case["raw"])
+                self.assertEqual(jcs_canonicalize(value).encode("utf-8").hex(), case["utf8"])
+                self.assertEqual(jcs_sha256_hex(value), case["sha256"])
+        for raw in data["invalid"] + ['{"nested":[-1e999]}', "9" * 400]:
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                parse_json_strict(raw)
+
     def test_rfc8785_utf16_key_ordering_and_number_vectors(self) -> None:
         # U+1F600 (😀) in UTF-16 is surrogate pair (0xD83D, 0xDE00).
         # U+E000 (Private Use) in UTF-16 is 0xE000.

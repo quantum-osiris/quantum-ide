@@ -11,7 +11,8 @@ import {
   verifyEvidenceReceiptBundle,
   extractReceiptV2Preimage,
 } from "../lib/quantum/evidence-receipt.ts"
-import { jcsSha256Hex } from "../lib/osiris/jcs.ts"
+import { readFileSync } from "node:fs"
+import { jcsCanonicalize, parseJsonStrict, jcsSha256Hex } from "../lib/osiris/jcs.ts"
 import { pgConfig } from "../lib/neon/database.ts"
 
 const source =
@@ -188,4 +189,17 @@ test("receipt windows reject missing, duplicate, mixed-tenant and broken genesis
     assert.equal(verifyPersistedReceiptSequence([row, { ...next, ...bad }]).ok, false)
   }
   assert.equal(verifyPersistedReceiptSequence([{ ...row, ledger_sequence: 0 }]).ok, false)
+})
+
+test("shared RFC 8785 byte and digest controls reject overflow and malformed JSON", () => {
+  const vectors = JSON.parse(readFileSync(new URL("./fixtures/jcs-vectors.json", import.meta.url), "utf8"))
+  assert.deepEqual([vectors.valid.length, vectors.invalid.length], [100, 12])
+  for (const example of vectors.valid) {
+    const value = parseJsonStrict(example.raw)
+    assert.equal(Buffer.from(jcsCanonicalize(value)).toString("hex"), example.utf8, example.name)
+    assert.equal(jcsSha256Hex(value), example.sha256, example.name)
+  }
+  for (const raw of [...vectors.invalid, '{"nested":[-1e999]}', "9".repeat(400)]) {
+    assert.throws(() => parseJsonStrict(raw))
+  }
 })

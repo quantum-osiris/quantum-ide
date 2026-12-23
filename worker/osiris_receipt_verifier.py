@@ -191,22 +191,29 @@ def parse_json_strict(raw: str, max_bytes: int = 1024 * 1024) -> Any:
         object_pairs_hook=reject_duplicate_pairs,
         parse_constant=reject_constants,
     )
-    _check_surrogates_recursive(parsed)
+    _check_json_values(parsed)
     return parsed
 
 
-def _check_surrogates_recursive(val: Any) -> None:
-    if isinstance(val, str):
+def _check_json_values(val: Any) -> None:
+    # parse_constant does not catch valid JSON numerals that overflow binary64.
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        try:
+            if not math.isfinite(val):
+                raise ValueError("JSON number must be finite in binary64.")
+        except OverflowError as exc:
+            raise ValueError("JSON integer exceeds the finite binary64 range.") from exc
+    elif isinstance(val, str):
         if has_unpaired_surrogate(val):
             raise ValueError("JSON string contains unpaired UTF-16 surrogate.")
     elif isinstance(val, list):
         for item in val:
-            _check_surrogates_recursive(item)
+            _check_json_values(item)
     elif isinstance(val, dict):
         for k, v in val.items():
             if has_unpaired_surrogate(k):
                 raise ValueError("JSON key contains unpaired UTF-16 surrogate.")
-            _check_surrogates_recursive(v)
+            _check_json_values(v)
 
 
 # ── Legacy v1 Digest Helpers ──────────────────────────────────────────────────
