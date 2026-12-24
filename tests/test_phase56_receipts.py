@@ -193,7 +193,7 @@ class TestBlueQubitBridge(unittest.TestCase):
 
     def test_hardware_dispatch_refused_without_authorization(self):
         req = {**BQ_REQUEST, "device": "quantum", "hardware": True, "hardware_requested": True,
-               "backend_id": "H2-1", "authorization": "tok", "shots": 4096, "trials": 5}
+               "backend_id": "laboratory-20", "authorization": "tok", "shots": 4096, "trials": 5}
         proc = self.run_runner(req, timeout=60)
         self.assertEqual(proc.returncode, 3)
         out = json.loads(proc.stdout)
@@ -206,6 +206,20 @@ class TestBlueQubitBridge(unittest.TestCase):
         proc = self.run_runner(req, timeout=60)
         self.assertEqual(proc.returncode, 3)
         self.assertEqual(json.loads(proc.stdout)["error_code"], "ANOM-UNKNOWN-BACKEND")
+
+    def test_retired_backend_refused_in_runner_and_queue(self):
+        from worker.bluequbit_async import submit
+        from worker.bluequbit_runner import execute_bluequbit_job
+
+        with tempfile.TemporaryDirectory() as directory:
+            for backend in ["H2-1", "h2_1e", "Helios-1SC", "quantinuum_nexus", "nexus", "H1-2"]:
+                req = {**BQ_REQUEST, "device": "quantum", "hardware_requested": True,
+                       "backend_id": backend, "authorization": "fixture", "shots": 4096, "trials": 5}
+                for payload in (req, {**BQ_REQUEST, "device": backend}, {**BQ_REQUEST, "backend_id": backend}):
+                    with self.subTest(backend=backend, device=payload["device"]):
+                        self.assertEqual(execute_bluequbit_job(payload)["error_code"], "ANOM-UNKNOWN-BACKEND")
+                        self.assertEqual(submit(json.dumps(payload), Path(directory))["error_code"], "ANOM-UNKNOWN-BACKEND")
+            self.assertFalse(list(Path(directory).iterdir()))
 
     def test_unknown_fields_rejected(self):
         proc = self.run_runner({**BQ_REQUEST, "evil": 1}, timeout=60)

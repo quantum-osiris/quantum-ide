@@ -70,8 +70,8 @@ export default function BenchmarksPage() {
               Multi-QPU Benchmarks &amp; Topology Cost Matrix
             </h1>
             <p className="max-w-2xl text-xs sm:text-sm text-muted-foreground">
-              Compare Statevector, IBM Heron r2 heavy-hex SWAP routing, and all-to-all QCCD trapped-ion profiles using
-              client-side deterministic simulation and static HQC/shot cost calculators.
+              Compare statevector, IBM Heron r2 and QCCD trapped-ion models in your browser.
+              HQC and dollar estimates use illustrative rates. This comparison makes no provider requests.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

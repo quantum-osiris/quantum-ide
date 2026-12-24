@@ -29,7 +29,7 @@ import {
   normalizeOAuthConnected,
   normalizeOAuthErrorCode,
 } from "@/lib/osiris/oauth-display"
-import type { VaultProvider } from "@/lib/osiris/oauth-providers"
+import type { RetiredVaultProvider, VaultProvider } from "@/lib/osiris/oauth-providers"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import { BlueQubitPanel } from "@/components/workbench/bluequbit-panel"
 import { GoogleReadonlyKnowledgeCard } from "@/components/osiris/google-readonly-knowledge-card"
@@ -164,6 +164,7 @@ function IntegrationsContent() {
   const [orgId, setOrgId] = useState("")
   const [selectedCategory, setSelectedCategory] = useState<(typeof CATEGORIES)[number]>("All")
   const [records, setRecords] = useState<StoredIntegration[]>([])
+  const [retiredKey, setRetiredKey] = useState<{ orgId: string; provider: RetiredVaultProvider } | null>(null)
   const [vaultConfigured, setVaultConfigured] = useState<boolean | null>(null)
   const [loading, setLoading] = useState(false)
   const [statusMsg, setStatusMsg] = useState<string | null>(null)
@@ -182,6 +183,7 @@ function IntegrationsContent() {
       })
       const data = (await res.json().catch(() => null)) as {
         integrations?: StoredIntegration[]
+        retiredProvider?: RetiredVaultProvider | null
         vaultConfigured?: boolean
         error?: string
       } | null
@@ -190,6 +192,7 @@ function IntegrationsContent() {
         return
       }
       setRecords(Array.isArray(data?.integrations) ? data.integrations : [])
+      setRetiredKey(data?.retiredProvider ? { orgId: trimmed, provider: data.retiredProvider } : null)
       setVaultConfigured(typeof data?.vaultConfigured === "boolean" ? data.vaultConfigured : null)
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Network error contacting vault API")
@@ -360,7 +363,7 @@ function IntegrationsContent() {
     }
   }
 
-  const revokeSecret = async (provider: VaultProvider, name: string) => {
+  const revokeSecret = async (provider: VaultProvider | RetiredVaultProvider, name: string) => {
     if (!orgId.trim()) return
     setBusyProvider(provider)
     setErrorMsg(null)
@@ -528,6 +531,19 @@ function IntegrationsContent() {
                 }}>Revoke organization key</Button>
               </div>
             )}
+          </section>
+        )}
+
+        {authStatus === "authenticated" && retiredKey?.orgId === orgId.trim() && (
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-4">
+            <p className="text-sm">
+              Legacy key · <code>{retiredKey.provider}</code> · Disabled in this workspace. Removal only.
+            </p>
+            <Button variant="outline" disabled={busyProvider === retiredKey.provider} onClick={() => {
+              if (window.confirm("Remove this retired credential from the organization vault?")) {
+                void revokeSecret(retiredKey.provider, retiredKey.provider)
+              }
+            }}>Remove stored key</Button>
           </section>
         )}
 

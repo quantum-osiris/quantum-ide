@@ -126,10 +126,10 @@ export default function DocsPage() {
               </p>
             </div>
             <div className="rounded-lg border border-amber-500/30 bg-[#15120a] p-4 space-y-1.5">
-              <div className="font-mono font-semibold text-amber-300">Tier 2 · Cloud Emulation</div>
+              <div className="font-mono font-semibold text-amber-300">Tier 2 · Workbench dry run</div>
               <p className="text-slate-300">
-                Org-authenticated cloud simulators gated by mandatory syntax pre-flight and per-job shot caps.
-                Still <code className="font-mono">SIMULATED</code> (<code className="font-mono">hardware=false</code>).
+                Inspect circuit compatibility, routing and cost estimates locally. The QCCD model uses
+                illustrative parameters. A dry run neither contacts a device nor reserves credits.
               </p>
             </div>
             <div className="rounded-lg border border-emerald-500/30 bg-[#0a1612] p-4 space-y-1.5">

@@ -25,7 +25,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -38,6 +37,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from osiris_receipt_verifier import (  # noqa: E402
     MIN_HARDWARE_SHOTS,
     MIN_HARDWARE_TRIALS,
+    is_physical_backend_id,
+    is_retired_target,
     jcs_canonicalize,
     jcs_sha256_hex,
     parse_json_strict,
@@ -55,17 +56,6 @@ ALLOWED_ROUTING_FIELDS = {
     "logical_depth", "physical_depth", "physical_2q_gates", "swap_count", "dd_sequence", "topology",
 }
 CLASSICAL_DEVICES = {"cpu", "gpu", "mps.cpu", "mps.gpu", "pauli-path", "pauli-path.gpu"}
-PHYSICAL_BACKEND_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$")
-# Broker/device aliases that must never be accepted as a physical backend id (G2).
-BROKER_ALIAS_DENYLIST = {"quantum", "cpu", "gpu", "mps", "sim", "simulator", "mock", "test"}
-
-
-def _is_physical_backend_id(value: object) -> bool:
-    return (
-        isinstance(value, str)
-        and bool(PHYSICAL_BACKEND_ID_RE.match(value))
-        and value.lower() not in BROKER_ALIAS_DENYLIST
-    )
 
 
 def _refusal(error_code: str, reason: str) -> int:
@@ -79,15 +69,16 @@ def _now_iso() -> str:
 
 def _check_hardware_gate(req: dict) -> tuple[bool, str, str]:
     """Returns (allowed, error_code, reason). Fail closed on every missing input."""
+    if is_retired_target(req.get("backend_id")) or is_retired_target(req.get("device")):
+        return False, "ANOM-UNKNOWN-BACKEND", "This execution target is unavailable."
     if req.get("device") != "quantum" and not req.get("hardware") and not req.get("hardware_requested"):
         return True, "", ""
     if not req.get("hardware_requested") and req.get("device") == "quantum":
         return False, "HARDWARE_NOT_REQUESTED", 'device "quantum" requires hardware_requested: true'
     backend_id = req.get("backend_id")
-    if not _is_physical_backend_id(backend_id):
+    if not is_physical_backend_id(backend_id):
         return False, "ANOM-UNKNOWN-BACKEND", (
-            'device "quantum" is an opaque broker alias; an explicit physical QPU id '
-            "(ibm_*, H2-1, Helios-1, ...) is required"
+            'device "quantum" is an opaque broker alias; an explicit supported physical QPU id is required'
         )
     if not req.get("authorization"):
         return False, "HARDWARE_NOT_AUTHORIZED", "hardware dispatch requires an operator authorization token"

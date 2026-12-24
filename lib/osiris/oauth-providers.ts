@@ -9,34 +9,25 @@ import { decryptSecret, encryptSecret, secretFingerprint } from "./vault-crypto.
 export const OSIRIS_HTTP_USER_AGENT = "OSIRIS-Quantum-IDE/1.0 (+https://www.quantumagentlab.com)"
 
 export type OAuthProvider = "github" | "zenodo"
-export type VaultProvider =
-  | "github"
-  | "zenodo"
-  | "ibm_quantum"
-  | "ionq"
-  | "aws_braket"
-  // Retained only so previously stored keys can still be listed and revoked; not offered in the UI.
-  | "quantinuum_nexus"
-  | "bluequbit"
-  | "openai"
-  | "anthropic"
-  | "mistral"
-  | "google"
 
 export const OAUTH_PROVIDER_IDS: readonly OAuthProvider[] = ["github", "zenodo"] as const
-export const VAULT_PROVIDER_IDS: readonly VaultProvider[] = [
+export const VAULT_PROVIDER_IDS = [
   "github",
   "zenodo",
   "ibm_quantum",
   "ionq",
   "aws_braket",
-  "quantinuum_nexus",
   "bluequbit",
   "openai",
   "anthropic",
   "mistral",
   "google",
 ] as const
+export type VaultProvider = (typeof VAULT_PROVIDER_IDS)[number]
+
+// Existing rows can be revoked without making their credentials usable.
+export const RETIRED_VAULT_PROVIDER = "quantinuum_nexus"
+export type RetiredVaultProvider = typeof RETIRED_VAULT_PROVIDER
 
 export const OAUTH_PROVIDERS: Record<
   OAuthProvider,
@@ -145,6 +136,8 @@ export async function resolveTenantProviderToken(
   provider: VaultProvider,
   fallbackEnvToken?: string,
 ): Promise<string | undefined> {
+  // Reject legacy rows and untyped callers before lookup, decryption or fallback.
+  if (!isVaultProvider(provider)) return undefined
   try {
     const client = supabase as SecretLookupClient
     const { data, error } = await client

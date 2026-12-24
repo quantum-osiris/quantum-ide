@@ -33,6 +33,7 @@ from .osiris_receipt_verifier import (
     MIN_HARDWARE_SHOTS,
     MIN_HARDWARE_TRIALS,
     is_physical_backend_id,
+    is_retired_target,
     jcs_canonicalize,
     jcs_sha256_hex,
     parse_json_strict,
@@ -346,6 +347,8 @@ def _target(request: Request, row: Record, provider: NamedProvider) -> None:
 
 def dispatch(request: Request, provider: NamedProvider, ledger: Ledger) -> Binding:
     """One guarded attempt. Missing acknowledgments may only be reconciled."""
+    # Historical, already bound observations remain readable through reconcile().
+    _require(not is_retired_target(request.backend_id), "ANOM-UNKNOWN-BACKEND")
     row = request.case()
     request.check_expiry()
     submitted = _qpy(_materialize(row))

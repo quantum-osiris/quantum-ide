@@ -164,7 +164,7 @@ test("claims firewall denies hardware/advantage claims from a simulator run", ()
 
 test("device quantum without authorization refuses; alias backend refuses first", () => {
   const noAuth = resolveBlueQubitDevice(
-    { device: "quantum", qubits: 20, shots: 4096, trials: 5, hardwareRequested: true, backendId: "H2-1" },
+    { device: "quantum", qubits: 20, shots: 4096, trials: 5, hardwareRequested: true, backendId: "laboratory-20" },
     { hardwareAuthorized: false, hasApiKey: false },
   )
   assert.equal(noAuth.ok, false)
@@ -176,13 +176,13 @@ test("device quantum without authorization refuses; alias backend refuses first"
   assert.equal(alias.ok, false)
   assert.equal(alias.errorCode, "ANOM-UNKNOWN-BACKEND")
   const lowPower = resolveBlueQubitDevice(
-    { device: "quantum", qubits: 20, shots: 1024, trials: 5, hardwareRequested: true, backendId: "H2-1", authorization: "tok" },
+    { device: "quantum", qubits: 20, shots: 1024, trials: 5, hardwareRequested: true, backendId: "laboratory-20", authorization: "tok" },
     { hardwareAuthorized: true, hasApiKey: true },
   )
   assert.equal(lowPower.ok, false)
   assert.equal(lowPower.errorCode, "INSUFFICIENT_POWER")
   const ok = resolveBlueQubitDevice(
-    { device: "quantum", qubits: 20, shots: 4096, trials: 5, hardwareRequested: true, backendId: "H2-1", authorization: "tok" },
+    { device: "quantum", qubits: 20, shots: 4096, trials: 5, hardwareRequested: true, backendId: "laboratory-20", authorization: "tok" },
     { hardwareAuthorized: true, hasApiKey: true },
   )
   assert.equal(ok.ok, true)

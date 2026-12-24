@@ -13,6 +13,7 @@
  * Uses erasable TypeScript only so `node scripts/run-tests.mjs` imports it directly.
  */
 import { z } from "zod"
+import { isOfflineQuantinuumBackend } from "../quantum/research-backends.ts"
 import { GENESIS_PREV_HASH } from "./evidence-ledger.ts"
 import { jcsSha256Hex } from "./jcs.ts"
 
@@ -55,10 +56,6 @@ const SIMULATOR_BACKEND_PREFIXES = [
 ] as const
 
 const SIMULATOR_BACKEND_EXACT = new Set([
-  "h2-1sc",
-  "h1-1sc",
-  "helios-1sc",
-  "quantinuumapioffline",
   "syntax_checker",
   "local",
 ])
@@ -66,7 +63,7 @@ const SIMULATOR_BACKEND_EXACT = new Set([
 export function isSimulatorBackendName(backend?: string | null): boolean {
   if (!backend || typeof backend !== "string") return false
   const norm = backend.trim().toLowerCase()
-  if (SIMULATOR_BACKEND_EXACT.has(norm)) return true
+  if (isOfflineQuantinuumBackend(norm) || SIMULATOR_BACKEND_EXACT.has(norm)) return true
   return SIMULATOR_BACKEND_PREFIXES.some((prefix) => norm.startsWith(prefix))
 }
 
@@ -168,11 +165,14 @@ export function validateReceiptSubmissionIntegrity(
     }
   }
 
-  const backendCandidate =
-    (typeof sub.receiptJson.backend === "string" && sub.receiptJson.backend) ||
-    (typeof sub.receiptJson.backend_name === "string" && sub.receiptJson.backend_name) ||
-    (typeof sub.receiptJson.device === "string" && sub.receiptJson.device) ||
-    null
+  // Check every recorded identifier. A provider field must not mask a nested emulator ID.
+  const backendCandidate = [sub.receiptJson, sub.receiptJson.execution_parameters, sub.receiptJson.executor]
+    .flatMap((part) => {
+      if (!part || typeof part !== "object") return []
+      const fields = part as Record<string, unknown>
+      return [fields.backend, fields.backend_name, fields.backend_id, fields.device, fields.device_name]
+    })
+    .find((id): id is string => typeof id === "string" && isSimulatorBackendName(id))
 
   const execMode =
     typeof sub.receiptJson.execution_mode === "string"
@@ -181,7 +181,7 @@ export function validateReceiptSubmissionIntegrity(
 
   if (
     sub.evidenceClass === "HARDWARE_VERIFIED" &&
-    (isSimulatorBackendName(backendCandidate) || execMode === "local" || sub.receiptJson.hardware === false)
+    (backendCandidate !== undefined || execMode === "local" || sub.receiptJson.hardware === false)
   ) {
     return {
       ok: false,

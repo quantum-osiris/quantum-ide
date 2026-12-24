@@ -108,7 +108,7 @@ export default function TermsPage() {
         </section>
 
         <section className="space-y-2 text-sm text-slate-300 leading-relaxed">
-          <h2 className="text-lg font-semibold text-slate-100">7. Trademarks, Non-Affiliation &amp; Governing Law</h2>
+          <h2 id="independence" className="scroll-mt-24 text-lg font-semibold text-slate-100">7. Trademarks, Non-Affiliation &amp; Governing Law</h2>
           <p>
             Quantum Agent Lab is operated independently by the LLC and is not affiliated with, sponsored by, or endorsed by
             Quantinuum, IBM, IonQ, BlueQubit, Amazon Web Services, Google, Anthropic, OpenAI, or Mistral AI.

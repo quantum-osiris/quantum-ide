@@ -1,22 +1,11 @@
 "use client"
 
 import { useCallback, useMemo, useRef, useState } from "react"
-import { Check, Clipboard, Download, ExternalLink, LoaderCircle, ShieldAlert, ShieldCheck, X } from "lucide-react"
+import { Check, Clipboard, Download, LoaderCircle, ShieldAlert, ShieldCheck, X } from "lucide-react"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { DEFAULT_OSIRIS_LOOPBACK } from "@/lib/osiris/loopback"
-import { buildPcidV2StagingPackage, type PcidBackend, type PcidDdArm } from "@/lib/osiris/pcid-staging"
+import { buildPcidV2StagingPackage, PCID_TARGETS, type PcidDdArm } from "@/lib/osiris/pcid-staging"
 import type { CompileResult } from "@/lib/quantum/engine"
-
-const TARGETS = [
-  { provider: "IBM Quantum", backend: "ibm_fez", detail: "156Q Heron r2 · Heavy-Hex" },
-  { provider: "IBM Quantum", backend: "ibm_marrakesh", detail: "156Q Heron r2 · Heavy-Hex" },
-  { provider: "IBM Quantum", backend: "ibm_kingston", detail: "156Q Heron r2 · Heavy-Hex" },
-  { provider: "Quantinuum Nexus", backend: "Helios-1", detail: "QCCD · trapped-ion" },
-  { provider: "Quantinuum Nexus", backend: "H2-1", detail: "56Q · trapped-ion MCMR" },
-  { provider: "IonQ", backend: "Forte Enterprise", detail: "36 algorithmic qubits" },
-  { provider: "BlueQubit", backend: "BlueQubit GPU MPS / Pauli-Path", detail: "Simulator target · not physical QPU" },
-  { provider: "BlueQubit", backend: "BlueQubit QPU", detail: "Provider availability must be confirmed at dispatch" },
-] as const
 
 function downloadJson(filename: string, data: unknown) {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" })
@@ -38,11 +27,11 @@ export function HardwareStagingDrawer({
   open: boolean
   onClose: () => void
   compiled: CompileResult
-  initialBackend?: string
+  initialBackend: string
   onStageStatus?: (status: "none" | "HARDWARE_STAGED") => void
 }) {
   const panelRef = useRef<HTMLDivElement>(null)
-  const [backend, setBackend] = useState<string>(initialBackend ?? "ibm_fez")
+  const [backend, setBackend] = useState(initialBackend)
   const [ddArm, setDdArm] = useState<PcidDdArm>("staggered_xy4")
   const [hybridOutlierVeto, setHybridOutlierVeto] = useState(true)
   const [workerState, setWorkerState] = useState<"unchecked" | "checking" | "offline" | "connected">("unchecked")
@@ -53,12 +42,12 @@ export function HardwareStagingDrawer({
   const close = useCallback(() => onClose(), [onClose])
   useFocusTrap(panelRef, open, close)
 
-  const selectedTarget = TARGETS.find((target) => target.backend === backend) ?? TARGETS[0]
+  const selectedTarget = PCID_TARGETS.find((target) => target.backend === backend)
   const stagingPackage = useMemo(() => {
-    if (!compiled.ok) return null
+    if (!compiled.ok || !selectedTarget?.cliBackend) return null
     try {
       return buildPcidV2StagingPackage({
-        backend: selectedTarget.backend as PcidBackend,
+        backend: selectedTarget.backend,
         sourceSha256: compiled.sourceSha256,
         qasmSha256: compiled.qasmSha256,
         numQubits: compiled.numQubits,
@@ -70,11 +59,19 @@ export function HardwareStagingDrawer({
     } catch {
       return null
     }
-  }, [compiled, selectedTarget.backend, ddArm, hybridOutlierVeto])
+  }, [compiled, selectedTarget, ddArm, hybridOutlierVeto])
   const manifest = stagingPackage?.manifest ?? null
   const manifestHash = stagingPackage?.manifestSha256 ?? null
   const canonicalManifest = stagingPackage?.canonicalManifest ?? null
-  const cliCommand = stagingPackage?.cliCommand ?? "osiris qpu deploy --manifest pcid.v2.json"
+  const cliCommand = stagingPackage?.cliCommand
+
+  const resetApproval = () => {
+    setStageApproved(false)
+    setStageState("idle")
+    setMessage(null)
+    setCopied(false)
+    onStageStatus?.("none")
+  }
 
   const checkLocalWorker = async () => {
     setWorkerState("checking")
@@ -102,7 +99,7 @@ export function HardwareStagingDrawer({
       canonical_manifest: canonicalManifest,
       openqasm3_isa: compiled.openqasm3,
       cli_command: cliCommand,
-      disclaimer: "HARDWARE_STAGED describes a preregistered bundle only. No provider submission or QPU execution is claimed.",
+      disclaimer: "HARDWARE_STAGED describes a preregistered bundle only. The QASM and depth are local compiler outputs. Device compatibility, submission and QPU execution are unverified.",
     })
     setStageState("bundle-ready")
     onStageStatus?.("none")
@@ -124,9 +121,9 @@ export function HardwareStagingDrawer({
       const result = (await response.json().catch(() => null)) as { outcome?: unknown; manifest_sha256?: unknown } | null
       const acknowledged = response.ok && result?.outcome === "HARDWARE_STAGED" && result.manifest_sha256 === manifest.manifest_sha256
       if (!acknowledged) {
-      setStageState("rejected")
-      onStageStatus?.("none")
-      setMessage("Worker did not return an exact HARDWARE_STAGED acknowledgement for this manifest. No success status was recorded.")
+        setStageState("rejected")
+        onStageStatus?.("none")
+        setMessage("Worker did not return an exact HARDWARE_STAGED acknowledgement for this manifest. No success status was recorded.")
         return
       }
       setStageState("staged")
@@ -141,6 +138,7 @@ export function HardwareStagingDrawer({
   }
 
   const copyCommand = async () => {
+    if (!cliCommand) return
     try {
       await navigator.clipboard.writeText(cliCommand)
       setCopied(true)
@@ -167,23 +165,32 @@ export function HardwareStagingDrawer({
         <div className="flex flex-col gap-5 p-5 sm:p-7">
           <section className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-4">
             <div className="flex items-start justify-between gap-3">
-              <div><h3 className="text-sm font-semibold">Provider &amp; backend</h3><p className="mt-1 text-xs text-zinc-400">Target catalog only; live provider connectivity is not asserted.</p></div>
+              <div><h3 className="text-sm font-semibold">Provider &amp; backend</h3><p className="mt-1 text-xs text-zinc-400">Offline planning only. Availability and device compatibility are unverified.</p></div>
               <span className="rounded border border-zinc-700 px-2 py-1 font-mono text-[9px] text-zinc-300">NO LIVE SESSION</span>
             </div>
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
-              {TARGETS.map((target) => (
-                <button key={target.backend} type="button" disabled={target.backend === "BlueQubit GPU MPS / Pauli-Path"} aria-pressed={backend === target.backend} onClick={() => setBackend(target.backend)} title={target.backend === "BlueQubit GPU MPS / Pauli-Path" ? "Simulation target only; physical PCID staging is disabled." : undefined} className={`min-w-0 rounded-md border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${backend === target.backend ? "border-zinc-400 bg-zinc-800" : "border-zinc-800 bg-zinc-950 hover:border-zinc-600"}`}>
+              {PCID_TARGETS.map((target) => (
+                <button key={target.backend} type="button" disabled={target.cliBackend === null || stageState === "staging"} aria-pressed={backend === target.backend} onClick={() => {
+                  resetApproval()
+                  setBackend(target.backend)
+                }} title={target.cliBackend === null ? "Simulation target only; physical PCID staging is disabled." : undefined} className={`min-w-0 rounded-md border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${backend === target.backend ? "border-zinc-400 bg-zinc-800" : "border-zinc-800 bg-zinc-950 hover:border-zinc-600"}`}>
                   <span className="block truncate text-xs font-semibold">{target.provider}</span>
                   <span className="mt-1 block truncate font-mono text-xs text-zinc-200">{target.backend}</span>
                   <span className="mt-1 block truncate text-[10px] text-zinc-500">{target.detail}</span>
                 </button>
               ))}
             </div>
+            {!selectedTarget?.cliBackend && (
+              <p role="alert" className="mt-3 text-xs text-amber-300">This target cannot be staged. Choose an available hardware target.</p>
+            )}
           </section>
 
           <section className="grid gap-3 sm:grid-cols-2">
             <label className="grid gap-1.5 text-xs text-zinc-300">Dynamical decoupling arm
-              <select value={ddArm} onChange={(e) => setDdArm(e.target.value as PcidDdArm)} className="h-10 rounded-md border border-zinc-700 bg-zinc-900 px-3 font-mono text-xs text-zinc-100">
+              <select value={ddArm} disabled={stageState === "staging"} onChange={(e) => {
+                resetApproval()
+                setDdArm(e.target.value as PcidDdArm)
+              }} className="h-10 rounded-md border border-zinc-700 bg-zinc-900 px-3 font-mono text-xs text-zinc-100">
                 <option value="none">none</option><option value="xy4">xy4</option><option value="staggered_xy4">staggered_xy4</option>
               </select>
             </label>
@@ -196,7 +203,10 @@ export function HardwareStagingDrawer({
           </section>
 
           <label className="flex items-start gap-3 rounded-md border border-zinc-800 bg-zinc-900/50 p-3 text-xs leading-5 text-zinc-300">
-            <input type="checkbox" checked={hybridOutlierVeto} onChange={(e) => setHybridOutlierVeto(e.target.checked)} className="mt-0.5 accent-zinc-200" />
+            <input type="checkbox" checked={hybridOutlierVeto} disabled={stageState === "staging"} onChange={(e) => {
+              resetApproval()
+              setHybridOutlierVeto(e.target.checked)
+            }} className="mt-0.5 accent-zinc-200" />
             <span><strong className="font-semibold text-zinc-100">hybrid_outlier_veto</strong><span className="block text-zinc-400">Reject stale macro calibration on &gt;3σ or &gt;5% readout excursions; prefer ECHO sentinel evidence.</span></span>
           </label>
 
@@ -218,7 +228,7 @@ export function HardwareStagingDrawer({
             {compiled.ok ? (
               <div className="mt-3 grid grid-cols-3 gap-2 font-mono text-xs">
                 <div className="rounded border border-zinc-800 bg-zinc-950 p-2"><span className="text-zinc-500">Qubits</span><strong className="mt-1 block tabular-nums">{compiled.numQubits}</strong></div>
-                <div className="rounded border border-zinc-800 bg-zinc-950 p-2"><span className="text-zinc-500">ISA depth</span><strong className="mt-1 block tabular-nums">{compiled.metrics.depth}</strong></div>
+                <div className="rounded border border-zinc-800 bg-zinc-950 p-2"><span className="text-zinc-500">Circuit depth</span><strong className="mt-1 block tabular-nums">{compiled.metrics.depth}</strong></div>
                 <div className="rounded border border-zinc-800 bg-zinc-950 p-2"><span className="text-zinc-500">2Q gates</span><strong className="mt-1 block tabular-nums">{compiled.metrics.twoQubitGates}</strong></div>
               </div>
             ) : <p className="mt-2 text-xs text-amber-300">Fix compilation errors before preparing a PCID bundle.</p>}
@@ -228,23 +238,21 @@ export function HardwareStagingDrawer({
           <section className="rounded-lg border border-amber-500/30 bg-amber-950/10 p-4">
             <div className="flex items-start gap-2"><ShieldAlert className="mt-0.5 size-4 shrink-0 text-amber-400" /><div><h3 className="text-sm font-semibold">Fail-closed dispatch boundary</h3><p className="mt-1 text-xs leading-5 text-zinc-400">A local stage acknowledgement only confirms a staged manifest. It does not mean QPU submission or QPU_VERIFIED. Provider keys are never placed in request bodies, URLs, receipts, or exports.</p></div></div>
             <label className="mt-3 flex items-start gap-2 text-xs text-zinc-300">
-              <input type="checkbox" checked={stageApproved} onChange={(e) => setStageApproved(e.target.checked)} className="mt-0.5 accent-zinc-200" />
+              <input type="checkbox" checked={stageApproved} disabled={!manifest || stageState === "staging"} onChange={(e) => setStageApproved(e.target.checked)} className="mt-0.5 accent-zinc-200" />
               <span>I authorize sending this staging manifest to the local loopback worker. This does not authorize a provider run.</span>
             </label>
             <div className="mt-4 flex flex-wrap gap-2">
-              <button type="button" onClick={() => void stageWithLocalWorker()} disabled={!compiled.ok || workerState !== "connected" || !stageApproved || stageState === "staging"} className="inline-flex min-h-10 items-center gap-2 rounded-md bg-zinc-100 px-4 text-xs font-semibold text-zinc-950 disabled:cursor-not-allowed disabled:opacity-40">
+              <button type="button" onClick={() => void stageWithLocalWorker()} disabled={!manifest || workerState !== "connected" || !stageApproved || stageState === "staging"} className="inline-flex min-h-10 items-center gap-2 rounded-md bg-zinc-100 px-4 text-xs font-semibold text-zinc-950 disabled:cursor-not-allowed disabled:opacity-40">
                 {stageState === "staging" ? <LoaderCircle className="size-3.5 animate-spin" /> : <ShieldCheck className="size-3.5" />} Stage via local worker
               </button>
-              <button type="button" onClick={exportBundle} disabled={!compiled.ok} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-zinc-700 px-4 text-xs font-semibold hover:bg-zinc-900 disabled:opacity-40"><Download className="size-3.5" /> Export preregistered bundle</button>
-              <button type="button" onClick={() => void copyCommand()} disabled={!compiled.ok} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-zinc-700 px-3 text-xs font-medium hover:bg-zinc-900 disabled:opacity-40"><Clipboard className="size-3.5" /> {copied ? "Copied" : "Copy CLI"}</button>
+              <button type="button" onClick={exportBundle} disabled={!manifest || stageState === "staging"} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-zinc-700 px-4 text-xs font-semibold hover:bg-zinc-900 disabled:opacity-40"><Download className="size-3.5" /> Export preregistered bundle</button>
+              <button type="button" onClick={() => void copyCommand()} disabled={!cliCommand} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-zinc-700 px-3 text-xs font-medium hover:bg-zinc-900 disabled:opacity-40"><Clipboard className="size-3.5" /> {copied ? "Copied" : "Copy CLI"}</button>
             </div>
-            <code className="mt-3 block break-all rounded bg-zinc-950 p-2 font-mono text-[10px] leading-5 text-zinc-300">{cliCommand}</code>
+            {cliCommand && <code className="mt-3 block break-all rounded bg-zinc-950 p-2 font-mono text-[10px] leading-5 text-zinc-300">{cliCommand}</code>}
             {stageState === "staged" && <p className="mt-3 inline-flex items-center gap-1.5 font-mono text-xs text-amber-300"><Check className="size-3.5" /> HARDWARE_STAGED · NOT QPU_VERIFIED</p>}
             {stageState === "bundle-ready" && <p className="mt-3 inline-flex items-center gap-1.5 font-mono text-xs text-zinc-300"><Check className="size-3.5" /> PREREGISTERED BUNDLE READY · NOT DISPATCHED</p>}
             {message && <p role="status" className="mt-3 text-xs leading-5 text-zinc-300">{message}</p>}
           </section>
-
-          <a href="https://docs.quantinuum.com/" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 self-start text-xs text-zinc-400 hover:text-zinc-100">Provider setup documentation <ExternalLink className="size-3" /></a>
         </div>
       </section>
     </div>

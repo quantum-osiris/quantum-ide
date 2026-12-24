@@ -266,7 +266,7 @@ export const VERIFIED_EVIDENCE_LEDGER: EvidenceRecord[] = [
     shots: 216000,
     shotsBreakdown: "216 circuits × 1,000 shots",
     summary:
-      "Preregistered (10.5281/zenodo.24425416) 4-arm factorial, 216 circuits × 1,000 shots, 63 QPU s. Staggered native-gate XY4 raised two-pair Bell fidelity by 0.10–0.18 at a 20 µs idle window (4/4 DD tests supported, Holm α = 0.01); the [[4,2,2]]-encoded reference did not help. FakeMarrakesh simulation predicted the opposite on both counts. Includes a 72-circuit Quantinuum H2-1 design (1,336 HQC for the decisive comparison).",
+      "Preregistered (10.5281/zenodo.24425416) 4-arm factorial, 216 circuits × 1,000 shots, 63 QPU s. Staggered native-gate XY4 raised two-pair Bell fidelity by 0.10–0.18 at a 20 µs idle window (4/4 DD tests supported, Holm α = 0.01); the [[4,2,2]]-encoded reference did not help. FakeMarrakesh simulation predicted the opposite on both counts. All 216,000 shots were on IBM Marrakesh. The separate 72-circuit Quantinuum H2-1 design is an independent proposal only. Its 1,336 HQC budget is an estimate.",
     metrics: "L=1, 20 µs: F = 0.164 bare · 0.286 bare+XY4 · 0.111 encoded · 0.246 encoded+XY4 (encoded arms post-selected, 33–36% kept)",
   },
   {
@@ -583,7 +583,7 @@ export const INITIAL_OPPORTUNITIES: ResearchOpportunity[] = [
     sourceUrl: "https://www.olcf.ornl.gov/olcf-resources/compute-systems/quantum-computing-user-program/",
     status: "ACTIVE_TRACK",
     relevance: "Directly addresses the 3.344 μs/round spectator readout floor measured on ibm_fez in QEC-001 (Zenodo 24293756).",
-    nextAction: "Submit firewalled open-science WP1–WP3 HQC workload budget (21,500 HQC) with DOE DE-AC05-00OR22725 acknowledgment.",
+    nextAction: "Review the proposed WP1–WP3 open-science budget of 21,500 HQC. No allocation is assumed.",
   },
   {
     id: "opp-nsf-pesose",

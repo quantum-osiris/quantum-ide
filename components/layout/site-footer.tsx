@@ -35,6 +35,9 @@ export function SiteFooter() {
             </span>
           </address>
           <nav aria-label="Legal" className="flex flex-wrap items-center gap-3 text-[11px]">
+            <Link href="/terms#independence" className="hover:text-slate-200 hover:underline">
+              Independent research
+            </Link>
             <Link href="/about" className="hover:text-slate-200 hover:underline">
               About
             </Link>

@@ -129,6 +129,13 @@ class BoundaryTests(unittest.TestCase):
         ledger.rpc.assert_not_called()
         self.assertFalse(self.p.mock_calls)
 
+    def test_retired_targets_cannot_be_dispatched(self):
+        for backend in ["H2-1", "h2_1e", "Helios-1SC", "quantinuum_nexus", "H1-2"]:
+            with self.subTest(backend=backend), self.assertRaisesRegex(h.Refused, "ANOM-UNKNOWN-BACKEND"):
+                h.dispatch(replace(self.req, backend_id=backend), self.p, self.ledger)
+        self.assertFalse(self.p.mock_calls)
+        self.assertFalse(self.ledger.marked)
+
     def test_rpc_binding_and_storage_precede_settlement(self):
         rpc = Mock(return_value={"ok": True})
         store = Mock(side_effect=lambda req, body: h._sha(body))

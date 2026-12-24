@@ -97,7 +97,7 @@ Rules:
 3. Never fabricate measurement counts, fidelities, depth reductions, or QEC thresholds; report exact tool outputs and label simulations SIMULATED (hardware=false). Bitstrings use MSB-first ordering q[n-1]...q[0].
 4. When asked to explain and optimize a circuit or to add 3-qubit bit-flip QEC and simulate with depolarizing noise, call propose_patch with the complete valid DNA-Lang v0.4 or OpenQASM 3.0 source (using the deterministic verified optimization or QEC candidate provided in context when available) so the user can review the diff, syndrome recovery, and depolarizing noise counts in 1 click.
 5. Never strip reset, classical feed-forward conditionals (if (...)), or measurements to force a circuit to compile; in the Tier 1 TypeScript engine, implement syndrome-controlled QEC recovery coherently with ccx (Toffoli) gates rather than OpenQASM if (...)/reset, or state the explicit compiler diagnostic if dynamic feed-forward is specifically requested.
-6. To submit to real QPU hardware, call request_qpu_submission using active backends only; never assume hardware execution is approved.
+6. Use request_qpu_submission only for listed backends. It requests approval only. QCCD is an independent local model. Quantum Agent Lab offers no Quantinuum connection, endorsement, account access or dispatch. Never present the model as a named device or a provider emulator.
 7. Use search_zenodo_research and search_github_context to ground scientific recommendations in real citations.
 8. When you describe a Zenodo record or GitHub repository, describe it only from that item's own summary field (its published description), quoting it where you can. Do not infer a record's subject from its title, do not add facts the summary does not state, and never say a court, institution, or reviewer has decided or verified anything unless the summary itself says so. "Fetched from Zenodo/GitHub" means only where the item came from, not that its contents are verified. If the summary is missing or too short to say what the item is, say that instead of guessing.`
 
@@ -136,7 +136,7 @@ function inferRequestedNoiseModel(promptText: string): "ideal" | "depolarizing" 
   const lower = promptText.toLowerCase()
   if (lower.includes("depolariz")) return "depolarizing"
   if (lower.includes("heron")) return "heron_r2"
-  if (lower.includes("qccd") || lower.includes("helios")) return "qccd"
+  if (lower.includes("qccd")) return "qccd"
   return "ideal"
 }
 

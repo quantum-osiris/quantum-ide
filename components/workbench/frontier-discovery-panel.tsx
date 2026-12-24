@@ -63,6 +63,15 @@ export interface FrontierDiscoveryPanelProps {
   onOpenReceiptTab?: () => void
 }
 
+// Only change the presentation. Raw IDs and labels are part of hashed research manifests.
+function modelName(id: HardwareEnvironmentId) {
+  return HARDWARE_ENVIRONMENT_MANIFESTS[id].architecture === "qccd" ? "QCCD all-to-all (offline model)" : id
+}
+
+function displayResearchText(text: string) {
+  return HARDWARE_ENVIRONMENT_IDS.reduce((result, id) => result.replaceAll(id, modelName(id)), text)
+}
+
 function verificationBadgeStyle(status: FrontierVerificationStatus): string {
   if (status === "VERIFIED") {
     return "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
@@ -233,7 +242,7 @@ export function FrontierDiscoveryPanel({
     const codeToApply = dnaPreviewBuffer.trim() || selectedCandidate?.dnaSource || ""
     if (!codeToApply) return
     const gid = selectedCandidate?.genome.genomeId ?? "custom"
-    const summary = `Applied Frontier candidate ${gid} (${environmentId})`
+    const summary = `Applied Frontier candidate ${gid} (${modelName(environmentId)})`
     onApplyCandidateSource(codeToApply, summary)
     setAppliedBanner(`Applied ${gid} to Workbench editor`)
     setTimeout(() => setAppliedBanner(null), 2600)
@@ -409,7 +418,7 @@ export function FrontierDiscoveryPanel({
         </div>
         <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-slate-400">
           <span>
-            env:<strong className="text-cyan-300 ml-1">{activeManifest.id}</strong>
+            Model <strong className="text-cyan-300 ml-1">{modelName(activeManifest.id)}</strong>
           </span>
           <span>jcs:{activeManifest.manifestSha256.slice(0, 12)}…</span>
           <span>
@@ -512,7 +521,7 @@ export function FrontierDiscoveryPanel({
           }`}
         >
           <Cpu className="h-3.5 w-3.5 text-violet-400" aria-hidden="true" />
-          Hardware Environments &amp; Logical-Error Curves
+          Offline Models &amp; Logical-Error Curves
         </button>
 
         <button
@@ -538,7 +547,7 @@ export function FrontierDiscoveryPanel({
           {/* Controls Bar */}
           <div className="flex flex-wrap items-center gap-2.5 rounded-lg border border-[#1a2436] bg-[#090d16] p-2.5 font-mono text-[11px]">
             <label className="flex items-center gap-1.5">
-              <span className="text-slate-400">Env:</span>
+              <span className="text-slate-400">Offline model</span>
               <select
                 value={environmentId}
                 data-testid="frontier-search-env-select"
@@ -547,7 +556,7 @@ export function FrontierDiscoveryPanel({
               >
                 {HARDWARE_ENVIRONMENT_IDS.map((id) => (
                   <option key={id} value={id}>
-                    {id}
+                    {modelName(id)}
                   </option>
                 ))}
               </select>
@@ -1201,7 +1210,7 @@ export function FrontierDiscoveryPanel({
           {/* Environment Selector Pills */}
           <div
             role="group"
-            aria-label="Hardware environment manifests"
+            aria-label="Offline research models"
             data-testid="frontier-env-selector"
             className="flex flex-wrap gap-1.5"
           >
@@ -1221,7 +1230,7 @@ export function FrontierDiscoveryPanel({
                       : "border-[#1a2436] bg-[#090d16] text-slate-300 hover:border-cyan-500/30"
                   }`}
                 >
-                  <div className="font-semibold">{id}</div>
+                  <div className="font-semibold">{modelName(id)}</div>
                   <div className="text-[10px] text-slate-400">
                     p2={m.errorRates.p2q} · T2={m.coherence.t2Us}us · ZZ={m.residualZzHz}Hz
                   </div>
@@ -1233,7 +1242,7 @@ export function FrontierDiscoveryPanel({
           {/* Manifest Digest & Calibration Spec Grid */}
           <div className="rounded-lg border border-[#1a2436] bg-[#090d16] p-3 space-y-2 font-mono text-[11px]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-sans text-xs font-semibold text-slate-100">{activeManifest.label}</span>
+              <span className="font-sans text-xs font-semibold text-slate-100">{activeManifest.architecture === "qccd" ? "Independent trapped-ion simulation · no device connection" : activeManifest.label}</span>
               <span className="text-[10px] text-cyan-300">
                 RFC 8785 JCS SHA-256: {activeManifest.manifestSha256}
               </span>
@@ -1479,7 +1488,7 @@ export function FrontierDiscoveryPanel({
                 </span>
               </div>
 
-              <p className="text-slate-300 leading-relaxed">{campaignResult.preregistration.hypothesis}</p>
+              <p className="text-slate-300 leading-relaxed">{displayResearchText(campaignResult.preregistration.hypothesis)}</p>
 
               <div className="rounded border border-[#182234] bg-[#06090f] p-2 font-mono text-[10px] space-y-1 text-slate-300">
                 <div>preregistration_sha256: {campaignResult.preregistrationSha256}</div>
@@ -1494,7 +1503,7 @@ export function FrontierDiscoveryPanel({
               </div>
 
               <div className="rounded border border-cyan-500/25 bg-cyan-950/20 p-2 text-[11px] text-cyan-100">
-                <strong>Outcome:</strong> {campaignResult.summary}
+                <strong>Outcome:</strong> {displayResearchText(campaignResult.summary)}
               </div>
               <div className="text-[11px] text-slate-400">
                 <strong>Claim Guard Rationale:</strong> {campaignResult.claimDecision.rationale}
@@ -1574,7 +1583,7 @@ export function FrontierDiscoveryPanel({
                 <tbody>
                   {campaignResult.generalizationRows.map((row) => (
                     <tr key={row.environmentId} className="border-b border-[#182234]/60">
-                      <td className="py-1 pr-3 text-cyan-300">{row.environmentId}</td>
+                      <td className="py-1 pr-3 text-cyan-300">{modelName(row.environmentId)}</td>
                       <td className="py-1 pr-3">{row.xy4Triggered ? "ACTIVE (High ZZ)" : "OFF (Low ZZ)"}</td>
                       <td className="py-1 pr-3 text-right">{(row.baselineInfidelity * 100).toFixed(2)}%</td>
                       <td className="py-1 pr-3 text-right">{(row.adaptiveInfidelity * 100).toFixed(2)}%</td>

@@ -1,5 +1,7 @@
 # [DRAFT PR] Phase 1 — UI/UX, Information Architecture, Diff View, Adaptive QEC & Offline Decision Matrix
 
+> Historical snapshot. References below to Quantinuum, Nexus and Helios describe earlier designs or retired options. Quantum Agent Lab has no approved integration and provides no access to these services.
+
 **Branch:** `feat/workbench-pipeline` → `main`
 **Status:** Draft (Phase 1 complete; stopping for review before Phase 2)
 

@@ -3,6 +3,7 @@ import { z } from "zod"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { ensureUserWorkspaceProvisioned } from "@/lib/osiris/onboarding-server"
 import type { OnboardingSteps } from "@/lib/osiris/onboarding"
+import { VAULT_PROVIDER_IDS } from "@/lib/osiris/oauth-providers"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -112,6 +113,7 @@ export async function GET() {
       .from("tenant_provider_secrets")
       .select("id")
       .eq("org_id", orgId)
+      .in("provider", VAULT_PROVIDER_IDS)
       .is("revoked_at", null)
       .limit(1)
       .maybeSingle(),

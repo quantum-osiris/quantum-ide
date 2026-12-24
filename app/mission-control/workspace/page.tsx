@@ -14,6 +14,7 @@ import {
 } from "lucide-react"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { ensureUserWorkspaceProvisioned } from "@/lib/osiris/onboarding-server"
+import { VAULT_PROVIDER_IDS } from "@/lib/osiris/oauth-providers"
 import { signOut } from "./actions"
 
 export const dynamic = "force-dynamic"
@@ -81,6 +82,7 @@ export default async function WorkspacePage() {
           .from("tenant_provider_secrets")
           .select("provider, label")
           .eq("org_id", orgId)
+          .in("provider", VAULT_PROVIDER_IDS)
           .is("revoked_at", null),
       ])
     : [null, null, null, null, null]

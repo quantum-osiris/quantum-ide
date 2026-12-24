@@ -428,7 +428,7 @@ export default function TerminalPage() {
                     >
                       <option value="bell_state.dna">bell_state.dna (2Q Bell)</option>
                       <option value="ghz_4q.dna">ghz_4q.dna (4Q GHZ)</option>
-                      <option value="h2_qccd_qec_starter.qasm">h2_qccd_qec_starter.qasm (5Q QEC)</option>
+                      <option value="h2_qccd_qec_starter.qasm">5Q repetition code (local QCCD simulation)</option>
                       <option value="bitflip_qec.qasm">bitflip_qec.qasm (3Q Bit-Flip)</option>
                       <option value="steane_qec.dna">steane_qec.dna (7Q Steane)</option>
                       <option value="vqe_h2.qasm">vqe_h2.qasm (2Q H2 VQE)</option>

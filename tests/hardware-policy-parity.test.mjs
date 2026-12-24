@@ -23,7 +23,7 @@ function violations(parameters = {}, routing = {}) {
 function route(overrides) {
   return resolveBlueQubitDevice({
     device: "quantum", hardwareRequested: true, authorization: "fixture",
-    backendId: "H2-1", qubits: 18, shots: 4096, trials: 5, ...overrides,
+    backendId: "laboratory-18", qubits: 18, shots: 4096, trials: 5, ...overrides,
   }, { hardwareAuthorized: true, hasApiKey: true })
 }
 

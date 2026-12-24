@@ -4,7 +4,7 @@ import type { Metadata } from "next"
 export const metadata: Metadata = {
   title: "Terminal & Backend Comparison",
   description:
-    "Compare classical simulator noise presets, static QPU HQC/cost estimates, and dispatch authenticated osiris-cli runs.",
+    "Compare local noise models and estimated costs. Review authenticated CLI commands separately.",
 }
 
 export default function TerminalLayout({ children }: { children: React.ReactNode }) {

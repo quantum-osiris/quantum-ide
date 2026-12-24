@@ -83,7 +83,9 @@ test.describe("Quantum Agent Lab — F09 Frontier Discovery Workbench E2E", () =
     await expect(panel).toContainText("NULL RESULT PRESERVED")
 
     await page.getByTestId("frontier-env-quantinuum_qccd_all_to_all").click()
-    await expect(panel).toContainText("quantinuum_qccd_all_to_all")
+    await expect(page.getByTestId("frontier-env-quantinuum_qccd_all_to_all")).toHaveAttribute("aria-pressed", "true")
+    await expect(panel).toContainText("Independent trapped-ion simulation")
+    await expect(panel).toContainText("hardware=false")
     await expect(panel).toContainText("ACHIEVED (MODELED)")
     expect(await lerSvg.locator("polyline").count()).toBeGreaterThanOrEqual(6)
 

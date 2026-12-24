@@ -2,8 +2,11 @@ import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
+import { isRetiredTarget } from "@/lib/quantum/research-backends"
 import {
+  RETIRED_VAULT_PROVIDER,
   VAULT_PROVIDER_IDS,
+  isVaultProvider,
   decryptTenantSecret,
   encryptTenantSecret,
 } from "@/lib/osiris/oauth-providers"
@@ -15,7 +18,12 @@ export const dynamic = "force-dynamic"
 const MAX_INTEGRATION_BODY_BYTES = 16_384
 const NO_STORE = { "Cache-Control": "no-store" }
 
-const ProviderEnum = z.enum(VAULT_PROVIDER_IDS as [string, ...string[]])
+const ProviderEnum = z.enum(VAULT_PROVIDER_IDS)
+const IntegrationConfig = z.object({
+  defaultTarget: z.string().max(40).refine((value) => !isRetiredTarget(value), "Unavailable target").optional(),
+  maxShots: z.number().int().min(1).max(10_000).optional(),
+  maxHqc: z.never().optional(),
+})
 
 const UpsertKeySchema = z.object({
   action: z.enum(["upsert", "test"]).default("upsert"),
@@ -25,26 +33,14 @@ const UpsertKeySchema = z.object({
   apiKey: z.string().min(8).max(4096).optional(),
   live: z.boolean().default(true),
   zenodoEnvironment: z.enum(["production", "sandbox"]).optional(),
-  config: z
-    .object({
-      defaultTarget: z.string().max(40).optional(),
-      maxShots: z.number().int().min(1).max(10_000).optional(),
-      maxHqc: z.number().min(0).max(500).optional(),
-    })
-    .optional(),
+  config: IntegrationConfig.optional(),
 })
 
 const PatchIntegrationSchema = z.object({
   orgId: z.string().uuid(),
   provider: ProviderEnum,
   label: z.string().min(1).max(80).optional(),
-  config: z
-    .object({
-      defaultTarget: z.string().max(40).optional(),
-      maxShots: z.number().int().min(1).max(10_000).optional(),
-      maxHqc: z.number().min(0).max(500).optional(),
-    })
-    .optional(),
+  config: IntegrationConfig.optional(),
 })
 
 const OSIRIS_OUTBOUND_UA = "OSIRIS-Quantum-IDE/1.0 (+https://www.quantumagentlab.com)"
@@ -145,7 +141,7 @@ async function runLiveProviderProbe(
 
 const RevokeSchema = z.object({
   orgId: z.string().uuid(),
-  provider: ProviderEnum,
+  provider: z.union([ProviderEnum, z.literal(RETIRED_VAULT_PROVIDER)]),
 })
 
 function jsonNoStore(body: unknown, status = 200) {
@@ -181,9 +177,23 @@ export async function GET(request: NextRequest) {
 
   if (error) return jsonNoStore({ error: error.message }, 500)
 
+  const integrations = []
+  let retiredProvider = null
+  for (const row of data ?? []) {
+    if (row.provider === RETIRED_VAULT_PROVIDER) retiredProvider = RETIRED_VAULT_PROVIDER
+    if (!isVaultProvider(row.provider)) continue
+    // Do not present an obsolete target or budget as usable on an active key.
+    const config = row.config ? { ...row.config } : row.config
+    if (config) {
+      delete config.maxHqc
+      if (isRetiredTarget(config.defaultTarget)) delete config.defaultTarget
+    }
+    integrations.push({ ...row, config })
+  }
   return jsonNoStore({
     orgId,
-    integrations: data ?? [],
+    integrations,
+    retiredProvider,
     vaultConfigured: Boolean(process.env.OSIRIS_VAULT_MASTER_KEY?.trim()),
   })
 }

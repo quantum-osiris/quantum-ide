@@ -1,29 +1,19 @@
 import { jcsCanonicalize, jcsSha256Hex } from "./jcs.ts"
 
-export const PCID_BACKENDS = [
-  "ibm_fez",
-  "ibm_marrakesh",
-  "ibm_kingston",
-  "Helios-1",
-  "H2-1",
-  "Forte Enterprise",
-  "BlueQubit GPU MPS / Pauli-Path",
-  "BlueQubit QPU",
+// A single catalog drives both the drawer and manifest generation. Only exact
+// display identifiers are accepted as input. CLI aliases are output-only.
+export const PCID_TARGETS = [
+  { backend: "ibm_fez", provider: "IBM Quantum", cliBackend: "ibm_fez", detail: "156Q Heron r2 · Heavy-Hex" },
+  { backend: "ibm_marrakesh", provider: "IBM Quantum", cliBackend: "ibm_marrakesh", detail: "156Q Heron r2 · Heavy-Hex" },
+  { backend: "ibm_kingston", provider: "IBM Quantum", cliBackend: "ibm_kingston", detail: "156Q Heron r2 · Heavy-Hex" },
+  { backend: "Forte Enterprise", provider: "IonQ", cliBackend: "ionq_forte", detail: "36 algorithmic qubits" },
+  { backend: "BlueQubit GPU MPS / Pauli-Path", provider: "BlueQubit", cliBackend: null, detail: "Simulator target · not physical QPU" },
+  { backend: "BlueQubit QPU", provider: "BlueQubit", cliBackend: "bluequbit_qpu", detail: "Hardware target · availability unverified" },
 ] as const
 
-export type PcidBackend = (typeof PCID_BACKENDS)[number]
+export type PcidBackend = (typeof PCID_TARGETS)[number]["backend"]
+export const PCID_BACKENDS = PCID_TARGETS.map((target) => target.backend)
 export type PcidDdArm = "none" | "xy4" | "staggered_xy4"
-
-const TARGETS: Record<PcidBackend, { provider: string; cliBackend: string; detail: string }> = {
-  ibm_fez: { provider: "IBM Quantum", cliBackend: "ibm_fez", detail: "156Q Heron r2 · Heavy-Hex" },
-  ibm_marrakesh: { provider: "IBM Quantum", cliBackend: "ibm_marrakesh", detail: "156Q Heron r2 · Heavy-Hex" },
-  ibm_kingston: { provider: "IBM Quantum", cliBackend: "ibm_kingston", detail: "156Q Heron r2 · Heavy-Hex" },
-  "Helios-1": { provider: "Quantinuum Nexus", cliBackend: "helios_1", detail: "QCCD · trapped-ion" },
-  "H2-1": { provider: "Quantinuum Nexus", cliBackend: "h2_1", detail: "56Q · trapped-ion MCMR" },
-  "Forte Enterprise": { provider: "IonQ", cliBackend: "ionq_forte", detail: "36 algorithmic qubits" },
-  "BlueQubit GPU MPS / Pauli-Path": { provider: "BlueQubit", cliBackend: "bluequbit_mps", detail: "Simulator target · not physical QPU" },
-  "BlueQubit QPU": { provider: "BlueQubit", cliBackend: "bluequbit_qpu", detail: "Hardware target · availability unverified" },
-}
 
 export interface PcidStagingInput {
   backend: PcidBackend
@@ -46,9 +36,9 @@ export interface PcidStagingPackage {
 }
 
 export function buildPcidV2StagingPackage(input: PcidStagingInput): PcidStagingPackage {
-  const target = TARGETS[input.backend]
+  const target = PCID_TARGETS.find((entry) => entry.backend === input.backend)
   if (!target) throw new TypeError("Unsupported PCID backend.")
-  if (input.backend === "BlueQubit GPU MPS / Pauli-Path") throw new TypeError("BlueQubit GPU MPS is simulation-only and cannot be staged as a physical QPU.")
+  if (target.cliBackend === null) throw new TypeError("BlueQubit GPU MPS is simulation-only and cannot be staged as a physical QPU.")
   if (!(new Set<PcidDdArm>(["none", "xy4", "staggered_xy4"])).has(input.ddArm)) throw new TypeError("Unsupported PCID dynamical-decoupling arm.")
   if (!/^[0-9a-f]{64}$/i.test(input.sourceSha256) || !/^[0-9a-f]{64}$/i.test(input.qasmSha256)) {
     throw new TypeError("PCID source and OpenQASM digests must be lowercase-or-uppercase 64-character SHA-256 hex strings.")
@@ -62,7 +52,7 @@ export function buildPcidV2StagingPackage(input: PcidStagingInput): PcidStagingP
     execution_state: "HARDWARE_STAGED",
     dispatch_state: "NOT_DISPATCHED",
     provider: target.provider,
-    backend: input.backend,
+    backend: target.backend,
     backend_detail: target.detail,
     source_sha256: input.sourceSha256.toLowerCase(),
     isa_qasm3_sha256: input.qasmSha256.toLowerCase(),

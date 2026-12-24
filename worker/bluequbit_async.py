@@ -28,7 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from osiris_receipt_verifier import jcs_sha256_hex, parse_json_strict  # noqa: E402
+from osiris_receipt_verifier import is_retired_target, jcs_sha256_hex, parse_json_strict  # noqa: E402
 from bluequbit_runner import execute_bluequbit_job  # noqa: E402
 
 DEFAULT_JOBS_DIR = Path(__file__).resolve().parents[1] / "var" / "bluequbit-jobs"
@@ -62,6 +62,8 @@ def submit(req_raw: str, jobs: Path) -> dict:
     if (job / "outcome.json").exists():
         outcome = json.loads((job / "outcome.json").read_text(encoding="utf-8"))
         return {"ok": True, "run_id": run_id, "status": _read_status(job).get("status", "COMPLETED"), "replayed": True, "outcome": outcome}
+    if isinstance(req, dict) and (is_retired_target(req.get("backend_id")) or is_retired_target(req.get("device"))):
+        return {"ok": False, "error_code": "ANOM-UNKNOWN-BACKEND", "reason": "This execution target is unavailable."}
     job.mkdir(parents=True, exist_ok=True)
     (job / "request.json").write_text(json.dumps(req, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     _write_status(job, {"status": "QUEUED", "run_id": run_id})

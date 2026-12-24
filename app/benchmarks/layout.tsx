@@ -4,7 +4,7 @@ import type { Metadata } from "next"
 export const metadata: Metadata = {
   title: "Multi-QPU Benchmarks & Backend Comparison",
   description:
-    "Public deterministic Multi-QPU Decision Matrix comparing Statevector, IBM Heron r2 heavy-hex, and QCCD all-to-all architectures with static HQC and shot cost calculators.",
+    "Compare statevector, IBM Heron r2 and QCCD models locally with illustrative routing and cost estimates.",
 }
 
 export default function BenchmarksLayout({ children }: { children: React.ReactNode }) {

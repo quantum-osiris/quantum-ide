@@ -8,6 +8,8 @@
 
 ## Overview
 
+Quantum Agent Lab is an independent research workbench. It provides no Quantinuum account, emulator or hardware access. References to Quantinuum identify research targets, software or published work. They imply no affiliation, endorsement or approved integration.
+
 This workspace aggregates the repositories of the **Quantum-OSIRIS** research and engineering ecosystem. Across all projects, the architecture enforces a strict separation between **probabilistic proposal** (language models, evolutionary search, adaptive controllers) and **deterministic authority** (static verification, policy governors, budget gates, and RFC 8785 / SHA-256 hash-chained evidence ledgers).
 
 > **Core Invariant:** *Models propose; deterministic software authorizes, evaluates, measures, and records outcomes.*
@@ -30,8 +32,8 @@ This workspace aggregates the repositories of the **Quantum-OSIRIS** research an
 | Directory | Package / Role | Key Capabilities & Verification Scope | Archive / DOI |
 | :--- | :--- | :--- | :--- |
 | [`dnalang-core/`](dnalang-core/README.md) | **`dna::}{::lang` Compiler & GA** (`dnalang`) | Domain-specific language for parameterized quantum circuit families (`organism` / `gene` / `genome`), flat circuit IR lowering to Qiskit & OpenQASM 3, evolutionary search over dynamical-decoupling sequences, and write-ahead SHA-256 hardware ledgers. | [`10.5281/zenodo.22862567`](https://doi.org/10.5281/zenodo.22862567) |
-| [`osiris-qec/`](osiris-qec/README.md) | **20Q Toroidal Wen-Plaquette QEC** (`OSIRIS-QEC-002`) | Provenance-locked compiler and verification suite for the `[[16, 2, 4]]` periodic Wen-plaquette codespace preparation protocol (16 data + 4 recycled ancilla qubits, mid-circuit `Reset`, 2-round LUT feed-forward) with frozen Quantinuum `H2-1` ISA SHA-256 locks and `rfc8785==0.1.4` WAL ledgers. | [`10.5281/zenodo.24424726`](https://doi.org/10.5281/zenodo.24424726) |
-| [`quantinuum-qccd-showcase/`](quantinuum-qccd-showcase/README.md) | **Archived research: QCCD stack study** (`qccd-showcase`) | Zero-credential offline study kept for its research record (Zenodo DOI). Not a supported integration, offering or partnership. | [`10.5281/zenodo.24424726`](https://doi.org/10.5281/zenodo.24424726) |
+| [`osiris-qec/`](https://github.com/quantum-osiris/osiris-qec) | **20Q Toroidal Wen-Plaquette QEC** (`OSIRIS-QEC-002`) | Provenance-locked compiler and verification suite for the `[[16, 2, 4]]` periodic Wen-plaquette codespace preparation protocol (16 data + 4 recycled ancilla qubits, mid-circuit `Reset`, 2-round LUT feed-forward) with offline compilation for the Quantinuum `H2-1` target, frozen ISA SHA-256 locks and `rfc8785==0.1.4` WAL ledgers. | [`10.5281/zenodo.24424726`](https://doi.org/10.5281/zenodo.24424726) |
+| [`quantinuum-qccd-showcase/`](https://github.com/quantum-osiris/quantinuum-qccd-showcase) | **Archived research: QCCD stack study** (`qccd-showcase`) | Independent offline study of compilation and simulation. No provider credentials or live connection. | Repository linked at left |
 
 ### 3. Adaptive Systems, Artificial Life & Multi-Experiment Workflows
 

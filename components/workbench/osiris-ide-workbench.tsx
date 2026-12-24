@@ -105,6 +105,7 @@ import {
 import {
   computePreflightReadiness,
   HARDWARE_TARGET_BACKENDS,
+  isHardwareTargetBackendId,
   type ExecutionTargetTier,
   type HardwareTargetBackendId,
 } from "@/lib/workbench/preflight-readiness"
@@ -307,7 +308,7 @@ const NOISE_OPTIONS: Record<"ideal" | "heron" | "qccd", { label: string; config:
     config: { depolarizing1Q: HERON_A.p1.value, depolarizing2Q: HERON_A.p2.value, readoutError: HERON_A.pm.value },
   },
   qccd: {
-    label: "QCCD Trapped-Ion",
+    label: "QCCD Trapped-Ion (offline model)",
     config: { depolarizing1Q: QCCD_A.p1.value, depolarizing2Q: QCCD_A.p2.value, readoutError: QCCD_A.pm.value },
   },
 }
@@ -380,7 +381,11 @@ export function IdeWorkbench() {
   const [editorMaximized, setEditorMaximized] = useState(false)
   const preMaximizeHeightRef = useRef<number>(EDITOR_DEFAULT_HEIGHT)
   const [executionTier, setExecutionTier] = useState<ExecutionTargetTier>("tier1_browser")
-  const [selectedHardwareBackend, setSelectedHardwareBackend] = useState<HardwareTargetBackendId>("ibm_fez")
+  const [selectedHardwareBackend, setSelectedHardwareBackend] = useState<HardwareTargetBackendId | "">("ibm_fez")
+  const selectHardwareBackend = (value: string) => {
+    setSelectedHardwareBackend(isHardwareTargetBackendId(value) ? value : "")
+    setHardwareStagingStatus("none")
+  }
   const [includeMatchedControl, setIncludeMatchedControl] = useState<boolean>(true)
   const [cliMenuOpen, setCliMenuOpen] = useState(false)
   const cliMenuRef = useRef<HTMLDivElement>(null)
@@ -1292,8 +1297,8 @@ export function IdeWorkbench() {
       `\x1b[36m${BROWSER_ENGINE_LABEL} · preflight ${activeCircuit.filename} --shots ${shots}\x1b[0m`,
       `\x1b[32m[isa]\x1b[0m ${report.isaCheck.detail}`,
       `[routing] Heron r2 Heavy-Hex: ${report.routingCheck.heronSwaps ?? "n/a"} SWAPs → ${report.routingCheck.heronNative2Q ?? "n/a"} native 2Q (est. process survival ${report.routingCheck.heronProcessFidelity !== null ? `${(report.routingCheck.heronProcessFidelity * 100).toFixed(1)}%` : "n/a"})`,
-      `[routing] QCCD Trapped-Ion: 0 SWAPs → ${report.routingCheck.qccdNative2Q} native 2Q (est. process survival ${(report.routingCheck.qccdProcessFidelity * 100).toFixed(1)}%)`,
-      `[cost] ${report.costEstimate.evidenceLabel} · QCCD ~${report.costEstimate.qccdHqc} HQC ($${report.costEstimate.qccdEstimatedUsd.toFixed(2)}) · Heron r2 ~$${report.costEstimate.heronEstimatedUsd.toFixed(2)}`,
+      `[routing] QCCD Trapped-Ion (offline model): 0 SWAPs → ${report.routingCheck.qccdNative2Q} native 2Q (est. process survival ${(report.routingCheck.qccdProcessFidelity * 100).toFixed(1)}%)`,
+      `[cost] ${report.costEstimate.evidenceLabel} · offline QCCD model ~${report.costEstimate.qccdHqc} HQC ($${report.costEstimate.qccdEstimatedUsd.toFixed(2)}) · Heron r2 ~$${report.costEstimate.heronEstimatedUsd.toFixed(2)}`,
       report.routingCheck.inflationWarning ? `\x1b[33m[warning] ${report.routingCheck.inflationWarning}\x1b[0m` : null,
       `[sha256] source=${report.sourceSha256}`,
       "",
@@ -1716,7 +1721,7 @@ export function IdeWorkbench() {
                   setExecutionTier("tier2_preflight")
                   setHardwareRequested(false)
                 }}
-                title="Tier 2: Target ISA check, Heavy-Hex vs QCCD SWAP inflation, and deterministic HQC/shot cost estimate"
+                title="Tier 2: Local compilation and offline Heavy-Hex vs QCCD routing and cost estimates"
                 className={`min-w-0 rounded px-1.5 py-1 transition ${
                   executionTier === "tier2_preflight"
                     ? "border border-emerald-500/30 bg-zinc-800 font-semibold text-emerald-300"
@@ -1752,9 +1757,10 @@ export function IdeWorkbench() {
                 value={selectedHardwareBackend}
                 aria-label="Backend target"
                 data-testid="workbench-target-backend-select"
-                onChange={(e) => setSelectedHardwareBackend(e.target.value as HardwareTargetBackendId)}
+                onChange={(e) => selectHardwareBackend(e.target.value)}
                 className="max-w-28 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-1 text-[10px] text-slate-200 sm:max-w-36"
               >
+                {!selectedHardwareBackend && <option disabled value="">Select a target</option>}
                 {HARDWARE_TARGET_BACKENDS.map((backend) => (
                   <option key={backend.id} value={backend.id}>{backend.label}</option>
                 ))}
@@ -1801,6 +1807,7 @@ export function IdeWorkbench() {
               <button
                 type="button"
                 data-testid="stage-hardware-dispatch-btn"
+                disabled={!selectedHardwareBackend}
                 onClick={() => {
                   collapseOnFirstInteraction()
                   setHardwareRequested(true)
@@ -2039,8 +2046,8 @@ export function IdeWorkbench() {
             <span className="hidden sm:inline">{tierDecision.isDynamicCptp ? "DYNAMIC · CPTP" : "UNITARY PROOF · NOT COMPUTED"}</span>
           </span>
           <span className="rounded border border-zinc-800 bg-zinc-900 px-1 py-1 text-slate-300 sm:px-2">
-            <span className="sm:hidden">F—·{HARDWARE_TARGET_BACKENDS.find((backend) => backend.id === selectedHardwareBackend)?.label.includes("QCCD") ? "QCCD" : "HR2"}</span>
-            <span className="hidden sm:inline">Fitness — · {HARDWARE_TARGET_BACKENDS.find((backend) => backend.id === selectedHardwareBackend)?.label.includes("QCCD") ? "QCCD" : "Heron r2"}</span>
+            <span className="sm:hidden">F—·{selectedHardwareBackend ? "HR2" : "—"}</span>
+            <span className="hidden sm:inline">Fitness — · {selectedHardwareBackend ? "Heron r2" : "Select a target"}</span>
           </span>
           {receiptBundle ? (
             <button
@@ -2174,9 +2181,10 @@ export function IdeWorkbench() {
                     value={selectedHardwareBackend}
                     aria-label="Pre-flight target QPU backend"
                     data-testid="preflight-target-backend-select"
-                    onChange={(e) => setSelectedHardwareBackend(e.target.value as HardwareTargetBackendId)}
+                    onChange={(e) => selectHardwareBackend(e.target.value)}
                     className="rounded border border-[#24324c] bg-[#070a10] px-1.5 py-0.5 text-[10px] text-slate-100"
                   >
+                    {!selectedHardwareBackend && <option disabled value="">Select a target</option>}
                     {HARDWARE_TARGET_BACKENDS.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.label}
@@ -2237,7 +2245,7 @@ export function IdeWorkbench() {
                 </div>
 
                 <div className="rounded border border-[#1a253a] bg-[#0b1220] px-2.5 py-1.5 text-slate-300">
-                  <div className="text-[10px] uppercase tracking-wider text-slate-400">QCCD All-to-All Routing</div>
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">QCCD All-to-All · offline model</div>
                   <div className="mt-0.5 text-slate-100">
                     0 SWAPs → <strong>{preflightReport.routingCheck.qccdNative2Q}</strong> native 2Q · est. survival{" "}
                     <span className="text-emerald-300">
@@ -2248,7 +2256,7 @@ export function IdeWorkbench() {
 
                 <div className="rounded border border-[#1a253a] bg-[#0b1220] px-2.5 py-1.5 text-slate-300">
                   <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400">
-                    <span>Deterministic Budget Estimate</span>
+                    <span>Offline budget estimate</span>
                     <span className="text-cyan-300">{preflightReport.costEstimate.evidenceLabel}</span>
                   </div>
                   <div className="mt-0.5 text-slate-100">
@@ -2846,10 +2854,11 @@ export function IdeWorkbench() {
       </nav>
 
       <HardwareStagingDrawer
+        key={`${hardwareStagingOpen}:${selectedHardwareBackend}:${compiledPreview.sourceSha256}`}
         open={hardwareStagingOpen}
         onClose={() => setHardwareStagingOpen(false)}
         compiled={compiledPreview}
-        initialBackend={selectedHardwareBackend === "quantinuum_h2" ? "H2-1" : selectedHardwareBackend}
+        initialBackend={selectedHardwareBackend}
         onStageStatus={setHardwareStagingStatus}
       />
 
@@ -2869,7 +2878,8 @@ export function IdeWorkbench() {
         }}
         hardwareRequested={hardwareRequested}
         deepQecRequested={deepQecRequested}
-        defaultBackend={selectedHardwareBackend}
+        selectedBackend={selectedHardwareBackend}
+        onBackendChange={selectHardwareBackend}
         defaultMatchedControl={includeMatchedControl}
       />
 

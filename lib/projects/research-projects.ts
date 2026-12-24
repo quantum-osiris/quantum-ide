@@ -15,6 +15,7 @@
  */
 
 import crypto from "node:crypto"
+import { isOfflineQuantinuumBackend } from "../quantum/research-backends.ts"
 import { neon } from "@neondatabase/serverless"
 import { z } from "zod"
 import { GitHubBranchSchema, GitHubRepoSchema } from "../osiris/github-sync.ts"
@@ -315,7 +316,7 @@ export function validateByokModelReference(raw: unknown): ByokModelConfigRef {
  * (`QuantinuumAPIOffline`) that must NEVER emit `PHYSICAL_QPU`, `HARDWARE_VERIFIED`, or `hardware: true`.
  */
 const NON_PHYSICAL_BACKEND_RE =
-  /(?:simulator|statevector|aer|fake[a-z0-9_]+|quantinuumapioffline|\bh[12]-[12]sc\b|\bh[12]-[12]e\b|helios-1sc|helios-1e|syntax[-_]?checker|offline|braket_sv1|braket_dm1|bluequbit_(?:cpu|gpu)|osiris-cli-local|dna-lang-ts)/i
+  /(?:simulator|statevector|aer|fake[a-z0-9_]+|syntax[-_]?checker|offline|braket_sv1|braket_dm1|bluequbit_(?:cpu|gpu)|osiris-cli-local|dna-lang-ts)/i
 
 export type InputExecutionClass = CanonicalExecutionClass | "SIMULATED"
 
@@ -341,10 +342,10 @@ export function normalizeAndValidateRunProvenance(input: {
     throw new ProvenanceViolationError(`Invalid executionClass "${String(input.executionClass)}".`)
   }
 
-  const isNonPhysicalBackend = NON_PHYSICAL_BACKEND_RE.test(backend)
+  const isNonPhysicalBackend = isOfflineQuantinuumBackend(backend) || NON_PHYSICAL_BACKEND_RE.test(backend)
   if (isNonPhysicalBackend && normalizedExecClass === "PHYSICAL_QPU") {
     throw new ProvenanceViolationError(
-      `Backend "${backend}" is a simulator, emulator, syntax-checker, or offline API and cannot be recorded as PHYSICAL_QPU.`,
+      `Backend "${backend}" does not identify physical hardware and cannot be recorded as PHYSICAL_QPU.`,
       "SIMULATOR_BACKEND_CANNOT_CLAIM_HARDWARE",
     )
   }

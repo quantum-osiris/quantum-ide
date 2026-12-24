@@ -16,14 +16,7 @@ import { estimateRoutingSwaps, heavyHexPatch, nativeTwoQubitCount } from "../qua
 
 export type ExecutionTargetTier = "tier1_browser" | "tier2_preflight" | "tier3_hardware"
 
-export type HardwareTargetBackendId = "ibm_fez" | "ibm_kingston" | "quantinuum_h2"
-
-export const HARDWARE_TARGET_BACKENDS: ReadonlyArray<{
-  id: HardwareTargetBackendId
-  label: string
-  architecture: "heavy_hex" | "qccd"
-  providerLabel: string
-}> = [
+export const HARDWARE_TARGET_BACKENDS = [
   {
     id: "ibm_fez",
     label: "ibm_fez (156Q Heron r2 · Heavy-Hex)",
@@ -36,8 +29,13 @@ export const HARDWARE_TARGET_BACKENDS: ReadonlyArray<{
     architecture: "heavy_hex",
     providerLabel: "IBM Quantum BYOK",
   },
-  // Quantinuum H2-1 is not offered as a target while the Quantinuum page is taken down (2026-12-18).
-]
+] as const
+
+export type HardwareTargetBackendId = (typeof HARDWARE_TARGET_BACKENDS)[number]["id"]
+
+export function isHardwareTargetBackendId(value: unknown): value is HardwareTargetBackendId {
+  return HARDWARE_TARGET_BACKENDS.some((target) => target.id === value)
+}
 
 export interface PreflightReadinessReport {
   ok: boolean
@@ -100,12 +98,17 @@ export function buildHashLockedCliCommand(params: {
   sourceSha256: string
   includeMatchedControl?: boolean
 }): string {
+  const { backend, sourceSha256 } = params
+  if (!isHardwareTargetBackendId(backend)) throw new TypeError("Unsupported hardware backend.")
+  if (typeof sourceSha256 !== "string" || !/^[0-9a-f]{64}$/i.test(sourceSha256)) {
+    throw new TypeError("Expected a SHA-256 source digest.")
+  }
   const safeFile = params.filename.replace(/[^A-Za-z0-9._-]/g, "_") || "circuit.qasm"
   const parts = [
     `npx @quantum-osiris/cli run ${safeFile}`,
-    `--backend ${params.backend}`,
+    `--backend ${backend}`,
     `--shots ${Math.max(1, Math.floor(params.shots))}`,
-    `--expect-sha256 ${params.sourceSha256}`,
+    `--expect-sha256 ${sourceSha256}`,
   ]
   if (params.includeMatchedControl) {
     parts.push("--matched-control")
@@ -226,7 +229,7 @@ export function computePreflightReadiness(
   const qccdEstimatedUsd = Number((qccdHqc * QCCD.usdPerHqc.value).toFixed(2))
   const heronEstimatedUsd = Number(((shots / 1000) * HERON.usdPer1kShots.value).toFixed(2))
 
-  const isaNotes: string[] = ["OPENQASM 3.0 → Target ISA OK"]
+  const isaNotes: string[] = ["Offline model only. Provider ISA unverified."]
   if (compiled.hasClassicalFeedForward) isaNotes.push("dynamic if feed-forward (requires dynamic ISA)")
   if (m.resets > 0) isaNotes.push(`${m.resets} mid-circuit reset${m.resets === 1 ? "" : "s"}`)
   if (m.threeQubitGates > 0) isaNotes.push(`${m.threeQubitGates}×CCX (${toffoliDecomposed2Q} decomposed 2Q)`)
@@ -242,7 +245,7 @@ export function computePreflightReadiness(
     browserEligible: compiled.numQubits <= MAX_QUBITS,
     isaCheck: {
       passed: true,
-      statusLabel: "OPENQASM 3.0 → Target ISA OK",
+      statusLabel: "OPENQASM 3.0 · LOCAL COMPILE OK",
       hasDynamicFeedForward: Boolean(compiled.hasClassicalFeedForward),
       hasMidCircuitReset: m.resets > 0,
       toffoliCount: m.threeQubitGates,

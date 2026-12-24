@@ -13,7 +13,7 @@ Discovered at baseline `6bd627b5` (2026-12-20). Replaces the directive's target 
 | CLI execution | `/api/osiris/cli`: Tier 1 runs in-process when no worker is configured; otherwise dispatches to `OSIRIS_CLI_WORKER_URL` (not set in Vercel). In-repo Python worker accepts only `sim` | `lib/osiris/cli-runner.ts`, `worker/osiris_cli_worker.py` |
 | Local OSIRIS bridge | Workbench routes forward to a loopback OSIRIS API with a server token; refused on Vercel and for non-loopback hosts | `lib/osiris/workbench.ts`, `lib/osiris/local-origin.ts` |
 | Local capsule handler | Browser → `http://127.0.0.1:8788` on the user's own machine (osiris-cli); outside this repo | `components/workbench/run-in-cli-modal.tsx` |
-| QPU providers | IBM, BlueQubit, Quantinuum, Mistral/Google/OpenAI model providers stored as tenant BYOK secrets; BlueQubit hardware runner refuses without operator authorization env (`worker/bluequbit_runner.py`) | `lib/osiris/providers`, `worker/` |
+| QPU providers | IBM and BlueQubit plus Mistral/Google/OpenAI model providers use tenant BYOK secrets. Legacy Quantinuum credential records are retained for revocation only. BlueQubit hardware runner refuses without operator authorization env (`worker/bluequbit_runner.py`) | `lib/osiris/providers`, `worker/` |
 | Credential vault | AES-256-GCM with `OSIRIS_VAULT_MASTER_KEY`, rows in `tenant_provider_secrets` | `lib/osiris/vault-crypto.ts` |
 | AI agents | Copilot, council runner, Research Radar; model router over Anthropic/OpenAI/Mistral/Gemini | `app/api/osiris/copilot`, `lib/osiris/council-runner.ts` (governance review is slice 3) |
 | Approvals | Server-issued HMAC approval tokens, single-use via `approval_tokens_used` | `lib/osiris/approval-token.ts`, `app/api/osiris/approvals` |

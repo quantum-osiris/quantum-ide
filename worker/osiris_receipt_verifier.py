@@ -310,12 +310,44 @@ BROKER_ALIAS_DENYLIST = frozenset({
 })
 
 
+# Mirror lib/quantum/research-backends.ts. Verifying a historical receipt
+# does not authorize dispatch to its backend.
+def _compact_backend(value: str) -> str:
+    return re.sub(r"[\s._:/-]+", "", value.lower())
+
+
+def is_offline_quantinuum_backend(value: str) -> bool:
+    name = _compact_backend(value)
+    return (
+        re.search(r"(?:helios|h[12])[ ._:/-]*[0-9]+(?:sc|le|e|elite)(?:$|[^a-z0-9])", value.lower()) is not None
+        or "quantinuumapioffline" in name
+        or re.search(r"(?:helios|h[12])[0-9]*(?:sc|e|le|elite|emulator|simulator|syntaxchecker)$", name) is not None
+        or name in {
+            "quantinuum", "quantinuumnexus", "quantinuumqccdalltoall",
+            "qnexus", "nexus", "helios", "h1", "h2", "qccd", "selene",
+        }
+    )
+
+
+def is_retired_target(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    name = _compact_backend(value)
+    return (
+        is_offline_quantinuum_backend(value)
+        or re.search(r"quantinuum|honeywell|helios", name) is not None
+        or re.fullmatch(r"(?:qnexus|nexus|(?:systemmodel|nexus)?h[12][0-9]*)", name) is not None
+        or re.search(r"(?:^|[\s._:/-])(?:nexus|h[12])(?:$|[\s._:/-])", value.lower()) is not None
+    )
+
+
 def is_physical_backend_id(value: object) -> bool:
     """Match the router's identifier policy. Provider confirmation is separate."""
     return (
         isinstance(value, str)
         and _BACKEND_ID_RE.fullmatch(value) is not None
         and value.lower() not in BROKER_ALIAS_DENYLIST
+        and not is_offline_quantinuum_backend(value)
     )
 
 

@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   XCircle,
 } from "lucide-react"
+import { HARDWARE_TARGET_BACKENDS } from "@/lib/workbench/preflight-readiness"
 import { parseMarkdownBlocks, type InlineSpan, type MarkdownBlock } from "@/lib/osiris/markdown-blocks"
 import {
   isVerifiableFenceLanguage,
@@ -511,7 +512,9 @@ function BackendComparisonCards({
       {rows.map((row, rIdx) => {
         const titleSpans = row[0] ?? []
         const titleText = flattenSpansText(titleSpans) || `Backend ${rIdx + 1}`
-        const isQccd = /qccd|trapped[- ]?ion|helios|all-to-all/i.test(titleText)
+        const isQccd = /qccd|trapped[- ]?ion|all-to-all/i.test(titleText)
+        // Untrusted comparison rows can describe independent research or a model.
+        const available = HARDWARE_TARGET_BACKENDS.some(({ id, label }) => titleText === id || titleText === label)
         return (
           <div
             key={`${keyPrefix}-bcard-${rIdx}`}
@@ -530,13 +533,13 @@ function BackendComparisonCards({
                 />
                 <span>{renderInlineSpans(titleSpans, `${keyPrefix}-btitle-${rIdx}`)}</span>
               </div>
-              {onStageBackend && (
+              {available && onStageBackend && (
                 <button
                   type="button"
                   onClick={() => onStageBackend(titleText)}
                   className="rounded border border-cyan-500/40 bg-cyan-950/50 px-2 py-0.5 font-mono text-[10px] text-cyan-200 hover:bg-cyan-900/60"
                 >
-                  Stage via osiris-cli
+                  Open CLI options
                 </button>
               )}
             </div>

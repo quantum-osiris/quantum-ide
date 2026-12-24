@@ -1,5 +1,7 @@
 # Phase 0 Audit — `quantumagentlab.com` (`quantum-ide`)
 
+> Historical snapshot. References below to Quantinuum, Nexus and Helios describe earlier designs or retired options. Quantum Agent Lab has no approved integration and provides no access to these services.
+
 **Branch:** `feat/workbench-pipeline` (branched from `main`, zero source-code edits)
 **Audit Date:** 2026-11-30
 **Scope:** Read-only repository inspection, baseline test/build verification, UI/API/schema/compiler/hashing inventory, and risk list prior to Phase 1–3 implementation.

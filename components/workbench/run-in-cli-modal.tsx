@@ -29,6 +29,7 @@ import {
 import {
   buildHashLockedCliCommand,
   HARDWARE_TARGET_BACKENDS,
+  isHardwareTargetBackendId,
   type HardwareTargetBackendId,
 } from "@/lib/workbench/preflight-readiness"
 import { useEscapeKey } from "@/hooks/use-escape-key"
@@ -49,7 +50,8 @@ export interface RunInCliModalProps {
   }
   hardwareRequested: boolean
   deepQecRequested: boolean
-  defaultBackend?: HardwareTargetBackendId
+  selectedBackend: HardwareTargetBackendId | ""
+  onBackendChange: (value: string) => void
   defaultMatchedControl?: boolean
 }
 
@@ -65,7 +67,8 @@ export function RunInCliModal({
   noise,
   hardwareRequested,
   deepQecRequested,
-  defaultBackend = "ibm_fez",
+  selectedBackend,
+  onBackendChange,
   defaultMatchedControl = true,
 }: RunInCliModalProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
@@ -74,12 +77,7 @@ export function RunInCliModal({
   const [loopbackProbe, setLoopbackProbe] = useState<"checking" | "online" | "offline">("checking")
   const [importedResultJson, setImportedResultJson] = useState("")
   const [importedReceiptReport, setImportedReceiptReport] = useState<ReceiptVerificationReport | null>(null)
-  const [selectedBackend, setSelectedBackend] = useState<HardwareTargetBackendId>(defaultBackend)
   const [includeMatchedControl, setIncludeMatchedControl] = useState<boolean>(defaultMatchedControl)
-
-  useEffect(() => {
-    setSelectedBackend(defaultBackend)
-  }, [defaultBackend])
 
   useEffect(() => {
     setIncludeMatchedControl(defaultMatchedControl)
@@ -126,14 +124,16 @@ export function RunInCliModal({
 
   const cliCommands = useMemo(() => formatCapsuleCliCommand(capsule), [capsule])
   const hashLockedNpxCommand = useMemo(
-    () =>
-      buildHashLockedCliCommand({
+    () => {
+      if (!isHardwareTargetBackendId(selectedBackend)) return null
+      return buildHashLockedCliCommand({
         filename,
         backend: selectedBackend,
         shots,
         sourceSha256: capsule.request.source_sha256,
         includeMatchedControl,
-      }),
+      })
+    },
     [filename, selectedBackend, shots, capsule.request.source_sha256, includeMatchedControl],
   )
   const policyVerify = useMemo(
@@ -390,12 +390,13 @@ export function RunInCliModal({
               <label className="flex items-center gap-1.5">
                 <span className="text-slate-400">Target QPU:</span>
                 <select
-                  value={selectedBackend}
+                  value={isHardwareTargetBackendId(selectedBackend) ? selectedBackend : ""}
                   aria-label="Target hardware QPU backend"
                   data-testid="cli-target-backend-select"
-                  onChange={(e) => setSelectedBackend(e.target.value as HardwareTargetBackendId)}
+                  onChange={(e) => onBackendChange(e.target.value)}
                   className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-100"
                 >
+                  {!hashLockedNpxCommand && <option disabled value="">Select a target</option>}
                   {HARDWARE_TARGET_BACKENDS.map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.label}
@@ -420,12 +421,13 @@ export function RunInCliModal({
               </div>
               <div className="flex items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950 px-2.5 py-2 font-mono text-[11px]">
                 <code data-testid="hash-locked-npx-cli-command" className="break-all text-amber-200">
-                  {hashLockedNpxCommand}
+                  {hashLockedNpxCommand ?? "Select an available hardware target to prepare the command."}
                 </code>
                 <button
                   type="button"
                   data-testid="copy-npx-cli-command-btn"
-                  onClick={() => copyText("npx", hashLockedNpxCommand)}
+                  disabled={!hashLockedNpxCommand}
+                  onClick={() => hashLockedNpxCommand && copyText("npx", hashLockedNpxCommand)}
                   className="inline-flex shrink-0 items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] text-slate-200 hover:border-slate-500"
                 >
                   {copiedKey === "npx" ? (

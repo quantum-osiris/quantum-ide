@@ -3,12 +3,14 @@
  *
  * Fail-closed by design:
  *  - device "quantum" is an opaque broker alias, never a physical backend id. Hardware
- *    dispatch requires an explicit physical QPU identifier (ibm_*, H2-1, Helios-1, ...),
+ *    dispatch requires an explicit supported physical QPU identifier,
  *    operator authorization, credentials, and G4 statistical power minimums.
  *  - pauli-path* devices return expectation values only — receipts from them are
  *    strictly CLASSICAL_SIMULATOR and carry no integer counts.
  *  - All classical devices are CLASSICAL_SIMULATOR; they never emit hardware: true.
  */
+
+import { isOfflineQuantinuumBackend, isRetiredTarget } from "../quantum/research-backends.ts"
 
 export type BlueQubitDevice =
   | "cpu"
@@ -82,6 +84,7 @@ export function isPhysicalBackendId(id: unknown): id is string {
   return (
     typeof id === "string" &&
     PHYSICAL_BACKEND_ID_RE.test(id) &&
+    !isOfflineQuantinuumBackend(id) &&
     !BROKER_ALIAS_DENYLIST.has(id.toLowerCase())
   )
 }
@@ -101,6 +104,10 @@ export function resolveBlueQubitDevice(req: BlueQubitRouteRequest, env: RouteEnv
 
   const device: BlueQubitDevice = req.device ?? "cpu"
 
+  if (isRetiredTarget(req.backendId) || isRetiredTarget(device)) {
+    return { ok: false, errorCode: "ANOM-UNKNOWN-BACKEND", reason: "This execution target is unavailable." }
+  }
+
   if (device === "quantum") {
     if (!req.hardwareRequested) {
       return { ok: false, errorCode: "HARDWARE_NOT_REQUESTED", reason: 'device "quantum" requires hardwareRequested: true' }
@@ -109,7 +116,7 @@ export function resolveBlueQubitDevice(req: BlueQubitRouteRequest, env: RouteEnv
       return {
         ok: false,
         errorCode: "ANOM-UNKNOWN-BACKEND",
-        reason: 'device "quantum" is an opaque broker alias; an explicit physical QPU id (ibm_*, H2-1, Helios-1, ...) is required',
+        reason: 'device "quantum" is an opaque broker alias; an explicit supported physical QPU id is required',
       }
     }
     if (!req.authorization) {
