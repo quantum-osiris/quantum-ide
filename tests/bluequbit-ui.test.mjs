@@ -14,7 +14,7 @@ const now = Date.parse("2026-12-21T10:05:00Z")
 test("BlueQubit opens directly beside IDE run controls with its own editable asymmetric starter", () => {
   const wb = read("components/workbench/osiris-ide-workbench.tsx")
   assert.ok(wb.includes("<BlueQubitPanel"), "missing personal BlueQubit IDE launch")
-  assert.match(wb, /organism BlueQubitCheck[\s\S]+?flip a;[\s\S]+?helix b;[\s\S]+?bond b, c;/)
+  assert.match(read("components/workbench/workbench-catalog.ts"), /organism BlueQubitCheck[\s\S]+?flip a;[\s\S]+?helix b;[\s\S]+?bond b, c;/)
   assert.match(wb, /source=\{source\}[\s\S]{0,200}shots=\{shots\}/)
   assert.match(wb, /projectId=\{activeCloudProjectId\}/)
   assert.match(wb, /setShots\(4096\)/)

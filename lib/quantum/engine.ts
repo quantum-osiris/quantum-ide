@@ -6,6 +6,7 @@
  * identically in Next.js serverless routes (Vercel), client components, and `node --test`.
  */
 
+import { matchResearchSource } from "./prospective.ts"
 import { matchTauSource } from "./tau-family.ts"
 import { readIdleSchedule, type IdleSchedule } from "./idle-schedule.ts"
 
@@ -2292,7 +2293,13 @@ export function compileSource(source: string, options?: CompileOptions): Compile
       sourceSha256,
     )
   }
-  const fixture = matchTauSource(source)
+  const research = matchResearchSource(source)
+  if (research && (sourceSha256 !== research.sourceSha256 || sha256Hex(research.qasm) !== research.qasmSha256)) {
+    return buildRejectedCompile("dna-lang", "InvalidCatalogPair", [{
+      line: 1, column: 1, severity: "error", message: "Research source or OpenQASM failed its digest check.",
+    }], sourceSha256)
+  }
+  const fixture = research ?? matchTauSource(source)
   if (!fixture && /^\s*lang\s+dna\b/.test(source)) {
     return buildRejectedCompile("dna-lang", "UnsupportedDialect", [{
       line: 1, column: 1, severity: "error",
@@ -2301,6 +2308,11 @@ export function compileSource(source: string, options?: CompileOptions): Compile
   }
   const scheduledSource = fixture?.qasm ?? source
   const flat = readIdleSchedule(scheduledSource)
+  if (research && !flat) {
+    return buildRejectedCompile("dna-lang", "UnsupportedSchedule", [{
+      line: 1, column: 1, severity: "error", message: "Research QASM requires a supported lossless schedule.",
+    }], sourceSha256)
+  }
   if (flat) {
     const result = compileOpenQasm(flat.kernel, sourceSha256, options)
     if (!result.ok) return result

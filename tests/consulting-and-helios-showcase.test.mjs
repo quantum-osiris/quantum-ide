@@ -42,7 +42,7 @@ test("consulting page publishes Devin Phillip Davis profile, verified contact, h
 })
 
 test("5Q Repetition Syndrome Check starter compiles and simulates (SIMULATED)", () => {
-  const wb = read("components/workbench/osiris-ide-workbench.tsx")
+  const wb = read("components/workbench/workbench-catalog.ts")
   assert.match(wb, /5Q Repetition Syndrome Check \(All-to-All\)/)
   assert.match(wb, /h2_qccd_qec_starter\.qasm/)
 

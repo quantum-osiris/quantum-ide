@@ -14,6 +14,7 @@ import { prepareCircuit } from "../lib/bluequbit/circuit.ts"
 import { verifyReceiptText } from "../lib/bluequbit/receipt.ts"
 
 const ide = readFileSync(new URL("../components/workbench/osiris-ide-workbench.tsx",import.meta.url),"utf8")
+const catalog = readFileSync(new URL("../components/workbench/workbench-catalog.ts",import.meta.url),"utf8")
 const origin="https://fixture.invalid"
 const secret=()=>randomBytes(32).toString("hex")
 const workerFixture=String.raw`
@@ -62,7 +63,7 @@ async function step(g, expectCalls) {
 test("SIMULATED • personal key to asymmetric circuit to offline export",async()=>{
   const userId=randomUUID(), scope={orgId:randomUUID(),workspaceId:randomUUID()}
   const jobId=randomUUID(),apiKey=secret()
-  const source=ide.split("source: "+String.fromCharCode(96)+"organism BlueQubitCheck {")[1]
+  const source=catalog.split("source: "+String.fromCharCode(96)+"organism BlueQubitCheck {")[1]
   assert.ok(source)
   const circuit="organism BlueQubitCheck {"+source.split(String.fromCharCode(96))[0]
   const draft={projectId:null,shots:4096,sourceSha256:prepareCircuit(circuit).sourceSha256}
