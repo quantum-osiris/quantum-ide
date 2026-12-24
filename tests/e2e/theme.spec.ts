@@ -43,3 +43,11 @@ test("The phone theme control remains usable when storage is unavailable", async
   await expect(toggle).toHaveAccessibleName("Switch to dark mode")
   expect(errors).toEqual([])
 })
+
+test("Mission Control keeps the council policy visible on a narrow phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  await page.goto("/mission-control")
+  await expect(page.getByText("Tier 3 Governed · Zero Autonomous Writes")).toBeVisible()
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "light")
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
