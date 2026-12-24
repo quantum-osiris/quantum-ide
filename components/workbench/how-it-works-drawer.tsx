@@ -28,7 +28,7 @@ export function HowItWorksDrawer({
 
   return (
     <section aria-label="Workbench help and status" className="space-y-2">
-      <div className="flex min-h-12 sm:min-h-8 min-w-0 items-center gap-1 overflow-hidden rounded-md border border-emerald-500/25 bg-zinc-950 px-2 text-[8px] font-mono sm:gap-3 sm:px-2.5 sm:text-[10px]">
+      <div className="flex min-h-12 sm:min-h-8 min-w-0 items-center gap-1 overflow-hidden rounded-md border border-emerald-500/25 bg-zinc-950 px-2 text-[11px] font-mono sm:gap-3 sm:px-2.5">
         <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden whitespace-nowrap sm:gap-3">{children}</div>
         <button
           ref={toggleRef}

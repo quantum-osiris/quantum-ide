@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useLayoutEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { ArrowDownToLine, ExternalLink, GitBranch, Search, ShieldCheck } from "lucide-react"
 import { compileSource } from "@/lib/quantum/engine"
@@ -60,6 +60,7 @@ export function ResearchIntegrationsPanel({
   receiptSha256,
   tab,
   onTabChange,
+  importDisabled,
   onLoadSource,
 }: {
   activeSource: string
@@ -67,7 +68,8 @@ export function ResearchIntegrationsPanel({
   receiptSha256: string | null
   tab: "github" | "zenodo"
   onTabChange: (tab: "github" | "zenodo") => void
-  onLoadSource: (source: string, filename: string, origin: string) => void
+  importDisabled: boolean
+  onLoadSource: (source: string, filename: string, origin: string) => boolean
 }) {
   const [repository, setRepository] = useState<(typeof REPOSITORIES)[number]>(REPOSITORIES[0])
   const [files, setFiles] = useState<Array<{ path: string; size?: number }>>([])
@@ -77,6 +79,12 @@ export function ResearchIntegrationsPanel({
   const [loading, setLoading] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [fileSource, setFileSource] = useState<string | null>(null)
+
+  // A delayed GitHub response must never replace a different file or a later edit.
+  const pendingFile = useRef<AbortController | null>(null)
+  useLayoutEffect(() => () => pendingFile.current?.abort(), [
+    activeFilename, activeSource, repository, tab, importDisabled,
+  ])
 
   const redacted = useMemo(() => redactCredentialText(activeSource), [activeSource])
   const safeCompile = useMemo(() => compileSource(redacted.value), [redacted.value])
@@ -102,19 +110,28 @@ export function ResearchIntegrationsPanel({
   }
 
   const loadFile = async (path: string) => {
+    const controller = new AbortController()
+    pendingFile.current = controller
     setLoading(true)
     setNotice(null)
     try {
-      const response = await fetch(`/api/osiris/public-github?repo=${encodeURIComponent(repository)}&path=${encodeURIComponent(path)}`, { cache: "no-store" })
+      const response = await fetch(`/api/osiris/public-github?repo=${encodeURIComponent(repository)}&path=${encodeURIComponent(path)}`, { cache: "no-store", signal: controller.signal })
       const body = (await response.json()) as { content?: string; source?: string; error?: string; path?: string }
+      controller.signal.throwIfAborted()
       if (!response.ok || typeof body.content !== "string") throw new Error(body.error ?? "File import failed")
       const imported = redactCredentialText(body.content)
       const filename = (body.path ?? path).split("/").at(-1) ?? "imported-circuit.dna"
-      onLoadSource(imported.value, filename, body.source ?? "public GitHub")
+      if (!onLoadSource(imported.value, filename, body.source ?? "public GitHub")) {
+        setNotice("Import canceled. Your editor is unchanged.")
+        return
+      }
       setNotice(imported.redactions > 0 ? `Imported after redacting ${imported.redactions} credential-like value(s).` : `Loaded ${filename} from ${body.source === "LOCAL_FIXTURE_FALLBACK" ? "a local example fixture" : repository}.`)
     } catch {
-      setNotice("The file could not be imported. No remote code was executed.")
+      setNotice(controller.signal.aborted
+        ? "Import canceled because the workspace changed."
+        : "The file could not be imported. No remote code was executed.")
     } finally {
+      pendingFile.current = null
       setLoading(false)
     }
   }
@@ -190,7 +207,7 @@ export function ResearchIntegrationsPanel({
   const visibleResults = results.length ? results : fallback
 
   return (
-    <section data-testid="research-integrations-panel" className="min-w-0 rounded-xl border border-border bg-card text-card-foreground">
+    <section data-testid="research-integrations-panel" className="@container h-full min-w-0 overflow-y-auto rounded-xl border border-border bg-card text-card-foreground">
       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border px-4 py-4 sm:px-5">
         <div><p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-primary">Public research &amp; provenance</p><h2 className="mt-1 text-lg font-semibold tracking-tight">GitHub &amp; Zenodo</h2><p className="mt-1 text-xs leading-5 text-muted-foreground">Public APIs are read-only. Exports contain redacted source and no provider credentials.</p></div>
         <div className="flex gap-1 rounded-md border border-border bg-muted/50 p-1" role="group" aria-label="Research integration view">
@@ -199,18 +216,18 @@ export function ResearchIntegrationsPanel({
         </div>
       </header>
 
-      <div className="grid gap-5 p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_minmax(260px,0.82fr)]">
+      <div className="grid grid-cols-1 gap-5 p-4 @2xl:grid-cols-[minmax(0,1fr)_minmax(260px,0.82fr)] @2xl:p-5">
         {tab === "github" ? (
           <section className="min-w-0">
             <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">Allowlisted public repository
-              <select value={repository} onChange={(event) => { setRepository(event.target.value as (typeof REPOSITORIES)[number]); setFiles([]); setFileSource(null) }} className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground">
+              <select value={repository} onChange={(event) => { setRepository(event.target.value as (typeof REPOSITORIES)[number]); setFiles([]); setFileSource(null) }} className="h-10 w-full min-w-0 rounded-md border border-border bg-background px-3 text-sm text-foreground">
                 {REPOSITORIES.map((repo) => <option key={repo} value={repo}>{repo}</option>)}
               </select>
             </label>
             <button type="button" onClick={() => void refreshFiles()} disabled={loading} className="mt-3 inline-flex min-h-9 items-center gap-2 rounded-md border border-border px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"><GitBranch className="size-3.5" />{loading ? "Loading…" : "Browse .dna / .qasm files"}</button>
             {fileSource && <p className="mt-2 font-mono text-[10px] text-muted-foreground">SOURCE: {fileSource}</p>}
             <ul className="mt-3 flex max-h-72 flex-col gap-1 overflow-y-auto">
-              {files.map((file) => <li key={file.path}><button type="button" onClick={() => void loadFile(file.path)} disabled={loading} className="flex min-h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md px-2 text-left text-xs hover:bg-muted disabled:opacity-50"><span className="truncate font-mono">{file.path}</span><span className="shrink-0 text-muted-foreground">Import</span></button></li>)}
+              {files.map((file) => <li key={file.path}><button type="button" onClick={() => void loadFile(file.path)} disabled={loading || importDisabled} className="flex min-h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md px-2 text-left text-xs hover:bg-muted disabled:opacity-50"><span className="truncate font-mono">{file.path}</span><span className="shrink-0 text-muted-foreground">Import</span></button></li>)}
             </ul>
             {files.length === 0 && <p className="mt-3 text-xs leading-5 text-muted-foreground">Select a repository and browse. Local fixtures appear only when the GitHub API is unavailable or rate-limited.</p>}
           </section>

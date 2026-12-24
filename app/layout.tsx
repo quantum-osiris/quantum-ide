@@ -6,6 +6,7 @@ import { SpeedInsights } from "@vercel/speed-insights/next"
 import "./globals.css"
 import { TopNav } from "@/components/layout/osiris-top-nav"
 import { SiteFooter } from "@/components/layout/site-footer"
+import { ThemeProvider } from "@/components/theme-provider"
 import { SkipLink } from "@/components/ui/skip-link"
 import { ToastProvider } from "@/components/ui/toast-provider"
 import { DEFAULT_BRAND_CONFIG } from "@/lib/brand/config"
@@ -57,7 +58,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#07090e",
+  themeColor: "#f3f6fa",
 }
 
 export default function RootLayout({
@@ -66,22 +67,24 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning className="dark">
+    <html lang="en" suppressHydrationWarning>
       <head>
         {/* CLS guard: must run before first paint; see lib/workbench/prepaint-hints.ts */}
         <script dangerouslySetInnerHTML={{ __html: PREPAINT_SCRIPT }} />
       </head>
       <body
-        className={`${ibmPlexSans.variable} ${ibmPlexMono.variable} font-sans antialiased bg-[#07090e] text-slate-100 flex min-h-dvh flex-col`}
+        className={`${ibmPlexSans.variable} ${ibmPlexMono.variable} font-sans antialiased bg-background text-foreground flex min-h-dvh flex-col`}
       >
-        <SkipLink />
-        <ToastProvider>
-          <TopNav />
-          <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 focus:outline-none">
-            {children}
-          </main>
-          <SiteFooter />
-        </ToastProvider>
+        <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} storageKey="qal-theme">
+          <SkipLink />
+          <ToastProvider>
+            <TopNav />
+            <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 focus:outline-none">
+              {children}
+            </main>
+            <SiteFooter />
+          </ToastProvider>
+        </ThemeProvider>
         {(process.env.VERCEL === "1" || Boolean(process.env.NEXT_PUBLIC_VERCEL_ENV)) && (
           <>
             <Analytics />

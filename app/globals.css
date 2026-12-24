@@ -1,68 +1,54 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "./light-palette.css";
 
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  /* New modern dark theme inspired by design references */
-  --background: oklch(0.09 0.01 260);
-  --foreground: oklch(0.98 0.005 0);
-  --card: oklch(0.12 0.015 260);
-  --card-foreground: oklch(0.98 0.005 0);
-  --popover: oklch(0.1 0.01 260);
-  --popover-foreground: oklch(0.98 0.005 0);
-
-  /* Primary - Cyan for quantum/tech feel */
-  --primary: oklch(0.7 0.15 195);
-  --primary-foreground: oklch(0.15 0.01 260);
-
-  /* Secondary - Emerald for consciousness/biology */
-  --secondary: oklch(0.65 0.18 160);
-  --secondary-foreground: oklch(0.15 0.01 260);
-
-  --muted: oklch(0.18 0.01 260);
-  --muted-foreground: oklch(0.65 0.02 260);
-
-  /* Accent - Amber/Gold for energy/warmth (Lambda-Phi) */
-  --accent: oklch(0.75 0.18 85);
-  --accent-foreground: oklch(0.15 0.01 260);
-
-  --destructive: oklch(0.6 0.22 25);
-  --destructive-foreground: oklch(0.98 0.005 0);
-  --border: oklch(0.22 0.02 260);
-  --input: oklch(0.15 0.01 260);
-  --ring: oklch(0.7 0.15 195);
-
-  /* Chart colors */
-  --chart-1: oklch(0.7 0.15 195);
-  --chart-2: oklch(0.65 0.18 160);
-  --chart-3: oklch(0.75 0.18 85);
-  --chart-4: oklch(0.65 0.15 280);
-  --chart-5: oklch(0.7 0.12 340);
-
+  color-scheme: light;
+  --background: #f3f6fa;
+  --foreground: #16253c;
+  --card: #fff;
+  --card-foreground: var(--foreground);
+  --popover: #fff;
+  --popover-foreground: var(--foreground);
+  --primary: #00677c;
+  --primary-foreground: #fff;
+  --secondary: #007355;
+  --secondary-foreground: #fff;
+  --muted: #edf2f7;
+  --muted-foreground: #485d74;
+  --accent: #8c4c09;
+  --accent-foreground: #fff;
+  --destructive: #b32139;
+  --destructive-foreground: #fff;
+  --border: #d3dde8;
+  --input: #acbdcd;
+  --ring: #007389;
+  --chart-1: var(--primary);
+  --chart-2: var(--secondary);
+  --chart-3: var(--accent);
+  --chart-4: #6648b8;
+  --chart-5: #9f347b;
   --radius: 0.5rem;
-
-  /* DNA-Lang specific tokens with Lambda-Phi pulse */
-  --lambda-phi: oklch(0.75 0.18 85);
-  --coherence: oklch(0.7 0.15 195);
-  --consciousness: oklch(0.65 0.18 160);
-  --decoherence: oklch(0.6 0.22 25);
-
-  /* Physics-derived animation timing */
-  --tau-0: 46.978ms; /* phi^8 in microseconds scaled for CSS */
+  --lambda-phi: var(--accent);
+  --coherence: var(--primary);
+  --consciousness: var(--secondary);
+  --decoherence: var(--destructive);
+  --tau-0: 46.978ms;
   --phi-ratio: 1.618033988749895;
-
-  --sidebar: oklch(0.1 0.01 260);
-  --sidebar-foreground: oklch(0.98 0.005 0);
-  --sidebar-primary: oklch(0.7 0.15 195);
-  --sidebar-primary-foreground: oklch(0.15 0.01 260);
-  --sidebar-accent: oklch(0.15 0.015 260);
-  --sidebar-accent-foreground: oklch(0.98 0.005 0);
-  --sidebar-border: oklch(0.22 0.02 260);
-  --sidebar-ring: oklch(0.7 0.15 195);
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--muted);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
 }
 
 .dark {
+  color-scheme: dark;
   --background: oklch(0.09 0.01 260);
   --foreground: oklch(0.98 0.005 0);
   --card: oklch(0.12 0.015 260);
@@ -98,7 +84,7 @@
 }
 
 /*
- * WCAG 2.2 AA (SC 1.4.3) muted-text token. The site is dark-only (<html class="dark">) and uses
+ * WCAG 2.2 AA (SC 1.4.3) muted-text token. The dark palette uses
  * `text-slate-500` for 10-12px secondary text (editor gutter and splitter, telemetry badges, panel
  * captions, footer). Tailwind's default slate-500, oklch(55.4% 0.046 257.417) = #62748e, measures
  * 4.08:1 on #090d16 and 3.72:1 on zinc-900. Only the lightness is raised (same chroma and hue), giving

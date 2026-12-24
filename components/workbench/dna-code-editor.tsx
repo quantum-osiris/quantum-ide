@@ -1,7 +1,7 @@
 "use client"
 
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
-import { AlertCircle, Cpu } from "lucide-react"
+import { AlertCircle, Cpu, Sparkles } from "lucide-react"
 import { highlightCell } from "@/lib/osiris/highlight"
 import type { CompileResult } from "@/lib/quantum/engine"
 import { extractGeneCostSummaries } from "@/lib/quantum/gene-costs"
@@ -25,6 +25,7 @@ export interface DnaCodeEditorProps {
   activeSourceLine?: number | null
   onSelectSourceLine?: (line: number | null) => void
   activeLineRange?: EditorLineRange | null
+  onAskCopilot?: (startLine: number, endLine: number) => void
   onSelectLineRange?: (range: EditorLineRange | null) => void
   /** Explicit pixel height once hydrated/resized; falls back to CSS var `--qal-editor-h` pre-paint. */
   editorHeightPx?: number | null
@@ -45,6 +46,7 @@ export function DnaCodeEditor({
   onSelectSourceLine,
   activeLineRange,
   onSelectLineRange,
+  onAskCopilot,
   editorHeightPx = null,
   ariaLabel = "DNA-Lang and OpenQASM 3.0 Editor",
 }: DnaCodeEditorProps) {
@@ -104,7 +106,20 @@ export function DnaCodeEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveRange?.startLine, effectiveRange?.endLine])
 
+  const askAboutSelection = () => {
+    const el = textareaRef.current
+    if (!onAskCopilot || !el) return
+    const first = source.slice(0, el.selectionStart).split("\n").length
+    const last = source.slice(0, el.selectionEnd).replace(/\n$/, "").split("\n").length
+    onAskCopilot(first, Math.max(first, last))
+  }
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (onAskCopilot && e.altKey && e.key === "Enter" && !e.nativeEvent.isComposing) {
+      e.preventDefault()
+      askAboutSelection()
+      return
+    }
     if (e.key === "Tab") {
       e.preventDefault()
       const ta = e.currentTarget
@@ -159,17 +174,30 @@ export function DnaCodeEditor({
   return (
     <div className="bg-[#070a10]" data-testid="dna-code-editor">
       {/* Inline Per-Gene Gate-Cost Bar (wraps cleanly so no gene pill clips mid-badge) */}
-      {geneCosts.length > 0 && (
+      {(geneCosts.length > 0 || onAskCopilot) && (
         <div
           data-testid="gene-cost-bar"
           role="toolbar"
           aria-label="DNA-Lang gene navigation and gate costs"
           className="flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto border-b border-[#141d2e] bg-[#090e18] px-3 py-1.5 font-mono text-[10px] sm:flex-wrap sm:overflow-visible"
         >
-          <span className="inline-flex shrink-0 items-center gap-1 text-slate-400">
+          {onAskCopilot && (
+            <button
+              type="button"
+              onClick={askAboutSelection}
+              aria-keyshortcuts="Alt+Enter"
+              title="Ask Copilot about the selected lines or current line (Alt + Enter)"
+              className="inline-flex min-h-6 shrink-0 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 font-sans text-xs font-medium text-primary hover:bg-muted"
+            >
+              <Sparkles aria-hidden="true" className="size-3.5" />
+              Ask Copilot
+            </button>
+          )}
+
+          {geneCosts.length > 0 && <span className="inline-flex shrink-0 items-center gap-1 text-slate-400">
             <Cpu className="h-3 w-3 text-cyan-400" aria-hidden="true" />
             <span>Genes:</span>
-          </span>
+          </span>}
           {geneCosts.map((g) => {
             const active =
               (effectiveRange !== null &&

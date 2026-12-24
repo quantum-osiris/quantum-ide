@@ -1,6 +1,6 @@
 // WCAG 2.2 AA (SC 1.4.3, 4.5:1 for text under 18.66px bold / 24px) guard for the muted-text token.
 //
-// The site is dark-only and renders `text-slate-500` at 10-12px. Tailwind's default slate-500 (#62748e)
+// The dark palette renders `text-slate-500` at 10-12px. Tailwind's default slate-500 (#62748e)
 // measured 4.08:1 on #090d16 (Lighthouse, 2026-12-22), so app/globals.css overrides the token. This test
 // recomputes the contrast of whatever value globals.css holds against every surface that token sits on.
 import assert from "node:assert/strict"
@@ -84,8 +84,12 @@ test("Tailwind's default slate-500 is the measured failure (the override is not 
   assert.ok(contrast(tailwindDefault, hex("#090d16")) < 4.5)
 })
 
-test("the site stays dark-only, which is what makes a lighter slate-500 safe", () => {
-  const layout = readFileSync(new URL("../app/layout.tsx", import.meta.url), "utf8")
-  assert.match(layout, /<html[^>]*className="dark"/)
-  assert.doesNotMatch(layout, /ThemeProvider/)
+test("light muted text stays legible on the page, editor, toolbar and selected row", () => {
+  const root = css.match(/:root\s*\{([^}]+)\}/)[1]
+  const fg = hex(root.match(/--muted-foreground:\s*(#[0-9a-f]{6});/)[1])
+  for (const surface of ["#f3f6fa", "#ffffff", "#edf2f7", "#d9f3fa"]) {
+    assert.ok(contrast(fg, hex(surface)) >= 4.5, surface)
+  }
+  const palette = readFileSync(new URL("../app/light-palette.css", import.meta.url), "utf8")
+  assert.match(palette, /--color-slate-500: var\(--muted-foreground\)/)
 })

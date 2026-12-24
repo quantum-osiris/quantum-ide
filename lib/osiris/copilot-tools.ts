@@ -27,6 +27,8 @@
 import {
   type CircuitMetrics,
   type CompileResult,
+  type GateOp,
+  type SimulationResult,
   MAX_QUBITS,
   compileSource,
   sha256Hex,
@@ -73,6 +75,7 @@ import {
 } from "./capsule.ts"
 import { isBitFlipQecPrompt, synthesizeBitFlipQecProposal } from "./copilot-circuit.ts"
 import { searchLocalLedgerPriorArt } from "./research-radar.ts"
+import { COPILOT_COMPARISON, workbenchNoise } from "./workbench-context.ts"
 
 export type CopilotToolName =
   | "parse_ast"
@@ -231,7 +234,7 @@ export function toolOptimizeCircuit(
     classification: "UNVERIFIED-EQUIVALENCE",
     method: "none",
     maxDeviation: null,
-    reason: search.error ?? "Optimization search failed.",
+    reason: search.skippedReason ?? search.error ?? "Optimization search failed.",
   }
 
   if (!search.ok || !search.baseline || !search.best || !search.equivalence) {
@@ -248,7 +251,7 @@ export function toolOptimizeCircuit(
       totalOpsDelta: 0,
       equivalence: search.equivalence ?? unverifiedEq,
       patch: null,
-      error: search.error ?? "Optimization search failed.",
+      error: unverifiedEq.reason,
     }
   }
 
@@ -279,7 +282,7 @@ export function toolOptimizeCircuit(
       : search.equivalence
   const requiresConfirm = eq.classification !== "UNITARY_EQUIVALENT"
 
-  const passLabel = passes.length > 0 ? passes.join(" → ") : "identity (already minimal)"
+  const passLabel = passes.length > 0 ? passes.join(" → ") : "identity (no improvement found)"
   const summary = `Measured optimization via [${passLabel}]: depth ${beforeM.depth} → ${afterM.depth} (${depthDelta <= 0 ? depthDelta : `+${depthDelta}`}), 2Q gates ${beforeM.twoQubitGates} → ${afterM.twoQubitGates}, total ops ${beforeM.totalOps} → ${afterM.totalOps} [${eq.classification}].`
 
   const patch: GovernedCopilotPatch = {
@@ -476,6 +479,72 @@ export interface LocalCopilotTurnResult {
   equivalenceClassification: EquivalenceClassification | null
 }
 
+const OPERATION_EFFECT: Record<GateOp, string> = {
+  h: "Hadamard switches between the Z and X bases. A computational basis input becomes an equal superposition.",
+  x: "Pauli X swaps the zero and one amplitudes.",
+  y: "Pauli Y flips the basis value and changes the phase.",
+  z: "Pauli Z reverses the sign of the one component.",
+  s: "Adds a quarter-turn of phase to the one component.",
+  sdg: "Undoes the S phase gate.",
+  t: "Adds a π/4 phase to the one component.",
+  tdg: "Undoes the T phase gate.",
+  sx: "Applies the square root of X. Two applications give a bit flip.",
+  rx: "Rotates around the X axis.",
+  ry: "Rotates around the Y axis.",
+  rz: "Rotates around the Z axis.",
+  p: "Shifts the relative phase of the one component.",
+  cx: "Controlled X flips the second qubit when the first is one and can create entanglement.",
+  cz: "Controlled Z reverses the sign of the joint 11 component.",
+  swap: "Exchanges the two qubit states.",
+  rzz: "Rotates about ZZ, giving even and odd parity components different phases.",
+  ccx: "Toffoli flips the third qubit when both controls are one.",
+  reset: "Reinitializes the qubit to zero, discarding its previous state.",
+  measure: "Measures in the computational basis and records a classical outcome.",
+}
+
+// Recompute from the active buffer. The composer may still contain a summary from an earlier edit.
+function explainSelection(prompt: string, activeFile: string, activeSource: string): LocalCopilotTurnResult {
+  const toolCalls: CopilotToolCallRecord[] = []
+  const answer = (replyText: string): LocalCopilotTurnResult =>
+    ({ prompt, replyText, toolCalls, patch: null, equivalenceClassification: null })
+  const selection = /^Explain (lines?) (\d+)(?:[–-](\d+))? of (.+?) and how the selection affects the circuit\./i.exec(prompt.trim())
+  const start = Number(selection?.[2])
+  const end = Number(selection?.[3] ?? start)
+  if (!selection || selection[4] !== activeFile || (selection[1].toLowerCase() === "lines") !== Boolean(selection[3]) ||
+    start < 1 || end < start || end > activeSource.split("\n").length) {
+    return answer("This selection does not match the active file or line range. Select the current lines again.")
+  }
+
+  const compiled = compileSource(activeSource)
+  const scope = start === end ? `Line ${start}` : `Lines ${start}–${end}`
+  // The scheduled compiler maps its ideal kernel after removing barriers and delays.
+  const gates = compiled.schedule ? [] : compiled.gates.filter((gate) => gate.line >= start && gate.line <= end)
+  toolCalls.push({
+    tool: "parse_ast",
+    inputSummary: `${activeFile} · ${scope}`,
+    output: { ok: compiled.ok, sourceSha256: compiled.sourceSha256, start, end, mappedOperations: compiled.schedule ? null : gates.length },
+  })
+  if (!compiled.ok) {
+    const problem = compiled.diagnostics.find((diagnostic) => diagnostic.severity === "error")
+    return answer(`${scope} cannot be mapped reliably until the circuit compiles.${problem ? ` Check line ${problem.line}: ${problem.message}` : ""}`)
+  }
+  if (compiled.schedule) {
+    return answer(`${scope} · The compiler removes barriers and delays before mapping gates. It cannot reliably attribute operations to the original lines in this scheduled circuit.`)
+  }
+  if (!gates.length) {
+    return answer(`${scope} · No directly mapped operations. For a gene invocation, select the gate statements inside its definition.`)
+  }
+
+  const details = gates.slice(0, 12).map((gate) => {
+    const operands = gate.qubits.map((q) => `q[${q}]`).join(", ")
+    const angle = gate.params.length ? `(${gate.params.join(", ")} rad)` : ""
+    const condition = gate.condition ? " Conditional on the measured bits." : ""
+    return `- L${gate.line} · \`${gate.op}${angle} ${operands}\` — ${OPERATION_EFFECT[gate.op]}${condition}`
+  })
+  if (gates.length > details.length) details.push(`- ${gates.length - details.length} more mapped operations omitted.`)
+  return answer([`### ${scope} · ${gates.length} mapped operation${gates.length === 1 ? "" : "s"} in compiler order`, ...details].join("\n"))
+}
+
 function isDynamicFeedForwardLoweringPrompt(prompt: string): boolean {
   return /\b(replace.*toffoli.*feed[- ]?forward|mid[- ]?circuit.*feed[- ]?forward|coherent.*toffoli.*openqasm|choi[- ]?matrix\s+cptp)\b/i.test(
     prompt,
@@ -492,6 +561,15 @@ function isMultiRoundBreakevenPrompt(prompt: string): boolean {
 
 function isTopologyBenchmarkPrompt(prompt: string): boolean {
   return /\b(compare.*heavy[- ]?hex.*qccd|heavy[- ]?hex\s+swap.*qccd|stress[- ]?test\s+\|)\b/i.test(prompt)
+}
+
+/** Empirical total variation distance over the union of all outcomes, including rare tails. */
+function histogramDistance(a: SimulationResult, b: SimulationResult): number {
+  let distance = 0
+  for (const key of new Set([...Object.keys(a.counts), ...Object.keys(b.counts)])) {
+    distance += Math.abs((a.counts[key] ?? 0) / a.shots - (b.counts[key] ?? 0) / b.shots)
+  }
+  return distance / 2
 }
 
 function isPriorArtPrompt(prompt: string): boolean {
@@ -548,13 +626,77 @@ export function runDeterministicCopilotTurn(params: {
   const { prompt, activeFile, activeSource } = params
   const toolCalls: CopilotToolCallRecord[] = []
 
+  if (/^Explain lines?\s/i.test(prompt.trim())) return explainSelection(prompt, activeFile, activeSource)
+
+  // Radar metadata is reference material. Never interpret a title or an abstract as an edit command.
+  if (prompt.trimStart().startsWith("Compare my active file (")) {
+    const compiled = compileSource(activeSource)
+    const { depth, twoQubitGates, threeQubitGates, hasMidCircuitMeasurement } = compiled.metrics
+    const replyText = compiled.ok
+      ? [
+          `### Local baseline · ${activeFile}`,
+          `${compiled.numQubits} qubits · depth ${depth} · ${twoQubitGates} two-qubit gates · ${threeQubitGates} three-qubit gates.`,
+          hasMidCircuitMeasurement
+            ? "Check whether the reference also allows mid-circuit measurement and includes classical feed-forward latency."
+            : "Check whether the reference requires mid-circuit measurement. This circuit has none.",
+          "Compare the same gate basis, connectivity and noise assumptions. The attached metadata alone cannot establish equivalence or a speedup.",
+        ].join("\n\n")
+      : "Resolve the compiler errors before comparing this circuit with the attached research record."
+    return {
+      prompt,
+      replyText,
+      toolCalls: [{ tool: "parse_ast", inputSummary: activeFile, output: toolParseAst(activeSource) }],
+      patch: null,
+      equivalenceClassification: null,
+    }
+  }
+
+  // Resolve research intent before technical terms in the query trigger a rewrite.
+  if (isPriorArtPrompt(prompt)) {
+    const ledgerItems = searchLocalLedgerPriorArt(prompt, 4)
+    toolCalls.push({
+      tool: "search_local_ledger",
+      inputSummary: `${activeFile} (${ledgerItems.length} pinned ledger DOIs)`,
+      output: { provenance: "LOCAL_LEDGER", items: ledgerItems },
+    })
+    const bulletLines = ledgerItems.map(
+      (item) =>
+        `- **[${item.title}](${item.url})**${item.doi ? ` · DOI \`${item.doi}\`` : ""} — ${item.summary}`,
+    )
+    const liveSearchHint = `*This is an offline answer from pinned OSIRIS records, not a live search. Sign in to have the Copilot search \`zenodo.org/api/records\` and \`api.github.com/search/repositories\` for your question.*`
+    return {
+      prompt,
+      replyText: (ledgerItems.length > 0
+        ? [
+            `### Pinned OSIRIS records matching your question (\`${activeFile}\`)`,
+            ...bulletLines,
+            liveSearchHint,
+          ]
+        : [
+            `### No pinned OSIRIS records match your question (\`${activeFile}\`)`,
+            liveSearchHint,
+          ]
+      ).join("\n"),
+      toolCalls,
+      patch: null,
+      equivalenceClassification: null,
+    }
+  }
+
   // ── Track A: Coherent Toffoli -> Dynamic OpenQASM 3.0 Feed-Forward + Choi CPTP Proof ──
   if (isDynamicFeedForwardLoweringPrompt(prompt)) {
     const baseSha = sha256Hex(activeSource)
-    const refSrc = compileSource(activeSource).ok && compileSource(activeSource).numQubits === 5
-      ? activeSource
-      : ADAPTIVE_QEC_SOURCE
-    const refComp = compileSource(refSrc)
+    const refComp = compileSource(activeSource)
+    if (!refComp.ok || refComp.numQubits !== 5 || refComp.metrics.threeQubitGates !== 3 ||
+      refComp.metrics.hasMidCircuitMeasurement || refComp.metrics.resets > 0) {
+      return {
+        prompt,
+        replyText: "The feed-forward template requires a coherent 5Q input with three Toffolis. No replacement was proposed.",
+        toolCalls: [{ tool: "parse_ast", inputSummary: activeFile, output: toolParseAst(activeSource) }],
+        patch: null,
+        equivalenceClassification: null,
+      }
+    }
     const dynComp = compileSource(ADAPTIVE_QEC_DYNAMIC_QASM_SOURCE)
 
     const refOpsData = opsFromGates(refComp.gates).filter((g) => !(g.op === "measure" && g.qubits[0] < 3))
@@ -652,8 +794,8 @@ export function runDeterministicCopilotTurn(params: {
         `- **3Q Toffoli Elimination:** Replaced **3× \`ccx\`** gates with mid-circuit \`s[0..1] = measure q[3..4]\` and 1Q \`if (s == ...)\` branches (**0** two-qubit recovery gates).`,
         `- **All-to-All (QCCD) 2Q Gate Count:** **${qccdRef.post_routing_metrics.native_2q_count} → ${qccdDyn.post_routing_metrics.native_2q_count}** (**-${qccdSavingPct}%**, est. process fidelity **${(qccdRef.post_routing_metrics.estimated_process_fidelity * 100).toFixed(1)}% → ${(qccdDyn.post_routing_metrics.estimated_process_fidelity * 100).toFixed(1)}%**)`,
         `- **Heavy-Hex (Heron r2) Routed 2Q Count:** **${hhRef.post_routing_metrics.native_2q_count} → ${hhDyn.post_routing_metrics.native_2q_count}** (**-${hhSavingPct}%**, SWAPs **${hhRef.post_routing_metrics.inserted_swaps} → ${hhDyn.post_routing_metrics.inserted_swaps}**)`,
-        `- **Choi-Jamiołkowski CPTP Channel Proof (\`logical_data_3q\`):** **\`${cptp.classification}\`** · \`max |ΔJ| = ${cptp.max_delta_choi?.toExponential(2)}\` · \`F_pro = ${cptp.process_fidelity?.toFixed(6)}\` across **${cptp.kraus_branches_compiled}** Kraus branches`,
-        `- **Trajectory Verification (\`shots=1024, seed=42\`):** \`|11000⟩\` = **${dynSim.counts["11000"] ?? 0}/1024 (100.0%)**`,
+        `- **Choi channel check (\`logical_data_3q\`):** **\`${cptp.classification}\`** · \`max |ΔJ| = ${cptp.max_delta_choi?.toExponential(2) ?? "unavailable"}\` · \`F_pro = ${cptp.process_fidelity?.toFixed(6) ?? "unavailable"}\` across **${cptp.kraus_branches_compiled}** Kraus branches`,
+        `- **Template simulation (seed=${dynSim.seed}):** \`|11000⟩\` = **${dynSim.counts["11000"] ?? 0}/${dynSim.shots}**`,
       ].join("\n"),
       toolCalls,
       patch,
@@ -662,13 +804,14 @@ export function runDeterministicCopilotTurn(params: {
   }
 
   // ── Track B: [[5,1,3]] Laflamme Perfect QEC Code Synthesis & 15-Pauli Validation ──
-  if (isLaflamme513Prompt(prompt)) {
+  if (isLaflamme513Prompt(prompt) && !isMultiRoundBreakevenPrompt(prompt)) {
     const baseSha = sha256Hex(activeSource)
     const baseComp = compileSource(activeSource)
     const useQasm = activeFile.toLowerCase().endsWith(".qasm")
     const targetSrc = useQasm ? LAFLAMME_513_QASM_SOURCE : LAFLAMME_513_DNA_SOURCE
     const targetComp = compileSource(targetSrc)
     const validation = runLaflamme513ValidationSuite(64, 42)
+    const passedCases = validation.cases.filter((c) => c.passed).length
     const noisyQccd = simulateSource(targetSrc, {
       shots: 1024,
       seed: 42,
@@ -684,7 +827,7 @@ export function runDeterministicCopilotTurn(params: {
         tool: "synthesize_laflamme_513",
         inputSummary: `${useQasm ? "OpenQASM 3.0" : "DNA-Lang v2"} (6Q: 5 data + 1 recycled ancilla)`,
         output: {
-          passedCases: validation.cases.filter((c) => c.passed).length,
+          passedCases,
           totalCases: validation.cases.length,
           twoQubitGates: targetComp.metrics.twoQubitGates,
           resets: targetComp.metrics.resets,
@@ -716,7 +859,7 @@ export function runDeterministicCopilotTurn(params: {
       status: "AWAITING_USER_APPROVAL",
       governanceTier: 2,
       filePath: useQasm ? "laflamme_513_dynamic.qasm" : "laflamme_513.dna",
-      summary: `Synthesize [[5,1,3]] Laflamme dynamic QEC (${validation.cases.length}/${validation.cases.length} X/Y/Z faults recovered 100% ideally; ${((qccdRecovered / 1024) * 100).toFixed(1)}% decoded survival under QCCD noise).`,
+      summary: `Synthesize [[5,1,3]] Laflamme dynamic QEC (${passedCases}/${validation.cases.length} ideal checks passed, ${((qccdRecovered / 1024) * 100).toFixed(1)}% decoded zero under QCCD noise).`,
       baseSourceSha256: baseSha,
       updatedContent: targetSrc,
       updatedSourceSha256: targetComp.sourceSha256,
@@ -740,7 +883,7 @@ export function runDeterministicCopilotTurn(params: {
         `### \`[[5,1,3]]\` Laflamme Perfect Code Synthesis (\`${useQasm ? "OpenQASM 3.0" : "DNA-Lang v2"}\` · \`SIMULATED\`, \`hardware=false\`)`,
         `- **Quantum Hamming Bound Saturated:** \`1 + 3(5) = 16 = 2^(5-1)\` — maps all **15** single-qubit \`{X, Y, Z}\` errors bijectively onto non-zero 4-bit syndromes \`0001..1111\`.`,
         `- **Footprint & Gate Budget:** **6 physical qubits** (\`q[0..4]\` data + 1 recycled syndrome ancilla \`q[5]\`), **${targetComp.metrics.twoQubitGates}** 2Q gates (9 encode + 16 cyclic \`XZZXI\` parity + 9 decode, **0** 2Q recovery gates via 15-branch classical feed-forward).`,
-        `- **Exhaustive 16-Branch Fault Verification (\`Ry(π/3) Rz(π/5)|0⟩\`):** **${validation.cases.filter((c) => c.passed).length}/${validation.cases.length}** cases recovered to \`|00000⟩\` at **100.0%** (control + 5× \`X\` + 5× \`Y\` + 5× \`Z\`).`,
+        `- **Ideal fault checks:** **${passedCases}/${validation.cases.length}** passed (control + 5× \`X\` + 5× \`Y\` + 5× \`Z\`).`,
         `- **QCCD Trapped-Ion Noisy Trajectory (\`p2=0.15%, ro=0.3%, shots=1024\`):** **${((qccdRecovered / 1024) * 100).toFixed(2)}%** decoded logical recovery (receipt \`${(noisyQccd.receipt?.receipt_sha256 ?? "").slice(0, 16)}…\`).`,
       ].join("\n"),
       toolCalls,
@@ -755,7 +898,7 @@ export function runDeterministicCopilotTurn(params: {
     const baseComp = compileSource(activeSource)
     const mrComp = compileSource(ADAPTIVE_QEC_MULTIROUND_QASM_SOURCE)
     const isLaflammeActive =
-      /laflamme|513|measure_xzzx/i.test(activeFile) || /LaflammePerfect513|encode_513/i.test(activeSource)
+      isLaflamme513Prompt(prompt) || /laflamme|513|measure_xzzx/i.test(activeFile) || /LaflammePerfect513|encode_513/i.test(activeSource)
 
     const sweepReports = CANONICAL_QEC_NOISE_REGIMES.map((regime) =>
       isLaflammeActive
@@ -829,15 +972,16 @@ export function runDeterministicCopilotTurn(params: {
       prompt,
       replyText: [
         `### Multi-Round QEC Logical-Error-Rate Sweep (\`R = 1..5\` vs. Duration-Matched Unencoded Baseline · \`SIMULATED\`, \`hardware=false\`)`,
+        `Reference code: ${isLaflammeActive ? "[[5,1,3]] Laflamme" : "3-qubit repetition"}. This sweep uses the built-in model independently of the editor buffer.`,
         `| Noise Regime | R=1 Encoded (vs. Raw) | R=3 Encoded (vs. Raw) | R=5 Encoded (vs. Raw) | Break-Even Verdict |`,
         `| --- | --- | --- | --- | --- |`,
         ...tableRows,
         ...sweepReports[0].scientificCaveats.map((c) => `- **Scientific Caveat:** ${c}`),
-        `- **3-Round Template Ready:** Review the \`for int r in [0:2]\` OpenQASM 3.0 patch below to test 3-round ancilla recycling directly in the Workbench.`,
+        ...(!isLaflammeActive ? ["- **3-round repetition example:** Review the proposed ancilla recycling template."] : []),
       ].join("\n"),
       toolCalls,
-      patch,
-      equivalenceClassification: eqVerdict.classification,
+      patch: isLaflammeActive ? null : patch,
+      equivalenceClassification: isLaflammeActive ? null : eqVerdict.classification,
     }
   }
 
@@ -854,49 +998,49 @@ export function runDeterministicCopilotTurn(params: {
         measurements: comp.metrics.measurements,
       }
       const ops = opsFromGates(comp.gates)
-      const hh = computeExactHardwareFitness(ops, m, comp.numQubits, "heavy_hex", params.seed ?? 42)
-      const qccd = computeExactHardwareFitness(ops, m, comp.numQubits, "qccd", params.seed ?? 42)
-      const optHh = toolOptimizeCircuit(activeSource, { filePath: activeFile, seed: params.seed ?? 20261130 })
-
+      const seed = params.seed ?? COPILOT_COMPARISON.seed
+      const shots = COPILOT_COMPARISON.shots
+      const hh = computeExactHardwareFitness(ops, m, comp.numQubits, "heavy_hex", seed)
+      const qccd = computeExactHardwareFitness(ops, m, comp.numQubits, "qccd", seed)
       const canSim = comp.numQubits <= MAX_QUBITS
-      const idealSim = canSim ? simulateSource(activeSource, { shots: 512, seed: 42 }) : null
-      const topTarget = idealSim?.topOutcomes[0]?.bitstring ?? "0".repeat(comp.numQubits)
-      const heronSim = canSim
-        ? simulateSource(activeSource, {
-            shots: 512,
-            seed: 42,
-            noise: { depolarizing1Q: 0.001, depolarizing2Q: 0.006, readoutError: 0.012 },
-          })
-        : null
-      const qccdSim = canSim
-        ? simulateSource(activeSource, {
-            shots: 512,
-            seed: 42,
-            noise: { depolarizing1Q: 0.0003, depolarizing2Q: 0.0015, readoutError: 0.003 },
-          })
+      const sample = (model: "ideal" | "heron_r2" | "qccd") =>
+        canSim ? simulateSource(activeSource, { shots, seed, noise: workbenchNoise(model) }) : null
+      const idealSim = sample("ideal")
+      const heronSim = sample("heron_r2")
+      const qccdSim = sample("qccd")
+      const simulation = idealSim?.ok && heronSim?.ok && qccdSim?.ok
+        ? {
+            shots,
+            seed,
+            heronTvd: histogramDistance(idealSim, heronSim),
+            qccdTvd: histogramDistance(idealSim, qccdSim),
+          }
         : null
 
       toolCalls.push({
         tool: "benchmark_topology",
         inputSummary: `${activeFile} (${comp.numQubits}Q: Heavy-Hex vs QCCD)`,
-        output: { heavyHex: hh.post_routing_metrics, qccd: qccd.post_routing_metrics },
+        output: { heavyHex: hh.post_routing_metrics, qccd: qccd.post_routing_metrics, simulation },
       })
 
-      const heronSurvival = heronSim ? (((heronSim.counts[topTarget] ?? 0) / 512) * 100).toFixed(1) : "CLI >12Q"
-      const qccdSurvival = qccdSim ? (((qccdSim.counts[topTarget] ?? 0) / 512) * 100).toFixed(1) : "CLI >12Q"
+      const distanceText = (value?: number) => value === undefined ? "unavailable" : value.toFixed(4)
 
       return {
         prompt,
         replyText: [
-          `### Hardware Topology & Noise Stress-Test (\`${activeFile}\` · \`MODELED\` / \`SIMULATED\`, \`hardware=false\`)`,
-          `| Backend Profile | Post-Routing 2Q | SWAPs / Shuttles | Est. Process Fidelity | \`|${topTarget}⟩\` Survival | \`C_hw\` Cost |`,
+          `### Topology and noise comparison (\`${activeFile}\` · \`MODELED\`${simulation ? " / `SIMULATED`" : ""}, \`hardware=false\`)`,
+          simulation
+            ? `Separate simulation of the original circuit using ${shots} shots per profile, seed ${seed}. Total variation distance (TVD) compares the full sampled distributions to the ideal sample. It includes sampling variation. Routing estimates are modeled separately.`
+            : `No simulated distributions available. The local simulator supports up to ${MAX_QUBITS} qubits.`,
+          "",
+          `| Backend Profile | Post-Routing 2Q | SWAPs / Shuttles | Est. Process Fidelity | TVD vs ideal | \`C_hw\` Cost |`,
           `| --- | --- | --- | --- | --- | --- |`,
-          `| **IBM Heron r2 (Heavy-Hex)** | ${hh.post_routing_metrics.native_2q_count} | ${hh.post_routing_metrics.inserted_swaps} SWAPs | ${(hh.post_routing_metrics.estimated_process_fidelity * 100).toFixed(2)}% | ${heronSurvival}% | ${hh.post_routing_metrics.total_hw_cost} |`,
-          `| **QCCD Trapped-Ion (All-to-All)** | ${qccd.post_routing_metrics.native_2q_count} | ${qccd.post_routing_metrics.shuttle_ops} shuttles | ${(qccd.post_routing_metrics.estimated_process_fidelity * 100).toFixed(2)}% | ${qccdSurvival}% | ${qccd.post_routing_metrics.total_hw_cost} |`,
+          `| **IBM Heron r2 (Heavy-Hex)** | ${hh.post_routing_metrics.native_2q_count} | ${hh.post_routing_metrics.inserted_swaps} SWAPs | ${(hh.post_routing_metrics.estimated_process_fidelity * 100).toFixed(2)}% | ${distanceText(simulation?.heronTvd)} | ${hh.post_routing_metrics.total_hw_cost} |`,
+          `| **QCCD Trapped-Ion (All-to-All)** | ${qccd.post_routing_metrics.native_2q_count} | ${qccd.post_routing_metrics.shuttle_ops} shuttles | ${(qccd.post_routing_metrics.estimated_process_fidelity * 100).toFixed(2)}% | ${distanceText(simulation?.qccdTvd)} | ${qccd.post_routing_metrics.total_hw_cost} |`,
         ].join("\n"),
         toolCalls,
-        patch: optHh.ok && (optHh.depthDelta < 0 || optHh.twoQubitDelta < 0) ? optHh.patch : null,
-        equivalenceClassification: optHh.equivalence.classification,
+        patch: null,
+        equivalenceClassification: null,
       }
     }
   }
@@ -1019,38 +1163,6 @@ export function runDeterministicCopilotTurn(params: {
     }
   }
 
-  // ── Track E: Deterministic Offline Local Ledger Prior Art ──
-  if (isPriorArtPrompt(prompt)) {
-    const ledgerItems = searchLocalLedgerPriorArt(`${prompt} ${activeFile}`, 4)
-    toolCalls.push({
-      tool: "search_local_ledger",
-      inputSummary: `${activeFile} (${ledgerItems.length} pinned ledger DOIs)`,
-      output: { provenance: "LOCAL_LEDGER", items: ledgerItems },
-    })
-    const bulletLines = ledgerItems.map(
-      (item) =>
-        `- **[${item.title}](${item.url})**${item.doi ? ` · DOI \`${item.doi}\`` : ""} — ${item.summary}`,
-    )
-    const liveSearchHint = `*This is an offline answer from pinned OSIRIS records, not a live search. Sign in to have the Copilot search \`zenodo.org/api/records\` and \`api.github.com/search/repositories\` for your question.*`
-    return {
-      prompt,
-      replyText: (ledgerItems.length > 0
-        ? [
-            `### Pinned OSIRIS records matching your question (\`${activeFile}\`)`,
-            ...bulletLines,
-            liveSearchHint,
-          ]
-        : [
-            `### No pinned OSIRIS records match your question (\`${activeFile}\`)`,
-            liveSearchHint,
-          ]
-      ).join("\n"),
-      toolCalls,
-      patch: null,
-      equivalenceClassification: null,
-    }
-  }
-
   const ast = toolParseAst(activeSource)
   toolCalls.push({
     tool: "parse_ast",
@@ -1131,6 +1243,16 @@ export function runDeterministicCopilotTurn(params: {
     filePath: activeFile,
     seed: params.seed ?? 20261130,
   })
+  if (!optOut.ok) {
+    toolCalls.push({ tool: "optimize_circuit", inputSummary: activeFile, output: { ok: false, error: optOut.error } })
+    return {
+      prompt,
+      replyText: `The current circuit has ${ast.numQubits} qubits, depth ${metricsOut.metrics.depth} and ${ast.gateCount} operations. ${optOut.error}`,
+      toolCalls,
+      patch: null,
+      equivalenceClassification: optOut.equivalence.classification,
+    }
+  }
   toolCalls.push({
     tool: "optimize_circuit",
     inputSummary: `seed=${params.seed ?? 20261130}`,
@@ -1146,7 +1268,7 @@ export function runDeterministicCopilotTurn(params: {
     },
   })
 
-  if (optOut.ok && optOut.optimizedQasm) {
+  if (optOut.optimizedQasm) {
     const eqCheck = toolVerifyEquivalence(activeSource, optOut.optimizedQasm)
     toolCalls.push({
       tool: "verify_equivalence",
@@ -1157,7 +1279,7 @@ export function runDeterministicCopilotTurn(params: {
 
   const bm = optOut.beforeMetrics
   const am = optOut.afterMetrics
-  const passList = optOut.passesApplied.length > 0 ? optOut.passesApplied.join(" → ") : "none (already minimal)"
+  const passList = optOut.passesApplied.length > 0 ? optOut.passesApplied.join(" → ") : "identity (no improvement found)"
 
   const lines: string[] = [
     `### Circuit Analysis & Measured Optimization (\`${activeFile}\`)`,

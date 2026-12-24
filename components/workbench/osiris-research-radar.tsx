@@ -65,21 +65,23 @@ function provenanceBadgeClasses(provenance: ResearchProvenance): {
 }
 
 export function OsirisResearchRadarPanel({
+  visible = true,
   activeFile,
   activeSource,
   initialOrgId = "",
   onCiteInEditor,
   onCiteInManifest,
   onAskCopilot,
-  onLoadReferenceCircuit,
+  getRelatedExample,
 }: {
+  visible?: boolean
   activeFile: string
   activeSource: string
   initialOrgId?: string
   onCiteInEditor?: (citationComment: string) => void
   onCiteInManifest?: (manifestJson: string) => void
   onAskCopilot?: (prompt: string) => void
-  onLoadReferenceCircuit?: (item: ResearchItem) => void
+  getRelatedExample?: (item: ResearchItem) => { title: string; open: () => void; disabled: boolean } | null
 }) {
   const [authStatus, setAuthStatus] = useState<
     "checking" | "guest" | "authenticated"
@@ -268,7 +270,7 @@ export function OsirisResearchRadarPanel({
   ])
 
   useEffect(() => {
-    if (!autoScan || !isAuthenticated) return
+    if (!visible || !autoScan || !isAuthenticated) return
 
     const timer = window.setTimeout(() => {
       void runSearch()
@@ -276,6 +278,7 @@ export function OsirisResearchRadarPanel({
 
     return () => window.clearTimeout(timer)
   }, [
+    visible,
     autoScan,
     isAuthenticated,
     activeFile,
@@ -466,6 +469,8 @@ export function OsirisResearchRadarPanel({
           const provLabel =
             provenanceBadgeLabel(provenance)
 
+          const relatedExample = getRelatedExample?.(item)
+
           return (
             <div
               key={item.id}
@@ -609,15 +614,15 @@ export function OsirisResearchRadarPanel({
                   </button>
                 )}
 
-                {onLoadReferenceCircuit && (
+                {relatedExample && (
                   <button
                     type="button"
-                    onClick={() =>
-                      onLoadReferenceCircuit(item)
-                    }
-                    className="rounded border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-200 hover:bg-emerald-500/20"
+                    disabled={relatedExample.disabled}
+                    onClick={relatedExample.open}
+                    title="Open and simulate a bundled example matched by topic. The research record stays separate."
+                    className="rounded border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-50"
                   >
-                    Load Reference Circuit
+                    Open related local example · {relatedExample.title}
                   </button>
                 )}
 
