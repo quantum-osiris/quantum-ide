@@ -93,3 +93,21 @@ test("small-screen commands open tools without sending text to a model", async (
   expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true)
   expect(model).toEqual([])
 })
+
+test("research programs ask before replacing edits and retain the unsent draft on cancel", async ({ page }) => {
+  const model = await guestWorkbench(page)
+  const editor = page.getByLabel("DNA-Lang and OpenQASM 3.0 Editor")
+  const edited = (await editor.inputValue()) + "\n// Unsaved work"
+  await editor.fill(edited)
+  const prompt = page.getByLabel("Quantum Agent Lab Copilot prompt")
+  await prompt.fill("Draft about this circuit")
+  await page.getByTestId("research-programs-open").click()
+  const confirmed = page.waitForEvent("dialog")
+  page.once("dialog", dialog => dialog.dismiss())
+  await page.getByTestId("research-load").click()
+  expect((await confirmed).message()).toContain("Replace your unsaved editor changes")
+  await page.getByLabel("Close research programs").click()
+  await expect(editor).toHaveValue(edited)
+  await expect(prompt).toHaveValue("Draft about this circuit")
+  expect(model).toEqual([])
+})

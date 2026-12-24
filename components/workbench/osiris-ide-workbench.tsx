@@ -42,36 +42,20 @@ import {
   Zap,
 } from "lucide-react"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
-import { BACKEND_ASSUMPTIONS } from "@/lib/config/backend-assumptions"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import { BUILTIN_MARKETPLACE_PACKAGES } from "@/lib/osiris/marketplace"
 import { EvidenceLedger } from "@/lib/osiris/evidence-ledger"
 import { buildWorkbenchContextSnapshot } from "@/lib/osiris/workbench-context"
-import {
-  ADAPTIVE_QEC_FILENAME,
-  ADAPTIVE_QEC_ID,
-  ADAPTIVE_QEC_SOURCE,
-  ADAPTIVE_QEC_TITLE,
-} from "@/lib/quantum/adaptive-qec"
-import {
-  ADAPTIVE_QEC_DYNAMIC_FILENAME,
-  ADAPTIVE_QEC_DYNAMIC_ID,
-  ADAPTIVE_QEC_DYNAMIC_QASM_SOURCE,
-  ADAPTIVE_QEC_DYNAMIC_TITLE,
-  LAFLAMME_513_DNA_SOURCE,
-  LAFLAMME_513_FILENAME,
-  LAFLAMME_513_ID,
-  LAFLAMME_513_TITLE,
-} from "@/lib/quantum/laflamme-513"
+import { ADAPTIVE_QEC_ID } from "@/lib/quantum/adaptive-qec"
+import { ProgramLibrary } from "@/components/research/program-library"
+import { researchCase, researchSelection, type ResearchCase, type ResearchFormat } from "@/lib/quantum/prospective"
 import { tauEditorFile } from "@/lib/quantum/tau-family"
 import { searchPassOrderings } from "@/lib/quantum/optimizer"
 import { classifyExecutionTier } from "@/lib/quantum/tier-classifier"
 import {
   compileSource,
   MAX_QUBITS,
-  QUANTUM_TEMPLATES,
   sha256Hex,
-  type NoiseConfig,
   type SimulationResult,
 } from "@/lib/quantum/engine"
 import {
@@ -133,6 +117,17 @@ import { HorusCapture } from "./horus-capture"
 import { resolveRunWorkspace } from "./bluequbit-client"
 import { BlueQubitPanel } from "./bluequbit-panel"
 import { WorkspacePresenceBar } from "./workspace-presence"
+import {
+  BROWSER_ENGINE_LABEL,
+  BLUEQUBIT_EXAMPLE,
+  NOISE_OPTIONS,
+  STARTER_CIRCUITS,
+  WORKER_NOISE,
+  type CloudProjectItem,
+  type StarterCircuitFile,
+} from "./workbench-catalog"
+
+export { STARTER_CIRCUITS, type StarterCircuitFile }
 
 const loadingResearch = () => <p role="status" className="p-3 text-sm text-muted-foreground">Loading research tools…</p>
 const OsirisResearchRadarPanel = dynamic(() => import("./osiris-research-radar").then((m) => m.OsirisResearchRadarPanel), { loading: loadingResearch })
@@ -143,203 +138,6 @@ const workbenchTools = [
   ["radar", "Radar", "Research Radar", BookOpen],
   ["integrations", "Integrations", "GitHub & Zenodo", GitBranch],
 ] as const
-
-export interface StarterCircuitFile {
-  id: string
-  filename: string
-  title: string
-  subtitle: string
-  qubits: number
-  language: "dna-lang" | "openqasm"
-  source: string
-}
-
-const BLUEQUBIT_EXAMPLE: StarterCircuitFile = {
-  id: "bluequbit-check",
-  filename: "bluequbit_check.dna",
-  title: "BlueQubit bit order",
-  subtitle: "3 qubits · Expect 001 and 111 · 4,096 shots",
-  qubits: 3,
-  language: "dna-lang",
-  source: `organism BlueQubitCheck {
-  gene check() on a, b, c {
-    flip a;
-    helix b;
-    bond b, c;
-    cleave a -> ca;
-    cleave b -> cb;
-    cleave c -> cc;
-  }
-  genome {
-    check() @ [0, 1, 2];
-  }
-}`,
-}
-
-export const STARTER_CIRCUITS: StarterCircuitFile[] = [
-  {
-    id: ADAPTIVE_QEC_ID,
-    filename: ADAPTIVE_QEC_FILENAME,
-    title: ADAPTIVE_QEC_TITLE,
-    subtitle: "5Q repetition QEC w/ Toffoli correction & pass search",
-    qubits: 5,
-    language: "dna-lang",
-    source: ADAPTIVE_QEC_SOURCE,
-  },
-  {
-    id: "h2-qccd-qec-5q",
-    filename: "h2_qccd_qec_starter.qasm",
-    title: "5Q Repetition Syndrome Check (All-to-All)",
-    subtitle: "3 data qubits + 2 parity ancillas",
-    qubits: 5,
-    language: "openqasm",
-    source: [
-      "OPENQASM 3.0;",
-      'include "stdgates.inc";',
-      "qubit[5] q;",
-      "bit[5] c;",
-      "// 3 data qubits q[0..2] + 2 syndrome ancillas q[3..4] (all-to-all connectivity)",
-      "h q[0];",
-      "cx q[0], q[1];",
-      "cx q[0], q[2];",
-      "x q[1];",
-      "cx q[0], q[3];",
-      "cx q[1], q[3];",
-      "cx q[1], q[4];",
-      "cx q[2], q[4];",
-      "measure q -> c;",
-    ].join("\n"),
-  },
-  {
-    id: "bell-2q",
-    filename: "bell_state.dna",
-    title: "Bell State 2Q",
-    subtitle: "Maximally entangled |Φ+⟩ pair",
-    qubits: 2,
-    language: "dna-lang",
-    source: QUANTUM_TEMPLATES[0].source,
-  },
-  {
-    id: "ghz-4q",
-    filename: "ghz_4q.dna",
-    title: "GHZ 4Q",
-    subtitle: "4-qubit log-depth entanglement",
-    qubits: 4,
-    language: "dna-lang",
-    source: QUANTUM_TEMPLATES[1].source,
-  },
-  {
-    id: "bitflip-3q-qec",
-    filename: "bitflip_qec.qasm",
-    title: "Bit-Flip QEC",
-    subtitle: "5Q syndrome + Toffoli recovery",
-    qubits: 5,
-    language: "openqasm",
-    source: [
-      "OPENQASM 3.0;",
-      'include "stdgates.inc";',
-      "qubit[5] q;",
-      "bit[5] c;",
-      "// 3-qubit bit-flip QEC: data q[0..2], syndrome ancillas q[3..4] (Z0*Z1, Z1*Z2)",
-      "h q[0];",
-      "cx q[0], q[1];",
-      "cx q[0], q[2];",
-      "cx q[0], q[3];",
-      "cx q[1], q[3];",
-      "cx q[1], q[4];",
-      "cx q[2], q[4];",
-      "ccx q[3], q[4], q[1];",
-      "x q[4];",
-      "ccx q[3], q[4], q[0];",
-      "x q[4];",
-      "x q[3];",
-      "ccx q[3], q[4], q[2];",
-      "x q[3];",
-      "measure q -> c;",
-    ].join("\n"),
-  },
-  {
-    id: "vqe-h2-2q",
-    filename: "vqe_h2.qasm",
-    title: "VQE H2",
-    subtitle: "2-qubit H2 variational ansatz",
-    qubits: 2,
-    language: "openqasm",
-    source: [
-      "OPENQASM 3.0;",
-      'include "stdgates.inc";',
-      "qubit[2] q;",
-      "bit[2] c;",
-      "x q[0];",
-      "ry(0.38) q[0];",
-      "cx q[0], q[1];",
-      "rz(-0.22) q[1];",
-      "cx q[0], q[1];",
-      "measure q -> c;",
-    ].join("\n"),
-  },
-  {
-    id: "steane-7q",
-    filename: "steane_qec.dna",
-    title: "Steane [[7,1,3]]",
-    subtitle: "7-qubit CSS logical state",
-    qubits: 7,
-    language: "dna-lang",
-    source: QUANTUM_TEMPLATES.find((t) => t.id === "steane-7q")?.source ?? QUANTUM_TEMPLATES[0].source,
-  },
-  {
-    id: LAFLAMME_513_ID,
-    filename: LAFLAMME_513_FILENAME,
-    title: LAFLAMME_513_TITLE,
-    subtitle: "6Q cyclic XZZXI + 15-branch feed-forward",
-    qubits: 6,
-    language: "dna-lang",
-    source: LAFLAMME_513_DNA_SOURCE,
-  },
-  {
-    id: ADAPTIVE_QEC_DYNAMIC_ID,
-    filename: ADAPTIVE_QEC_DYNAMIC_FILENAME,
-    title: ADAPTIVE_QEC_DYNAMIC_TITLE,
-    subtitle: "5Q mid-circuit syndrome + classical if (8 2Q)",
-    qubits: 5,
-    language: "openqasm",
-    source: ADAPTIVE_QEC_DYNAMIC_QASM_SOURCE,
-  },
-  BLUEQUBIT_EXAMPLE,
-]
-
-const HERON_A = BACKEND_ASSUMPTIONS.heron_r2_heavy_hex
-const QCCD_A = BACKEND_ASSUMPTIONS.qccd_all_to_all
-
-const NOISE_OPTIONS: Record<"ideal" | "heron" | "qccd", { label: string; config: NoiseConfig }> = {
-  ideal: { label: "Statevector (Ideal)", config: { depolarizing1Q: 0, depolarizing2Q: 0, readoutError: 0 } },
-  heron: {
-    label: "Heron r2 Noise",
-    config: { depolarizing1Q: HERON_A.p1.value, depolarizing2Q: HERON_A.p2.value, readoutError: HERON_A.pm.value },
-  },
-  qccd: {
-    label: "QCCD Trapped-Ion (offline model)",
-    config: { depolarizing1Q: QCCD_A.p1.value, depolarizing2Q: QCCD_A.p2.value, readoutError: QCCD_A.pm.value },
-  },
-}
-
-interface CloudProjectItem {
-  workspaceId: string
-  id: string
-  name: string
-  language: "dnalang" | "openqasm3"
-  sourceCode: string
-  updatedAt: string
-}
-
-/** The Run/Compile buttons execute the bundled TypeScript engine in this browser tab, not osiris-cli. */
-const BROWSER_ENGINE_LABEL = "[in-browser TypeScript engine — osiris-cli did not run]"
-
-const WORKER_NOISE: Record<"ideal" | "heron" | "qccd", "ideal" | "heron_r2" | "qccd"> = {
-  ideal: "ideal",
-  heron: "heron_r2",
-  qccd: "qccd",
-}
 
 // Privacy settings can block access to the storage object itself before getItem runs.
 function preferenceStorage(): Storage | null {
@@ -359,6 +157,7 @@ export function IdeWorkbench() {
   const [simExecutor, setSimExecutor] = useState<SimExecutor>(EXECUTOR_UI_THREAD)
   const [simComputeMs, setSimComputeMs] = useState<number>(0)
   const simReqIdRef = useRef(0)
+  const programsDialog = useRef<HTMLDialogElement>(null)
 
   const [isSignedIn, setIsSignedIn] = useState<boolean | null>(null)
   const [ownerId, setOwnerId] = useState<string | null>(null)
@@ -608,6 +407,43 @@ export function IdeWorkbench() {
     },
     [],
   )
+
+  const loadResearch = useCallback((item: ResearchCase, format: ResearchFormat) => {
+    const code = item[format]
+    const filename = item.id + "." + format
+    if (sha256Hex(code) !== (format === "dna" ? item.sourceSha256 : item.qasmSha256)) {
+      setSaveBanner("Circuit integrity error. Nothing loaded.")
+      return
+    }
+    programsDialog.current?.close()
+    ++simReqIdRef.current
+    setActiveCloudProjectId(null)
+    setSavedSource(null)
+    setActiveCircuit({id: item.id, filename, title: item.id, subtitle: "Offline research circuit",
+      qubits: item.qubits, language: format === "dna" ? "dna-lang" : "openqasm", source: code})
+    setSource(code)
+    setActiveLineRange(null)
+    setActiveSourceLine(null)
+    setDiffComparisonQasm(null)
+    setDiffViewOpen(false)
+    setFoldDrawerOpen(false)
+    setMobilePane("editor")
+    setExecutionTier("tier1_browser")
+    setHardwareRequested(false)
+    setHardwareStagingStatus("none")
+    setDeepQecRequested(false)
+    setShots(1024)
+    setSeed(42)
+    setNoiseKey("ideal")
+    setSimResult(null)
+    setReceiptBundle(null)
+    setLastRunSnapshot(null)
+    setTerminalCompletion(null)
+    setTerminalLabel(filename)
+    setTerminalChunks([])
+    setCenterTab("visualizer")
+    if (item.qubits <= MAX_QUBITS) runSimulation(code, filename, 1024, "ideal", undefined, 42, item.id)
+  }, [runSimulation])
 
   const runCompileOnly = () => {
     const started = performance.now()
@@ -925,6 +761,12 @@ export function IdeWorkbench() {
       setEditorHeight(readEditorHeight(storage))
       setDrawerHydrated(true)
 
+      if (params?.has("research")) {
+        const selected = researchSelection(params)
+        if (selected) loadResearch(selected.item, selected.format)
+        else setSaveBanner("Unknown or conflicting research selection. No research circuit was loaded.")
+        return
+      }
       const researchFile = params && tauEditorFile(params)
       if (researchFile) {
         setActiveCircuit(researchFile)
@@ -1001,7 +843,7 @@ export function IdeWorkbench() {
       cancelled = true
       sub.subscription.unsubscribe()
     }
-  }, [runSimulation, loadCloudWorkspace])
+  }, [runSimulation, loadCloudWorkspace, loadResearch])
 
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 1024px)")
@@ -1090,6 +932,7 @@ export function IdeWorkbench() {
   }
 
   const compiledPreview = useMemo(() => compileSource(source), [source])
+  const selectedResearch = researchCase(activeCircuit.id)
   const isResultStale =
     !lastRunSnapshot ||
     lastRunSnapshot.source !== source ||
@@ -1674,6 +1517,11 @@ export function IdeWorkbench() {
               className="hidden md:inline-flex items-center justify-center rounded-md border border-[#24324c] bg-[#101828] p-1 text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200"
             >
               {(isDesktopLg ? starterRailOpen : foldDrawerOpen) ? <PanelLeftClose className="h-3.5 w-3.5" /> : <PanelLeftOpen className="h-3.5 w-3.5" />}
+            </button>
+            <button type="button" data-testid="research-programs-open" aria-haspopup="dialog"
+              className="inline-flex min-h-7 items-center gap-1 rounded border border-cyan-800 px-2 text-xs text-cyan-200 hover:bg-cyan-900/40"
+              onClick={() => programsDialog.current?.showModal()}>
+              <BookOpen size={14} aria-hidden /> Research programs
             </button>
             <span className="font-mono text-xs font-semibold text-slate-100 truncate">{activeCircuit.filename}</span>
             <span
@@ -2321,6 +2169,15 @@ export function IdeWorkbench() {
           </div>
         )}
 
+        {selectedResearch && (
+          <p role="status" data-testid="research-status" className="border-b border-slate-800 bg-slate-950 px-3 py-1.5 text-xs text-cyan-200">
+            {source !== activeCircuit.source
+              ? "Edited copy. The library verification no longer applies. Compile edited 0.5 DNA with dnalang-core."
+              : selectedResearch.qubits > MAX_QUBITS
+                ? `Offline ideal reference · ${selectedResearch.qubits} qubits exceed the ${MAX_QUBITS}-qubit simulator limit. Edit or export only.`
+                : "Exact catalog pair · local ideal reference · idle time has no physical evolution."}
+          </p>
+        )}
         {/* Line-Numbered, Syntax-Colored Code Editor with Per-Gene Gate-Cost Pills */}
         <DnaCodeEditor
           source={source}
@@ -2619,11 +2476,13 @@ export function IdeWorkbench() {
   )
 
   const researchImportBusy = savingCloud || workerRunning
-  const openResearchCircuit = (item: StarterCircuitFile, kind: "local-example" | "public-file") => {
-    if (!allowResearchImport(
+  const canOpenResearch = (filename: string) =>
+    allowResearchImport(
       { source, savedSource, initialSource: activeCircuit.source, busy: researchImportBusy },
-      () => window.confirm(`Replace your unsaved editor changes with ${item.filename}?`),
-    )) return false
+      () => window.confirm(`Replace your unsaved editor changes with ${filename}?`),
+    )
+  const openResearchCircuit = (item: StarterCircuitFile, kind: "local-example" | "public-file") => {
+    if (!canOpenResearch(item.filename)) return false
 
     // Detach before the next save and ignore any in-flight simulation of the previous file.
     setActiveCloudProjectId(null)
@@ -2634,7 +2493,11 @@ export function IdeWorkbench() {
     setActiveSourceLine(null)
     setActiveLineRange(null)
     setDiffComparisonQasm(null)
+    setDiffViewOpen(false)
+    setExecutionTier("tier1_browser")
+    setHardwareRequested(false)
     setHardwareStagingStatus("none")
+    setDeepQecRequested(false)
     setExternalPrompt(null)
     ++simReqIdRef.current
     setSimResult(null)
@@ -2757,6 +2620,21 @@ export function IdeWorkbench() {
       data-testid="workbench-root-shell"
       className="mx-auto flex w-full max-w-[1640px] flex-col gap-2 px-3 py-2 pb-[calc(4.5rem+env(safe-area-inset-bottom))] sm:px-4 md:pb-2.5 lg:h-[calc(100dvh-5.4rem)] lg:overflow-hidden"
     >
+      <dialog ref={programsDialog} aria-label="Research programs"
+        className="m-auto max-h-[92dvh] w-[min(58rem,96vw)] overflow-auto rounded-2xl border border-slate-700 bg-[#080e17] p-4 text-slate-100 backdrop:bg-black/75">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <span className="text-xs text-slate-400">
+            {researchImportBusy ? "Wait for the current operation to finish before loading." : "Loading replaces the current editor text."}
+          </span>
+          <button type="button" aria-label="Close research programs" className="rounded-md p-2 hover:bg-slate-800"
+            onClick={() => programsDialog.current?.close()}><X size={18} aria-hidden /></button>
+        </div>
+        <ProgramLibrary onLoad={(item, format) => {
+          if (!canOpenResearch(`${item.id}.${format}`)) return
+          setExternalPrompt(null)
+          loadResearch(item, format)
+        }} />
+      </dialog>
       {/* Compact system status replaces the default-open onboarding wall. */}
       <div className="shrink-0">
         <HowItWorksDrawer

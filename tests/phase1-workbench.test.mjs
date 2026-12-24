@@ -113,7 +113,7 @@ test("P1-DRAWER: HowItWorksDrawer migrates legacy localStorage key, persists ope
 })
 
 test("P1-STARTER: DNA-Lang Adaptive QEC is first in STARTER_CIRCUITS, followed by 5Q Repetition Syndrome Check, and demonstrates syndrome-dependent correction vs matched control", () => {
-  const wb = read("components/workbench/osiris-ide-workbench.tsx")
+  const wb = read("components/workbench/workbench-catalog.ts")
   const starterBlock = wb.slice(wb.indexOf("export const STARTER_CIRCUITS"), wb.indexOf("const HERON_A"))
   const adaptiveIdx = starterBlock.indexOf("id: ADAPTIVE_QEC_ID")
   const heliosIdx = starterBlock.indexOf('id: "h2-qccd-qec-5q"')

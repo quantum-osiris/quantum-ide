@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react"
 import { Activity, ArrowRight, Check, CircleCheck, Clipboard, Download, ListChecks, Play, Waves } from "lucide-react"
 import { applyUnitaryGate, compileSource, sha256Hex, simulateSource } from "@/lib/quantum/engine"
 import { buildTauCircuit, TAU_CASES, type TauArm, type TauCase } from "@/lib/quantum/tau-family"
+import { ProgramLibrary } from "./program-library"
 import { FloquetPanel } from "@/components/research/floquet"
 import { AcceptancePanel } from "@/components/research/acceptance"
 
@@ -12,6 +13,7 @@ const tabs = [
   { key: "tau", name: "τ-phase", Icon: Waves },
   { key: "floquet", name: "Floquet", Icon: Activity },
   { key: "checks", name: "Circuit checks", Icon: ListChecks },
+  { key: "programs", name: "Programs", Icon: Activity },
 ] as const
 
 export function ResearchLab() {
@@ -32,12 +34,12 @@ export function ResearchLab() {
   }
   return (
     <>
-      <div role="tablist" aria-label="Research tools" className="mb-5 flex gap-1 border-b border-slate-800 sm:gap-5">
+      <div role="tablist" aria-label="Research tools" className="mb-5 flex flex-wrap gap-1 border-b border-slate-800 sm:gap-5">
         {tabs.map(({ key, name, Icon }, i) => (
           <button key={key} type="button" role="tab" id={"lab-tab-" + i} aria-selected={active === i}
             aria-controls={"lab-panel-" + i} tabIndex={active === i ? 0 : -1} onClick={() => selectTab(i)}
             onKeyDown={event => {
-              const next = { ArrowLeft: (i + 2) % 3, ArrowRight: (i + 1) % 3, Home: 0, End: 2 }[event.key as "ArrowLeft" | "ArrowRight" | "Home" | "End"]
+              const next = { ArrowLeft: (i + tabs.length - 1) % tabs.length, ArrowRight: (i + 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key as "ArrowLeft" | "ArrowRight" | "Home" | "End"]
               if (next !== undefined) {
                 event.preventDefault()
                 selectTab(next)
@@ -50,6 +52,7 @@ export function ResearchLab() {
       </div>
       <div role="tabpanel" id="lab-panel-0" aria-labelledby="lab-tab-0" hidden={active !== 0}><TauPanel /></div>
       <div role="tabpanel" id="lab-panel-1" aria-labelledby="lab-tab-1" hidden={active !== 1}>{active === 1 && <FloquetPanel />}</div>
+      <div role="tabpanel" id="lab-panel-3" aria-labelledby="lab-tab-3" hidden={active !== 3}>{active === 3 && <ProgramLibrary />}</div>
       <div role="tabpanel" id="lab-panel-2" aria-labelledby="lab-tab-2" hidden={active !== 2}>{active === 2 && <AcceptancePanel />}</div>
     </>
   )
