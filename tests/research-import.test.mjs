@@ -42,7 +42,9 @@ test("a dirty editor requires confirmation against the saved revision or origina
 test("both imports detach the old cloud project and invalidate its results before any new simulation", () => {
   const workbench = readFileSync(new URL("../components/workbench/osiris-ide-workbench.tsx", import.meta.url), "utf8")
   const handler = workbench.match(/const openResearchCircuit[\s\S]*?return true/)?.[0] ?? ""
-  assert.match(handler, /allowResearchImport[\s\S]*return false[\s\S]*setActiveCloudProjectId\(null\)/)
+  assert.match(workbench, /const canOpenResearch = \(filename: string\) =>\s+allowResearchImport\(/)
+  assert.match(handler, /if \(!canOpenResearch\(item\.filename\)\) return false[\s\S]*setActiveCloudProjectId\(null\)/)
+  assert.match(workbench, /<ProgramLibrary onLoad=[\s\S]*?if \(!canOpenResearch\([^\n]+\)\) return[\s\S]*?loadResearch\(item, format\)/)
   for (const reset of ["setSavedSource", "setSimResult", "setLastRunSnapshot", "setReceiptBundle"]) {
     assert.ok(handler.includes(`${reset}(null)`))
   }
