@@ -19,7 +19,7 @@ export interface Assumption {
 }
 
 const REPO_PRESET_NOTE =
-  "Repository simulator preset (NOISE_OPTIONS in components/workbench/osiris-ide-workbench.tsx and SIMULATOR_NOISE_PROFILES in lib/osiris/benchmarks.ts). Illustrative; not a vendor calibration snapshot."
+  "Repository simulator preset (NOISE_OPTIONS in components/workbench/workbench-catalog.ts and SIMULATOR_NOISE_PROFILES in lib/osiris/benchmarks.ts). Illustrative; not a vendor calibration snapshot."
 const REPO_PRICE_NOTE =
   "Repository preset (HARDWARE_SPECS in lib/osiris/benchmarks.ts). Illustrative; not a vendor quote."
 

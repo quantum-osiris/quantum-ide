@@ -323,7 +323,7 @@ test("workbench: Run on worker sends the project id, refuses unsaved edits, and 
   const wb = read("components/workbench/osiris-ide-workbench.tsx")
   assert.match(wb, /projectId: activeCloudProjectId/)
   assert.match(wb, /savedSource === null \|\| source !== savedSource/)
-  assert.match(wb, /osiris-cli did not run/)
+  assert.match(read("components/workbench/workbench-catalog.ts"), /osiris-cli did not run/)
   assert.doesNotMatch(wb, /\$ osiris sim/)
   assert.doesNotMatch(wb, /\$ osiris compile/)
 })
