@@ -300,10 +300,12 @@ export function OsirisCouncilPanel({ defaultOrgId = "" }: { defaultOrgId?: strin
   return (
     <section className="rounded-xl border border-border bg-card/60 p-4 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Bot className="h-4 w-4 text-cyan-400" />
-          <h2 className="text-sm font-semibold">Autonomous Quantum Agent Lab Council (AURA → AIDEN → IRIS)</h2>
-          <Badge variant="outline" className="font-mono text-[10px]">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h2 className="text-sm font-semibold">
+            <Bot aria-hidden="true" className="mr-2 inline-block h-4 w-4 text-cyan-400" />
+            Autonomous Quantum Agent Lab Council (AURA → AIDEN → IRIS)
+          </h2>
+          <Badge variant="outline" className="max-w-full whitespace-normal font-mono text-[10px]">
             Tier 3 Governed · Zero Autonomous Writes
           </Badge>
         </div>

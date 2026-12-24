@@ -26,7 +26,8 @@ import {
   Sparkles,
   Square,
   Terminal,
-  Trash2,
+  Plus,
+  SquareSlash,
   Wrench,
   X,
 } from "lucide-react"
@@ -55,6 +56,7 @@ import {
   type WorkbenchContextSnapshot,
 } from "@/lib/osiris/workbench-context"
 import { sha256Hex } from "@/lib/quantum/engine"
+import { CopilotActions } from "./copilot-actions"
 import { OsirisMarkdown } from "./osiris-markdown"
 import type { DiscoveredCopilotModel } from "@/lib/osiris/capabilities"
 import {
@@ -347,6 +349,7 @@ export function OsirisCopilotPanel({
   onApplyPatch,
   workbenchContext,
   onRefreshSimulation,
+  onOpenResearch,
   onOpenCliModal,
   onToggleDiffLens,
   initialOrgId = "",
@@ -359,6 +362,7 @@ export function OsirisCopilotPanel({
   onApplyPatch?: (updatedContent: string, summary: string) => void
   workbenchContext?: WorkbenchContextSnapshot
   onRefreshSimulation?: () => void
+  onOpenResearch?: (tool: "radar" | "github" | "zenodo") => void
   onOpenCliModal?: () => void
   onToggleDiffLens?: () => void
   initialOrgId?: string
@@ -376,6 +380,8 @@ export function OsirisCopilotPanel({
   const [routeTrace, setRouteTrace] = useState<CopilotRouteTraceView | null>(null)
   const [routeTraceByMsgId, setRouteTraceByMsgId] = useState<Record<string, CopilotRouteTraceView>>({})
   const pendingTraceRef = useRef<CopilotRouteTraceView | null>(null)
+  const [toolsOpen, setToolsOpen] = useState(false)
+  const conversationRef = useRef<HTMLDivElement>(null)
   const promptTextareaRef = useRef<HTMLTextAreaElement | null>(null)
   const [chatHashCopied, setChatHashCopied] = useState<string | null>(null)
   const [osirisCliStatus, setOsirisCliStatus] = useState<OsirisCliStatus | null>(null)
@@ -643,6 +649,23 @@ export function OsirisCopilotPanel({
   const effectiveInput = externalPrompt ? `${externalPrompt}\n${input}`.trim() : input
   const isStreaming = copilot.status === "submitted" || copilot.status === "streaming"
 
+  const localOnly = !isAuthenticated || modelStatus?.source === "deterministic_fallback"
+  const commands = [
+    ...(onRefreshSimulation ? [{ name: "/run", label: "Run with editor settings", action: onRefreshSimulation }] : []),
+    ...(onOpenResearch ? [
+      { name: "/radar", label: "Open Research Radar", action: () => onOpenResearch("radar") },
+      { name: "/github", label: "Browse GitHub circuits", action: () => onOpenResearch("github") },
+      { name: "/zenodo", label: "Find Zenodo records", action: () => onOpenResearch("zenodo") },
+    ] : []),
+  ]
+  const slash = /^\/[a-z]*$/i.test(input.trim()) && commands.length > 0
+  const suggestions = slash ? commands.filter((c) => c.name.startsWith(input.trim().toLowerCase())) : commands
+  const executeCommand = (command: (typeof commands)[number]) => {
+    if (slash) setInput("")
+    setToolsOpen(false)
+    command.action()
+  }
+
   const autoRouterPreview = useMemo(
     () =>
       previewAutoRouterTarget({
@@ -673,7 +696,23 @@ export function OsirisCopilotPanel({
     if (!el) return
     el.style.height = "auto"
     el.style.height = `${Math.min(Math.max(el.scrollHeight, 24), 112)}px`
-  }, [effectiveInput])
+  }, [input, externalPrompt])
+
+  useEffect(() => {
+    if (externalPrompt) promptTextareaRef.current?.focus()
+  }, [externalPrompt])
+
+  // Keep the start of the new turn visible, including long verification reports.
+  useEffect(() => {
+    const stream = conversationRef.current
+    const turn = stream?.querySelectorAll<HTMLElement>('[data-testid="copilot-local-turn"]')[localTurns.length - 1]
+    if (stream && turn) stream.scrollTop += turn.getBoundingClientRect().top - stream.getBoundingClientRect().top
+  }, [localTurns.length])
+
+  useEffect(() => {
+    const stream = conversationRef.current
+    if (stream && copilot.messages.length) stream.scrollTop = stream.scrollHeight
+  }, [copilot.messages.length])
 
   const hasThreadHistory = copilot.messages.length > 0 || localTurns.length > 0
 
@@ -681,6 +720,9 @@ export function OsirisCopilotPanel({
     if (isStreaming) {
       void copilot.stop()
     }
+    setToolsOpen(false)
+    setInput("")
+    onClearExternalPrompt?.()
     copilot.setMessages([])
     copilot.dismissError()
     setLocalTurns([])
@@ -743,7 +785,14 @@ export function OsirisCopilotPanel({
     e.preventDefault()
     const text = effectiveInput.trim()
     if (!text || isStreaming) return
-    if (!isAuthenticated) {
+    if (slash) {
+      const match = commands.find((item) => item.name === input.trim().toLowerCase())
+      if (match) executeCommand(match)
+      else setToolsOpen(true)
+      return
+    }
+    setToolsOpen(false)
+    if (localOnly) {
       runLocalDeterministicTurn(text)
       setInput("")
       onClearExternalPrompt?.()
@@ -854,11 +903,11 @@ export function OsirisCopilotPanel({
   return (
     <div className="flex h-full min-w-0 flex-col gap-3 overflow-hidden text-xs">
       {/* Copilot Header & Auth State */}
-      <div className="min-w-0 space-y-2 rounded-md border border-border bg-muted/20 p-2.5">
-        <div className="flex min-w-0 items-center justify-between gap-2 text-[11px] font-semibold text-foreground">
+      <div className="max-h-[45%] min-w-0 shrink-0 space-y-2 overflow-y-auto p-0.5">
+        <div className="flex min-h-7 min-w-0 flex-wrap items-center justify-between gap-1 text-[11px] font-semibold text-foreground">
           <span className="inline-flex min-w-0 items-center gap-1.5">
             <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
-            <span className="truncate">Quantum Agent Lab Copilot</span>
+            <span className="truncate text-sm">{isAuthenticated ? "Copilot" : "Local Copilot"}</span>
           </span>
           <div className="flex shrink-0 items-center gap-1">
             {hasThreadHistory && (
@@ -879,19 +928,20 @@ export function OsirisCopilotPanel({
             <button
               type="button"
               data-testid="copilot-new-thread-btn"
-              disabled={!hasThreadHistory && !isStreaming}
+              disabled={!hasThreadHistory && !isStreaming && !effectiveInput}
               onClick={handleClearThread}
               aria-label="New thread and clear Copilot chat"
               title="Clear current thread and start a fresh Copilot session"
-              className="inline-flex items-center gap-1 rounded border border-border bg-background/70 px-1.5 py-0.5 font-mono text-[10px] font-normal text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded border border-border bg-background/70 px-1.5 py-0.5 font-mono text-[10px] font-normal text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200 disabled:cursor-not-allowed disabled:opacity-50 min-h-7"
             >
-              <Trash2 className="h-2.5 w-2.5" aria-hidden="true" />
+              <Plus className="size-3.5" />
               <span>New Thread</span>
             </button>
             {!isAuthenticated && authStatus !== "checking" && (
               <Link
                 href="/auth"
-                className="inline-flex items-center gap-1 rounded bg-cyan-500 px-2 py-0.5 text-[10px] font-semibold text-slate-950 hover:bg-cyan-400"
+                title="Sign in to use Quantum Agent Lab Copilot with cloud models"
+                className="inline-flex min-h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-primary hover:bg-muted"
               >
                 <LogIn className="h-3 w-3" />
                 Sign in
@@ -900,13 +950,7 @@ export function OsirisCopilotPanel({
           </div>
         </div>
 
-        {!isAuthenticated && authStatus !== "checking" ? (
-          <p className="text-[11px] text-muted-foreground leading-relaxed">
-            Sign in to use Quantum Agent Lab Copilot cloud LLMs, BYOK models, and cloud{" "}
-            <code className="font-mono">osiris-cli</code> workers. Local Governed Engine &amp; Tier 1 browser
-            compilation/simulation work immediately without an account.
-          </p>
-        ) : isAuthenticated ? (
+        {isAuthenticated ? (
           <div className="min-w-0 space-y-2">
             {/* Row 1: Model Selector + shrink-0 Tier 1 Badge (min-w-0 prevents flex clipping) */}
             <div className="flex min-w-0 items-center justify-between gap-2 pt-0.5">
@@ -1082,8 +1126,12 @@ export function OsirisCopilotPanel({
         {/* Live Reactive Workbench Telemetry Bar */}
         <div
           data-testid="copilot-workbench-context-bar"
-          className="flex flex-wrap items-center justify-between gap-1.5 rounded border border-[#1d2a40] bg-[#070b13] px-2 py-1 font-mono text-[10px]"
+          className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-border bg-muted/50 p-2 font-mono text-[10px]"
         >
+          <div className="flex w-full min-w-0 items-center justify-between gap-2">
+            <span className="truncate text-xs font-semibold text-foreground" title={effectiveContext.fileName}>{effectiveContext.fileName}</span>
+            <span className="shrink-0 text-muted-foreground">{effectiveContext.simulation.shots} shots · seed {effectiveContext.simulation.seed}</span>
+          </div>
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             <span
               className={`rounded px-1.5 py-0.5 font-semibold ${
@@ -1225,80 +1273,55 @@ export function OsirisCopilotPanel({
       )}
 
       {/* Message stream */}
-      <div className="flex-1 min-h-0 space-y-2.5 overflow-y-auto pr-1">
-        {(copilot.messages.length > 0 || localTurns.length > 0) && (
-          <div className="flex items-center justify-between">
-            <button
-              type="button"
-              onClick={() => setPromptsForcedOpen((prev) => !prev)}
-              aria-expanded={promptsForcedOpen}
-              className="inline-flex items-center gap-1 rounded border border-cyan-500/30 bg-cyan-500/5 px-2 py-0.5 font-mono text-[10px] text-cyan-300 hover:bg-cyan-500/15"
-            >
-              {promptsForcedOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-              <span>Quick Starter Prompts</span>
-            </button>
-          </div>
+      <div ref={conversationRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-0.5 pb-1">
+        {hasThreadHistory && (
+          <button
+            type="button"
+            onClick={() => setPromptsForcedOpen((prev) => !prev)}
+            aria-expanded={promptsForcedOpen}
+            className="inline-flex min-h-8 items-center gap-1 rounded-md border border-border px-2 font-medium text-primary hover:bg-muted"
+          >
+            {promptsForcedOpen ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
+            Suggested actions
+          </button>
         )}
-
-        {(copilot.messages.length === 0 && localTurns.length === 0) || promptsForcedOpen ? (
-          <div className="space-y-3 py-1">
-            {copilot.messages.length === 0 && localTurns.length === 0 && (
-              <p className="text-muted-foreground leading-relaxed">
-                Ask Quantum Agent Lab to explain circuits, refactor DNA-Lang / OpenQASM 3.0, run Tier 1 simulations, or search
-                Zenodo &amp; GitHub prior art.
+        {(!hasThreadHistory || promptsForcedOpen) && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <h2 className="text-sm font-semibold">Suggested for this circuit</h2>
+              {isAstStale && onRefreshSimulation && (
+                <button
+                  type="button"
+                  data-testid="copilot-ast-stale-recompile-btn"
+                  onClick={onRefreshSimulation}
+                  className="rounded-md bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-500/20"
+                  title="AST STALE · Re-compile with the active editor settings"
+                >
+                  Run out of date
+                </button>
+              )}
+            </div>
+            <CopilotActions
+              chips={dynamicChips}
+              localOnly={localOnly}
+              disabled={isStreaming}
+              onRefresh={onRefreshSimulation}
+              onLocal={(prompt) => {
+                setPromptsForcedOpen(false)
+                runLocalDeterministicTurn(prompt)
+              }}
+              onDraft={(prompt) => {
+                setInput((draft) => draft ? `${draft}\n${prompt}` : prompt)
+                promptTextareaRef.current?.focus()
+              }}
+            />
+            {localOnly && (
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                Local actions run in your browser. Review proposed changes before applying them.
               </p>
             )}
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
-                <span>Live AST-Anchored Actions</span>
-                <div className="flex items-center gap-1.5">
-                  {isAstStale && (
-                    <button
-                      type="button"
-                      data-testid="copilot-ast-stale-recompile-btn"
-                      onClick={() => onRefreshSimulation?.()}
-                      disabled={!onRefreshSimulation}
-                      title="Live editor buffer differs from last compiled & simulated snapshot — click to re-compile"
-                      className="rounded border border-amber-500/45 bg-amber-950/55 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold normal-case text-amber-300 hover:bg-amber-900/55 disabled:cursor-default"
-                    >
-                      AST STALE · Re-compile
-                    </button>
-                  )}
-                  <span className="text-cyan-400/90">{effectiveContext.fileName}</span>
-                </div>
-              </div>
-              {dynamicChips.map((chip) => (
-                <button
-                  key={chip.id}
-                  type="button"
-                  disabled={isStreaming}
-                  data-testid={chip.testId}
-                  onClick={() => {
-                    onClearExternalPrompt?.()
-                    setInput("")
-                    setPromptsForcedOpen(false)
-                    if (
-                      chip.preferLocalEngine ||
-                      !isAuthenticated ||
-                      modelStatus?.source === "deterministic_fallback"
-                    ) {
-                      runLocalDeterministicTurn(chip.prompt)
-                      return
-                    }
-                    void copilot.sendMessage({ text: chip.prompt })
-                  }}
-                  className="w-full rounded-md border border-cyan-500/30 bg-cyan-500/5 px-2.5 py-2 text-left text-[11px] text-slate-200 transition hover:border-cyan-400/60 hover:bg-cyan-500/15 disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  <span className="mr-1.5 inline-flex items-center gap-1 rounded border border-cyan-400/35 bg-cyan-950/60 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide text-cyan-300">
-                    <Sparkles className="h-2.5 w-2.5 text-cyan-400" aria-hidden="true" />
-                    {chip.badge}
-                  </span>
-                  <span>{chip.label}</span>
-                </button>
-              ))}
-            </div>
           </div>
-        ) : null}
+        )}
 
         {/* Local Deterministic Governed Tool-Calling Turns */}
         {localTurns.map(({ id, turn }) => {
@@ -1322,14 +1345,14 @@ export function OsirisCopilotPanel({
             <div key={id} className="space-y-2" data-testid="copilot-local-turn">
               <div className="rounded-md border border-primary/40 bg-primary/10 p-2.5">
                 <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  Operator
+                  You
                 </div>
                 <div className="whitespace-pre-wrap break-words leading-relaxed">{turn.prompt}</div>
               </div>
 
               <div className="space-y-2.5 rounded-md border border-border bg-card/80 p-2.5">
                 <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  <span>Quantum Agent Lab Copilot · Local Governed Tool Loop</span>
+                  <span>Copilot · Local analysis</span>
                   <span className="rounded bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300">
                     DETERMINISTIC
                   </span>
@@ -1694,7 +1717,7 @@ export function OsirisCopilotPanel({
               }`}
             >
               <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                <span>{msg.role === "user" ? "Operator" : "Quantum Agent Lab Copilot"}</span>
+                <span>{msg.role === "user" ? "You" : "Quantum Agent Lab Copilot"}</span>
                 {msg.role === "assistant" &&
                   (msgTrace?.selectedModel ? (
                     <span
@@ -2162,8 +2185,65 @@ export function OsirisCopilotPanel({
       )}
 
       {/* Prompt composer (auto-growing textarea in min-w-0 flex-1 prevents right-edge clipping) */}
-      <form onSubmit={handleSubmit} className="min-w-0 border-t border-border pt-2">
-        <div className="flex min-w-0 items-end gap-2 rounded-md border border-border bg-background px-2.5 py-1.5 focus-within:border-cyan-400">
+      <form
+        onSubmit={handleSubmit}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            setToolsOpen(false)
+            if (slash) setInput("")
+            promptTextareaRef.current?.focus()
+          }
+        }}
+        className="relative min-w-0 shrink-0 space-y-2 p-0.5"
+      >
+        {isStreaming && <p role="status" className="text-xs text-muted-foreground">
+          {copilot.status === "submitted" ? "Waiting for a response…" : "Receiving response…"}
+        </p>}
+        {externalPrompt && (
+          <div className="flex items-start gap-2 rounded-lg border border-primary/25 bg-primary/5 p-2" data-testid="copilot-attached-context">
+            <details className="min-w-0 flex-1">
+              <summary className="cursor-pointer truncate font-medium text-primary" title={externalPrompt}>
+                Context · {externalPrompt}
+              </summary>
+              <p className="mt-2 max-h-24 overflow-y-auto whitespace-pre-wrap break-words">{externalPrompt}</p>
+            </details>
+            <button type="button" aria-label="Remove attached context" className="shrink-0 rounded hover:bg-muted" onClick={onClearExternalPrompt}>
+              <X className="size-4" />
+            </button>
+          </div>
+        )}
+        {(toolsOpen || slash) && (
+          <div role="group" aria-label="Workbench shortcuts" className="absolute inset-x-1 bottom-full z-20 max-h-44 overflow-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg">
+            {suggestions.map((command) => (
+              <button
+                type="button"
+                key={command.name}
+                onClick={() => executeCommand(command)}
+                className="flex min-h-9 w-full items-center gap-3 rounded px-2 text-left hover:bg-muted focus:bg-muted"
+              >
+                <code className="w-14 font-semibold text-primary">{command.name}</code>
+                {command.label}
+              </button>
+            ))}
+            {!suggestions.length && <p role="status" className="p-2">Unknown shortcut. Press Escape to clear it.</p>}
+          </div>
+        )}
+        <div className="flex min-w-0 items-end gap-2 rounded-xl border border-input bg-card p-2 shadow-sm focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15">
+          {commands.length > 0 && (
+            <button
+              type="button"
+              aria-label="Workbench shortcuts"
+              aria-expanded={toolsOpen || slash}
+              title="Workbench shortcuts (/)"
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-primary"
+              onClick={() => {
+                if (slash) setInput("")
+                setToolsOpen(!toolsOpen && !slash)
+              }}
+            >
+              <SquareSlash className="size-4" />
+            </button>
+          )}
           <label htmlFor="osiris-copilot-prompt" className="sr-only">
             Quantum Agent Lab Copilot prompt
           </label>
@@ -2171,24 +2251,22 @@ export function OsirisCopilotPanel({
             id="osiris-copilot-prompt"
             ref={promptTextareaRef}
             rows={1}
-            value={effectiveInput}
+            value={input}
             onChange={(e) => {
-              onClearExternalPrompt?.()
+              setToolsOpen(false)
               setInput(e.target.value)
             }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault()
                 handleSubmit(e)
               }
             }}
             placeholder={
-              isAuthenticated
-                ? `Ask Copilot to compile, simulate, or patch ${activeFile || "circuit"}...`
-                : "Ask Local Engine to optimize, synthesize QEC, or repair AST..."
+              externalPrompt ? "Add a question or send the context…" : localOnly ? "Ask about this circuit…" : "Ask Copilot…"
             }
             aria-label="Quantum Agent Lab Copilot prompt"
-            className="max-h-28 min-h-[24px] min-w-0 flex-1 resize-none bg-transparent py-0.5 pr-2 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-50"
+            className="max-h-28 min-h-8 min-w-0 flex-1 resize-none bg-transparent py-1 pr-1 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-50"
           />
           {isStreaming ? (
             <button
@@ -2206,12 +2284,16 @@ export function OsirisCopilotPanel({
               type="submit"
               disabled={!effectiveInput.trim()}
               aria-label="Send message"
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded bg-primary text-xs text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-xs text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Send className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
+        <p className="flex justify-between gap-2 px-1 text-[10px] text-muted-foreground">
+          <span>{localOnly ? "Local engine" : "Cloud model"} · {effectiveContext.simulation.noiseModel}</span>
+          <span>Shift + Enter for a new line</span>
+        </p>
       </form>
     </div>
   )

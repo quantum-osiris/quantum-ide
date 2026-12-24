@@ -1,0 +1,98 @@
+/* Existing tools use a common dark Tailwind palette and fixed navy surfaces.
+   Map only those colors to light surfaces here. New views use the semantic
+   tokens in globals.css directly. Keep signal colors on charts and buttons. */
+:root:not(.dark) {
+  --color-slate-50: #122037;
+  --color-slate-100: var(--foreground);
+  --color-slate-200: #22364e;
+  --color-slate-300: #364b63;
+  --color-slate-400: var(--muted-foreground);
+  --color-slate-500: var(--muted-foreground);
+  --color-slate-600: #647994;
+  --color-slate-700: #b7c7d8;
+  --color-slate-800: #dce5ef;
+  --color-slate-900: #edf2f7;
+  --color-slate-950: #f8fafc;
+  --color-zinc-50: var(--foreground);
+  --color-zinc-100: var(--foreground);
+  --color-zinc-200: var(--color-slate-200);
+  --color-zinc-300: var(--color-slate-300);
+  --color-zinc-400: var(--muted-foreground);
+  --color-zinc-500: var(--muted-foreground);
+  --color-zinc-700: var(--color-slate-700);
+  --color-zinc-800: var(--color-slate-800);
+  --color-zinc-900: var(--color-slate-900);
+  --color-zinc-950: var(--card);
+
+  --color-cyan-950: #d4eff6;
+  --color-cyan-900: #b1e1ef;
+  --color-emerald-950: #d8f5e9;
+  --color-emerald-900: #b8dfd1;
+  --color-amber-950: #fff0d6;
+  --color-amber-900: #f9d392;
+  --color-red-950: #ffe2e3;
+  --color-red-900: #f5b9be;
+  --color-rose-950: #ffe5eb;
+  --color-violet-950: #efe9ff;
+  --color-blue-950: #e0efff;
+  --color-sky-950: #dceefe;
+  --color-purple-950: #f3e9fe;
+  --color-teal-950: #d7f2ee;
+
+  /* Keep text and decorative fills independent, especially when a saturated
+     color is reused as the fill of a button with a dark label. */
+  :is(.text-slate-950, .text-slate-900, .text-zinc-950) { color: #0b1b2d; }
+  :is(.text-cyan-100, .text-cyan-200, .text-cyan-300, .text-cyan-400, .text-cyan-500,
+      .text-teal-200, .text-teal-300, .text-teal-400) { color: #005b70; }
+  :is(.text-emerald-100, .text-emerald-200, .text-emerald-300, .text-emerald-400, .text-emerald-500,
+      .text-green-200, .text-green-300, .text-green-400, .text-green-500, [class~="text-[#10b981]"]) { color: #006045; }
+  :is(.text-amber-100, .text-amber-200, .text-amber-300, .text-amber-400, .text-amber-500,
+      .text-yellow-200, .text-yellow-300, .text-yellow-400, .text-orange-300, .text-orange-400,
+      [class~="text-[#d97706]"]) { color: #804008; }
+  :is(.text-rose-100, .text-rose-200, .text-rose-300, .text-rose-400,
+      .text-red-100, .text-red-200, .text-red-300, .text-red-400, .text-red-500,
+      [class~="text-[#ef4444]"]) { color: #a61c39; }
+  :is(.text-indigo-300, .text-indigo-400, .text-violet-100, .text-violet-200, .text-violet-300,
+      .text-violet-400, .text-purple-200, .text-purple-300, .text-purple-400, .text-pink-400,
+      [class~="text-[#8b5cf6]"]) { color: #643dac; }
+  :is(.text-sky-100, .text-sky-200, .text-sky-300, .text-sky-400, .text-blue-200,
+      .text-blue-300, .text-blue-400, [class~="text-[#3b82f6]"]) { color: #17579b; }
+  .caret-cyan-300 { caret-color: var(--primary); }
+
+  :is([class~="bg-[#05070c]"], [class~="bg-[#05080e]"], [class~="bg-[#06090f]"],
+      [class~="bg-[#070a10]"], [class~="bg-[#070b12]"], [class~="bg-[#070b13]"],
+      [class~="bg-[#070b13]/90"], [class~="bg-[#070b14]"], [class~="bg-[#070d16]"],
+      [class~="bg-[#080b12]"], [class~="bg-[#080b12]/95"], [class~="bg-[#080c14]"],
+      [class~="bg-[#080d16]"], [class~="bg-[#080d17]"], [class~="bg-[#080e17]"],
+      [class~="bg-[#080e18]"], [class~="bg-[#080e1a]"], [class~="bg-[#08131a]"],
+      [class~="bg-[#0b0f18]"], [class~="bg-[#0b101b]"], [class~="bg-[#0b111c]"],
+      [class~="bg-[#0b1220]"], [class~="bg-[#0b1320]"], [class~="bg-[#0b1420]"],
+      [class~="bg-[#0b1620]"], [class~="bg-[#0b1626]"]) { background-color: var(--card); }
+  :is([class~="bg-[#07090e]"], [class~="bg-[#090d15]"], [class~="bg-[#090d16]"],
+      [class~="bg-[#090e18]"], [class~="bg-[#090e18]/80"], [class~="bg-[#091320]"],
+      [class~="bg-[#0a0a12]"], [class~="bg-[#0a0e17]"], [class~="bg-[#0a0f1a]"],
+      [class~="bg-[#0a101d]"], [class~="bg-[#0a1220]"], [class~="bg-[#0a1612]"],
+      [class~="bg-[#0c111c]"], [class~="bg-[#0c121e]"], [class~="bg-[#0c1322]"],
+      [class~="bg-[#0d141f]"], [class~="bg-[#0d1422]"], [class~="bg-[#0d1624]"],
+      [class~="bg-[#0e1420]"], [class~="bg-[#0e1422]"], [class~="bg-[#0e1524]"],
+      [class~="bg-[#0e1623]"], [class~="bg-[#0f1522]"], [class~="bg-[#0f1522]/70"],
+      [class~="bg-[#101828]"], [class~="bg-[#102033]"], [class~="bg-[#15120a]"]) { background-color: #f6f9fc; }
+  [class~="bg-[#182234]"] { background-color: var(--border); }
+  :is([class~="border-[#141d2e]"], [class~="border-[#162033]"], [class~="border-[#182234]"],
+      [class~="border-[#182234]/60"], [class~="border-[#182234]/70"], [class~="border-[#192231]"],
+      [class~="border-[#1a2436]"], [class~="border-[#1a2436]/70"], [class~="border-[#1a253a]"],
+      [class~="border-[#1c2536]"], [class~="border-[#1d293d]"], [class~="border-[#1d2a40]"],
+      [class~="border-[#1d2a42]"], [class~="border-[#1d2b42]"], [class~="border-[#1e2a3f]"],
+      [class~="border-[#1e2b42]"], [class~="border-[#1f2b40]"], [class~="border-[#1f3242]"],
+      [class~="border-[#222e42]"], [class~="border-[#223049]"], [class~="border-[#22324d]"],
+      [class~="border-[#24324a]"], [class~="border-[#24324c]"], [class~="border-[#243450]"],
+      [class~="border-[#25344d]"], [class~="border-[#25344f]"]) { border-color: var(--border); }
+  :is([class~="from-[#0b1322]"], [class~="from-[#0c1526]"]) {
+    background-image: linear-gradient(135deg, #f4fbff, #fff);
+  }
+  :is(.glass, .coherence-block) { background: var(--card); border-color: var(--border); }
+  :is([class~="hover:text-white"], [class~="hover:text-cyan-200"], [class~="hover:text-cyan-300"]):hover {
+    color: var(--primary);
+  }
+  :is(button, a)[class~="hover:bg-[#0e1525]/60"]:hover { background: var(--muted); }
+}

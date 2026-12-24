@@ -13,12 +13,12 @@
  * No imports and only erasable TypeScript, so `node --test` can load it.
  */
 export const HIGHLIGHT_STYLES = {
-  keyword: "color:oklch(0.7 0.15 195);font-weight:700",
-  dna: "color:oklch(0.65 0.18 160);font-weight:700",
-  string: "color:oklch(0.75 0.18 85)",
-  comment: "color:oklch(0.4 0.02 260);font-style:italic",
-  number: "color:oklch(0.6 0.22 25)",
-  sqlNumber: "color:oklch(0.65 0.18 160)",
+  keyword: "color:var(--primary);font-weight:700",
+  dna: "color:var(--secondary);font-weight:700",
+  string: "color:var(--accent)",
+  comment: "color:var(--muted-foreground);font-style:italic",
+  number: "color:var(--destructive)",
+  sqlNumber: "color:var(--secondary)",
 } as const
 
 const SQL_KEYWORDS = new Set(["SELECT","FROM","JOIN","ON","WHERE","AND","OR","ORDER","BY","LIMIT","DESC","ASC","AS","INSERT","UPDATE","DELETE","CREATE","DROP","ALTER","GROUP","HAVING","DISTINCT","LEFT","RIGHT","INNER","OUTER","COUNT","SUM","AVG","MAX","MIN","WITH"])

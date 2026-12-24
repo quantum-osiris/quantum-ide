@@ -2,6 +2,7 @@
 
 import { projectFilename } from "@/lib/osiris/language-files"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import dynamic from "next/dynamic"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
@@ -94,6 +95,7 @@ import {
   type HardwareTargetBackendId,
 } from "@/lib/workbench/preflight-readiness"
 import { clearPrepaintHints } from "@/lib/workbench/prepaint-hints"
+import { allowResearchImport, findRelatedExample } from "@/lib/workbench/research-import"
 import { disambiguateCloudProjects } from "@/lib/workbench/workspace-disambiguation"
 import type { LiveChunk } from "@/hooks/use-osiris-cli-stream"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
@@ -108,10 +110,8 @@ import { EvidenceBadge } from "./evidence-badge"
 import { FrontierDiscoveryPanel, type MintedCandidateReceiptSummary } from "./frontier-discovery-panel"
 import { HardwareStagingDrawer } from "./hardware-staging-drawer"
 import { HowItWorksDrawer } from "./how-it-works-drawer"
-import { ResearchIntegrationsPanel } from "./research-integrations-panel"
 import { OsirisCopilotPanel } from "./osiris-copilot-panel"
 import { OsirisLiveTerminal } from "./osiris-live-terminal"
-import { OsirisResearchRadarPanel } from "./osiris-research-radar"
 import { AdaptiveQecPanel, PassSearchPanel, type PassSearchActionPayload } from "./pass-search-panel"
 import { HorusCapture } from "./horus-capture"
 import { resolveRunWorkspace } from "./bluequbit-client"
@@ -129,6 +129,24 @@ import {
 
 export { STARTER_CIRCUITS, type StarterCircuitFile }
 
+const loadingResearch = () => <p role="status" className="p-3 text-sm text-muted-foreground">Loading research tools…</p>
+const OsirisResearchRadarPanel = dynamic(() => import("./osiris-research-radar").then((m) => m.OsirisResearchRadarPanel), { loading: loadingResearch })
+const ResearchIntegrationsPanel = dynamic(() => import("./research-integrations-panel").then((m) => m.ResearchIntegrationsPanel), { loading: loadingResearch })
+
+const workbenchTools = [
+  ["copilot", "Copilot", "Quantum Agent Lab Copilot", Sparkles],
+  ["radar", "Radar", "Research Radar", BookOpen],
+  ["integrations", "Integrations", "GitHub & Zenodo", GitBranch],
+] as const
+
+// Privacy settings can block access to the storage object itself before getItem runs.
+function preferenceStorage(): Storage | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage
+  } catch {
+    return null
+  }
+}
 
 export function IdeWorkbench() {
   // Hydration-safe defaults; localStorage & auth state read inside useEffect only
@@ -167,6 +185,13 @@ export function IdeWorkbench() {
   const router = useRouter()
   const [centerTab, setCenterTab] = useState<"visualizer" | "terminal" | "benchmarks" | "receipt" | "frontier">("visualizer")
   const [rightTab, setRightTab] = useState<"copilot" | "radar" | "integrations">("copilot")
+  // Defer the research tools until first use. Hiding a panel preserves its draft,
+  // results and undo state without persisting circuit source in browser storage.
+  const [visitedTools, setVisitedTools] = useState({ radar: false, integrations: false })
+  const showTool = (tab: typeof rightTab) => {
+    if (tab !== "copilot") setVisitedTools((prev) => ({ ...prev, [tab]: true }))
+    setRightTab(tab)
+  }
   const [integrationTab, setIntegrationTab] = useState<"github" | "zenodo">("github")
   const [copilotOpen, setCopilotOpen] = useState(true)
   const [starterRailOpen, setStarterRailOpen] = useState(true)
@@ -197,7 +222,11 @@ export function IdeWorkbench() {
   const closeFoldDrawer = useCallback(() => setFoldDrawerOpen(false), [])
   useFocusTrap(foldDrawerRef, foldDrawerOpen && isFoldableMd, closeFoldDrawer, foldDrawerTriggerRef)
 
-  const [externalPrompt, setExternalPrompt] = useState<string | null>(null)
+  const [context, setContext] = useState<{ file: string; source: string; prompt: string } | null>(null)
+  const setExternalPrompt = (prompt: string | null) => {
+    setContext(prompt ? { file: activeCircuit.filename, source, prompt } : null)
+  }
+  const externalPrompt = context?.file === activeCircuit.filename && context.source === source ? context.prompt : null
   const [simResult, setSimResult] = useState<SimulationResult | null>(null)
   const [receiptBundle, setReceiptBundle] = useState<EvidenceReceiptBundleV2 | null>(null)
   const [lastRunSnapshot, setLastRunSnapshot] = useState<{
@@ -221,7 +250,7 @@ export function IdeWorkbench() {
     if (shouldAutoCollapse(drawerState, autoCollapsed)) {
       setDrawerState("collapsed")
       setAutoCollapsed(true)
-      writeDrawerState(typeof window !== "undefined" ? window.localStorage : null, "collapsed")
+      writeDrawerState(preferenceStorage(), "collapsed")
     }
   }, [drawerState, autoCollapsed])
 
@@ -726,7 +755,7 @@ export function IdeWorkbench() {
 
     queueMicrotask(() => {
       if (cancelled) return
-      const storage = typeof window !== "undefined" ? window.localStorage : null
+      const storage = preferenceStorage()
       const initialDrawer = readDrawerState(storage, "collapsed")
       setDrawerState(initialDrawer)
       setEditorHeight(readEditorHeight(storage))
@@ -872,12 +901,12 @@ export function IdeWorkbench() {
   const toggleDrawer = () => {
     const next: DrawerState = drawerState === "open" ? "collapsed" : "open"
     setDrawerState(next)
-    writeDrawerState(typeof window !== "undefined" ? window.localStorage : null, next)
+    writeDrawerState(preferenceStorage(), next)
   }
 
   const closeDrawer = () => {
     setDrawerState("collapsed")
-    writeDrawerState(typeof window !== "undefined" ? window.localStorage : null, "collapsed")
+    writeDrawerState(preferenceStorage(), "collapsed")
   }
 
   const selectStarter = (item: StarterCircuitFile) => {
@@ -885,6 +914,7 @@ export function IdeWorkbench() {
     setSavedSource(null)
     setActiveCircuit(item)
     setSource(item.source)
+    setExternalPrompt(null)
     setActiveSourceLine(null)
     setActiveLineRange(null)
     setDiffComparisonQasm(null)
@@ -1072,7 +1102,7 @@ export function IdeWorkbench() {
     const clamped = clampEditorHeight(nextPx)
     setEditorMaximized(false)
     setEditorHeight(clamped)
-    writeEditorHeight(typeof window !== "undefined" ? window.localStorage : null, clamped)
+    writeEditorHeight(preferenceStorage(), clamped)
   }, [])
 
   const handleToggleMaximizeEditor = useCallback(() => {
@@ -1103,7 +1133,7 @@ export function IdeWorkbench() {
       const onUp = () => {
         window.removeEventListener("pointermove", onMove)
         window.removeEventListener("pointerup", onUp)
-        writeEditorHeight(typeof window !== "undefined" ? window.localStorage : null, latest)
+        writeEditorHeight(preferenceStorage(), latest)
       }
       window.addEventListener("pointermove", onMove)
       window.addEventListener("pointerup", onUp)
@@ -2160,6 +2190,18 @@ export function IdeWorkbench() {
           onSelectSourceLine={setActiveSourceLine}
           activeLineRange={activeLineRange}
           onSelectLineRange={setActiveLineRange}
+          onAskCopilot={(start, end) => {
+            const gates = compiledPreview.gates.filter((g) => g.line >= start && g.line <= end)
+            const ops = [...new Set(gates.map((g) => g.op))].join(", ")
+            const scope = start === end ? `line ${start}` : `lines ${start}–${end}`
+            setExternalPrompt(
+              `Explain ${scope} of ${activeCircuit.filename} and how the selection affects the circuit.` +
+              (compiledPreview.ok && !compiledPreview.schedule && gates.length ? ` The compiler maps ${gates.length} operations here (${ops}).` : ""),
+            )
+            setCopilotOpen(true)
+            setRightTab("copilot")
+            setMobilePane("copilot")
+          }}
           editorHeightPx={editorMaximized ? effectiveEditorHeight : editorHeight}
         />
 
@@ -2433,53 +2475,73 @@ export function IdeWorkbench() {
     </section>
   )
 
+  const researchImportBusy = savingCloud || workerRunning
+  const canOpenResearch = (filename: string) =>
+    allowResearchImport(
+      { source, savedSource, initialSource: activeCircuit.source, busy: researchImportBusy },
+      () => window.confirm(`Replace your unsaved editor changes with ${filename}?`),
+    )
+  const openResearchCircuit = (item: StarterCircuitFile, kind: "local-example" | "public-file") => {
+    if (!canOpenResearch(item.filename)) return false
+
+    // Detach before the next save and ignore any in-flight simulation of the previous file.
+    setActiveCloudProjectId(null)
+    setSavedSource(null)
+    setSaveBanner(null)
+    setActiveCircuit(item)
+    setSource(item.source)
+    setActiveSourceLine(null)
+    setActiveLineRange(null)
+    setDiffComparisonQasm(null)
+    setDiffViewOpen(false)
+    setExecutionTier("tier1_browser")
+    setHardwareRequested(false)
+    setHardwareStagingStatus("none")
+    setDeepQecRequested(false)
+    setExternalPrompt(null)
+    ++simReqIdRef.current
+    setSimResult(null)
+    setLastRunSnapshot(null)
+    setReceiptBundle(null)
+    setTerminalLabel(item.filename)
+    setTerminalChunks([])
+    setTerminalCompletion(null)
+    if (kind === "local-example") {
+      runSimulation(item.source, item.filename, shots, noiseKey, undefined, seed, item.id)
+    }
+    setMobilePane("editor")
+    return true
+  }
+
   const rightCopilotContent = (
     <aside
       aria-label="Quantum Agent Lab AI Copilot and Research Radar"
-      className="h-full rounded-xl border border-[#1a2436] bg-[#0b0f18] overflow-hidden flex flex-col min-h-[480px]"
+      className="flex h-[calc(100dvh-12rem)] min-h-[420px] min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm lg:h-full lg:min-h-0"
     >
-      <div className="flex flex-wrap items-center gap-1 border-b border-[#1a2436] bg-[#0e1422] px-2 py-1.5 shrink-0">
-        <button
-          type="button"
-          onClick={() => setRightTab("copilot")}
-          className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-            rightTab === "copilot"
-              ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
-              : "text-slate-400 hover:text-slate-100"
-          }`}
-        >
-          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-          Quantum Agent Lab Copilot
-        </button>
-        <button
-          type="button"
-          onClick={() => setRightTab("radar")}
-          className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-            rightTab === "radar"
-              ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
-              : "text-slate-400 hover:text-slate-100"
-          }`}
-        >
-          <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-          Research Radar
-        </button>
-        <button
-          type="button"
-          data-testid="right-tab-integrations"
-          onClick={() => setRightTab("integrations")}
-          className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-            rightTab === "integrations"
-              ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
-              : "text-slate-400 hover:text-slate-100"
-          }`}
-        >
-          <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
-          GitHub &amp; Zenodo
-        </button>
+      <div role="group" aria-label="Workbench tools" className="flex shrink-0 gap-1 border-b border-border bg-muted/50 p-1.5">
+        {workbenchTools.map(([id, title, name, Icon]) => (
+          <button
+            key={id}
+            type="button"
+            title={name}
+            data-testid={`right-tab-${id}`}
+            aria-label={name}
+            aria-pressed={rightTab === id}
+            onClick={() => showTool(id)}
+            className={`inline-flex min-h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-1 text-xs font-medium transition-colors ${
+              rightTab === id
+                ? "bg-card text-primary shadow-sm ring-1 ring-border"
+                : "text-muted-foreground hover:bg-card hover:text-foreground"
+            }`}
+          >
+            <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">{title}</span>
+          </button>
+        ))}
       </div>
 
       <div className="flex-1 min-h-0 overflow-hidden p-3">
-        {rightTab === "copilot" ? (
+        <div className="h-full" hidden={rightTab !== "copilot"}>
           <OsirisCopilotPanel
             activeFile={activeCircuit.filename}
             activeSource={source}
@@ -2488,6 +2550,10 @@ export function IdeWorkbench() {
             externalPrompt={externalPrompt}
             onClearExternalPrompt={() => setExternalPrompt(null)}
             workbenchContext={workbenchContext}
+            onOpenResearch={(tool) => {
+              if (tool !== "radar") setIntegrationTab(tool)
+              showTool(tool === "radar" ? "radar" : "integrations")
+            }}
             onRefreshSimulation={() =>
               runSimulation(source, activeCircuit.filename, shots, noiseKey, undefined, seed, activeCircuit.id)
             }
@@ -2498,43 +2564,37 @@ export function IdeWorkbench() {
               runSimulation(updatedContent, activeCircuit.filename, shots, noiseKey, summary, seed, activeCircuit.id)
             }}
           />
-        ) : rightTab === "radar" ? (
-          <OsirisResearchRadarPanel
+        </div>
+        <div className="h-full overflow-y-auto" hidden={rightTab !== "radar"}>
+          {visitedTools.radar && <OsirisResearchRadarPanel
+            visible={rightTab === "radar" && (isDesktopLg || isFoldableMd || mobilePane === "copilot")}
             activeFile={activeCircuit.filename}
             activeSource={source}
             initialOrgId={orgId}
             onCiteInEditor={(line) => setSource((prev) => `${line}\n${prev}`)}
-            onLoadReferenceCircuit={(item) => {
-              const lower = `${item.title} ${item.summary}`.toLowerCase()
-              const matched =
-                STARTER_CIRCUITS.find((s) =>
-                  lower.includes("qec") || lower.includes("syndrome") || lower.includes("stabilizer")
-                    ? s.id === ADAPTIVE_QEC_ID
-                    : lower.includes("ghz")
-                      ? s.id.includes("ghz")
-                      : lower.includes("vqe") || lower.includes("variational")
-                        ? s.id.includes("vqe")
-                        : lower.includes("bell")
-                          ? s.id.includes("bell")
-                          : false,
-                ) ?? STARTER_CIRCUITS[0]
-              const citedSource = `// Loaded Reference Context: ${item.title}${item.doi ? ` (DOI: ${item.doi})` : ""}\n${matched.source}`
-              setActiveCircuit(matched)
-              setSource(citedSource)
-              runSimulation(citedSource, matched.filename, shots, noiseKey, `Loaded reference ${item.title}`, seed, matched.id)
+            getRelatedExample={(item) => {
+              const matched = findRelatedExample(item, STARTER_CIRCUITS)
+              if (!matched) return null
+              return {
+                title: matched.title,
+                disabled: researchImportBusy,
+                open: () => openResearchCircuit(matched, "local-example"),
+              }
             }}
             onAskCopilot={(prompt) => {
               setExternalPrompt(prompt)
               setRightTab("copilot")
             }}
-          />
-        ) : (
-          <ResearchIntegrationsPanel
+          />}
+        </div>
+        <div className="h-full overflow-y-auto" hidden={rightTab !== "integrations"}>
+          {visitedTools.integrations && <ResearchIntegrationsPanel
             activeSource={source}
             activeFilename={activeCircuit.filename}
             receiptSha256={!isResultStale ? receiptBundle?.receipt.receipt_sha256 ?? null : null}
             tab={integrationTab}
             onTabChange={setIntegrationTab}
+            importDisabled={researchImportBusy}
             onLoadSource={(nextSource, filename, origin) => {
               const language = filename.toLowerCase().endsWith(".qasm") ? "openqasm" : "dna-lang"
               const compiled = compileSource(nextSource)
@@ -2547,16 +2607,10 @@ export function IdeWorkbench() {
                 language,
                 source: nextSource,
               }
-              setActiveCircuit(imported)
-              setActiveCloudProjectId(null)
-              setSavedSource(null)
-              setSource(nextSource)
-              setActiveSourceLine(null)
-              setActiveLineRange(null)
-              setDiffComparisonQasm(null)
+              return openResearchCircuit(imported, "public-file")
             }}
-          />
-        )}
+          />}
+        </div>
       </div>
     </aside>
   )
@@ -2569,11 +2623,17 @@ export function IdeWorkbench() {
       <dialog ref={programsDialog} aria-label="Research programs"
         className="m-auto max-h-[92dvh] w-[min(58rem,96vw)] overflow-auto rounded-2xl border border-slate-700 bg-[#080e17] p-4 text-slate-100 backdrop:bg-black/75">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <span className="text-xs text-slate-400">Loading replaces the current editor text.</span>
+          <span className="text-xs text-slate-400">
+            {researchImportBusy ? "Wait for the current operation to finish before loading." : "Loading replaces the current editor text."}
+          </span>
           <button type="button" aria-label="Close research programs" className="rounded-md p-2 hover:bg-slate-800"
             onClick={() => programsDialog.current?.close()}><X size={18} aria-hidden /></button>
         </div>
-        <ProgramLibrary onLoad={loadResearch} />
+        <ProgramLibrary onLoad={(item, format) => {
+          if (!canOpenResearch(`${item.id}.${format}`)) return
+          setExternalPrompt(null)
+          loadResearch(item, format)
+        }} />
       </dialog>
       {/* Compact system status replaces the default-open onboarding wall. */}
       <div className="shrink-0">
@@ -2586,8 +2646,8 @@ export function IdeWorkbench() {
             <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-slate-400" />
             {simResult?.ok ? (simExecutor === EXECUTOR_WORKER ? "Last simulation: Web Worker" : "Last simulation: UI thread") : "Simulator not verified"}
           </span>
-          <span className="shrink-0 whitespace-nowrap text-slate-300">Browser simulation</span>
-          <span className="shrink-0 whitespace-nowrap text-slate-300">RFC 8785 JCS</span>
+          <span className="hidden shrink-0 whitespace-nowrap text-slate-300 sm:inline">Browser simulation</span>
+          <span className="hidden shrink-0 whitespace-nowrap text-slate-300 sm:inline">RFC 8785 JCS</span>
         </HowItWorksDrawer>
       </div>
 
@@ -2651,9 +2711,9 @@ export function IdeWorkbench() {
         </div>
       ) : (
         /* Mobile (< 768px) Single-Tab View & Unfolded Foldable / Tablet (768px..1023px) 2-Pane Split (D7) */
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-12 items-start">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-12 items-start lg:grid-cols-[17fr_51fr_32fr] lg:min-h-0 lg:flex-1 lg:items-stretch lg:overflow-hidden">
           {/* Mobile Circuits Tab */}
-          <div className={mobilePane === "files" ? "block md:hidden" : "hidden"}>{starterRailContent}</div>
+          <div className={mobilePane === "files" ? "block md:hidden" : "hidden lg:block lg:min-h-0 lg:min-w-0"}>{starterRailContent}</div>
 
           {/* Mobile Matrix Direct Tab (< 768px) */}
           <div className={mobilePane === "matrix" ? "block md:hidden" : "hidden"}>
@@ -2671,7 +2731,7 @@ export function IdeWorkbench() {
 
           {/* Center Editor & Tabs (visible on Mobile 'editor' tab AND always visible on Foldable md: 2-pane) */}
           <div
-            className={`${copilotOpen ? "md:col-span-7" : "md:col-span-12"} min-w-0 ${
+            className={`${copilotOpen ? "md:col-span-7" : "md:col-span-12"} min-w-0 lg:col-span-1 lg:min-h-0 ${
               mobilePane === "editor" ? "block" : "hidden md:block"
             }`}
           >
@@ -2680,7 +2740,7 @@ export function IdeWorkbench() {
 
           {/* Right Copilot & Research Radar (visible on Mobile 'copilot' tab AND side-by-side on Foldable md: 2-pane) */}
           {copilotOpen && (
-            <div className={`md:col-span-5 min-w-0 ${mobilePane === "copilot" ? "block" : "hidden md:block"}`}>
+            <div className={`md:col-span-5 min-w-0 lg:col-span-1 lg:min-h-0 ${mobilePane === "copilot" ? "block" : "hidden md:block"}`}>
               {rightCopilotContent}
             </div>
           )}

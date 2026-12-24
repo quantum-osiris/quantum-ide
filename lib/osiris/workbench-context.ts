@@ -9,11 +9,13 @@
  * Pure erasable TypeScript, relative `.ts` imports only, so `node --test` loads it directly.
  */
 
-import { compileSource, type CompileResult, type SimulationResult } from "../quantum/engine.ts"
+import { BACKEND_ASSUMPTIONS } from "../config/backend-assumptions.ts"
+import { compileSource, MAX_QUBITS, sha256Hex, type CompileResult, type NoiseConfig, type SimulationResult } from "../quantum/engine.ts"
 import { searchPassOrderings } from "../quantum/optimizer.ts"
 import { classifyExecutionTier, type TierRoutingDecision } from "../quantum/tier-classifier.ts"
 
 export type DetectedAstFeature =
+  | "bell_preparation"
   | "toffoli"
   | "feedforward_if"
   | "mid_circuit_reset"
@@ -103,6 +105,15 @@ export interface CopilotPromptChip {
   testId?: string
 }
 
+// The comparison is an independent, bounded experiment. It never refreshes a workbench receipt.
+export const COPILOT_COMPARISON = { shots: 512, seed: 42 } as const
+
+export function workbenchNoise(model: WorkbenchContextSnapshot["simulation"]["noiseModel"]): NoiseConfig {
+  if (model === "ideal") return { depolarizing1Q: 0, depolarizing2Q: 0, readoutError: 0 }
+  const profile = model === "heron_r2" ? BACKEND_ASSUMPTIONS.heron_r2_heavy_hex : BACKEND_ASSUMPTIONS.qccd_all_to_all
+  return { depolarizing1Q: profile.p1.value, depolarizing2Q: profile.p2.value, readoutError: profile.pm.value }
+}
+
 function classifyDiagnosticCode(msg: string, lang: "dna-lang" | "openqasm"): DiagnosticCode {
   if (/feed-forward conditional|unmeasured bit/i.test(msg)) return "UNSUPPORTED_FEEDFORWARD"
   if (/BROWSER_QUBIT_LIMIT_EXCEEDED|exceeds .*range/i.test(msg)) return "QUBIT_LIMIT_EXCEEDED"
@@ -142,11 +153,25 @@ export function buildWorkbenchContextSnapshot(params: {
 }): WorkbenchContextSnapshot {
   const source = params.activeSource ?? ""
   const fileName = params.activeFile || "adaptive_qec.dna"
-  const compiled = params.compiled ?? compileSource(source)
+  const compiled = params.compiled && params.compiled.sourceSha256 === sha256Hex(source) ? params.compiled : compileSource(source)
   const lines = source.split(/\r?\n/)
+  const result = params.simResult?.ok ? params.simResult : null
   const noiseModel = params.noiseModel ?? "ideal"
-  const shots = params.shots ?? 1024
-  const seed = params.seed ?? 42
+  const noise = workbenchNoise(noiseModel)
+  // Validate identity even when a caller omits the stale flag or a previous job finishes late.
+  const isStale = Boolean(params.isResultStale || (result && (
+    !compiled.ok ||
+    result.compile.sourceSha256 !== compiled.sourceSha256 ||
+    result.compile.qasmSha256 !== compiled.qasmSha256 ||
+    (params.shots !== undefined && params.shots !== result.shots) ||
+    (params.seed !== undefined && params.seed !== result.seed) ||
+    result.noise.depolarizing1Q !== noise.depolarizing1Q ||
+    result.noise.depolarizing2Q !== noise.depolarizing2Q ||
+    result.noise.readoutError !== noise.readoutError
+  )))
+  const sim = isStale ? null : result
+  const shots = params.shots ?? sim?.shots ?? 1024
+  const seed = params.seed ?? sim?.seed ?? 42
 
   const tierRouting = classifyExecutionTier(source, {
     filename: fileName,
@@ -158,6 +183,12 @@ export function buildWorkbenchContextSnapshot(params: {
   })
 
   const features: DetectedAstFeature[] = []
+  const [first, second] = compiled.gates
+  if (compiled.numQubits === 2 && first?.op === "h" && second?.op === "cx" &&
+    first.qubits[0] === second.qubits[0] && !first.condition && !second.condition &&
+    compiled.gates.slice(2).every((gate) => gate.op === "measure")) {
+    features.push("bell_preparation")
+  }
   if (compiled.metrics.threeQubitGates > 0 || tierRouting.detectedCapabilities.hasToffoli3Q) {
     features.push("toffoli")
   }
@@ -170,7 +201,8 @@ export function buildWorkbenchContextSnapshot(params: {
   if (tierRouting.detectedCapabilities.hasSubroutineDefs) {
     features.push("custom_def")
   }
-  if (/\b(?:zcheck|measure_xzzx|syndrome|encode_513|steane|shor)\b/i.test(source)) {
+  const code = source.replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, "")
+  if (/\b(?:zcheck|measure_xzzx|syndrome|encode_513|steane|shor)\b/i.test(code)) {
     features.push("stabilizer_cycle")
   }
   if (compiled.gates.some((g) => g.params.length > 0)) {
@@ -210,9 +242,8 @@ export function buildWorkbenchContextSnapshot(params: {
     }
   }
 
-  const sim = params.simResult ?? null
   const topBitstrings =
-    sim && sim.ok
+    sim
       ? sim.topOutcomes.slice(0, 5).map((o) => ({
           bitstring: o.bitstring,
           count: o.count,
@@ -240,53 +271,69 @@ export function buildWorkbenchContextSnapshot(params: {
         depth: compiled.metrics.depth,
       },
       detectedFeatures: features,
-      genesOrSubroutines: extractSubroutineNames(source, compiled.language),
+      genesOrSubroutines: extractSubroutineNames(code, compiled.language),
     },
     diagnostics,
     tierRouting,
     simulation: {
-      hasResult: Boolean(sim?.ok),
-      isStale: Boolean(params.isResultStale),
+      hasResult: Boolean(sim),
+      isStale,
       noiseModel,
       shots,
       seed,
       topBitstrings,
-      entropyBits: sim?.ok ? sim.shannonEntropyBits : 0,
+      entropyBits: sim?.shannonEntropyBits ?? 0,
       passSearchWinner,
-      receiptSha256: params.receiptSha256 ?? sim?.receipt?.receipt_sha256 ?? null,
+      receiptSha256: sim ? params.receiptSha256 ?? sim.receipt?.receipt_sha256 ?? null : null,
     },
   }
 }
 
 export function formatWorkbenchSnapshotForPrompt(ctx: WorkbenchContextSnapshot): string {
-  const topOutcomesStr =
-    ctx.simulation.topBitstrings.length > 0
-      ? ctx.simulation.topBitstrings
-          .map((b) => `|${b.bitstring}⟩:${b.count} (${(b.probability * 100).toFixed(1)}%)`)
-          .join(", ")
-      : "no active run"
+  const sim = ctx.simulation
+  const fresh = sim.hasResult && !sim.isStale
+  const settings = `noise=${sim.noiseModel} · shots=${sim.shots} · seed=${sim.seed}`
+  const state = sim.isStale ? "STALE" : fresh ? "FRESH (SIMULATED, hardware=false)" : "NO RESULT"
+  const observations = fresh
+    ? ` · entropy=${sim.entropyBits} bits · top={${sim.topBitstrings
+        .map((b) => `|${b.bitstring}⟩:${b.count} (${(b.probability * 100).toFixed(1)}%)`)
+        .join(", ")}}`
+    : " · current settings only, no current histogram or receipt"
   const winner = ctx.simulation.passSearchWinner
   return [
     `[Live Workbench Telemetry Snapshot · ${ctx.fileName} (${ctx.language.toUpperCase()})]:`,
     `  Parse OK: ${ctx.astSummary.parseSuccess} · Program: ${ctx.programName} · Qubits: ${ctx.astSummary.qubitCount} · Execution Plane: ${ctx.tierRouting.plane}`,
     `  Gate Counts: depth=${ctx.astSummary.gateCounts.depth}, 1Q=${ctx.astSummary.gateCounts.n1q}, 2Q=${ctx.astSummary.gateCounts.n2q}, 3Q=${ctx.astSummary.gateCounts.n3q}, resets=${ctx.astSummary.gateCounts.resets}, meas=${ctx.astSummary.gateCounts.measurements}`,
-    `  Detected AST Features: ${ctx.astSummary.detectedFeatures.join(", ") || "basic_unitary"}`,
+    `  Detected AST Features: ${ctx.astSummary.detectedFeatures.join(", ") || "none detected"}`,
     ...(ctx.diagnostics.length > 0
       ? [`  Active Compiler Diagnostics: ${ctx.diagnostics.map((d) => `L${d.line} [${d.code}]: ${d.message}`).join(" | ")}`]
       : []),
     ...(winner
       ? [
-          `  Seeded Pass-Search Winner: [${winner.sequence.join(" -> ") || "identity"}] · depth ${winner.baselineDepth} -> ${winner.bestDepth} · 2Q ${winner.baseline2Q} -> ${winner.best2Q} (-${winner.fitnessDeltaPct}% fitness cost) · ${winner.equivalenceClass} (${winner.rewriteCount} certified local windows)`,
+          `  Seeded Pass-Search Winner: [${winner.sequence.join(" -> ") || "identity"}] · depth ${winner.baselineDepth} -> ${winner.bestDepth} · 2Q ${winner.baseline2Q} -> ${winner.best2Q} (${winner.fitnessDeltaPct}% fitness reduction) · ${winner.equivalenceClass} (${winner.rewriteCount} rewrites)`,
         ]
       : []),
-    `  Simulation State: ${ctx.simulation.isStale ? "STALE (buffer/params changed since last run)" : "FRESH"} · noise=${ctx.simulation.noiseModel} · shots=${ctx.simulation.shots} · seed=${ctx.simulation.seed} · entropy=${ctx.simulation.entropyBits} bits · top={${topOutcomesStr}}`,
+    `  Simulation State: ${state} · ${settings}${observations}`,
   ].join("\n")
 }
 
-/**
- * Generates zero-latency, context-aware technical prompt chips anchored directly to the live
- * AST, parser diagnostics, pass-ordering winner, hardware topology overhead, and shot histogram.
- */
+/** Use bounded circuit terms for external searches, never arbitrary file names or editor text. */
+function priorArtTopic(ctx: WorkbenchContextSnapshot): string {
+  const { detectedFeatures, gateCounts } = ctx.astSummary
+  if (detectedFeatures.includes("bell_preparation")) return "Bell state preparation"
+  if (detectedFeatures.includes("feedforward_if")) {
+    return detectedFeatures.includes("stabilizer_cycle") ? "syndrome feed-forward QEC" : "mid-circuit measurement and feed-forward"
+  }
+  if (gateCounts.resets) return "qubit reset and reuse"
+  if (gateCounts.n3q) {
+    return detectedFeatures.includes("stabilizer_cycle") ? "Toffoli syndrome correction" : "Toffoli gate decomposition"
+  }
+  if (detectedFeatures.includes("variational_angles")) return "parameterized rotation circuits"
+  if (gateCounts.n2q) return "two-qubit gate scheduling"
+  return "single-qubit gate synthesis"
+}
+
+/** Generate suggestions from the current AST and, only when matched, its simulated outcomes. */
 export function generateDynamicPrompts(ctx: WorkbenchContextSnapshot): CopilotPromptChip[] {
   const chips: CopilotPromptChip[] = []
 
@@ -298,8 +345,8 @@ export function generateDynamicPrompts(ctx: WorkbenchContextSnapshot): CopilotPr
       badge: "FIX AST",
       label: `Repair ${ctx.language === "dna-lang" ? "DNA-Lang" : "OpenQASM 3.0"} error at Line ${first.line} (${first.code})`,
       prompt:
-        `Repair the compiler error in ${ctx.fileName} (${ctx.diagnostics.map((d) => `Line ${d.line}: ${d.message}`).join("; ")}) ` +
-        `and propose a verified patch that compiles cleanly.`,
+        `Repair the ${first.code} compiler error at line ${first.line} in the active file. ` +
+        "Check that the proposed edit compiles before showing the diff.",
       priority: 100,
       preferLocalEngine: true,
       testId: "copilot-starter-explain-optimize",
@@ -312,13 +359,13 @@ export function generateDynamicPrompts(ctx: WorkbenchContextSnapshot): CopilotPr
     const { n2q, n3q, depth } = ctx.astSummary.gateCounts
 
     if (w) {
-      const seqLabel = w.sequence.length > 0 ? w.sequence.slice(0, 3).join(" → ") : "minimal schedule"
+      const seqLabel = w.sequence.length > 0 ? w.sequence.slice(0, 3).join(" → ") : "identity"
       const depthGain = w.baselineDepth > w.bestDepth ? `depth ${w.baselineDepth} → ${w.bestDepth}` : `depth ${depth}`
       chips.push({
         id: "audit-pass-schedule",
         badge: "OPTIMIZE & VERIFY",
-        label: `Explain & optimize [${seqLabel}] (${depthGain}, ${w.equivalenceClass})`,
-        prompt: `Explain this circuit and optimize its gate depth using the verified pass schedule [${w.sequence.join(" -> ") || "identity"}] in ${ctx.fileName} (${w.equivalenceClass}).`,
+        label: `Review ${seqLabel} · ${depthGain} · ${w.equivalenceClass}`,
+        prompt: `Explain this circuit and optimize its gate depth. Audit the candidate schedule [${w.sequence.join(" -> ") || "identity"}] and report the scope and limits of the equivalence verdict (${w.equivalenceClass}).`,
         priority: 95,
         preferLocalEngine: true,
         testId: "copilot-starter-explain-optimize",
@@ -327,7 +374,7 @@ export function generateDynamicPrompts(ctx: WorkbenchContextSnapshot): CopilotPr
       chips.push({
         id: "explain-optimize-default",
         badge: "OPTIMIZE & VERIFY",
-        label: `Explain ${ctx.programName} (${ctx.astSummary.qubitCount}Q, depth ${depth}) & optimize gate schedule`,
+        label: `Review ${ctx.astSummary.qubitCount}Q circuit at depth ${depth} and check optimization eligibility`,
         prompt: "Explain this circuit and optimize its gate depth",
         priority: 95,
         preferLocalEngine: true,
@@ -335,17 +382,19 @@ export function generateDynamicPrompts(ctx: WorkbenchContextSnapshot): CopilotPr
       })
     }
 
-    // 3. Coherent Toffoli (ccx) -> Dynamic Mid-Circuit Feed-Forward Lowering & Choi CPTP Proof
+    // 3. The available lowering tool compares against a specific 5Q reference implementation.
     if (n3q > 0) {
       const toffoliDecomposedCx = n3q * 6
       const effectiveDecomposed2Q = n2q + toffoliDecomposedCx
+      const budget = `${n3q}× Toffoli (${toffoliDecomposedCx} Toffoli CX; ${effectiveDecomposed2Q} total 2Q)`
+      const candidate = ctx.astSummary.qubitCount === 5 && n3q === 3 && ctx.astSummary.detectedFeatures.includes("stabilizer_cycle")
       chips.push({
         id: "lower-toffoli-to-dynamic-feedforward",
         badge: "DYNAMIC LOWERING",
-        label: `Replace ${n3q}× Toffoli (${toffoliDecomposedCx} Toffoli CX; ${effectiveDecomposed2Q} total 2Q) with dynamic mid-circuit feed-forward & prove Choi CPTP`,
-        prompt:
-          `Rewrite ${ctx.fileName} to replace coherent Toffoli (ccx) recovery (${toffoliDecomposedCx} Toffoli CX; ${effectiveDecomposed2Q} total 2Q) with OpenQASM 3.0 mid-circuit syndrome measurement and classical feed-forward, ` +
-          `compare Heavy-Hex vs. QCCD 2Q gate savings, and verify Choi-matrix CPTP channel equivalence.`,
+        label: candidate ? `Replace ${budget} with feed-forward? Check the data channel` : `Review ${budget} and routing costs`,
+        prompt: candidate
+          ? "Compare coherent Toffoli recovery with the 5Q OpenQASM feed-forward template. Test channel equivalence on the three data qubits."
+          : `Compare Heavy-Hex vs. QCCD routing costs for ${budget} in the active circuit.`,
         priority: 90,
         preferLocalEngine: true,
       })
@@ -354,10 +403,8 @@ export function generateDynamicPrompts(ctx: WorkbenchContextSnapshot): CopilotPr
       chips.push({
         id: "sweep-dynamic-breakeven",
         badge: "CPTP & BREAK-EVEN",
-        label: `Sweep R=1..5 syndrome rounds under Heron r2 vs. QCCD readout noise for break-even`,
-        prompt:
-          `Run a multi-round QEC break-even analysis on ${ctx.fileName} (${ctx.astSummary.qubitCount}Q dynamic CPTP, ${ctx.astSummary.gateCounts.resets} resets) ` +
-          `comparing logical error rate across R=1..5 rounds against an unencoded physical qubit under Heron r2 and QCCD noise.`,
+        label: "Sweep R=1..5 syndrome rounds on a reference code against an unencoded baseline",
+        prompt: "Run a multi-round QEC break-even analysis using the reference code and a duration-matched unencoded baseline.",
         priority: 88,
         preferLocalEngine: true,
       })
@@ -368,66 +415,53 @@ export function generateDynamicPrompts(ctx: WorkbenchContextSnapshot): CopilotPr
         badge: "NOISE & TOPOLOGY",
         label:
           ctx.astSummary.qubitCount <= 4
-            ? `Protect state with [[5,1,3]] Laflamme dynamic QEC (full X/Y/Z depolarizing recovery)`
-            : `Add 3-qubit bit-flip QEC & benchmark Heron r2 vs. QCCD depolarizing trajectories`,
+            ? "Test a [[5,1,3]] Laflamme example against 15 single-qubit Pauli faults"
+            : "Test a 3-qubit bit-flip QEC example under depolarizing noise",
         prompt:
           ctx.astSummary.qubitCount <= 4
-            ? `Upgrade ${ctx.fileName} into the [[5,1,3]] Laflamme dynamic QEC code (6Q with recycled syndrome ancilla & 15-branch feed-forward) and verify all 15 X/Y/Z single-qubit fault recoveries.`
-            : "Add 3-qubit bit-flip QEC and simulate with depolarizing noise",
+            ? "Synthesize a [[5,1,3]] Laflamme example and test the control and 15 single-qubit Pauli faults."
+            : "Synthesize a 3-qubit bit-flip QEC example and simulate it with depolarizing noise.",
         priority: 86,
         preferLocalEngine: true,
       })
     }
 
     // 4. Live Histogram / Stale / Noise-Regime Specific Engineering Chip
-    if (ctx.simulation.isStale) {
+    const sim = ctx.simulation
+    if (sim.isStale) {
+      const settings = `${sim.shots} shots · seed ${sim.seed} · ${sim.noiseModel}`
+      const action = ctx.astSummary.qubitCount > MAX_QUBITS ? "Open CLI handoff" : "Run current circuit"
       chips.push({
         id: "refresh-stale-simulation",
         badge: "STALE BUFFER",
-        label: `Benchmark Heavy-Hex vs. QCCD topology cost & refresh ${ctx.simulation.shots.toLocaleString()}-shot receipt`,
-        prompt:
-          `Compare Heavy-Hex SWAP routing vs. QCCD zone shuttling on the edited ${ctx.fileName} buffer ` +
-          `(${ctx.astSummary.qubitCount}Q, ${n2q}× 2Q, ${n3q}× 3Q) and simulate ${ctx.simulation.shots} shots (seed ${ctx.simulation.seed}).`,
-        priority: 82,
+        label: `${action} · ${settings}`,
+        prompt: `${action} with current settings (${settings}).`,
+        priority: 98,
         preferLocalEngine: true,
       })
-    } else if (ctx.simulation.noiseModel !== "ideal" && ctx.simulation.topBitstrings.length > 0) {
-      const top = ctx.simulation.topBitstrings[0]
-      const leakagePct = ((1 - top.probability) * 100).toFixed(1)
+    } else if (sim.hasResult && sim.topBitstrings.length > 0) {
+      const top = sim.topBitstrings[0]
+      const observed = `${sim.noiseModel} · |${top.bitstring}⟩ ${top.count}/${sim.shots}`
       chips.push({
-        id: "diagnose-noisy-leakage",
+        // Preserve the legacy selector. A mode is an observation, not an error model.
+        id: sim.noiseModel === "ideal" ? "stress-test-heron-qccd" : "diagnose-noisy-leakage",
         badge: "NOISE & TOPOLOGY",
-        label: `Diagnose ${leakagePct}% non-|${top.bitstring}⟩ leakage (${ctx.simulation.noiseModel}, H=${ctx.simulation.entropyBits.toFixed(2)}b)`,
-        prompt:
-          `Analyze the noisy ${ctx.simulation.noiseModel} histogram of ${ctx.fileName} (dominant |${top.bitstring}⟩ at ${(top.probability * 100).toFixed(1)}%, entropy ${ctx.simulation.entropyBits} bits) ` +
-          `to separate unmitigated phase-flip (Z) accumulation from mid-circuit/terminal readout confusion.`,
-        priority: 81,
-      })
-    } else if (ctx.simulation.topBitstrings.length > 0) {
-      const top = ctx.simulation.topBitstrings[0]
-      chips.push({
-        id: "stress-test-heron-qccd",
-        badge: "NOISE & TOPOLOGY",
-        label: `Compare Heavy-Hex vs. QCCD topology cost & stress-test |${top.bitstring}⟩`,
-        prompt:
-          `Compare post-routing Heavy-Hex (Heron r2) SWAP overhead against QCCD Trapped-Ion zone shuttling for ${ctx.fileName} ` +
-          `and stress-test |${top.bitstring}⟩ survival under both noise models (seed ${ctx.simulation.seed}).`,
-        priority: 79,
+        label: `${observed} · Compare Heron and QCCD to ideal (${COPILOT_COMPARISON.shots} new shots each)`,
+        prompt: `Compare Heavy-Hex and QCCD routing costs and simulated distributions against ideal in a separate benchmark (${COPILOT_COMPARISON.shots} shots each, seed ${COPILOT_COMPARISON.seed}). Current observation: ${observed}.`,
+        priority: 92,
         preferLocalEngine: true,
       })
     }
-  }
 
-  // 5. AST-Anchored Research Radar / Prior Art Chip
-  chips.push({
-    id: "research-radar-prior-art",
-    badge: "PRIOR ART",
-    label: `Search Zenodo & GitHub for ${ctx.astSummary.qubitCount}Q ${ctx.tierRouting.isDynamicCptp ? "dynamic QEC feed-forward" : ctx.astSummary.gateCounts.n3q > 0 ? "coherent stabilizer QEC" : ctx.programName} prior art`,
-    prompt:
-      `Find related Zenodo papers & GitHub repos for ${ctx.fileName} ` +
-      `(${ctx.astSummary.qubitCount}-qubit ${ctx.tierRouting.isDynamicCptp ? "dynamic mid-circuit syndrome feed-forward QEC" : "quantum circuit"}, ${ctx.astSummary.gateCounts.n2q}× 2Q gates).`,
-    priority: 50,
-  })
+    const topic = priorArtTopic(ctx)
+    chips.push({
+      id: "research-radar-prior-art",
+      badge: "PRIOR ART",
+      label: `Search Zenodo & GitHub for ${ctx.astSummary.qubitCount}Q ${topic}`,
+      prompt: `Find related Zenodo papers and GitHub repos for ${topic}.`,
+      priority: 50,
+    })
+  }
 
   return chips.sort((a, b) => b.priority - a.priority).slice(0, 4)
 }
