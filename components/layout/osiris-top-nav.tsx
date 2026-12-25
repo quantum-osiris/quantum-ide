@@ -250,11 +250,13 @@ export function TopNav() {
             </span>
           </button>
 
+          {/* The mounted Workbench owns the account dialog and its verified session. */}
+          <div id="horus-nav-account" className="peer empty:hidden" />
           <Link
             href={authHref}
             title={userLabel ? "Open Workspace Overview" : "Sign In or Create Account"}
             aria-label={userLabel ? `Open Workspace Overview (${userLabel})` : "Sign In or Create Account"}
-            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring xl:min-h-8"
+            className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring xl:min-h-8 ${userLabel ? "max-xl:peer-[:not(:empty)]:hidden" : "peer-[:not(:empty)]:hidden"}`}
           >
             {userLabel ? (
               <>

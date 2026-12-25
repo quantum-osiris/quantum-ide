@@ -1,6 +1,6 @@
 # Quantum Agent Lab Neon rollout
 
-Neon stores editor projects, immutable revisions, server-simulated research runs and receipt ledgers. The existing Supabase session, organization, workspace, onboarding, provider vault, quota, publication and realtime services remain in place. No provider or signing credentials belong in the editor, database payloads, receipts or logs. Project source remains confidential user content.
+Neon stores editor projects, immutable revisions, server-simulated research runs and receipt ledgers. See [HORUS workspace access](HORUS_WORKSPACES.md) for the separate managed Neon login and signed-in history. The existing Supabase session, organization, workspace, onboarding, provider vault, quota, publication and realtime services remain in place. No provider or signing credentials belong in the editor, database payloads, receipts or logs. Project source remains confidential user content.
 
 ## Configuration
 
@@ -41,7 +41,7 @@ For the hosted gate, authenticate the official Neon CLI (`neonctl` 9.23) using t
 NEON_PROJECT_ID='<project-id>' NEON_PARENT_BRANCH_ID='<br-id>' pnpm test:neon
 ```
 
-The expected output includes 11 database groups and 32 HTTP requests across disabled flags, a failed shadow, an unavailable primary and enabled routes. The HTTP fixture uses synthetic Supabase identities even on Neon. In an isolated Vercel **preview** with a separate Supabase test project, repeat sign-in by cookie and bearer token with two tenants, a read-only viewer and membership removal. Check save, edit, reload, duplicate request, stale revision, archive, DOI visibility, run, receipt export, independent Python verification and no private response caching. Exercise projection failure and retry. Verify no provider dispatch. Run Playwright against both production builds, setting `NEXT_PUBLIC_FF_EVIDENCE_V3` identically at build and test time. The two live HORUS tests require a real local model and service.
+The expected output includes 11 database groups and 34 HTTP requests across disabled flags, a failed shadow, an unavailable primary and enabled routes. The HTTP fixture uses synthetic Supabase identities even on Neon. In an isolated Vercel **preview** with a separate Supabase test project, repeat sign-in by cookie and bearer token with two tenants, a read-only viewer and membership removal. Check save, edit, reload, duplicate request, stale revision, archive, DOI visibility, run, receipt export, independent Python verification and no private response caching. Exercise projection failure and retry. Verify no provider dispatch. Run Playwright against both production builds, setting `NEXT_PUBLIC_FF_EVIDENCE_V3` identically at build and test time. The two live HORUS tests require a real local model and service.
 
 ## Target migration and operational controls
 

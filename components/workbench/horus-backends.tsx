@@ -3,10 +3,14 @@
 import { useEffect, useRef, useState } from "react"
 import { Cpu, Download, ExternalLink, RefreshCw, ShieldCheck, X } from "lucide-react"
 import type { BackendInventory } from "@/lib/horus/backends"
+import type { HorusIdentity } from "@/lib/neon/horus-access"
 import { sha256Hex } from "@/lib/quantum/engine"
 import { jcsSha256Hex } from "@/lib/osiris/jcs"
 
-type Props = { source: string; qasm: string; shots: number; onClose: () => void; onSignIn?: () => void }
+type Props = {
+  identity: Omit<HorusIdentity, "actor"> | null
+  source: string; qasm: string; shots: number; onClose: () => void; onSignIn: () => void
+}
 type Provider = BackendInventory["providers"][number]
 type Review = { reviewSha256: string; target: string; sourceSha256: string; qasmSha256: string; shots: number }
 const endpoint = "/api/horus/backends"
@@ -18,7 +22,8 @@ const descriptions = {
 }
 const states = { present: "Key configured", missing: "Setup required", restricted: "Restricted" }
 
-export function HorusBackends({ source, qasm, shots, onClose, onSignIn }: Props) {
+export function HorusBackends({ identity, source, qasm, shots, onClose, onSignIn }: Props) {
+  const { owner, orgId, workspaceId, role } = identity ?? {}
   const dialog = useRef<HTMLDialogElement>(null)
   const [version, setVersion] = useState(0)
   const [inventory, setInventory] = useState<BackendInventory | null>(null)
@@ -37,9 +42,12 @@ export function HorusBackends({ source, qasm, shots, onClose, onSignIn }: Props)
   }, [])
 
   useEffect(() => {
+    if (!owner || !orgId || !workspaceId || !role) return
     const controller = new AbortController()
-    fetch(endpoint, { cache: "no-store", signal: controller.signal })
+    const query = new URLSearchParams({ orgId, workspaceId })
+    fetch(endpoint + "?" + query, { cache: "no-store", redirect: "error", signal: controller.signal })
       .then(async response => {
+        if (controller.signal.aborted) return
         if (!response.ok) {
           setStatus(response.status === 401 ? "Sign in to view your workspace connections." :
             response.status === 403 ? "Ask an administrator for workspace access." :
@@ -49,13 +57,18 @@ export function HorusBackends({ source, qasm, shots, onClose, onSignIn }: Props)
         const data: BackendInventory = await response.json()
         if (data.schema !== "horus.backends/1" || !Array.isArray(data.providers)) throw Error()
         if (controller.signal.aborted) return
+        if (data.scope?.owner !== owner || data.scope.orgId !== orgId || data.scope.workspaceId !== workspaceId
+            || data.role !== role) {
+          setStatus("Workspace access changed. Open your account to refresh it.")
+          return
+        }
         setInventory(data)
         setTarget(data.providers.find(p => p.targets.length)?.targets[0] ?? "")
         setStatus("Workspace role · " + data.role)
       })
       .catch(() => { if (!controller.signal.aborted) setStatus("Could not load connections. Try again.") })
     return () => { controller.abort(); pending.current?.abort() }
-  }, [version])
+  }, [version, owner, orgId, workspaceId, role])
 
   function refresh() {
     pending.current?.abort()
@@ -85,7 +98,7 @@ export function HorusBackends({ source, qasm, shots, onClose, onSignIn }: Props)
     if (action === "review") setReview(null)
     try {
       const response = await fetch(endpoint, {
-        method: "POST", cache: "no-store", signal: controller.signal,
+        method: "POST", cache: "no-store", redirect: "error", signal: controller.signal,
         headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       })
       if (response.status === 401 || response.status === 403) { refresh(); return }
@@ -121,13 +134,13 @@ export function HorusBackends({ source, qasm, shots, onClose, onSignIn }: Props)
       <header className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-card p-3 sm:p-4">
         <Cpu aria-hidden size={20} className="hidden text-primary sm:block" />
         <h2 id="horus-backends-title" className="grow text-base font-semibold">Quantum backends</h2>
-        <button type="button" className={button} onClick={refresh} aria-label="Refresh workspace access"><RefreshCw aria-hidden size={16} /></button>
+        {identity && <button type="button" className={button} onClick={refresh} aria-label="Refresh workspace access"><RefreshCw aria-hidden size={16} /></button>}
         <button type="button" className={button} onClick={onClose} aria-label="Close backends"><X aria-hidden size={18} /></button>
       </header>
       <div className="space-y-4 p-3 text-sm sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p role="status" className="font-medium">{status}</p>
-          {!inventory && onSignIn && <button type="button" className={button} onClick={onSignIn}>Sign in</button>}
+          <p role="status" className="font-medium">{identity ? status : "Sign in to view your workspace connections."}</p>
+          {!inventory && <button type="button" className={button} onClick={onSignIn}>{identity ? "Open account" : "Sign in"}</button>}
         </div>
         <p className="flex gap-2 text-muted-foreground"><ShieldCheck aria-hidden size={18} className="shrink-0 text-primary" />
           Checks read provider metadata only. This panel cannot submit circuits or authorize spending.</p>
@@ -149,10 +162,10 @@ export function HorusBackends({ source, qasm, shots, onClose, onSignIn }: Props)
         </div>
         <details className="text-sm">
           <summary className="cursor-pointer font-semibold text-primary">Set up provider access</summary>
-          <p className="my-2 text-muted-foreground">A server administrator must bind credentials to your Neon workspace and enable checks.
-            Use the provider accounts page for IBM and BlueQubit. Create an Open Quantum SDK key in the provider portal. Keep the client secret on the server.</p>
+          <p className="my-2 text-muted-foreground">Ask your administrator to enable checks and bind your IBM Cloud or BlueQubit key
+            to this Neon workspace. For Open Quantum, create an SDK key in the provider portal. Keep all keys in server-side secret storage.</p>
           <div className="flex flex-wrap gap-2">
-            <a href="/ide-platform/integrations" target="_blank" rel="noopener noreferrer" className={button}>Provider accounts <ExternalLink aria-hidden size={14} /></a>
+            {inventory && <button type="button" className={button} onClick={onSignIn}>View workspace IDs</button>}
             <a href="https://www.openquantum.com/settings/keys" target="_blank" rel="noopener noreferrer" className={button}>Open Quantum SDK keys <ExternalLink aria-hidden size={14} /></a>
           </div>
         </details>

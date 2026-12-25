@@ -1,7 +1,9 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { backendRequest } from "../lib/horus/backends.ts"
+import { backendRequest, checkBackend } from "../lib/horus/backends.ts"
+import { backendVault } from "../lib/horus/backend-vault.ts"
+import { encryptSecret } from "../lib/osiris/vault-crypto.ts"
 import { StorageError } from "../lib/neon/database.ts"
 
 const scope = {
@@ -26,11 +28,11 @@ function run(body, options = {}) {
     headers: { origin: "https://example.test", "content-type": "application/json", ...options.headers },
     body: typeof body === "string" ? body : JSON.stringify(body),
   })
-  const actor = { userId: scope.owner, memberships: { [scope.orgId]: "admin" } }
+  const actor = { userId: scope.owner, memberships: { [scope.orgId]: options.role ?? "admin" } }
   const identity = options.identity ?? (async () => ({ ...scope, role: options.role ?? "admin", actor }))
   return backendRequest(request, identity, { ...env, ...options.env }, options.send ?? (() => {
     throw Error("No real provider transport in tests")
-  }))
+  }), options.vault)
 }
 
 test("provider inventory uses the verified scope without probing or serializing secrets", async () => {
@@ -231,4 +233,158 @@ test("Open Quantum JSON fallback accepts the SDK schema and compact client ID on
   assert.doesNotMatch(JSON.stringify(await res.json()), /synthetic-|s_11111111/)
   assert.equal((await run({ ...oq, ...key }, { env, send })).status, 400)
   assert.equal(calls, 2)
+})
+
+const vaultEnv = { HORUS_VAULT_OWNER_ID: scope.owner, OSIRIS_VAULT_MASTER_KEY: "12".repeat(32) }
+const principal = { userId: scope.owner, memberships: { [scope.orgId]: "admin" } }
+const admin = { ...scope, actor: principal, role: "admin" }
+const bq = { ...check, provider: "bluequbit" }
+const encrypted = (provider, key) => ({
+  provider, encrypted_access_token: encryptSecret(key, vaultEnv.OSIRIS_VAULT_MASTER_KEY),
+})
+const vaultRows = [encrypted("ibm_quantum", "synthetic-vault-ibm"), encrypted("bluequbit", "synthetic-vault-blue")]
+function mockVault(read) {
+  return (identity, env) => backendVault(identity, env, (actor, action) => action({
+    query: async (statement, values) => {
+      assert.deepEqual(actor, identity.actor)
+      assert.equal(statement, "select * from qal.horus_backend_credentials($1::uuid,$2::uuid)")
+      assert.deepEqual(values, [scope.orgId, scope.workspaceId])
+      return { rows: read() }
+    },
+  }))
+}
+
+test("the scoped Neon vault is authoritative and revocation takes effect between requests", async () => {
+  let rows = vaultRows, reads = 0
+  const vault = mockVault(() => { reads++; return rows })
+  const calls = []
+  const send = async (url, init) => {
+    calls.push([url, init.headers.Authorization])
+    return Response.json(url.includes("bluequbit") ? { data: [], total_count: 0 } : { devices: [] })
+  }
+  const options = { env: vaultEnv, send, vault }
+  const inventory = await (await run(undefined, options)).json()
+  assert.deepEqual(inventory.providers.map(p => p.status), ["present", "present", "restricted"])
+  assert.doesNotMatch(JSON.stringify(inventory), /synthetic-|v1:|private-|VAULT|access_token/)
+  assert.equal(calls.length, 0)
+  assert.equal((await run(review, options)).status, 200)
+  assert.equal(reads, 1)
+  assert.equal((await run(check, { ...options, role: "owner" })).status, 200)
+  assert.equal((await run(bq, options)).status, 200)
+  assert.deepEqual(calls, [
+    ["https://quantum.cloud.ibm.com/api/v1/backends", "apikey synthetic-vault-ibm"],
+    ["https://app.bluequbit.io/api/v1/jobs?limit=1", "SDK synthetic-vault-blue"],
+  ])
+  rows = []
+  for (const action of [check, bq]) assert.equal((await run(action, options)).status, 403)
+  assert.equal(reads, 5)
+  assert.equal(calls.length, 2)
+  assert.deepEqual((await (await run(undefined, options)).json()).providers.map(p => p.status),
+    ["missing", "missing", "restricted"])
+})
+
+test("no vault lookup or provider contact for disabled checks, scope or principal mismatch", async () => {
+  let reads = 0, calls = 0
+  const vault = mockVault(() => { reads++; return vaultRows })
+  const send = () => { calls++; throw Error("no provider request expected") }
+  for (const changes of [
+    { HORUS_VAULT_OWNER_ID: "" }, { HORUS_VAULT_OWNER_ID: scope.orgId }, { HORUS_BACKEND_ORG_ID: scope.owner },
+    { HORUS_BACKEND_WORKSPACE_ID: scope.owner }, { HORUS_BACKEND_CHECKS: undefined }, { OSIRIS_VAULT_MASTER_KEY: "" },
+  ]) {
+    const options = { env: { ...vaultEnv, ...changes }, vault, send }
+    for (const action of [check, bq]) assert.equal((await run(action, options)).status, 403)
+  }
+  assert.equal((await run(bq, { env: { ...vaultEnv, HORUS_BLUEQUBIT_OWNER_ID: scope.orgId }, vault, send })).status, 403)
+  for (const change of [
+    { role: "operator" }, { actor: { ...principal, userId: scope.orgId } },
+    { actor: { ...principal, memberships: { [scope.orgId]: "viewer" } } },
+  ]) {
+    const identity = { ...admin, ...change }
+    assert.equal((await checkBackend(identity, "ibm_quantum", { ...env, ...vaultEnv }, send, vault)).status, 403)
+    assert.equal((await vault(identity, { ...env, ...vaultEnv }))("ibm_quantum"), undefined)
+  }
+  assert.equal(reads, 0)
+  assert.equal(calls, 0)
+})
+
+test("invalid, duplicate or missing vault rows cannot silently use environment tokens", async () => {
+  let calls = 0
+  const send = () => { calls++ }
+  for (const rows of [
+    [vaultRows[0], vaultRows[0]], [encrypted("unknown", "synthetic-key")],
+    [{ provider: "ibm_quantum", encrypted_access_token: "v1:unreadable" }],
+    [encrypted("ibm_quantum", '{"apiKey":"synthetic-key"}')], [encrypted("ibm_quantum", "bad\nkey-value")],
+  ]) {
+    const result = await run(check, { env: vaultEnv, vault: mockVault(() => rows), send })
+    assert.equal(result.status, 403)
+    assert.deepEqual(await result.json(), { error: "FORBIDDEN" })
+  }
+  assert.equal((await run(check, { env: vaultEnv, send })).status, 403)
+  const brokenVault = mockVault(() => { throw Error("synthetic-private-database-message") })
+  const error = await run(check, { env: vaultEnv, vault: brokenVault, send })
+  assert.equal(error.status, 502)
+  assert.deepEqual(await error.json(), { error: "PROVIDER_UNAVAILABLE" })
+  assert.equal(calls, 0)
+})
+
+const iam = { access_token: "synthetic-iam-bearer", token_type: "Bearer", expires_in: 3600 }
+const resource = { type: "service_instance", state: "active", crn: env.IBM_QUANTUM_CRN.replace("us-east", "eu-de") }
+const page = (resources, next_url = null) => ({ resources, rows_count: resources.length, next_url })
+const discovery = { ...vaultEnv, IBM_QUANTUM_CRN: undefined }
+const iamURL = "https://iam.cloud.ibm.com/identity/token"
+const controllerURL = "https://resource-controller.cloud.ibm.com/v2/resource_instances"
+
+test("IBM discovers a single active Cloud instance only when a CRN is absent", async () => {
+  const calls = []
+  const send = async (url, init) => {
+    calls.push({ url, init })
+    if (url === iamURL) return Response.json(iam)
+    if (calls.length === 2) return Response.json(page([
+      { ...resource, crn: "crn:v1:bluemix:public:other:global:a/local:other::" },
+    ], "/v2/resource_instances?start=opaque&limit=25&account_id=ignored"))
+    if (calls.length === 3) return Response.json(page([resource]))
+    return Response.json({ devices: [{ name: "ibm_torino" }, { name: "private-device" }] })
+  }
+  const options = { env: discovery, vault: mockVault(() => vaultRows), send }
+  assert.equal((await run(undefined, options)).status, 200)
+  assert.equal(calls.length, 0)
+  const response = await run(check, options)
+  assert.equal(response.status, 200)
+  const result = await response.json()
+  assert.deepEqual(result.listedTargets, ["ibm_torino"])
+  assert.equal(result.executionEnabled, false)
+  assert.equal(result.hardware, false)
+  assert.doesNotMatch(JSON.stringify(result), /synthetic-|private-|crn:v1|access_token|account_id/)
+  assert.deepEqual(calls.map(({ url, init }) => [init.method, url]), [
+    ["POST", iamURL], ["GET", controllerURL + "?type=service_instance&state=active&limit=25"],
+    ["GET", controllerURL + "?start=opaque&limit=25"], ["GET", "https://eu-de.quantum.cloud.ibm.com/api/v1/backends"],
+  ])
+  assert.deepEqual(Object.fromEntries(calls[0].init.body), {
+    grant_type: "urn:ibm:params:oauth:grant-type:apikey", apikey: "synthetic-vault-ibm",
+  })
+  for (const { init } of calls.slice(1, 3)) assert.equal(init.headers.Authorization, "Bearer synthetic-iam-bearer")
+  assert.equal(calls[3].init.headers.Authorization, "apikey synthetic-vault-ibm")
+  assert.equal(calls[3].init.headers["Service-CRN"], resource.crn)
+  assert.ok(calls.every(({ init }) => init.redirect === "error" && init.cache === "no-store" && init.credentials === "omit"))
+})
+
+test("IBM never selects a partial, malformed, expired or ambiguous discovery result", async () => {
+  for (const replies of [
+    [{ ...iam, expires_in: 0 }], [{ ...iam, token_type: "other" }], [{ access_token: "synthetic-only" }],
+    [iam, page([])], [iam, page([resource, { ...resource, crn: env.IBM_QUANTUM_CRN }])],
+    [iam, page([resource], "/v2/resource_instances?start=opaque"), page([resource])],
+    [iam, page([resource], "https://other.invalid/v2/resource_instances?start=opaque")],
+    [iam, page([resource], "/v2/resource_instances?start=1&start=2")],
+    [iam, page([resource], "/v2/resource_instances?start=1"), page([], "/v2/resource_instances?start=1")],
+    [iam, page([{ ...resource, state: "inactive" }])], [iam, page([{ ...resource, crn: "invalid" }])],
+    [iam, { ...page([resource]), rows_count: 2 }], [iam, { resources: [resource], rows_count: 1 }],
+    [iam, ...[1, 2, 3, 4].map(n => page(n === 1 ? [resource] : [], "/v2/resource_instances?start=" + n))],
+  ]) {
+    let calls = 0
+    const send = async () => Response.json(replies[calls++])
+    const res = await run(check, { env: discovery, vault: mockVault(() => vaultRows), send })
+    assert.equal(res.status, 502)
+    assert.deepEqual(await res.json(), { error: "PROVIDER_UNAVAILABLE" })
+    assert.equal(calls, replies.length)
+  }
 })

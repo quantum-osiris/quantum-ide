@@ -34,10 +34,11 @@ async function handle(request: Request) {
         throw new StorageError("INVALID_JSON", 400)
       org = typeof body.orgId === "string" ? body.orgId.trim() || undefined : undefined
       if (typeof body.workspaceId === "string") ws = body.workspaceId
-      // Browser principals may request server simulations, never attest arbitrary runs.
-      if (body.action === "run.record") throw new StorageError("TRUSTED_RECORDER_REQUIRED", 403)
+      // Match dispatchResearchProjectsPost's normalization before authorizing an action.
+      const action = typeof body.action === "string" ? body.action.trim() : ""
+      if (action === "run.record") throw new StorageError("TRUSTED_RECORDER_REQUIRED", 403)
       if (
-        body.action === "run.simulate" &&
+        action === "run.simulate" &&
         body.backendName !== undefined &&
         body.backendName !== "dna-lang-ts-statevector"
       )

@@ -5,7 +5,7 @@ The Workbench uses managed Neon Auth and a private Neon database for project his
 ## Configure an isolated branch
 
 1. Enable managed Neon Auth on the intended branch and configure its trusted web origin. Set up email and password login with email verification. Use an independently verified Neon Auth user on that branch. Do not copy legacy sessions, join users by email, or point this service at a production database during rehearsal.
-2. Review the PostgreSQL 15+ migrations in `db/migrations`. Apply `001_neon_research_projects.sql`, `002_neon_workspace.sql`, then `003_horus_workspaces.sql` once in order with a direct migration connection. If the first two migrations are already present, apply only 003. Keep the migration role separate from the application. These files target Neon.
+2. Review the PostgreSQL 15+ migrations in `db/migrations`. Apply `001_neon_research_projects.sql`, `002_neon_workspace.sql`, then `003_horus_workspaces.sql` once in order with a direct migration connection. For a migrated deployment apply `004_horus_import.sql` after 003 with managed Auth present. Skip migrations that already exist. Keep the migration role separate from the application. These files target Neon.
 3. Grant the dedicated non-owner runtime login only `qal_app`. Follow [Neon rollout](NEON-ROLLOUT.md) for the pooled TLS connection and runtime role restrictions. Keep the importer and migration credentials out of the app.
 4. Configure the server settings below. Assign a membership using the operator procedure. Check sign-in, role, history, save, reload and sign-out on the isolated branch before enabling additional users.
 
@@ -13,11 +13,20 @@ The Workbench uses managed Neon Auth and a private Neon database for project his
 | --- | --- |
 | `NEON_AUTH_BASE_URL` | Managed HTTPS branch endpoint under `neon.tech` including its database path and final `/auth`. |
 | `NEON_DATABASE_URL` | Pooled TLS URL for the restricted runtime login on the same branch and database. |
+| `HORUS_NEON_OTP` | Set to `1` after 004 and subject reconciliation to enable codes for approved imports. |
 | `FF_NEON_HORUS_WORKSPACES` | Set to `1` to enable workspace history and writes. Disabled by default. |
 
 Keep these values in the server secret store. The app never needs administrator connection details or the designated administrator's email as configuration.
 
-The server uses three managed Neon Auth HTTP endpoints for email sign-in, session lookup and sign-out. It stores the provider's opaque session token in a host-only `__Host-horus-neon` cookie with Secure, HttpOnly and SameSite=Lax. Use HTTPS. No locally signed session cache or app cookie secret is required. Each protected request checks the current provider session with cookie caching and rolling refresh disabled. Sign in again when the session expires. Logout calls the provider and confirms session invalidation before clearing the cookie. A failed confirmation leaves the session available for retry.
+The server calls managed Neon Auth for sign-in, session lookup and sign-out. It stores the provider's opaque session token in a host-only `__Host-horus-neon` cookie with Secure, HttpOnly and SameSite=Lax. Use HTTPS. No locally signed session cache or app cookie secret is required. Each protected request checks the current provider session with cookie caching and rolling refresh disabled. Sign in again when the session expires. Logout calls the provider and confirms session invalidation before clearing the cookie. A failed confirmation leaves the session available for retry.
+
+## Migrate existing identities and project history
+
+Match a verified source subject to an independently provisioned, unique managed Neon user ID. The restricted `qal_transition.subjects` mapping also binds the normalized address digest. Import existing authorized memberships only. An account without an assignment remains unassigned. Keep public table snapshots and provider envelopes private. Never import credentials for user sign-in, old sessions, or service roles. Verify table counts and digests at the cutover boundary.
+
+Use **Sign in to Neon** at `/?account=neon` to request a six-digit email code. A generic response conceals whether the address is registered. The web app only forwards requests for mapped users. A verified session must match both the mapped subject and address. A staged membership remains unusable until verification. Removal, revocation, a changed address or a provider ban must deny access. Email delivery is user-initiated. Passwords from the previous service do not transfer.
+
+Retain all editor rows in `qal.projects`, including blanks and archives. For an initial history import, stream only nonempty active projects with validated `neon_owner` mappings to `node scripts/convert-horus-projects.mjs` in a private process. Its output contains confidential project source. Import it once into the corresponding owner and workspace, check every entry digest, and do not fabricate run or receipt history. These independent snapshots do not track future changes in the old editor.
 
 ## Provision one workspace administrator
 
