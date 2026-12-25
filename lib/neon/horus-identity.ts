@@ -159,6 +159,12 @@ function managedAuth(request: Request) {
   }
 }
 
+/** The verified Neon Auth user behind this request's session cookie. */
+export async function neonSessionUser(request: Request) {
+  const { owner, email } = await managedAuth(request).session()
+  return { id: owner, email: typeof email === "string" ? email.toLowerCase() : null }
+}
+
 export async function horusIdentity(request: Request, options: HorusScope = {}) {
   const { owner } = await managedAuth(request).session()
   return transact({ userId: owner, memberships: {} }, tx => horusMembership(tx, owner, options))

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
-import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
+import { StorageError } from "@/lib/neon/database"
+import { memberRole, signedIn, type SignedIn } from "@/lib/neon/identity"
 import {
   DEFAULT_APPROVAL_TTL_SECONDS,
   hashCommandArgs,
@@ -84,16 +85,15 @@ function jsonNoStore(body: unknown, status = 200) {
 }
 
 export async function POST(request: NextRequest) {
-  const supabase = await workspaceClient({ writable: false })
-  if (!supabase) {
+  let user: SignedIn["user"]
+  let auth: SignedIn
+  try {
+    auth = await signedIn(request)
+    user = auth.user
+  } catch (error) {
+    if (error instanceof StorageError && error.status === 401) return jsonNoStore({ error: "Unauthorized" }, 401)
     return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
   }
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
-  if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
 
   const rawText = await request.text().catch(() => "")
   if (Buffer.byteLength(rawText, "utf8") > MAX_APPROVAL_BODY_BYTES) {
@@ -127,12 +127,7 @@ export async function POST(request: NextRequest) {
         ? GITHUB_PR_EXPORT_COMMAND
         : cliCmd!.cmd
 
-  const { data: membership } = await supabase
-    .from("organization_members")
-    .select("role")
-    .eq("org_id", orgId)
-    .eq("user_id", user.id)
-    .single()
+  const membership = await memberRole(auth, orgId)
 
   if (!membership) {
     return jsonNoStore({ error: "Organization access denied" }, 403)

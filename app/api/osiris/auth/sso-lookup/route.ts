@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from "next/server"
 import { createClient } from "@supabase/supabase-js"
 import { z } from "zod"
 import { extractEmailDomain } from "@/lib/osiris/onboarding"
+import { identityBackend } from "@/lib/neon/identity"
+import { neonSsoPolicyForDomain } from "@/lib/neon/orgs"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -52,6 +54,13 @@ export async function POST(request: NextRequest) {
   const domain = extractEmailDomain(parsed.data.email)
   if (!domain) {
     return jsonNoStore({ ssoEnforced: false })
+  }
+
+  if (identityBackend() === "neon") {
+    const policy = await neonSsoPolicyForDomain(domain).catch(() => null)
+    return policy?.sso_enforced && typeof policy.sso_provider_domain === "string"
+      ? jsonNoStore({ ssoEnforced: true, domain: policy.sso_provider_domain.toLowerCase() })
+      : jsonNoStore({ ssoEnforced: false })
   }
 
   const svc = getServiceSupabase()

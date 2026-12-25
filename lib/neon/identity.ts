@@ -2,10 +2,36 @@ import "server-only"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { workspaceClientForRequest } from "../osiris-hosted-workspace/session"
 import { StorageError, type Principal } from "./database"
+import { neonSessionUser } from "./horus-identity"
+import { neonPrincipal, neonWorkspace } from "./orgs"
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-export async function signedIn(request: Request, writable = false) {
+/**
+ * Which service answers "who is signed in" and "which organizations are theirs".
+ * Supabase until the phase 4 cutover copies the data; then QAL_IDENTITY_BACKEND=neon.
+ */
+export function identityBackend(): "neon" | "supabase" {
+  return process.env.QAL_IDENTITY_BACKEND === "neon" ? "neon" : "supabase"
+}
+
+export type SignedIn =
+  | { via: "supabase"; user: { id: string; email: string | null }; supabase: SupabaseClient }
+  | { via: "neon"; user: { id: string; email: string | null }; supabase: null }
+
+export async function signedIn(request: Request, writable = false): Promise<SignedIn> {
+  if (identityBackend() === "neon") {
+    return { via: "neon", user: await neonSessionUser(request), supabase: null }
+  }
+  const { user, supabase } = await legacySignedIn(request, writable)
+  return { via: "supabase", user: { id: user.id, email: user.email ?? null }, supabase }
+}
+
+/**
+ * For routes whose tables are still on Supabase (phases 2 and 3). They keep
+ * Supabase sign-in until those tables move, whatever QAL_IDENTITY_BACKEND says.
+ */
+export async function legacySignedIn(request: Request, writable = false) {
   const context = await workspaceClientForRequest(request, { writable })
   if (!context) throw new StorageError("WORKSPACE_UNCONFIGURED")
   const { supabase, bearerToken } = context
@@ -18,13 +44,15 @@ export async function signedIn(request: Request, writable = false) {
   return { user, supabase }
 }
 
+/** Memberships from Neon when `db` is null (Neon identity), else from Supabase. */
 export async function principal(
-  db: SupabaseClient,
+  db: SupabaseClient | null,
   userId: string,
   org?: string,
   write = false,
 ): Promise<Principal> {
   if (!uuid.test(userId) || (org !== undefined && !uuid.test(org))) throw new StorageError("INVALID_ID", 400)
+  if (db === null) return neonPrincipal(userId, org, write)
   let q = db.from("organization_members").select("org_id, role").eq("user_id", userId).order("joined_at")
   if (org) q = q.eq("org_id", org)
   const { data, error } = await q
@@ -43,7 +71,10 @@ export async function principal(
   return { userId, memberships }
 }
 
-export async function workspace(db: SupabaseClient, org: string, id?: string) {
+/** With Neon identity pass the principal; with Supabase pass its client. */
+export async function workspace(db: SupabaseClient | Principal | null, org: string, id?: string) {
+  if (db === null) throw new StorageError("WORKSPACE_UNAVAILABLE")
+  if (!("from" in db)) return neonWorkspace(db, org, id)
   let q = db.from("workspaces").select("id").eq("org_id", org).order("created_at").limit(1)
   if (id) q = q.eq("id", id)
   const { data, error } = await q.maybeSingle()
@@ -59,4 +90,37 @@ export function storageFailure(error: unknown) {
     { error: code, error_code: code },
     { status, headers: { "Cache-Control": "no-store" } },
   )
+}
+
+/**
+ * The signed-in user and their role in one organization, from whichever
+ * identity service is active. Throws 401 when signed out, 403 when not a member.
+ */
+export async function orgRole(request: Request, orgId: string) {
+  if (!uuid.test(orgId)) throw new StorageError("INVALID_ID", 400)
+  const auth = await signedIn(request)
+  const membership = await memberRole(auth, orgId)
+  if (!membership) throw new StorageError("FORBIDDEN", 403)
+  return { user: auth.user, role: membership.role }
+}
+
+/** The role of an already signed-in user in one organization, or null. */
+export async function memberRole(auth: SignedIn, orgId: string): Promise<{ role: string } | null> {
+  if (!uuid.test(orgId)) return null
+  if (auth.via === "neon") {
+    try {
+      const actor = await principal(null, auth.user.id, orgId)
+      return { role: actor.memberships[orgId.toLowerCase()] }
+    } catch (error) {
+      if (error instanceof StorageError && (error.status === 403 || error.status === 400)) return null
+      throw error
+    }
+  }
+  const { data } = await auth.supabase
+    .from("organization_members")
+    .select("role")
+    .eq("org_id", orgId)
+    .eq("user_id", auth.user.id)
+    .single()
+  return data?.role ? { role: String(data.role) } : null
 }

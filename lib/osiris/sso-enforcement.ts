@@ -120,3 +120,13 @@ export async function enforceOrgSsoSession(
   )
   return check.allowed ? null : check.rejection
 }
+
+/**
+ * The same guard for Neon identity. Neon Auth sessions come from an emailed
+ * code, never from a SAML or OIDC provider, so an organization that enforces
+ * SSO refuses them until an SSO provider is connected. Fails closed.
+ */
+export function enforceOrgSsoPolicy(policy: OrgSsoPolicy): SsoEnforcementRejection | null {
+  const check = evaluateSsoSessionPolicy(policy, [])
+  return check.allowed ? null : check.rejection
+}
