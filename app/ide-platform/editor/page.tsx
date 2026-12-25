@@ -1429,6 +1429,7 @@ export default function EditorPage() {
           <div className="min-h-[380px] h-full flex flex-col gap-3">
             <div className="flex-1 min-h-[340px]">
               <OsirisCopilotPanel
+                bufferId={active.key}
                 activeFile={active.title}
                 activeSource={active.text}
                 externalPrompt={copilotPrompt}

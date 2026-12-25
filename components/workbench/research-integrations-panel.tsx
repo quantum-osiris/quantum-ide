@@ -2,37 +2,15 @@
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
-import { ArrowDownToLine, ExternalLink, GitBranch, Search, ShieldCheck } from "lucide-react"
-import { compileSource } from "@/lib/quantum/engine"
+import { ArrowDownToLine, ExternalLink, GitBranch, GitPullRequest, Search, ShieldCheck } from "lucide-react"
+import { compileSource, sha256Hex } from "@/lib/quantum/engine"
 import { jcsCanonicalize, jcsSha256Hex } from "@/lib/osiris/jcs"
-
-const REPOSITORIES = [
-  "quantum-osiris/osiris-cli",
-  "quantum-osiris/dnalang-core",
-  "quantum-osiris/quantum-osiris-portfolio",
-] as const
+import {
+  GITHUB_REPOSITORIES as REPOSITORIES, bindChange, prepareChange, redactCredentialText,
+  safeCircuitName, suggestedDraft, type GitHubDraft, type PublicRepository,
+} from "@/lib/horus/github-preparation"
 
 const WORKFLOW = `name: OSIRIS source integrity\non:\n  pull_request:\n  push:\n    branches: [main]\njobs:\n  verify-source:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - name: Install osiris-cli\n        run: pip install osiris-cli\n      - name: Verify source (simulation / static checks only)\n        run: osiris verify adaptive_qec.dna --dry-run`
-
-const SECRET_PATTERNS: RegExp[] = [
-  /\b(?:IBM_QUANTUM_TOKEN|QUANTINUUM(?:_NEXUS)?_TOKEN|IONQ_API_KEY|BLUEQUBIT_API_KEY|GITHUB_TOKEN|ZENODO_TOKEN)\s*[:=]\s*["']?[^\s"'`]+/gi,
-  /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|ya29\.[A-Za-z0-9_.-]{20,}|AIza[0-9A-Za-z_-]{25,}|sk-[A-Za-z0-9_-]{20,})\b/g,
-  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
-  /\bBearer\s+[A-Za-z0-9._~-]{20,}/gi,
-]
-
-function redactCredentialText(value: string): { value: string; redactions: number } {
-  let text = value
-  let redactions = 0
-  for (const pattern of SECRET_PATTERNS) {
-    text = text.replace(pattern, (match) => {
-      redactions += 1
-      if (/^[^:=]+\s*[:=]/.test(match)) return `${match.split(/[:=]/, 1)[0]}=[REDACTED]`
-      return "[REDACTED_CREDENTIAL]"
-    })
-  }
-  return { value: text, redactions }
-}
 
 function saveJson(filename: string, value: unknown) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }))
@@ -79,6 +57,9 @@ export function ResearchIntegrationsPanel({
   const [loading, setLoading] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [fileSource, setFileSource] = useState<string | null>(null)
+  const [defaultBranch, setDefaultBranch] = useState<string | null>(null)
+  const pendingListing = useRef<AbortController | null>(null)
+  useLayoutEffect(() => () => pendingListing.current?.abort(), [repository, tab])
 
   // A delayed GitHub response must never replace a different file or a later edit.
   const pendingFile = useRef<AbortController | null>(null)
@@ -88,23 +69,34 @@ export function ResearchIntegrationsPanel({
 
   const redacted = useMemo(() => redactCredentialText(activeSource), [activeSource])
   const safeCompile = useMemo(() => compileSource(redacted.value), [redacted.value])
-  const safeFilename = /^[A-Za-z0-9_.-]{1,100}\.(?:dna|qasm)$/i.test(activeFilename) ? activeFilename : "active-circuit.dna"
+  const safeFilename = safeCircuitName(activeFilename)
+  const isCircuit = /\.(dna|qasm)$/i.test(activeFilename)
+  const exportable = isCircuit && safeCompile.ok
+  const currentReceipt = exportable && !redacted.redactions && receiptSha256 && /^[0-9a-f]{64}$/.test(receiptSha256) ? receiptSha256 : null
+  const sourceScope = useMemo(() => redacted.redactions ? sha256Hex(activeSource) : safeCompile.sourceSha256, [activeSource, redacted.redactions, safeCompile.sourceSha256])
 
   const refreshFiles = async () => {
+    const controller = new AbortController()
+    pendingListing.current = controller
     setLoading(true)
     setNotice(null)
     setFileSource(null)
     try {
-      const response = await fetch(`/api/osiris/public-github?repo=${encodeURIComponent(repository)}`, { cache: "no-store" })
-      const body = (await response.json()) as { files?: Array<{ path: string; size?: number }>; source?: string; error?: string }
+      const response = await fetch(`/api/osiris/public-github?repo=${encodeURIComponent(repository)}`, { cache: "no-store", signal: controller.signal })
+      const body = (await response.json()) as { files?: Array<{ path: string; size?: number }>; source?: string; branch?: string; error?: string }
+      controller.signal.throwIfAborted()
       if (!response.ok) throw new Error(body.error ?? "Repository listing failed")
       setFiles(body.files ?? [])
+      setDefaultBranch(body.source === "LIVE_PUBLIC_API" && typeof body.branch === "string" ? body.branch : null)
       setFileSource(body.source ?? null)
       if (body.source === "LOCAL_FIXTURE_FALLBACK") setNotice("Public API unavailable or rate-limited. Showing bundled local examples, not remote repository files.")
     } catch {
+      if (controller.signal.aborted) return
       setFiles([])
+      setDefaultBranch(null)
       setNotice("Repository list could not be fetched. Try again when GitHub is reachable.")
     } finally {
+      pendingListing.current = null
       setLoading(false)
     }
   }
@@ -156,36 +148,46 @@ export function ResearchIntegrationsPanel({
     }
   }
 
-  const exportGithubBundle = () => {
-    if (!safeCompile.ok) {
-      setNotice("The redacted active source does not compile; no export was generated.")
+  const exportGithubBundle = (change: ReturnType<typeof prepareChange> | null) => {
+    if (!exportable) {
+      setNotice("Select a DNA-Lang or OpenQASM file that compiles after redaction.")
       return
     }
     const workflowName = safeFilename
-    const workflow = WORKFLOW.replaceAll("adaptive_qec.dna", workflowName)
+    const template = change ? WORKFLOW.replace("branches: [main]", "branches: [" + JSON.stringify(change.base_branch) + "]") : WORKFLOW
+    const workflow = template.replaceAll("adaptive_qec.dna", workflowName)
     const provenance = {
       schema: "osiris.github-provenance-bundle.v1",
       source_sha256: safeCompile.sourceSha256,
       openqasm3_sha256: safeCompile.qasmSha256,
-      receipt_sha256: redacted.redactions === 0 ? receiptSha256 : null,
+      receipt_sha256: currentReceipt,
       credential_redactions: redacted.redactions,
       execution_class: "CLASSICAL_SIMULATOR",
       hardware: false,
       note: "Bundle preparation is not a GitHub commit, pull request, hardware dispatch, or QPU verification.",
     }
+    const files = {
+      [workflowName]: redacted.value,
+      "openqasm/active.qasm": safeCompile.openqasm3,
+      ".github/workflows/osiris-verify.yml": workflow,
+    }
+    const provenanceSha256 = jcsSha256Hex(provenance)
     const payload = {
       schema: "osiris.github-export-bundle.v1",
-      files: {
-        [workflowName]: redacted.value,
-        "openqasm/active.qasm": safeCompile.openqasm3,
-        ".github/workflows/osiris-verify.yml": workflow,
-      },
+      files,
       provenance,
-      provenance_sha256: jcsSha256Hex(provenance),
+      provenance_sha256: provenanceSha256,
+      ...(change ? bindChange(change, files, provenanceSha256) : {}),
     }
     void jcsCanonicalize(payload)
     saveJson("osiris-github-provenance-bundle.json", payload)
-    setNotice(redacted.redactions ? `Exported with ${redacted.redactions} redaction(s); the prior receipt hash was omitted because source bytes changed.` : "Exported provenance bundle. Review the included workflow before enabling it in a repository.")
+    const count = redacted.redactions + (change?.credential_redactions ?? 0)
+    setNotice([
+      change ? "Downloaded the local commit and PR draft with the bundle. Nothing was pushed." : "Downloaded the provenance bundle.",
+      count ? count + " credential-like value(s) removed." : "",
+      redacted.redactions ? "The source changed during redaction, so the receipt hash was omitted." : "",
+      "Review the files and workflow before use.",
+    ].filter(Boolean).join(" "))
   }
 
   const exportZenodoManifest = () => {
@@ -197,7 +199,7 @@ export function ResearchIntegrationsPanel({
       description: "Researcher-prepared metadata draft. Add the actual dataset and verify all claims before depositing.",
       creators: [{ name: "Researcher Name" }],
       keywords: ["quantum computing", "OpenQASM 3.0", "provenance"],
-      related_identifiers: receiptSha256 && redacted.redactions === 0 ? [{ identifier: `urn:sha256:${receiptSha256}`, relation: "isSupplementTo", scheme: "url" }] : [],
+      related_identifiers: currentReceipt ? [{ identifier: `urn:sha256:${currentReceipt}`, relation: "isSupplementTo", scheme: "url" }] : [],
       notes: "Draft only. Zenodo assigns a DOI only after an authorized deposit; this file does not create a record.",
     }
     saveJson("zenodo.json", metadata)
@@ -209,7 +211,7 @@ export function ResearchIntegrationsPanel({
   return (
     <section data-testid="research-integrations-panel" className="@container h-full min-w-0 overflow-y-auto rounded-xl border border-border bg-card text-card-foreground">
       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border px-4 py-4 sm:px-5">
-        <div><p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-primary">Public research &amp; provenance</p><h2 className="mt-1 text-lg font-semibold tracking-tight">GitHub &amp; Zenodo</h2><p className="mt-1 text-xs leading-5 text-muted-foreground">Public APIs are read-only. Exports contain redacted source and no provider credentials.</p></div>
+        <div><p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-primary">Public research &amp; provenance</p><h2 className="mt-1 text-lg font-semibold tracking-tight">GitHub &amp; Zenodo</h2><p className="mt-1 text-xs leading-5 text-muted-foreground">Public APIs are read-only. Prepare changes locally and review exports before sharing.</p></div>
         <div className="flex gap-1 rounded-md border border-border bg-muted/50 p-1" role="group" aria-label="Research integration view">
           <button type="button" onClick={() => { onTabChange("github"); setResults([]); setFallback([]) }} aria-pressed={tab === "github"} className={`rounded px-3 py-1.5 text-xs font-medium ${tab === "github" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"}`}>GitHub</button>
           <button type="button" onClick={() => { onTabChange("zenodo"); setResults([]); setFallback([]) }} aria-pressed={tab === "zenodo"} className={`rounded px-3 py-1.5 text-xs font-medium ${tab === "zenodo" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"}`}>Zenodo</button>
@@ -220,7 +222,7 @@ export function ResearchIntegrationsPanel({
         {tab === "github" ? (
           <section className="min-w-0">
             <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">Allowlisted public repository
-              <select value={repository} onChange={(event) => { setRepository(event.target.value as (typeof REPOSITORIES)[number]); setFiles([]); setFileSource(null) }} className="h-10 w-full min-w-0 rounded-md border border-border bg-background px-3 text-sm text-foreground">
+              <select value={repository} onChange={(event) => { setRepository(event.target.value as (typeof REPOSITORIES)[number]); setFiles([]); setFileSource(null); setDefaultBranch(null); setNotice(null) }} className="h-10 w-full min-w-0 rounded-md border border-border bg-background px-3 text-sm text-foreground">
                 {REPOSITORIES.map((repo) => <option key={repo} value={repo}>{repo}</option>)}
               </select>
             </label>
@@ -247,18 +249,102 @@ export function ResearchIntegrationsPanel({
           </section>
         )}
 
-        <aside className="flex flex-col gap-3 rounded-lg border border-border bg-muted/40 p-4">
-          <div className="flex items-start gap-2"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-emerald-700" /><p className="text-xs leading-5 text-muted-foreground">Credential-like source text is redacted before exports. If any redaction occurs, an existing receipt hash is omitted because the exported bytes differ.</p></div>
+        <aside className="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-muted/40 p-3">
+          <div className="flex items-start gap-2"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-emerald-700" /><p className="text-xs leading-5 text-muted-foreground">Recognized credentials are removed from source and draft text. When source bytes change, the export omits the receipt link.</p></div>
           <div className="grid gap-2">
-            <button type="button" onClick={exportGithubBundle} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-foreground px-3 text-xs font-semibold text-background"><ArrowDownToLine className="size-3.5" /> Export GitHub provenance bundle</button>
-            <button type="button" onClick={exportZenodoManifest} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md border border-border bg-background px-3 text-xs font-medium"><ArrowDownToLine className="size-3.5" /> Download Zenodo metadata draft</button>
+            <GitHubExport
+              key={JSON.stringify([repository, activeFilename, sourceScope])}
+              repository={repository} filename={safeFilename} defaultBranch={defaultBranch}
+              sourceSha256={safeCompile.sourceSha256} canPrepare={tab === "github" && exportable}
+              disabled={!exportable} onExport={exportGithubBundle}
+            />
+            <button type="button" onClick={exportZenodoManifest} disabled={!isCircuit} className="disabled:opacity-50 inline-flex min-h-10 items-center justify-center gap-2 rounded-md border border-border bg-background px-3 text-xs font-medium"><ArrowDownToLine className="size-3.5" /> Download Zenodo metadata draft</button>
           </div>
-          <p className="break-all font-mono text-[10px] text-muted-foreground">Active file: {safeFilename}{receiptSha256 && redacted.redactions === 0 ? ` · receipt ${receiptSha256.slice(0, 12)}…` : " · receipt not attached"}</p>
-          {safeCompile.ok ? <p className="inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground">QASM ISA SHA-256 · {safeCompile.qasmSha256.slice(0, 16)}…</p> : <p className="text-xs text-amber-700">Active source needs a valid compile before export.</p>}
+          <p className="break-all font-mono text-[10px] text-muted-foreground">Active file: {isCircuit ? safeFilename : "Non-circuit file"}{currentReceipt ? ` · receipt ${currentReceipt.slice(0, 12)}…` : " · receipt not attached"}</p>
+          {exportable ? <p className="inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground">QASM ISA SHA-256 · {safeCompile.qasmSha256.slice(0, 16)}…</p> : <p className="text-xs text-amber-800 dark:text-amber-300">Select a valid .dna or .qasm file to prepare a GitHub export.</p>}
           {notice && <p role="status" className="text-xs leading-5 text-foreground">{notice}</p>}
           <Link href="/verify" className="inline-flex items-center gap-1 self-start text-xs font-medium text-primary hover:underline">Open Verify &amp; Ledger <ExternalLink className="size-3" /></Link>
         </aside>
       </div>
     </section>
+  )
+}
+
+type GitHubExportProps = {
+  repository: PublicRepository
+  filename: string
+  sourceSha256: string
+  defaultBranch: string | null
+  canPrepare: boolean
+  disabled: boolean
+  onExport: (change: ReturnType<typeof prepareChange> | null) => void
+}
+
+// A draft is scoped to the active repository and exact editor bytes by the parent key.
+// It stays in this panel and only leaves the browser in a user-requested download.
+function GitHubExport({
+  repository, filename, sourceSha256, defaultBranch, canPrepare, disabled, onExport,
+}: GitHubExportProps) {
+  const [localDraft, setDraft] = useState<GitHubDraft | null>(null)
+  const draft = canPrepare ? localDraft : null
+  const update = (field: keyof GitHubDraft, value: string) => {
+    if (draft) setDraft({ ...draft, [field]: value })
+  }
+  let prepared: ReturnType<typeof prepareChange> | null = null
+  let error = ""
+  if (draft) {
+    try { prepared = prepareChange(repository, draft) }
+    catch (cause) { error = cause instanceof Error ? cause.message : "Review the draft fields." }
+  }
+  const fieldClass = "w-full min-w-0 rounded-md border border-input bg-background px-2 py-2 text-sm font-normal text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+  return (
+    <>
+      {canPrepare && <button type="button" className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md border border-border bg-card px-3 text-xs font-medium hover:bg-muted"
+        aria-expanded={!!draft} onClick={() => setDraft(draft ? null : suggestedDraft(filename, sourceSha256, defaultBranch))}>
+        <GitPullRequest className="size-4 shrink-0" aria-hidden />
+        {draft ? "Remove draft from export" : "Prepare commit & PR"}
+      </button>}
+      {draft && (
+        <fieldset className="grid min-w-0 gap-2.5 text-xs font-medium" aria-label="Local GitHub change draft">
+          <p className="break-words font-normal leading-5 text-muted-foreground">
+            Prepare <strong>{filename}</strong> for <strong>{repository}</strong>. Editing the circuit or changing repositories clears this draft.
+          </p>
+          {(["base", "head", "message", "title"] as const).map(field => (
+            <label className="grid min-w-0 gap-1" key={field}>
+              {{ base: "Base branch", head: "Change branch", message: "Commit message", title: "PR title" }[field]}
+              <input className={fieldClass} type="text" autoComplete="off" value={draft[field]} maxLength={120}
+                onChange={event => update(field, event.target.value)} />
+            </label>
+          ))}
+          <label className="grid min-w-0 gap-1">
+            PR description
+            <textarea className={fieldClass} autoComplete="off" value={draft.body} rows={4} maxLength={4000}
+              onChange={event => update("body", event.target.value)} />
+          </label>
+          {error && <p role="alert" className="leading-5 text-destructive">{error}</p>}
+          {prepared && <>
+            <details className="rounded-md border border-border bg-background px-2.5 py-2.5">
+              <summary className="cursor-pointer">Preview export</summary>
+              <div className="mt-2 space-y-2 break-words font-normal leading-5">
+                <p className="break-all font-mono">{prepared.head_branch} → {prepared.base_branch}</p>
+                <p><strong>Commit</strong> {prepared.commit_message}</p>
+                <p><strong>PR</strong> {prepared.pull_request.title}</p>
+                <p className="whitespace-pre-wrap">{prepared.pull_request.body}</p>
+                <p className="break-all font-mono text-muted-foreground">Source SHA-256 {sourceSha256}</p>
+              </div>
+            </details>
+            {prepared.credential_redactions > 0 && <p role="status" className="text-amber-800 dark:text-amber-300">
+              {prepared.credential_redactions} credential-like value(s) removed from the draft.
+            </p>}
+          </>}
+          <p className="font-normal leading-5 text-muted-foreground">The download includes the circuit, OpenQASM and a workflow template. Verify branch names before use. GitHub stays unchanged.</p>
+        </fieldset>
+      )}
+      <button type="button" onClick={() => onExport(prepared)} disabled={disabled || !!error}
+        className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-foreground px-3 py-2 text-xs font-semibold text-background disabled:opacity-50">
+        <ArrowDownToLine className="size-3.5 shrink-0" aria-hidden />
+        {draft ? "Download bundle with commit & PR draft" : "Export GitHub provenance bundle"}
+      </button>
+    </>
   )
 }

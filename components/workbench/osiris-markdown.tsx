@@ -429,6 +429,7 @@ export function VerifiedCodeProposalCard({
                 <button
                   type="button"
                   data-testid="proposal-undo-btn"
+                  disabled={baseSource !== code}
                   onClick={() => {
                     if (!verification) return
                     const prev = appliedSnapshot

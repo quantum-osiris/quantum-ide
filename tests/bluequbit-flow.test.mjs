@@ -134,10 +134,14 @@ test("SIMULATED • personal key to asymmetric circuit to offline export",async(
 })
 
 test("IDE mounts the local draft through the existing browser simulator",()=>{
-  assert.ok(ide.includes("<HorusCapture "))
-  assert.match(ide,/id: "horus-capture"/)
-  assert.match(ide,/item.id === "horus-capture"/)
-  assert.ok(ide.includes('window.confirm("Replace your unsaved editor changes with this draft?")'))
+  const studio=readFileSync(new URL("../components/workbench/studio-project.tsx",import.meta.url),"utf8")
+  const controller=readFileSync(new URL("../components/workbench/use-studio-project.ts",import.meta.url),"utf8")
+  assert.ok(ide.includes("<StudioExplorer"))
+  assert.ok(ide.includes("<StudioDialogs"))
+  assert.ok(studio.includes("<HorusCapture"))
+  assert.ok(controller.includes("openFile(editorFile(next), circuitFile(next.active))"))
+  assert.ok(controller.includes("dirty && !window.confirm("))
+  assert.ok(controller.includes("!canReplace(next.title)"))
 })
 
 test("receipt file inspection stays local and separate from ledger upload",()=>{

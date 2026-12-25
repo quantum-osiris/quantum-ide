@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import Image from "next/image"
 import { usePathname } from "next/navigation"
 
 import { COMPANY } from "@/content/company"
@@ -22,18 +23,24 @@ export function SiteFooter() {
 
   // On the root IDE Workbench (`/`), render a compact single-row status-bar footer so the 3-pane IDE
   // fits cleanly inside 100dvh with zero document scroll while keeping legal entity & links visible.
-  if (pathname === "/") {
+  if (pathname === "/" || pathname === "/workbench") {
     return (
-      <footer className="border-t border-[#162033] bg-[#07090e] px-3 py-1.5 text-[11px] text-slate-400 sm:px-5">
+      <footer className="border-t border-[#162033] bg-[#07090e] px-3 py-0.5 text-[11px] text-slate-400 sm:px-5">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2">
           <address className="not-italic truncate">
             <span className="font-medium text-slate-300">
               {DEFAULT_BRAND_CONFIG.productName} · {LEGAL_ENTITY.name}
             </span>{" "}
-            <span className="hidden xl:inline text-slate-500">
+            <span className="hidden min-[1350px]:inline text-slate-500">
               ({LEGAL_ENTITY.locality} · CAGE {LEGAL_ENTITY.cage})
             </span>
           </address>
+          <a href="https://neon.com/" target="_blank" rel="noopener noreferrer" aria-label="Workspace storage powered by Neon"
+            className="hidden shrink-0 items-center rounded text-xs hover:underline lg:inline-flex">
+            <span>Workspace storage powered by</span>
+            <Image unoptimized src="/neon/neon-logo-light-color-safe-area.svg" alt="Neon" width={64} height={22} className="dark:hidden" />
+            <Image unoptimized src="/neon/neon-logo-dark-color-safe-area.svg" alt="Neon" width={64} height={22} className="hidden dark:block" />
+          </a>
           <nav aria-label="Legal" className="flex flex-wrap items-center gap-3 text-[11px]">
             <Link href="/terms#independence" className="hover:text-slate-200 hover:underline">
               Independent research
