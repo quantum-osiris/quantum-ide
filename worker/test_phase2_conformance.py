@@ -8,6 +8,8 @@ from osiris_capsule_handler import (
     CapsuleExecutionRuntime,
     LoopbackBridgeService,
     ed25519_public_key_from_seed,
+    ed25519_sign_raw,
+    ed25519_verify_raw,
     encode_ed25519_pkcs8_pem,
     encode_ed25519_spki_pem,
     extract_capsule_preimage,
@@ -27,6 +29,18 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 class Phase2Rfc8785AndReceiptConformanceTests(unittest.TestCase):
+    def test_shared_rfc8785_byte_and_digest_controls(self) -> None:
+        data = json.loads((REPO_ROOT / "tests/fixtures/jcs-vectors.json").read_text("utf-8"))
+        self.assertEqual((len(data["valid"]), len(data["invalid"])), (100, 12))
+        for case in data["valid"]:
+            with self.subTest(name=case["name"]):
+                value = parse_json_strict(case["raw"])
+                self.assertEqual(jcs_canonicalize(value).encode("utf-8").hex(), case["utf8"])
+                self.assertEqual(jcs_sha256_hex(value), case["sha256"])
+        for raw in data["invalid"] + ['{"nested":[-1e999]}', "9" * 400]:
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                parse_json_strict(raw)
+
     def test_rfc8785_utf16_key_ordering_and_number_vectors(self) -> None:
         # U+1F600 (😀) in UTF-16 is surrogate pair (0xD83D, 0xDE00).
         # U+E000 (Private Use) in UTF-16 is 0xE000.
@@ -172,6 +186,22 @@ class Phase2Rfc8785AndReceiptConformanceTests(unittest.TestCase):
         rep_src = verify_evidence_receipt_bundle(tampered_src)
         self.assertFalse(rep_src["ok"])
         self.assertEqual(rep_src["dimensions"]["payload_integrity"], "DIGEST_MISMATCH")
+
+    def test_native_ed25519_matches_rfc8032_section_7_1(self) -> None:
+        # Published test vector 1, empty message. This seed is public test data.
+        seed = bytes.fromhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+        public = bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
+        signature = bytes.fromhex(
+            "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155"
+            "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
+        )
+        self.assertEqual(ed25519_public_key_from_seed(seed), public)
+        self.assertEqual(ed25519_sign_raw(seed, b""), signature)
+        self.assertTrue(ed25519_verify_raw(public, b"", signature))
+        self.assertFalse(ed25519_verify_raw(public, b"changed", signature))
+        self.assertFalse(ed25519_verify_raw(public, b"", signature[:-1]))
+        with self.assertRaises(ValueError):
+            ed25519_sign_raw(seed[:-1], b"")
 
     def test_capsule_policy_ed25519_auth_and_idempotent_replay(self) -> None:
         seed32 = bytes(range(1, 33))

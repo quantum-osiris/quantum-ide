@@ -61,6 +61,7 @@ import {
 } from "@/lib/quantum/engine"
 import {
   buildEvidenceReceiptV2,
+  buildEvidenceReceiptV3,
   type EvidenceReceiptBundleV2,
 } from "@/lib/quantum/evidence-receipt"
 import {
@@ -237,7 +238,7 @@ export function IdeWorkbench() {
     seed: number
     noiseKey: "ideal" | "heron" | "qccd"
   } | null>(null)
-  const sessionLedgerRef = useRef<EvidenceLedger>(new EvidenceLedger("osiris-browser-session-ledger-v1"))
+  const [sessionLedger] = useState(() => new EvidenceLedger("osiris-browser-session-ledger-v1"))
   const [, setLedgerVersion] = useState(0)
   const [terminalChunks, setTerminalChunks] = useState<LiveChunk[]>([])
   const [terminalCompletion, setTerminalCompletion] = useState<{
@@ -300,7 +301,7 @@ export function IdeWorkbench() {
         return
       }
 
-      const ledger = sessionLedgerRef.current
+      const ledger = sessionLedger
       const reqKey = `browser-run-${reqId}-${compiled.sourceSha256.slice(0, 12)}-${shotCount}-${seedToRun}-${preset}`
       const reqSha = sha256Hex(`${compiled.sourceSha256}:${compiled.qasmSha256}:${shotCount}:${seedToRun}:${preset}`)
       ledger.recordExecutionIntent({
@@ -341,8 +342,9 @@ export function IdeWorkbench() {
 
         const passProof =
           sim.ok && compiled.gates.length <= 400 ? searchPassOrderings(codeToRun) : null
-        const v2Bundle = sim.ok
-          ? buildEvidenceReceiptV2(sim, {
+        const buildReceipt = process.env.NEXT_PUBLIC_FF_EVIDENCE_V3 === "1" ? buildEvidenceReceiptV3 : buildEvidenceReceiptV2
+        const simulationBundle = sim.ok
+          ? buildReceipt(sim, {
               source: codeToRun,
               templateId,
               executionMode: execMode,
@@ -359,13 +361,13 @@ export function IdeWorkbench() {
           requestId: reqKey,
           idempotencyKey: reqKey,
           status: sim.ok ? "COMPLETED" : "FAILED",
-          outputSha256: v2Bundle?.receipt.output_sha256 ?? null,
+          outputSha256: simulationBundle?.receipt.output_sha256 ?? null,
           errorCode: sim.ok ? null : "SIM_REJECTED",
         })
         setLedgerVersion((v) => v + 1)
 
         setSimResult(sim)
-        setReceiptBundle(v2Bundle)
+        setReceiptBundle(simulationBundle)
         setLastRunSnapshot({
           source: codeToRun,
           shots: shotCount,
@@ -390,7 +392,7 @@ export function IdeWorkbench() {
           (sim.resetEvents?.length ?? 0) > 0
             ? `\x1b[33m[resets]\x1b[0m ${sim.resetEvents.map((ev) => `q[${ev.qubit}]@step${ev.step} P1=${ev.meanPreResetP1 === null ? "n/a" : ev.meanPreResetP1.toFixed(3)}`).join(", ")} (bits show each qubit's last measurement; reset qubits end in |0⟩)`
             : null,
-          `[sha256] source=${compiled.sourceSha256.slice(0, 24)}… receipt_v2=${v2Bundle?.receipt.receipt_sha256.slice(0, 24) ?? "n/a"}…`,
+          `[sha256] source=${compiled.sourceSha256.slice(0, 24)}… receipt_${simulationBundle?.receipt.schema_version.split(".").pop() ?? "unknown"}=${simulationBundle?.receipt.receipt_sha256.slice(0, 24) ?? "n/a"}…`,
           "",
         ]
           .filter(Boolean)
@@ -400,14 +402,14 @@ export function IdeWorkbench() {
         setTerminalCompletion({
           exitCode: sim.ok ? 0 : 1,
           durationMs,
-          artifactSha256: v2Bundle?.receipt.receipt_sha256 ?? sim.receipt?.receipt_sha256 ?? compiled.sourceSha256,
+          artifactSha256: simulationBundle?.receipt.receipt_sha256 ?? sim.receipt?.receipt_sha256 ?? compiled.sourceSha256,
         })
         if (sim.ok && typeof window !== "undefined") {
           window.dispatchEvent(new CustomEvent("osiris:onboarding-step", { detail: { step: "ranSimulation" } }))
         }
       })
     },
-    [],
+    [sessionLedger],
   )
 
   const loadResearch = useCallback((item: ResearchCase, format: ResearchFormat) => {
@@ -1011,7 +1013,7 @@ export function IdeWorkbench() {
 
   const handleIncludeCurrentReceiptInLedger = useCallback(() => {
     if (!receiptBundle) return
-    const ledger = sessionLedgerRef.current
+    const ledger = sessionLedger
     const { proof } = ledger.includeReceipt(receiptBundle.receipt, {
       requestId: receiptBundle.receipt.receipt_id,
       idempotencyKey: `include-${receiptBundle.receipt.receipt_sha256}`,
@@ -1028,7 +1030,7 @@ export function IdeWorkbench() {
         : null,
     )
     setLedgerVersion((v) => v + 1)
-  }, [receiptBundle])
+  }, [receiptBundle, sessionLedger])
 
   const handleApplyFrontierCandidate = useCallback(
     (candidateDna: string, summary: string) => {
@@ -1043,7 +1045,7 @@ export function IdeWorkbench() {
     (candidate: FrontierEvaluatedCandidate): MintedCandidateReceiptSummary | null => {
       const minted = mintFrontierCandidateReceiptBundle(candidate, { shots, seed })
       if (!minted) return null
-      const ledger = sessionLedgerRef.current
+      const ledger = sessionLedger
       const reqKey = `frontier-${candidate.genome.genomeId}-${minted.receipt.receipt_sha256.slice(0, 12)}`
       const reqSha = sha256Hex(`${minted.receipt.source_sha256}:${minted.receipt.qasm_sha256}:${shots}:${seed}`)
       ledger.recordExecutionIntent({
@@ -1096,7 +1098,7 @@ export function IdeWorkbench() {
         ledgerIncluded: true,
       }
     },
-    [shots, seed],
+    [shots, seed, sessionLedger],
   )
 
   useEffect(() => {
@@ -2486,7 +2488,7 @@ export function IdeWorkbench() {
               <EvidenceReceiptTab
                 bundle={receiptBundle}
                 isStale={isResultStale}
-                sessionLedger={sessionLedgerRef.current}
+                sessionLedger={sessionLedger}
                 onIncludeInLedger={handleIncludeCurrentReceiptInLedger}
                 activeFile={activeCircuit.filename}
                 activeSource={source}

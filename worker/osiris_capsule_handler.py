@@ -3,7 +3,7 @@
 OSIRIS CLI Reference Capsule Handler & Hardened Loopback Bridge (`osiris.execution-capsule.v1`).
 
 Provides:
-1. Pure-stdlib RFC 8032 Ed25519 signing & SPKI/PKCS#8 PEM verification (100% interoperable with Node `node:crypto`).
+1. RFC 8032 Ed25519 signing and SPKI/PKCS#8 verification via the cryptography library.
 2. Fail-closed verification and idempotent local execution of `osiris.execution-capsule.v1` bundles.
 3. Structured `osiris.execution-event.v1` event stream with cursor-based resume (`after_sequence`).
 4. Hardened loopback HTTP bridge (`127.0.0.1:8788`) enforcing:
@@ -22,7 +22,6 @@ from __future__ import annotations
 import argparse
 import ast
 import base64
-import hashlib
 import hmac
 import http.server
 import json
@@ -53,131 +52,39 @@ from osiris_receipt_verifier import (  # noqa: E402
     sha256_hex,
 )
 
-# ── Pure-Stdlib RFC 8032 Ed25519 (Interoperable with Node.js `node:crypto`) ───
-
-_ED25519_P = 2**255 - 19
-_ED25519_L = 2**252 + 27742317777372353535851937790883648493
-_ED25519_D = -121665 * pow(121666, _ED25519_P - 2, _ED25519_P) % _ED25519_P
-_ED25519_I = pow(2, (_ED25519_P - 1) // 4, _ED25519_P)
-
 # SPKI DER prefix for Ed25519 public key (OID 1.3.101.112): 12 bytes + 32-byte raw key = 44 bytes
 _SPKI_ED25519_PREFIX = bytes.fromhex("302a300506032b6570032100")
 # PKCS#8 DER prefix for Ed25519 private seed (OID 1.3.101.112): 16 bytes + 32-byte raw seed = 48 bytes
 _PKCS8_ED25519_PREFIX = bytes.fromhex("302e020100300506032b657004220420")
 
 
-def _ed_xrecover(y: int) -> int:
-    xx = (y * y - 1) * pow(_ED25519_D * y * y + 1, _ED25519_P - 2, _ED25519_P) % _ED25519_P
-    x = pow(xx, (_ED25519_P + 3) // 8, _ED25519_P)
-    if (x * x - xx) % _ED25519_P != 0:
-        x = (x * _ED25519_I) % _ED25519_P
-    if x % 2 != 0:
-        x = _ED25519_P - x
-    return x
-
-
-_BY = 4 * pow(5, _ED25519_P - 2, _ED25519_P) % _ED25519_P
-_BX = _ed_xrecover(_BY)
-_ED25519_B = (_BX % _ED25519_P, _BY % _ED25519_P, 1, (_BX * _BY) % _ED25519_P)
-_ED25519_ZERO = (0, 1, 1, 0)
-
-
-def _ed_add(P: tuple[int, int, int, int], Q: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
-    x1, y1, z1, t1 = P
-    x2, y2, z2, t2 = Q
-    a = (y1 - x1) * (y2 - x2) % _ED25519_P
-    b = (y1 + x1) * (y2 + x2) % _ED25519_P
-    c = t1 * 2 * _ED25519_D * t2 % _ED25519_P
-    d = z1 * 2 * z2 % _ED25519_P
-    e = (b - a) % _ED25519_P
-    f = (d - c) % _ED25519_P
-    g = (d + c) % _ED25519_P
-    h = (b + a) % _ED25519_P
-    return (e * f % _ED25519_P, g * h % _ED25519_P, f * g % _ED25519_P, e * h % _ED25519_P)
-
-
-def _ed_scalarmult(P: tuple[int, int, int, int], e: int) -> tuple[int, int, int, int]:
-    Q = _ED25519_ZERO
-    cur = P
-    while e > 0:
-        if e & 1:
-            Q = _ed_add(Q, cur)
-        cur = _ed_add(cur, cur)
-        e >>= 1
-    return Q
-
-
-def _ed_encodepoint(P: tuple[int, int, int, int]) -> bytes:
-    x, y, z, _ = P
-    zi = pow(z, _ED25519_P - 2, _ED25519_P)
-    x = (x * zi) % _ED25519_P
-    y = (y * zi) % _ED25519_P
-    val = y | ((x & 1) << 255)
-    return val.to_bytes(32, "little")
-
-
-def _ed_decodepoint(b: bytes) -> tuple[int, int, int, int]:
-    if len(b) != 32:
-        raise ValueError("Invalid Ed25519 point length")
-    unpacked = int.from_bytes(b, "little")
-    xs = unpacked >> 255
-    y = unpacked & ((1 << 255) - 1)
-    if y >= _ED25519_P:
-        raise ValueError("Ed25519 y coordinate out of range")
-    xx = (y * y - 1) * pow(_ED25519_D * y * y + 1, _ED25519_P - 2, _ED25519_P) % _ED25519_P
-    x = pow(xx, (_ED25519_P + 3) // 8, _ED25519_P)
-    if (x * x - xx) % _ED25519_P != 0:
-        x = (x * _ED25519_I) % _ED25519_P
-    if (x * x - xx) % _ED25519_P != 0:
-        raise ValueError("Point is not on Ed25519 curve")
-    if x == 0 and xs == 1:
-        raise ValueError("Invalid x=0 with sign bit 1")
-    if (x & 1) != xs:
-        x = _ED25519_P - x
-    return (x, y, 1, (x * y) % _ED25519_P)
+def _private_ed25519_key(seed32: bytes):
+    """Load the native provider only for signature operations. Never fall back to Python arithmetic."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    return Ed25519PrivateKey.from_private_bytes(seed32)
 
 
 def ed25519_public_key_from_seed(seed32: bytes) -> bytes:
-    if len(seed32) != 32:
-        raise ValueError("Ed25519 seed must be 32 bytes")
-    h = hashlib.sha512(seed32).digest()
-    a = int.from_bytes(h[:32], "little")
-    a &= (1 << 254) - 8
-    a |= 1 << 254
-    A = _ed_scalarmult(_ED25519_B, a)
-    return _ed_encodepoint(A)
+    return _private_ed25519_key(seed32).public_key().public_bytes_raw()
 
 
 def ed25519_sign_raw(seed32: bytes, msg: bytes) -> bytes:
-    h = hashlib.sha512(seed32).digest()
-    a = int.from_bytes(h[:32], "little")
-    a &= (1 << 254) - 8
-    a |= 1 << 254
-    prefix = h[32:]
-    A_bytes = _ed_encodepoint(_ed_scalarmult(_ED25519_B, a))
-    r = int.from_bytes(hashlib.sha512(prefix + msg).digest(), "little") % _ED25519_L
-    R_bytes = _ed_encodepoint(_ed_scalarmult(_ED25519_B, r))
-    k = int.from_bytes(hashlib.sha512(R_bytes + A_bytes + msg).digest(), "little") % _ED25519_L
-    S = (r + k * a) % _ED25519_L
-    return R_bytes + S.to_bytes(32, "little")
+    return _private_ed25519_key(seed32).sign(msg)
 
 
 def ed25519_verify_raw(pub32: bytes, msg: bytes, sig64: bytes) -> bool:
-    try:
-        if len(pub32) != 32 or len(sig64) != 64:
-            return False
-        A = _ed_decodepoint(pub32)
-        R_bytes = sig64[:32]
-        R = _ed_decodepoint(R_bytes)
-        S = int.from_bytes(sig64[32:], "little")
-        if S >= _ED25519_L:
-            return False
-        k = int.from_bytes(hashlib.sha512(R_bytes + pub32 + msg).digest(), "little") % _ED25519_L
-        lhs = _ed_scalarmult(_ED25519_B, S)
-        rhs = _ed_add(R, _ed_scalarmult(A, k))
-        return _ed_encodepoint(lhs) == _ed_encodepoint(rhs)
-    except Exception:
+    if len(pub32) != 32 or len(sig64) != 64:
         return False
+    try:
+        from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    except ImportError:
+        return False
+    try:
+        Ed25519PublicKey.from_public_bytes(pub32).verify(sig64, msg)
+    except (InvalidSignature, ValueError, TypeError, UnsupportedAlgorithm):
+        return False
+    return True
 
 
 def encode_ed25519_spki_pem(pub32: bytes) -> str:

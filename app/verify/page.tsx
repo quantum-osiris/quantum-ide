@@ -161,12 +161,12 @@ export default function VerifyPage() {
     }
     const candidate = b.body as Record<string, unknown>
     if (
-      candidate.bundle_version === "osiris.evidence-bundle.v2" ||
-      candidate.schema_version === "osiris.evidence-receipt.v2"
+      (candidate.bundle_version === "osiris.evidence-bundle.v2" || candidate.bundle_version === "osiris.evidence-bundle.v3") ||
+      candidate.schema_version === "osiris.evidence-receipt.v2" || candidate.schema_version === "osiris.evidence-receipt.v3"
     ) {
       const report = verifyEvidenceReceiptBundle(text)
       const parsedBundle =
-        candidate.bundle_version === "osiris.evidence-bundle.v2"
+        (candidate.bundle_version === "osiris.evidence-bundle.v2" || candidate.bundle_version === "osiris.evidence-bundle.v3")
           ? (candidate as unknown as EvidenceReceiptBundleV2)
           : null
       setHashFullVerify({ report, bundle: parsedBundle })

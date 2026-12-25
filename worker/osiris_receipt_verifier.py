@@ -191,22 +191,29 @@ def parse_json_strict(raw: str, max_bytes: int = 1024 * 1024) -> Any:
         object_pairs_hook=reject_duplicate_pairs,
         parse_constant=reject_constants,
     )
-    _check_surrogates_recursive(parsed)
+    _check_json_values(parsed)
     return parsed
 
 
-def _check_surrogates_recursive(val: Any) -> None:
-    if isinstance(val, str):
+def _check_json_values(val: Any) -> None:
+    # parse_constant does not catch valid JSON numerals that overflow binary64.
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        try:
+            if not math.isfinite(val):
+                raise ValueError("JSON number must be finite in binary64.")
+        except OverflowError as exc:
+            raise ValueError("JSON integer exceeds the finite binary64 range.") from exc
+    elif isinstance(val, str):
         if has_unpaired_surrogate(val):
             raise ValueError("JSON string contains unpaired UTF-16 surrogate.")
     elif isinstance(val, list):
         for item in val:
-            _check_surrogates_recursive(item)
+            _check_json_values(item)
     elif isinstance(val, dict):
         for k, v in val.items():
             if has_unpaired_surrogate(k):
                 raise ValueError("JSON key contains unpaired UTF-16 surrogate.")
-            _check_surrogates_recursive(v)
+            _check_json_values(v)
 
 
 # ── Legacy v1 Digest Helpers ──────────────────────────────────────────────────
@@ -578,10 +585,10 @@ def verify_evidence_receipt_bundle(
     bundle_qasm = parsed.get("openqasm3") if isinstance(parsed.get("openqasm3"), str) else None
     receipt = (
         parsed
-        if parsed.get("schema_version") == "osiris.evidence-receipt.v2"
+        if parsed.get("schema_version") in ("osiris.evidence-receipt.v2", "osiris.evidence-receipt.v3")
         else parsed.get("receipt")
         if isinstance(parsed.get("receipt"), dict)
-        and parsed["receipt"].get("schema_version") == "osiris.evidence-receipt.v2"
+        and parsed["receipt"].get("schema_version") in ("osiris.evidence-receipt.v2", "osiris.evidence-receipt.v3")
         else None
     )
 
@@ -598,7 +605,7 @@ def verify_evidence_receipt_bundle(
                 "hardware_provenance": "SIMULATION_ONLY",
             },
             "checks": [],
-            "errors": ['Unrecognized receipt schema_version (expected "osiris.evidence-receipt.v2" or legacy "1.0").'],
+            "errors": ['Unrecognized receipt schema_version (expected v3, v2 or legacy "1.0").'],
             "canonical_preimage_json": None,
             "computed_receipt_sha256": None,
             "computed_output_sha256": None,
@@ -613,7 +620,7 @@ def verify_evidence_receipt_bundle(
         if not isinstance(val, str) or not HEX64_RE.match(val):
             return {
                 "ok": False,
-                "detected_version": "v2-rfc8785",
+                "detected_version": "v3-rfc8785" if receipt.get("schema_version") == "osiris.evidence-receipt.v3" else "v2-rfc8785",
                 "dimensions": {
                     "payload_integrity": "MALFORMED_PAYLOAD",
                     "signature_validity": "UNSIGNED",
@@ -666,6 +673,10 @@ def verify_evidence_receipt_bundle(
                 f"qasm_sha256 mismatch: receipt claims {receipt['qasm_sha256']}, computed {computed_qasm_sha}."
             )
 
+    v3 = receipt.get("schema_version") == "osiris.evidence-receipt.v3"
+    expected_bundle = "osiris.evidence-bundle.v3" if v3 else "osiris.evidence-bundle.v2"
+    if parsed.get("bundle_version", expected_bundle) != expected_bundle:
+        errors.append("Receipt and bundle versions disagree.")
     output_digest = receipt.get("output_digest")
     exec_params = receipt.get("execution_parameters")
     if not isinstance(output_digest, dict) or not isinstance(exec_params, dict):
@@ -733,13 +744,20 @@ def verify_evidence_receipt_bundle(
             )
 
         legacy_out = receipt.get("legacy_v1_output_sha256")
+        channels = ("depolarizing1Q", "depolarizing2Q", "readoutError")
+        fields = channels if v3 else ("depolarizing", "dephasing", "readout")
+        noise_raw = exec_params.get("noise")
+        valid_noise = (isinstance(noise_raw, dict) and set(noise_raw) == set(fields)
+                       and all(type(x) in (float, int) and 0 <= x <= 1 for x in noise_raw.values()))
+        if v3 and (not isinstance(legacy_out, str) or not HEX64_RE.fullmatch(legacy_out)
+                   or not isinstance(receipt.get("executor"), dict)
+                   or receipt["executor"].get("hardware") is not False
+                   or receipt.get("evidence_class") != "SIMULATED" or not valid_noise):
+            errors.append("Invalid v3 simulator evidence or noise channels.")
         if isinstance(legacy_out, str) and HEX64_RE.match(legacy_out) and isinstance(counts, dict):
-            noise_raw = exec_params.get("noise", {})
-            noise_v1 = {
-                "depolarizing1Q": noise_raw.get("depolarizing", 0),
-                "depolarizing2Q": noise_raw.get("dephasing", 0),
-                "readoutError": noise_raw.get("readout", 0),
-            }
+            if not valid_noise:
+                errors.append("Noise does not match receipt version.")
+            noise_v1 = {name: noise_raw[key] if valid_noise else 0 for name, key in zip(channels, fields)}
             computed_legacy_out = compute_legacy_v1_output_sha256(
                 counts,
                 int(exec_params["shots"]),
@@ -863,7 +881,7 @@ def verify_evidence_receipt_bundle(
 
     return {
         "ok": payload_integrity == "INTEGRITY_VERIFIED" and signature_validity != "SIGNATURE_INVALID" and ledger_inclusion != "INCLUSION_MISMATCH" and not hw_violations,
-        "detected_version": "v2-rfc8785",
+        "detected_version": "v3-rfc8785" if receipt.get("schema_version") == "osiris.evidence-receipt.v3" else "v2-rfc8785",
         "dimensions": {
             "payload_integrity": payload_integrity,
             "signature_validity": signature_validity,

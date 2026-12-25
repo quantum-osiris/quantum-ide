@@ -130,6 +130,7 @@ export function EvidenceReceiptTab({
   }
 
   const rcpt = bundle.receipt
+  const channels = rcpt.execution_parameters.noise
   const canonicalClass = useMemo(() => deriveCanonicalExecutionClass(bundle), [bundle])
   const sharePaths = useMemo(() => {
     const origin = typeof window !== "undefined" ? window.location.origin : "https://www.quantumagentlab.com"
@@ -195,6 +196,11 @@ export function EvidenceReceiptTab({
             <code className="text-slate-200">{rcpt.executor.prng}</code> · seed{" "}
             <code className="text-slate-200">{rcpt.execution_parameters.seed}</code> · shots{" "}
             <code className="text-slate-200">{rcpt.execution_parameters.shots}</code>
+            <span data-testid="receipt-noise-channels" className="block text-slate-300">
+              1Q depolarizing {"depolarizing1Q" in channels ? channels.depolarizing1Q : channels.depolarizing} ·{" "}
+              2Q depolarizing {"depolarizing2Q" in channels ? channels.depolarizing2Q : channels.dephasing} ·{" "}
+              Readout error {"readoutError" in channels ? channels.readoutError : channels.readout}
+            </span>
           </p>
         </div>
 
@@ -583,7 +589,7 @@ export function EvidenceReceiptTab({
             value={importJsonText}
             onChange={(e) => setImportJsonText(e.target.value)}
             rows={6}
-            placeholder="Paste an EvidenceReceiptBundleV2 JSON payload here to verify RFC 8785 JCS integrity and test tamper detection..."
+            placeholder="Paste a v2 or v3 evidence bundle here to verify RFC 8785 JCS integrity and test tamper detection..."
             aria-label="Receipt JSON to verify"
             data-testid="receipt-verify-textarea"
             className="w-full rounded border border-slate-800 bg-slate-900 p-2 font-mono text-[11px] text-slate-100 focus:border-cyan-500/50 focus:outline-none"

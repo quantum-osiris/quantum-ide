@@ -1,7 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
-import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { ensureUserWorkspaceProvisioned } from "@/lib/osiris/onboarding-server"
+import { transact } from "@/lib/neon/database"
+import { signedIn, principal, storageFailure, workspace } from "@/lib/neon/identity"
+import { compareShadow, importStarter, listProjects, saveProject, syncProject, type Project } from "@/lib/neon/projects"
 import { compileSource } from "@/lib/quantum/engine"
 
 export const runtime = "nodejs"
@@ -14,13 +16,22 @@ function jsonNoStore(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: NO_STORE })
 }
 
+const sourceSchema = z.string().max(65536).refine(text => Buffer.byteLength(text, "utf8") <= 65536)
+
+function neonResponse(project: Project) {
+  return { id: project.id, orgId: project.org_id, workspaceId: project.workspace_id,
+    name: project.name, description: project.description, language: project.language === "openqasm3" ? "openqasm3" : "dnalang",
+    sourceCode: project.source_code, compiledQasm: project.compiled_qasm, updatedAt: project.updated_at,
+    zenodoDoi: project.zenodo_doi, revision: project.revision }
+}
+
 const CreateProjectSchema = z.object({
   orgId: z.string().uuid().optional(),
   workspaceId: z.string().uuid().optional(),
   name: z.string().trim().min(1).max(160),
   description: z.string().max(1000).default(""),
   language: z.enum(["dnalang", "openqasm3"]).default("dnalang"),
-  sourceCode: z.string().max(65_536),
+  sourceCode: sourceSchema,
 })
 
 const UpdateProjectSchema = z.object({
@@ -28,25 +39,20 @@ const UpdateProjectSchema = z.object({
   name: z.string().trim().min(1).max(160).optional(),
   description: z.string().max(1000).optional(),
   language: z.enum(["dnalang", "openqasm3"]).optional(),
-  sourceCode: z.string().max(65_536).optional(),
+  sourceCode: sourceSchema.optional(),
   archived: z.boolean().optional(),
+  expectedRevision: z.number().int().positive().safe().optional(),
 })
 
 export async function GET(request: NextRequest) {
-  const supabase = await workspaceClient({ writable: true })
-  if (!supabase) {
-    return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
-  }
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
-  if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
+  const auth = await signedIn(request, true).catch(storageFailure)
+  if (auth instanceof Response) return auth
+  const { supabase, user } = auth
 
   const url = new URL(request.url)
   let orgId = url.searchParams.get("orgId")?.trim() ?? ""
   let workspaceId = ""
+  let starterId = ""
 
   if (!orgId) {
     const provisioned = await ensureUserWorkspaceProvisioned(supabase, {
@@ -55,6 +61,24 @@ export async function GET(request: NextRequest) {
     })
     orgId = provisioned.orgId
     workspaceId = provisioned.workspaceId
+    starterId = provisioned.projectId
+  }
+
+  if (process.env.FF_NEON_WRITE === "1") {
+    try {
+      const actor = await principal(supabase, user.id, orgId)
+      if (starterId) await importStarter(actor, supabase, orgId, starterId)
+      const rows = await transact(actor, tx => listProjects(tx, orgId))
+      // The publication route still owns DOI metadata. A projection delay must not hide the project.
+      if (rows.length) {
+        const { data } = await supabase.from("projects").select("id,zenodo_doi")
+          .eq("org_id", orgId).in("id", rows.map(p => p.id))
+        const links = new Map((data ?? []).map(p => [p.id, p.zenodo_doi]))
+        for (const row of rows) if (links.has(row.id)) row.zenodo_doi = links.get(row.id) ?? null
+      }
+      return jsonNoStore({ ok: true, orgId, workspaceId: workspaceId || rows[0]?.workspace_id || null,
+        projects: rows.map(neonResponse) })
+    } catch (error) { return storageFailure(error) }
   }
 
   const { data: projects, error } = await supabase
@@ -69,6 +93,11 @@ export async function GET(request: NextRequest) {
     return jsonNoStore({ error: error.message }, 500)
   }
 
+  if (process.env.FF_NEON_SHADOW === "1") {
+    try {
+      await compareShadow(await principal(supabase, user.id, orgId), orgId, projects ?? [])
+    } catch { console.warn("NEON_SHADOW_UNAVAILABLE") }
+  }
   return jsonNoStore({
     ok: true,
     orgId,
@@ -89,16 +118,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const supabase = await workspaceClient({ writable: true })
-  if (!supabase) {
-    return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
-  }
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
-  if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
+  const auth = await signedIn(request, true).catch(storageFailure)
+  if (auth instanceof Response) return auth
+  const { supabase, user } = auth
 
   const rawText = await request.text().catch(() => "")
   if (Buffer.byteLength(rawText, "utf8") > MAX_BODY_BYTES) {
@@ -119,7 +141,7 @@ export async function POST(request: NextRequest) {
 
   let orgId = parsed.data.orgId
   let workspaceId = parsed.data.workspaceId
-  if (!orgId || !workspaceId) {
+  if (!orgId || (!workspaceId && process.env.FF_NEON_WRITE !== "1")) {
     const provisioned = await ensureUserWorkspaceProvisioned(supabase, {
       id: user.id,
       email: user.email,
@@ -129,6 +151,22 @@ export async function POST(request: NextRequest) {
   }
 
   const compiled = compileSource(parsed.data.sourceCode)
+  if (process.env.FF_NEON_WRITE === "1") {
+    try {
+      const org = orgId
+      const actor = await principal(supabase, user.id, org, true)
+      const ws = await workspace(supabase, org, workspaceId)
+      const project = await transact(actor, tx => saveProject(tx, actor, {
+        action: "create", orgId: org, workspaceId: ws, fields: {
+          name: parsed.data.name, description: parsed.data.description, language: parsed.data.language,
+          source_code: parsed.data.sourceCode, compiled_qasm: compiled.ok ? compiled.openqasm3 : null,
+        },
+      }, request.headers.get("Idempotency-Key")))
+      const synced = await syncProject(actor, supabase, project.id).then(() => true, () => false)
+      return jsonNoStore({ ok: true, project: neonResponse(project), compatibilitySync: synced ? "complete" : "pending" })
+    } catch (error) { return storageFailure(error) }
+  }
+
   const { data: created, error } = await supabase
     .from("projects")
     .insert({
@@ -165,16 +203,9 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const supabase = await workspaceClient({ writable: true })
-  if (!supabase) {
-    return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
-  }
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
-  if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
+  const auth = await signedIn(request, true).catch(storageFailure)
+  if (auth instanceof Response) return auth
+  const { supabase, user } = auth
 
   const rawText = await request.text().catch(() => "")
   if (Buffer.byteLength(rawText, "utf8") > MAX_BODY_BYTES) {
@@ -204,6 +235,20 @@ export async function PATCH(request: NextRequest) {
     patch.source_code = parsed.data.sourceCode
     const compiled = compileSource(parsed.data.sourceCode)
     patch.compiled_qasm = compiled.ok ? compiled.openqasm3 : null
+  }
+
+  if (process.env.FF_NEON_WRITE === "1") {
+    try {
+      const actor = await principal(supabase, user.id, undefined, true)
+      const fields = { ...patch }
+      delete fields.updated_at
+      const project = await transact(actor, tx => saveProject(tx, actor, {
+        action: "update", id: parsed.data.projectId, fields,
+        ...(parsed.data.expectedRevision === undefined ? {} : { expectedRevision: parsed.data.expectedRevision }),
+      }, request.headers.get("Idempotency-Key")))
+      const synced = await syncProject(actor, supabase, project.id).then(() => true, () => false)
+      return jsonNoStore({ ok: true, project: neonResponse(project), compatibilitySync: synced ? "complete" : "pending" })
+    } catch (error) { return storageFailure(error) }
   }
 
   const { data: updated, error } = await supabase

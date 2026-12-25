@@ -77,7 +77,12 @@ test.describe("Quantum Agent Lab — Production Workbench & Verify E2E", () => {
     // Copy canonical RFC 8785 receipt text from Evidence Receipt tab
     const jcsJsonText = await page.getByTestId("receipt-canonical-jcs-json").innerText()
     expect(jcsJsonText).toContain('"canonicalization":"RFC-8785-JCS"')
-    expect(jcsJsonText).toContain('"schema_version":"osiris.evidence-receipt.v2"')
+    const v3 = process.env.NEXT_PUBLIC_FF_EVIDENCE_V3 === "1"
+    const canonical = JSON.parse(jcsJsonText)
+    expect(canonical.schema_version).toEqual(v3 ? "osiris.evidence-receipt.v3" : "osiris.evidence-receipt.v2")
+    expect(Object.keys(canonical.execution_parameters.noise).sort()).toEqual(
+      v3 ? ["depolarizing1Q", "depolarizing2Q", "readoutError"] : ["dephasing", "depolarizing", "readout"],
+    )
     expect(jcsJsonText).toContain('"counts":{"000000":1024}')
 
     await page.screenshot({
