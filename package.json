@@ -4,7 +4,7 @@
   "private": true,
   "packageManager": "pnpm@10.34.9",
   "scripts": {
-    "build": "next build",
+    "build": "node scripts/verify-horus-activation.mjs && next build",
     "dev": "next dev",
     "lint": "eslint .",
     "start": "next start",

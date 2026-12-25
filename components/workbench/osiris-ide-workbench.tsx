@@ -120,6 +120,7 @@ import { useHorusAccount } from "./horus-account"
 import { workspaceCommands, type WorkspaceActions } from "@/lib/horus/tools"
 const HorusBackends = dynamic(() => import("./horus-backends").then(m => m.HorusBackends))
 const HorusConnections = dynamic(() => import("./horus-connections").then(m => m.HorusConnections))
+import { writeCloudProject } from "./cloud-project-write"
 import { resolveRunWorkspace } from "./bluequbit-client"
 import { BlueQubitPanel } from "./bluequbit-panel"
 import { WorkspacePresenceBar } from "./workspace-presence"
@@ -174,6 +175,9 @@ export function IdeWorkbench() {
   const [workspaceId, setWorkspaceId] = useState("")
   const [cloudProjects, setCloudProjects] = useState<CloudProjectItem[]>([])
   const [activeCloudProjectId, setActiveCloudProjectId] = useState<string | null>(null)
+  // Pin to the snapshot actually opened or acknowledged. A refreshed list may contain someone else's edits.
+  const [activeCloudRevision, setActiveCloudRevision] = useState<number | undefined>(undefined)
+  const [cloudWriteIssue, setCloudWriteIssue] = useState<{ file: StarterCircuitFile; error: string; conflict: boolean } | null>(null)
   const [savingCloud, setSavingCloud] = useState(false)
   /** Source as last saved to / loaded from the active cloud project; the worker runs this, never unsaved edits. */
   const [savedSource, setSavedSource] = useState<string | null>(null)
@@ -435,6 +439,8 @@ export function IdeWorkbench() {
   const loadLocalCircuit = useCallback((item: StarterCircuitFile, templateId: string | null, simulate = true) => {
     ++simReqIdRef.current
     setActiveCloudProjectId(null)
+    setActiveCloudRevision(undefined)
+    setCloudWriteIssue(null)
     setSavedSource(null)
     setSaveBanner(null)
     setCaptureIssue(null)
@@ -547,10 +553,11 @@ export function IdeWorkbench() {
         setCloudProjects(list)
         if (wantedProjectId) {
           const found = list.find((p) => p.id === wantedProjectId)
-          if (found && found.sourceCode.trim() && untouchedInitialBuffer.current && !linkedProjectOpened.current) {
+          if (found && typeof found.sourceCode === "string" && untouchedInitialBuffer.current && !linkedProjectOpened.current) {
             linkedProjectOpened.current = true
             const filename = projectFilename(found.name, found.language)
             setActiveCloudProjectId(found.id)
+            setActiveCloudRevision(found.revision)
             setActiveCircuit({
               id: found.id,
               filename,
@@ -573,6 +580,8 @@ export function IdeWorkbench() {
   )
 
   const syncCircuitToProject = useCallback((proj: CloudProjectItem) => {
+    setActiveCloudProjectId(proj.id)
+    setActiveCloudRevision(proj.revision)
     setActiveCircuit((prev) => ({
       ...prev,
       id: proj.id,
@@ -582,63 +591,63 @@ export function IdeWorkbench() {
     }))
   }, [])
 
-  const handleSaveToWorkspace = useCallback(async () => {
+  const handleSaveToWorkspace = useCallback(async (saveAsCopy = false) => {
     if (!isSignedIn || savingCloud) return
+    if (pendingFork.current) {
+      setCloudWriteIssue({ file: activeCircuit, error: "Fork save in progress. Save your edits once it finishes.", conflict: false })
+      return
+    }
     setSavingCloud(true)
     setSaveBanner(null)
-    const detectedLang: "dnalang" | "openqasm3" = /^\s*OPENQASM/im.test(source) ? "openqasm3" : "dnalang"
+    setCloudWriteIssue(null)
+    const openQasm = source.trim() ? /^\s*OPENQASM/im.test(source) : activeCircuit.language === "openqasm"
+    const language = openQasm ? "openqasm3" : "dnalang"
     try {
-      if (activeCloudProjectId) {
-        const res = await fetch("/api/osiris/projects", {
+      if (activeCloudProjectId && !saveAsCopy) {
+        const data = await writeCloudProject({
           method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          cache: "no-store",
-          body: JSON.stringify({
-            projectId: activeCloudProjectId,
-            language: detectedLang,
-            sourceCode: source,
-          }),
+          body: { projectId: activeCloudProjectId, expectedRevision: activeCloudRevision, language, sourceCode: source },
         })
-        const data = (await res.json().catch(() => null)) as { ok?: boolean; project?: CloudProjectItem; error?: string } | null
-        if (!res.ok || !data?.ok || !data.project) {
-          setSaveBanner(data?.error ?? "Could not save circuit")
+        if (!data.ok) {
+          setCloudWriteIssue({ file: activeCircuit, error: data.error, conflict: data.conflict })
           return
         }
-        setCloudProjects((prev) => [data.project!, ...prev.filter((p) => p.id !== data.project!.id)])
+        setCloudProjects((prev) => [data.project, ...prev.filter((p) => p.id !== data.project.id)])
         setSavedSource(source)
         // The file name follows the language just saved (a starter's .qasm must not label DNA-Lang source).
         syncCircuitToProject(data.project)
-        setSaveBanner("Saved")
+        setSaveBanner(data.compatibilitySync === "pending" ? "Saved · sync pending" : "Saved")
       } else {
-        const res = await fetch("/api/osiris/projects", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          cache: "no-store",
-          body: JSON.stringify({
-            ...(orgId ? { orgId } : {}),
-            ...(workspaceId ? { workspaceId } : {}),
-            name: activeCircuit.title,
-            description: activeCircuit.subtitle,
-            language: detectedLang,
-            sourceCode: source,
-          }),
-        })
-        const data = (await res.json().catch(() => null)) as { ok?: boolean; project?: CloudProjectItem; error?: string } | null
-        if (!res.ok || !data?.ok || !data.project) {
-          setSaveBanner(data?.error ?? "Could not save circuit")
+        const destination = saveAsCopy ? resolveRunWorkspace(cloudProjects, activeCloudProjectId, workspaceId) : workspaceId
+        if (saveAsCopy && !destination) {
+          setCloudWriteIssue({ file: activeCircuit, error: "Could not verify the original workspace. Edits kept.", conflict: true })
           return
         }
-        setActiveCloudProjectId(data.project.id)
-        setCloudProjects((prev) => [data.project!, ...prev.filter((p) => p.id !== data.project!.id)])
+        const data = await writeCloudProject({
+          method: "POST",
+          body: {
+            ...(orgId ? { orgId } : {}),
+            ...(destination ? { workspaceId: destination } : {}),
+            name: saveAsCopy ? activeCircuit.title.slice(0, 153) + " (copy)" : activeCircuit.title,
+            description: activeCircuit.subtitle,
+            language,
+            sourceCode: source,
+          },
+        })
+        if (!data.ok) {
+          setCloudWriteIssue({ file: activeCircuit, error: data.error, conflict: saveAsCopy })
+          return
+        }
+        setCloudProjects((prev) => [data.project, ...prev.filter((p) => p.id !== data.project.id)])
         setSavedSource(source)
         syncCircuitToProject(data.project)
-        setSaveBanner("Saved to workspace")
+        setSaveBanner(data.compatibilitySync === "pending" ? "Saved · sync pending" : "Saved to workspace")
       }
       window.setTimeout(() => setSaveBanner(null), 2200)
     } finally {
       setSavingCloud(false)
     }
-  }, [isSignedIn, savingCloud, source, activeCloudProjectId, orgId, workspaceId, activeCircuit, syncCircuitToProject])
+  }, [isSignedIn, savingCloud, source, activeCloudProjectId, activeCloudRevision, cloudProjects, orgId, workspaceId, activeCircuit, syncCircuitToProject])
 
   // A Studio transfer is a one-time copy. Give edited files the same protection
   // when changing starters or projects as when opening a research record.
@@ -707,26 +716,26 @@ export function IdeWorkbench() {
     const index = cloudProjects.length + 1
     const defaultName = `Quantum Circuit ${index}`
     setSavingCloud(true)
+    setCloudWriteIssue(null)
     try {
-      const res = await fetch("/api/osiris/projects", {
+      const data = await writeCloudProject({
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        cache: "no-store",
-        body: JSON.stringify({
+        body: {
           ...(orgId ? { orgId } : {}),
           ...(workspaceId ? { workspaceId } : {}),
           name: defaultName,
           description: "Custom workspace circuit",
           language: "openqasm3",
           sourceCode: STARTER_CIRCUITS[3].source,
-        }),
+        },
       })
-      const data = (await res.json().catch(() => null)) as { ok?: boolean; project?: CloudProjectItem } | null
-      if (res.ok && data?.ok && data.project) {
-        setCloudProjects((prev) => [data.project!, ...prev])
-        // Keep any edits made while the project was being created.
-        if (currentSource.current === source) selectCloudProject(data.project)
+      if (!data.ok) {
+        setCloudWriteIssue({ file: activeCircuit, error: data.error, conflict: false })
+        return
       }
+      setCloudProjects((prev) => [data.project, ...prev])
+      // Keep any edits made while the project was being created.
+      if (currentSource.current === source) selectCloudProject(data.project)
     } finally {
       setSavingCloud(false)
     }
@@ -816,8 +825,10 @@ export function IdeWorkbench() {
   const selectCloudProject = (proj: CloudProjectItem) => {
     studio.close()
     const filename = projectFilename(proj.name, proj.language)
-    const nextCode = proj.sourceCode || STARTER_CIRCUITS[0].source
+    const nextCode = proj.sourceCode
     setActiveCloudProjectId(proj.id)
+    setActiveCloudRevision(proj.revision)
+    setCloudWriteIssue(null)
     setActiveCircuit({
       id: proj.id,
       filename,
@@ -972,6 +983,8 @@ export function IdeWorkbench() {
         setWorkspaceId("")
         setCloudProjects([])
         setActiveCloudProjectId(null)
+        setActiveCloudRevision(undefined)
+        setCloudWriteIssue(null)
         setSavedSource(null)
       }
     })
@@ -1055,6 +1068,8 @@ export function IdeWorkbench() {
     if (!canOpenResearch(item.filename, confirmReplace)) return
     studio.close()
     setActiveCloudProjectId(null)
+    setActiveCloudRevision(undefined)
+    setCloudWriteIssue(null)
     setSavedSource(null)
     setActiveCircuit(item)
     setSource(item.source)
@@ -1361,6 +1376,8 @@ export function IdeWorkbench() {
       studio.close()
       setSessionForks((prev) => [forkItem, ...prev.filter((item) => item.id !== forkItem.id)])
       setActiveCloudProjectId(null)
+      setActiveCloudRevision(undefined)
+      setCloudWriteIssue(null)
       setSavedSource(null)
       setActiveCircuit(forkItem)
       setSource(forkedSource)
@@ -1382,30 +1399,29 @@ export function IdeWorkbench() {
       if (!localProject && isSignedIn) {
         const pending = { file: forkItem, scope: accountScope }
         pendingFork.current = pending
-        void fetch("/api/osiris/projects", {
+        void writeCloudProject({
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          cache: "no-store",
-          body: JSON.stringify({
+          body: {
             ...(orgId ? { orgId } : {}),
             ...(workspaceId ? { workspaceId } : {}),
             name: forkedTitle,
             description: forkItem.subtitle,
             language: "openqasm3",
             sourceCode: forkedSource,
-          }),
+          },
+        }).then((data) => {
+          if (pendingFork.current !== pending) return
+          pendingFork.current = null
+          if (!data.ok) {
+            setCloudWriteIssue({ file: forkItem, error: data.error, conflict: false })
+            return
+          }
+          setCloudProjects((prev) => [data.project, ...prev.filter((p) => p.id !== data.project.id)])
+          setCloudWriteIssue(null)
+          setActiveCloudProjectId(data.project.id)
+          setActiveCloudRevision(data.project.revision)
+          setSavedSource(forkedSource)
         })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((data: { ok?: boolean; project?: CloudProjectItem } | null) => {
-            if (pendingFork.current !== pending) return
-            pendingFork.current = null
-            if (data?.ok && data.project) {
-              setCloudProjects((prev) => [data.project!, ...prev.filter((p) => p.id !== data.project!.id)])
-              setActiveCloudProjectId(data.project.id)
-              setSavedSource(forkedSource)
-            }
-          })
-          .catch(() => {})
       }
     }
   )
@@ -1698,6 +1714,18 @@ export function IdeWorkbench() {
                 )}
                 {savingCloud ? "Saving…" : saveBanner ?? "Save"}
               </button>
+            )}
+
+            {isSignedIn && !studio.active && cloudWriteIssue?.file === activeCircuit && (
+              <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">
+                {cloudWriteIssue.error}
+                {cloudWriteIssue.conflict && activeCloudProjectId && (
+                  <button type="button" disabled={savingCloud} onClick={() => void handleSaveToWorkspace(true)}
+                    className="rounded border border-current px-2 py-1 text-foreground disabled:opacity-50">
+                    Save as copy
+                  </button>
+                )}
+              </div>
             )}
 
             {/* Three-tier target selector stays readable without overflowing narrow screens. */}
@@ -2624,6 +2652,8 @@ export function IdeWorkbench() {
 
     // Detach before the next save and ignore any in-flight simulation of the previous file.
     setActiveCloudProjectId(null)
+    setActiveCloudRevision(undefined)
+    setCloudWriteIssue(null)
     setSavedSource(null)
     setSaveBanner(null)
     setActiveCircuit(item)
@@ -2787,7 +2817,8 @@ export function IdeWorkbench() {
     >
       <StudioDialogs studio={studio} />
       {accountDialog}
-      {connection === "backends" && <HorusBackends source={studio.isCircuit ? source : ""}
+      {connection === "backends" && <HorusBackends key={[identity?.owner, identity?.orgId, identity?.workspaceId, identity?.role].join("/")}
+        identity={identity} source={studio.isCircuit ? source : ""}
         qasm={studio.isCircuit && compiledPreview.ok ? compiledPreview.openqasm3 : ""} shots={shots}
         onClose={() => setConnection(null)} onSignIn={() => { setConnection(null); openAccount() }} />}
       {connection && connection !== "backends" && <HorusConnections key={[connection, identity?.owner, identity?.orgId, identity?.workspaceId].join("/")} mode={connection}

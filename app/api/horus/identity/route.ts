@@ -1,3 +1,4 @@
+import { StorageError } from "@/lib/neon/database"
 import { horusError, horusIdentity } from "@/lib/neon/horus-identity"
 import { horusJson, publicScope, requireHorusOrigin } from "@/lib/neon/horus-access"
 
@@ -19,6 +20,9 @@ export async function GET(request: Request) {
     })
     return horusJson(publicScope(identity))
   } catch (error) {
+    if (error instanceof StorageError && error.status === 401) {
+      return horusJson({ error: "UNAUTHORIZED", emailOtp: process.env.HORUS_NEON_OTP === "1" }, 401)
+    }
     return horusError(error)
   }
 }

@@ -227,4 +227,32 @@ test("Neon workspace migration + transactions on disposable PostgreSQL", { skip:
     await assert.rejects(staleWrite(), { code: "42501" })
     assert.equal((await sql("select * from qal.horus_workspace_revisions")).rowCount, 0)
   })
+
+  await t.test("Neon migration verifies the bound subject before admitting the workspace or its vault", async () => {
+    await admin.query(readFileSync(new URL("../db/migrations/004_horus_import.sql", import.meta.url), "utf8"))
+    const email = "bound@example.invalid"
+    await admin.query('insert into neon_auth."user"(id,email,"emailVerified") values ($1,$2,false)', [owner,email])
+    await admin.query("insert into qal_transition.subjects values ($1,$2,$3,now(),null)", [uuid(),owner,sha256Hex(email)])
+    await admin.query("insert into qal.horus_memberships(user_id,org_id,workspace_id,role) values($1,$2,$3,'admin')",
+      [owner,orgId,workspaceId])
+    const sample = "v1:" + "aa".repeat(12) + ":" + "bb".repeat(16) + ":ff"
+    await admin.query("insert into qal_transition.provider_vault values($1,$2,$3,'ibm_quantum',$4,null,null)",
+      [owner,orgId,workspaceId,sample])
+    const subject = async () => (await sql("select qal.horus_login_subject($1) as id",[email])).rows[0].id
+    const keys = async (org = orgId) => (await sql("select * from qal.horus_backend_credentials($1,$2)",[org,workspaceId])).rows
+    await assert.rejects(sql("select * from qal_transition.provider_vault"), {code:"42501"})
+    assert.equal(await subject(),owner)
+    assert.deepEqual(await keys(),[])
+    await assert.rejects(identify(owner)(null, {}), /FORBIDDEN/)
+    await admin.query('update neon_auth."user" set "emailVerified"=true where id=$1',[owner])
+    assert.equal((await identify(owner)(null, {})).role, "admin")
+    assert.deepEqual(await keys(),[{provider:"ibm_quantum",encrypted_access_token:sample}])
+    assert.deepEqual(await keys(uuid()),[])
+    await admin.query("update qal_transition.provider_vault set revoked_at=now()")
+    assert.deepEqual(await keys(),[])
+    await admin.query('update neon_auth."user" set email=$1 where id=$2',["changed@example.invalid",owner])
+    assert.equal(await subject(),null)
+    await assert.rejects(identify(owner)(null, {}), /FORBIDDEN/)
+    assert.equal((await sql("select * from qal.horus_workspace_revisions")).rowCount,0)
+  })
 })

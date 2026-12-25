@@ -205,6 +205,7 @@ export interface CloudProjectItem {
   sourceCode: string
   updatedAt: string
   workspaceId: string
+  revision?: number
 }
 
 /** The Run/Compile buttons execute the bundled TypeScript engine in this browser tab, not osiris-cli. */

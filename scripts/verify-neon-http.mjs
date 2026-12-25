@@ -202,6 +202,12 @@ try {
     assert.equal(simulated.outputCounts["01"], 64)
     assert.equal(simulated.run.hardware, false)
     await call("research-projects", 403, "POST", { ...input, action: "run.record" })
+    const paddedRecord = await call("research-projects", 403, "POST", { ...input, action: " \trun.record\n" })
+    assert.equal(paddedRecord.error_code, "TRUSTED_RECORDER_REQUIRED")
+    const paddedSimulation = await call("research-projects", 400, "POST", {
+      ...input, action: "\u00a0run.simulate ", backendName: "unapproved-backend",
+    })
+    assert.equal(paddedSimulation.error_code, "INVALID_SIMULATOR_BACKEND")
     await call("research-projects?orgId=" + orgId, 403, "GET", undefined, foreign)
     const receiptJson = { hardware: false, test: true }
     const receipt = {

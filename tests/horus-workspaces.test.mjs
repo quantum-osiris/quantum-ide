@@ -160,7 +160,7 @@ test("Neon Auth login/logout and uncached session check never expose upstream to
     import("../app/api/horus/workspaces/route.ts"),
   ]).finally(() => hooks.deregister())
   const base = "https://fixture.neonauth.us-east-1.aws.neon.tech/neondb/auth"
-  const env = { NEON_AUTH_BASE_URL: base, FF_NEON_HORUS_WORKSPACES: "0" }
+  const env = { NEON_AUTH_BASE_URL: base, FF_NEON_HORUS_WORKSPACES: "0", HORUS_NEON_OTP: "0" }
   for (const [key, value] of Object.entries(env)) {
     const prior = process.env[key]
     process.env[key] = value
@@ -199,6 +199,9 @@ test("Neon Auth login/logout and uncached session check never expose upstream to
   assert.equal((await auth.POST(post({ ...login, role: "admin" }))).status, 400)
   assert.equal((await auth.POST(post(login, { origin: "https://other.invalid" }))).status, 403)
   assert.equal((await workspaces.GET(new Request(url))).status, 503)
+  assert.deepEqual(await (await session.GET(new Request(url))).json(), { error: "UNAUTHORIZED", emailOtp: false })
+  process.env.HORUS_NEON_OTP = "1"
+  assert.deepEqual(await (await session.GET(new Request(url))).json(), { error: "UNAUTHORIZED", emailOtp: true })
   for (const invalid of ["", "legacy=secret", providerPair, localPair + "; " + localPair, localPair + ",second"]) {
     assert.equal((await session.GET(new Request(url, { headers: { cookie: invalid } }))).status, 401)
   }
@@ -258,4 +261,110 @@ test("Neon Auth login/logout and uncached session check never expose upstream to
   process.env.NEON_AUTH_BASE_URL = "https://untrusted.invalid/auth"
   assert.equal((await signin()).status, 503)
   assert.equal(calls.length, before)
+})
+
+test("managed OTP only accepts a verified session for the exact approved imported identity", async t => {
+  const database = new URL("../lib/neon/database.ts", import.meta.url).href
+  const fixture = "data:text/javascript," + encodeURIComponent(`
+    export { StorageError } from "${database}"
+    export const pending = [], lookups = [], subjects = new Map()
+    export const after = fn => pending.push(fn)
+    export const transact = (actor, fn) => fn({ query: async (sql, params) => {
+      lookups.push({ actor, sql, params })
+      return { rows: [{ subject: subjects.get(params[0]) ?? null }] }
+    } })
+  `)
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier === "server-only") return { shortCircuit: true, url: "data:text/javascript,export{}" }
+      if (specifier === "next/server" || (specifier === "./database.ts" && context.parentURL?.includes("horus-identity.ts"))) {
+        return { shortCircuit: true, url: fixture }
+      }
+      return next(specifier, context)
+    },
+  })
+  const { horusAuth, horusError } = await import("../lib/neon/horus-identity.ts?otp-fixture").finally(() => hooks.deregister())
+  const { pending, lookups, subjects } = await import(fixture)
+  const base = "https://fixture.neonauth.us-east-1.aws.neon.tech/neondb/auth"
+  for (const [key, value] of Object.entries({ NEON_AUTH_BASE_URL: base, HORUS_NEON_OTP: "0" })) {
+    const prior = process.env[key]
+    process.env[key] = value
+    t.after(() => { if (prior === undefined) delete process.env[key]; else process.env[key] = prior })
+  }
+  const run = (payload, overrides) => horusAuth(post(payload, { cookie: "__Host-horus-neon=old", ...overrides })).catch(horusError)
+  const known = "member@example.invalid", unknown = "unknown@example.invalid"
+  const send = (email) => ({ action: "send-otp", email })
+  const verify = (email, otp = "012345") => ({ action: "verify-otp", email, otp })
+  const requests = []
+  const sessions = new Map()
+  const provider = "__Secure-neon-auth.session_token="
+  subjects.set(known, owner)
+  t.mock.method(globalThis, "fetch", async (address, init) => {
+    const cookie = init.headers.get("cookie")
+    const payload = init.body ? JSON.parse(init.body) : null
+    requests.push({ address, cookie, payload })
+    if (address === base + "/email-otp/send-verification-otp") return Response.json({ success: true })
+    if (address === base + "/get-session?disableCookieCache=true&disableRefresh=true") return Response.json(sessions.get(cookie))
+    if (address !== base + "/sign-in/email-otp") throw Error("unexpected endpoint")
+    const { email, otp } = payload
+    if (otp !== "012345") return Response.json({ error: "private" }, { status: 400 })
+    const pair = provider + "fixture" + sessions.size
+    const user = { ...active.user, email }
+    const verified = { ...user, emailVerified: !email.startsWith("unverified@") }
+    if (email.startsWith("mismatch@")) verified.email = unknown
+    if (email.startsWith("revoked@")) subjects.delete(email)
+    sessions.set(pair, { ...active, user: verified })
+    return Response.json({ user, token: "private" }, { headers: { "Set-Cookie": pair + "; Secure; HttpOnly" } })
+  })
+  assert.equal((await run(send(known))).status, 404)
+  assert.equal((await run(verify(known))).status, 404)
+  process.env.HORUS_NEON_OTP = "1"
+  assert.equal((await run(send(known), { origin: "https://other.invalid" })).status, 403)
+  for (const bad of [{ ...send(known), role: "admin" }, send("x@@example.invalid"), verify(known, 123456),
+    verify(known, "12345"), verify(known, "12345x"), { ...verify(known), owner }]) {
+    assert.equal((await run(bad)).status, 400)
+  }
+  assert.equal(pending.length, 0)
+  for (const email of [known, unknown]) {
+    const response = await run(send(email.toUpperCase()))
+    assert.equal(response.status, 202)
+    assert.deepEqual(await response.json(), { ok: true })
+    assert.equal(response.headers.has("set-cookie"), false)
+    assert.equal((await run(send(email))).status, 429)
+  }
+  assert.equal(lookups.length, 0)
+  assert.equal(requests.length, 0)
+  assert.equal(pending.length, 2)
+  await Promise.all(pending.map(fn => fn()))
+  assert.deepEqual(requests, [{
+    address: base + "/email-otp/send-verification-otp", cookie: null, payload: { email: known, type: "sign-in" },
+  }])
+  const loggedIn = await run(verify(known))
+  assert.deepEqual(await loggedIn.json(), { ok: true })
+  assert.deepEqual(loggedIn.headers.getSetCookie(), [
+    "__Host-horus-neon=fixture0; Path=/; Secure; HttpOnly; SameSite=Lax; Expires=" + new Date(active.session.expiresAt).toUTCString(),
+  ])
+  assert.deepEqual(requests.slice(1), [
+    { address: base + "/sign-in/email-otp", cookie: null, payload: { email: known, otp: "012345" } },
+    { address: base + "/get-session?disableCookieCache=true&disableRefresh=true", cookie: provider + "fixture0", payload: null },
+  ])
+  for (const name of ["unverified", "different", "mismatch", "revoked"]) {
+    subjects.set(name + "@example.invalid", name === "different" ? orgId : owner)
+  }
+  const rejected = [verify(known, "123456"), verify(known, "000000"), verify(unknown), verify(unknown), verify(unknown),
+    verify("unverified@example.invalid"), verify("different@example.invalid"), verify("mismatch@example.invalid"),
+    verify("revoked@example.invalid")]
+  for (const response of await Promise.all(rejected.map(payload => run(payload)))) {
+    assert.equal(response.status, 401)
+    assert.deepEqual(await response.json(), { error: "INVALID_OR_EXPIRED_CODE" })
+    assert.equal(response.headers.has("set-cookie"), false)
+  }
+  for (const email of [known, unknown]) assert.equal((await run(verify(email.toUpperCase()))).status, 429)
+  assert.equal(requests.some(entry => entry.payload?.email === unknown), false)
+  assert.equal(subjects.has("revoked@example.invalid"), false)
+  for (const { actor, sql, params } of lookups) {
+    assert.deepEqual(actor, { userId: "00000000-0000-0000-0000-000000000000", memberships: {} })
+    assert.equal(sql, "select qal.horus_login_subject($1::text) as subject")
+    assert.equal(params.length, 1)
+  }
 })
