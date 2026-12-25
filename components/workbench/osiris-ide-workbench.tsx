@@ -1652,7 +1652,7 @@ export function IdeWorkbench() {
       {/* Editor Card */}
       <div className="rounded-xl border border-[#1a2436] bg-[#0b0f18] overflow-hidden">
         {/* Compact Header Toolbar: File + Active 3-Tier Execution Target Switcher + Dynamic Primary CTA + CLI/Export Menu */}
-        <div className="flex flex-col gap-1.5 border-b border-[#1a2436] bg-[#0e1422] px-2.5 py-1.5 sm:flex-row sm:items-center sm:justify-between sm:px-3">
+        <div data-testid="workbench-primary-toolbar" className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-[#1a2436] bg-[#0e1422] px-2.5 py-1.5 sm:px-3">
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             <button
               ref={foldDrawerTriggerRef}
@@ -1670,8 +1670,9 @@ export function IdeWorkbench() {
             </button>
             <button type="button" data-testid="research-programs-open" aria-haspopup="dialog"
               className="inline-flex min-h-7 items-center gap-1 rounded border border-cyan-800 px-2 text-xs text-cyan-200 hover:bg-cyan-900/40"
+              aria-label="Research programs" title="Research programs"
               onClick={() => programsDialog.current?.showModal()}>
-              <BookOpen size={14} aria-hidden /> Research programs
+              <BookOpen size={14} aria-hidden /> <span className="sr-only">Research programs</span>
             </button>
             <span className="font-mono text-xs font-semibold text-slate-100 truncate">{activeCircuit.filename}</span>
             <span
@@ -1692,174 +1693,11 @@ export function IdeWorkbench() {
             </span>
             <span
               data-testid="sim-executor"
-              className="hidden 2xl:inline-block rounded border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200"
+              className="sr-only"
             >
               {simExecutor}
             </span>
-            <span className="hidden sm:inline-flex"><WorkspacePresenceBar activeFile={activeCircuit.filename} /></span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {isSignedIn && !studio.active && (
-              <button
-                type="button"
-                disabled={savingCloud}
-                onClick={() => void handleSaveToWorkspace()}
-                className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-xs font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
-              >
-                {saveBanner ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
-                ) : (
-                  <Save className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
-                )}
-                {savingCloud ? "Saving…" : saveBanner ?? "Save"}
-              </button>
-            )}
-
-            {isSignedIn && !studio.active && cloudWriteIssue?.file === activeCircuit && (
-              <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">
-                {cloudWriteIssue.error}
-                {cloudWriteIssue.conflict && activeCloudProjectId && (
-                  <button type="button" disabled={savingCloud} onClick={() => void handleSaveToWorkspace(true)}
-                    className="rounded border border-current px-2 py-1 text-foreground disabled:opacity-50">
-                    Save as copy
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* Three-tier target selector stays readable without overflowing narrow screens. */}
-            <div
-              role="group"
-              aria-label="Execution target tier"
-              data-testid="execution-target-switcher"
-              className="grid w-full min-w-0 grid-cols-3 gap-1 rounded-lg border border-zinc-800 bg-zinc-900/80 p-1 font-mono text-[10px] md:w-auto"
-            >
-              <button
-                type="button"
-                data-testid="exec-tier-browser"
-                aria-pressed={executionTier === "tier1_browser"}
-                onClick={() => {
-                  setExecutionTier("tier1_browser")
-                  setHardwareRequested(false)
-                }}
-                title="Tier 1: Free, instant deterministic statevector/trajectory simulation in your browser (hardware=false)"
-                className={`flex min-w-0 items-center justify-center gap-1 rounded px-1.5 py-1 transition ${
-                  executionTier === "tier1_browser"
-                    ? "border border-emerald-500/30 bg-zinc-800 font-semibold text-emerald-300"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                <span className="truncate md:hidden">1 · Sim</span>
-                <span className="hidden truncate md:inline">Tier 1: Browser Sim</span>
-                <span className="shrink-0 rounded border border-emerald-500/30 px-1 text-[8px] text-emerald-300 sm:text-[9px] md:hidden">Free</span>
-              </button>
-              <button
-                type="button"
-                data-testid="exec-tier-preflight"
-                aria-pressed={executionTier === "tier2_preflight"}
-                onClick={() => {
-                  setExecutionTier("tier2_preflight")
-                  setHardwareRequested(false)
-                }}
-                title="Tier 2: Local compilation and offline Heavy-Hex vs QCCD routing and cost estimates"
-                className={`min-w-0 rounded px-1.5 py-1 transition ${
-                  executionTier === "tier2_preflight"
-                    ? "border border-emerald-500/30 bg-zinc-800 font-semibold text-emerald-300"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                <span className="block truncate md:hidden">2 · Dry Run</span>
-                <span className="hidden truncate md:block">Tier 2: ISA Dry-Run</span>
-              </button>
-              <button
-                type="button"
-                data-testid="exec-tier-hardware"
-                aria-pressed={executionTier === "tier3_hardware"}
-                onClick={() => {
-                  setExecutionTier("tier3_hardware")
-                  setHardwareRequested(true)
-                }}
-                title="Tier 3: Stage hash-locked QPU execution capsule or BYOK Vault hardware dispatch (zero auto-charge)"
-                className={`min-w-0 rounded px-1.5 py-1 transition ${
-                  executionTier === "tier3_hardware"
-                    ? "border border-emerald-500/30 bg-zinc-800 font-semibold text-emerald-300"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                <span className="block truncate md:hidden">3 · QPU</span>
-                <span className="hidden truncate md:block">Tier 3: Hardware QPU</span>
-              </button>
-            </div>
-
-            <label className="inline-flex shrink-0 items-center gap-1 font-mono text-[10px] text-slate-400">
-              <span className="sr-only">Backend target</span>
-              <select
-                value={selectedHardwareBackend}
-                aria-label="Backend target"
-                data-testid="workbench-target-backend-select"
-                onChange={(e) => selectHardwareBackend(e.target.value)}
-                className="max-w-28 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-1 text-[10px] text-slate-200 sm:max-w-36"
-              >
-                {!selectedHardwareBackend && <option disabled value="">Select a target</option>}
-                {HARDWARE_TARGET_BACKENDS.map((backend) => (
-                  <option key={backend.id} value={backend.id}>{backend.label}</option>
-                ))}
-              </select>
-            </label>
-
-            {/* The server grid remounts as desktop panels on hydration. Wait
-                for that transition before accepting a click that opens a sheet. */}
-            <BlueQubitPanel key={ownerId ?? "guest"} triggerDisabled={!drawerHydrated} ownerId={isSignedIn ? ownerId : null} orgId={orgId}
-              workspaceId={resolveRunWorkspace(cloudProjects, activeCloudProjectId, workspaceId)} projectId={activeCloudProjectId} source={source} shots={shots}
-              onLoadExample={() => selectStarter(BLUEQUBIT_EXAMPLE, replacePrompt("the example"))} />
-
-            {/* Dynamic Primary CTA bound to active Execution Target Tier */}
-            {executionTier === "tier1_browser" ? (
-              <button
-                type="button"
-                data-testid="run-in-browser-btn"
-                onClick={() => {
-                  collapseOnFirstInteraction()
-                  if (deepQecRequested || (compiledPreview.ok && compiledPreview.numQubits > MAX_QUBITS)) {
-                    setCliModalOpen(true)
-                    return
-                  }
-                  runSimulation(source, activeCircuit.filename, shots, noiseKey, undefined, seed, activeCircuit.id)
-                }}
-                className="inline-flex items-center gap-1 rounded-md bg-cyan-500 px-2.5 py-1 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
-              >
-                <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Compile &amp; Verify</span>
-                <span className="sm:hidden">Compile &amp; Run</span>
-              </button>
-            ) : executionTier === "tier2_preflight" ? (
-              <button
-                type="button"
-                data-testid="run-preflight-btn"
-                onClick={handleRunPreflightCheck}
-                className="inline-flex items-center gap-1 rounded-md bg-sky-400 px-2.5 py-1 text-xs font-semibold text-slate-950 hover:bg-sky-300"
-              >
-                <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-                Run Pre-Flight Check
-              </button>
-            ) : (
-              <button
-                type="button"
-                data-testid="stage-hardware-dispatch-btn"
-                disabled={!selectedHardwareBackend}
-                onClick={() => {
-                  collapseOnFirstInteraction()
-                  setHardwareRequested(true)
-                  setCliModalOpen(true)
-                }}
-                className="inline-flex items-center gap-1 rounded-md border border-amber-400/60 bg-amber-500 px-2.5 py-1 text-xs font-semibold text-slate-950 hover:bg-amber-400"
-              >
-                <Rocket className="h-3.5 w-3.5" aria-hidden="true" />
-                Stage Hardware Dispatch
-              </button>
-            )}
-
+            <span className="hidden min-[1800px]:inline-flex"><WorkspacePresenceBar activeFile={activeCircuit.filename} /></span>
             <button
               type="button"
               aria-label="Toggle 3-Way Lens"
@@ -1876,7 +1714,7 @@ export function IdeWorkbench() {
               }`}
             >
               <ArrowLeftRight className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-              <span className="hidden sm:inline">3-Way Lens</span>
+              <span className="sr-only">3-Way Lens</span>
             </button>
 
             <button
@@ -1897,7 +1735,7 @@ export function IdeWorkbench() {
               ) : (
                 <Maximize2 className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
               )}
-              <span className="hidden sm:inline">{editorMaximized ? "Restore" : "Maximize"}</span>
+              <span className="sr-only">{editorMaximized ? "Restore" : "Maximize"}</span>
             </button>
 
             {/* Grouped Secondary CLI & Export Controls with Inline Explanation */}
@@ -1917,7 +1755,7 @@ export function IdeWorkbench() {
                 }`}
               >
                 <Terminal className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-                <span className="hidden sm:inline">CLI &amp; Export</span>
+                <span className="hidden xl:inline">CLI &amp; Export</span>
                 <ChevronDown className="hidden h-3 w-3 text-slate-400 sm:inline" aria-hidden="true" />
               </button>
 
@@ -2062,30 +1900,193 @@ export function IdeWorkbench() {
               {copilotOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
             </button>
           </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {isSignedIn && !studio.active && (
+              <button
+                type="button"
+                disabled={savingCloud}
+                onClick={() => void handleSaveToWorkspace()}
+                className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-xs font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+              >
+                {saveBanner ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+                ) : (
+                  <Save className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+                )}
+                {savingCloud ? "Saving…" : saveBanner ?? "Save"}
+              </button>
+            )}
+
+            {isSignedIn && !studio.active && cloudWriteIssue?.file === activeCircuit && (
+              <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">
+                {cloudWriteIssue.error}
+                {cloudWriteIssue.conflict && activeCloudProjectId && (
+                  <button type="button" disabled={savingCloud} onClick={() => void handleSaveToWorkspace(true)}
+                    className="rounded border border-current px-2 py-1 text-foreground disabled:opacity-50">
+                    Save as copy
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Three-tier target selector stays readable without overflowing narrow screens. */}
+            <div
+              role="group"
+              aria-label="Execution target tier"
+              data-testid="execution-target-switcher"
+              className="grid w-full min-w-0 grid-cols-3 gap-1 rounded-lg border border-zinc-800 bg-zinc-900/80 p-1 text-[11px] font-medium md:inline-flex md:w-auto"
+            >
+              <button
+                type="button"
+                data-testid="exec-tier-browser"
+                aria-pressed={executionTier === "tier1_browser"}
+                onClick={() => {
+                  setExecutionTier("tier1_browser")
+                  setHardwareRequested(false)
+                }}
+                title="Tier 1: Free, instant deterministic statevector/trajectory simulation in your browser (hardware=false)"
+                className={`flex min-w-0 items-center justify-center gap-1 rounded px-1.5 py-1 transition ${
+                  executionTier === "tier1_browser"
+                    ? "border-[1.5px] border-emerald-500 bg-emerald-600 font-semibold text-white"
+                    : "border-[1.5px] border-transparent text-slate-300 hover:text-slate-100"
+                }`}
+              >
+                <span className="truncate md:hidden">1 · Sim</span>
+                <span className="hidden whitespace-nowrap md:inline">Browser Sim</span>
+                <span className="shrink-0 rounded border border-emerald-500/30 px-1 text-[8px] text-emerald-300 sm:text-[9px] md:hidden">Free</span>
+              </button>
+              <button
+                type="button"
+                data-testid="exec-tier-preflight"
+                aria-pressed={executionTier === "tier2_preflight"}
+                onClick={() => {
+                  setExecutionTier("tier2_preflight")
+                  setHardwareRequested(false)
+                }}
+                title="Tier 2: Local compilation and offline Heavy-Hex vs QCCD routing and cost estimates"
+                className={`min-w-0 rounded px-1.5 py-1 transition ${
+                  executionTier === "tier2_preflight"
+                    ? "border-[1.5px] border-emerald-500 bg-emerald-600 font-semibold text-white"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <span className="block truncate md:hidden">2 · Dry Run</span>
+                <span className="hidden whitespace-nowrap md:block">ISA Dry-Run</span>
+              </button>
+              <button
+                type="button"
+                data-testid="exec-tier-hardware"
+                aria-pressed={executionTier === "tier3_hardware"}
+                onClick={() => {
+                  setExecutionTier("tier3_hardware")
+                  setHardwareRequested(true)
+                }}
+                title="Tier 3: Stage hash-locked QPU execution capsule or BYOK Vault hardware dispatch (zero auto-charge)"
+                className={`min-w-0 rounded px-1.5 py-1 transition ${
+                  executionTier === "tier3_hardware"
+                    ? "border-[1.5px] border-emerald-500 bg-emerald-600 font-semibold text-white"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <span className="block truncate md:hidden">3 · QPU</span>
+                <span className="hidden whitespace-nowrap md:block">Hardware QPU</span>
+              </button>
+            </div>
+
+            <label className="inline-flex shrink-0 items-center gap-1 font-mono text-[10px] text-slate-400">
+              <span className="sr-only">Backend target</span>
+              <select
+                value={selectedHardwareBackend}
+                aria-label="Backend target"
+                data-testid="workbench-target-backend-select"
+                onChange={(e) => selectHardwareBackend(e.target.value)}
+                className="max-w-32 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-1 text-[11px] text-slate-200 sm:max-w-44"
+              >
+                {!selectedHardwareBackend && <option disabled value="">Select a target</option>}
+                {HARDWARE_TARGET_BACKENDS.map((backend) => (
+                  <option key={backend.id} value={backend.id}>{backend.label}</option>
+                ))}
+              </select>
+            </label>
+
+            {/* The server grid remounts as desktop panels on hydration. Wait
+                for that transition before accepting a click that opens a sheet. */}
+            <BlueQubitPanel key={ownerId ?? "guest"} triggerDisabled={!drawerHydrated} ownerId={isSignedIn ? ownerId : null} orgId={orgId}
+              workspaceId={resolveRunWorkspace(cloudProjects, activeCloudProjectId, workspaceId)} projectId={activeCloudProjectId} source={source} shots={shots}
+              onLoadExample={() => selectStarter(BLUEQUBIT_EXAMPLE, replacePrompt("the example"))} />
+
+            {/* Dynamic Primary CTA bound to active Execution Target Tier */}
+            {executionTier === "tier1_browser" ? (
+              <button
+                type="button"
+                data-testid="run-in-browser-btn"
+                onClick={() => {
+                  collapseOnFirstInteraction()
+                  if (deepQecRequested || (compiledPreview.ok && compiledPreview.numQubits > MAX_QUBITS)) {
+                    setCliModalOpen(true)
+                    return
+                  }
+                  runSimulation(source, activeCircuit.filename, shots, noiseKey, undefined, seed, activeCircuit.id)
+                }}
+                className="inline-flex items-center gap-1 rounded-md bg-cyan-500 px-2.5 py-1 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+              >
+                <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Compile &amp; Verify</span>
+                <span className="sm:hidden">Compile &amp; Run</span>
+              </button>
+            ) : executionTier === "tier2_preflight" ? (
+              <button
+                type="button"
+                data-testid="run-preflight-btn"
+                onClick={handleRunPreflightCheck}
+                className="inline-flex items-center gap-1 rounded-md bg-sky-400 px-2.5 py-1 text-xs font-semibold text-slate-950 hover:bg-sky-300"
+              >
+                <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                Run Pre-Flight Check
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="stage-hardware-dispatch-btn"
+                disabled={!selectedHardwareBackend}
+                onClick={() => {
+                  collapseOnFirstInteraction()
+                  setHardwareRequested(true)
+                  setCliModalOpen(true)
+                }}
+                className="inline-flex items-center gap-1 rounded-md border border-amber-400/60 bg-amber-500 px-2.5 py-1 text-xs font-semibold text-slate-950 hover:bg-amber-400"
+              >
+                <Rocket className="h-3.5 w-3.5" aria-hidden="true" />
+                Stage Hardware Dispatch
+              </button>
+            )}
+
+          </div>
         </div>
 
         {/* Sticky proof/compile telemetry: reports only values available from the existing engine. */}
         <div
           data-testid="live-proof-telemetry"
-          className="sticky top-0 z-20 flex flex-wrap items-center gap-1.5 border-b border-zinc-800 bg-zinc-950/90 px-3 py-2 font-mono text-xs backdrop-blur-md"
+          className="sticky top-0 z-20 flex flex-wrap items-center gap-1 border-b border-zinc-800 bg-zinc-950/90 px-3 py-1 font-mono text-[11px] backdrop-blur-md"
         >
-          <span className="rounded border border-zinc-800 bg-zinc-900 px-1 py-1 text-slate-300 transition-colors duration-300 sm:px-2">
+          <span className="rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 text-slate-300 transition-colors duration-300 sm:px-2">
             <span className="sm:hidden">D{compiledPreview.ok ? compiledPreview.metrics.depth : "—"}{compiledPreview.ok && ` · ${compiledPreview.numQubits}Q/${compiledPreview.metrics.twoQubitGates}×2Q`}</span>
             <span className="hidden sm:inline">Depth <strong className="text-slate-100">{compiledPreview.ok ? compiledPreview.metrics.depth : "—"}</strong>{compiledPreview.ok && <span className="ml-1 text-slate-500">· {compiledPreview.numQubits}Q / {compiledPreview.metrics.twoQubitGates} 2Q</span>}</span>
           </span>
           <span
             data-testid="unitary-proof-status"
             title={tierDecision.isDynamicCptp ? "Dynamic channel; no unitary equivalence claim is made." : "Unitary equivalence is not computed by this workbench preview."}
-            className={`rounded border px-1 py-1 transition-colors duration-300 sm:px-2 ${
+            className={`rounded border px-1 py-0.5 transition-colors duration-300 sm:px-2 ${
               tierDecision.isDynamicCptp
                 ? "border-cyan-500/30 bg-cyan-500/10 text-cyan-200"
                 : "border-amber-500/30 bg-amber-500/10 text-amber-200"
             }`}
           >
             <span className="sm:hidden">{tierDecision.isDynamicCptp ? "DYN·CPTP" : "ΔU N/A"}</span>
-            <span className="hidden sm:inline">{tierDecision.isDynamicCptp ? "DYNAMIC · CPTP" : "UNITARY PROOF · NOT COMPUTED"}</span>
+            <span className="hidden sm:inline">{tierDecision.isDynamicCptp ? "DYNAMIC · CPTP" : "Unitary: not computed"}</span>
           </span>
-          <span className="rounded border border-zinc-800 bg-zinc-900 px-1 py-1 text-slate-300 sm:px-2">
+          <span className="rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 text-slate-300 sm:px-2">
             <span className="sm:hidden">F—·{selectedHardwareBackend ? "HR2" : "—"}</span>
             <span className="hidden sm:inline">Fitness — · {selectedHardwareBackend ? "Heron r2" : "Select a target"}</span>
           </span>
@@ -2095,13 +2096,13 @@ export function IdeWorkbench() {
               data-testid="telemetry-receipt-link"
               onClick={() => setCenterTab("receipt")}
               title="Open RFC 8785 evidence receipt"
-              className="max-w-full truncate rounded border border-emerald-500/30 bg-emerald-500/10 px-1 py-1 text-emerald-300 hover:bg-emerald-500/20 sm:px-2"
+              className="max-w-full truncate rounded border border-emerald-500/30 bg-emerald-500/10 px-1 py-0.5 text-emerald-300 hover:bg-emerald-500/20 sm:px-2"
             >
               <span className="sm:hidden">SHA: {receiptBundle.receipt.receipt_sha256.slice(0, 8)}…</span>
               <span className="hidden sm:inline">SHA-256: {receiptBundle.receipt.receipt_sha256.slice(0, 8)}…</span>
             </button>
           ) : (
-            <span className="max-w-full truncate rounded border border-zinc-800 bg-zinc-900 px-1 py-1 text-slate-500 sm:px-2">
+            <span className="max-w-full truncate rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 text-slate-500 sm:px-2">
               <span className="sm:hidden">SHA: pending</span>
               <span className="hidden sm:inline">SHA-256: awaiting receipt</span>
             </span>

@@ -8,10 +8,10 @@
   --color-slate-300: #364b63;
   --color-slate-400: var(--muted-foreground);
   --color-slate-500: var(--muted-foreground);
-  --color-slate-600: #647994;
-  --color-slate-700: #b7c7d8;
-  --color-slate-800: #dce5ef;
-  --color-slate-900: #edf2f7;
+  --color-slate-600: #475569;
+  --color-slate-700: #94a3b8;
+  --color-slate-800: #cbd5e1;
+  --color-slate-900: #e2e8f0;
   --color-slate-950: #f8fafc;
   --color-zinc-50: var(--foreground);
   --color-zinc-100: var(--foreground);

@@ -65,10 +65,10 @@ test("1 & 4. Editor Accessibility & Gene Strip: single accessible textarea, aria
   assert.ok(gutterSection.length > 100)
   assert.doesNotMatch(gutterSection, /<button\b/)
 
-  // Mobile gene navigation occupies one scrollable strip; wider viewports allow wrapping.
+  // Gene navigation occupies one scrollable strip at every width, so it never pushes the editor down.
   assert.match(editor, /data-testid="gene-cost-bar"[\s\S]*?flex-nowrap/)
   assert.match(editor, /data-testid="gene-cost-bar"[\s\S]*?overflow-x-auto/)
-  assert.match(editor, /data-testid="gene-cost-bar"[\s\S]*?sm:flex-wrap/)
+  assert.doesNotMatch(editor, /data-testid="gene-cost-bar"[^>]*sm:flex-wrap/)
   assert.match(editor, /data-testid="dna-editor-highlight-band"/)
   assert.match(editor, /scrollToLineSpan\(g\.startLine,\s*g\.endLine\)/)
 
@@ -78,9 +78,9 @@ test("1 & 4. Editor Accessibility & Gene Strip: single accessible textarea, aria
 })
 
 test("2. Editor Viewport Sizing, Pre-Paint CSS Variable, Resizable Splitter & Slim CLI/Export Menu", () => {
-  // Default height shows 16 visible lines (404px vs legacy 230px / ~9 lines)
-  assert.equal(EDITOR_DEFAULT_HEIGHT, 404)
-  assert.equal(visibleEditorLines(EDITOR_DEFAULT_HEIGHT), 16)
+  // Default height shows 30 visible lines (740px)
+  assert.equal(EDITOR_DEFAULT_HEIGHT, 740)
+  assert.equal(visibleEditorLines(EDITOR_DEFAULT_HEIGHT), 30)
   assert.equal(clampEditorHeight(50), EDITOR_MIN_HEIGHT)
   assert.equal(clampEditorHeight(9999), EDITOR_MAX_HEIGHT)
   assert.equal(clampEditorHeight(Number.NaN), EDITOR_DEFAULT_HEIGHT)
@@ -185,9 +185,9 @@ test("3. Active 3-Tier Execution Target Switcher & Deterministic Pre-Flight Read
 
   const wb = read("components/workbench/osiris-ide-workbench.tsx")
   assert.match(wb, /data-testid="execution-target-switcher"/)
-  assert.match(wb, /Tier 1: Browser Sim/)
-  assert.match(wb, /Tier 2: ISA Dry-Run/)
-  assert.match(wb, /Tier 3: Hardware QPU/)
+  assert.match(wb, />Browser Sim</)
+  assert.match(wb, />ISA Dry-Run</)
+  assert.match(wb, />Hardware QPU</)
   assert.match(wb, /Stage Hardware Dispatch/)
   assert.match(wb, /data-testid="preflight-readiness-strip"/)
 
