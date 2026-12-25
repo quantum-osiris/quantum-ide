@@ -20,12 +20,14 @@ export const HARDWARE_TARGET_BACKENDS = [
   {
     id: "ibm_fez",
     label: "ibm_fez (156Q Heron r2 · Heavy-Hex)",
+    shortLabel: "ibm_fez",
     architecture: "heavy_hex",
     providerLabel: "IBM Quantum BYOK",
   },
   {
     id: "ibm_kingston",
     label: "ibm_kingston (156Q Heron r2 · Heavy-Hex)",
+    shortLabel: "ibm_kingston",
     architecture: "heavy_hex",
     providerLabel: "IBM Quantum BYOK",
   },

@@ -236,6 +236,7 @@ export function IdeWorkbench() {
   }
   const [includeMatchedControl, setIncludeMatchedControl] = useState<boolean>(true)
   const [cliMenuOpen, setCliMenuOpen] = useState(false)
+  const [blueQubitOpen, setBlueQubitOpen] = useState(false)
   const cliMenuRef = useRef<HTMLDivElement>(null)
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [isDesktopLg, setIsDesktopLg] = useState(false)
@@ -1994,25 +1995,46 @@ export function IdeWorkbench() {
               </button>
             </div>
 
-            <label className="inline-flex shrink-0 items-center gap-1 font-mono text-[10px] text-slate-400">
+            {/* One Backend Target selector, grouped by provider. Cloud simulators open their account sheet;
+                selecting them never changes the staged hardware target. */}
+            <label className="inline-flex shrink-0 items-center gap-1 text-[11px] text-slate-400">
               <span className="sr-only">Backend target</span>
               <select
                 value={selectedHardwareBackend}
                 aria-label="Backend target"
                 data-testid="workbench-target-backend-select"
-                onChange={(e) => selectHardwareBackend(e.target.value)}
-                className="max-w-32 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-1 text-[11px] text-slate-200 sm:max-w-44"
+                onChange={(e) => {
+                  const v = e.target.value
+                  if (v === "bluequbit:cpu") {
+                    if (drawerHydrated) setBlueQubitOpen(true)
+                    return
+                  }
+                  if (v === "integrations:open-quantum") {
+                    setCopilotOpen(true)
+                    showTool("integrations")
+                    return
+                  }
+                  selectHardwareBackend(v)
+                }}
+                className="max-w-40 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-1 font-mono text-[11px] text-slate-200"
               >
                 {!selectedHardwareBackend && <option disabled value="">Select a target</option>}
-                {HARDWARE_TARGET_BACKENDS.map((backend) => (
-                  <option key={backend.id} value={backend.id}>{backend.label}</option>
-                ))}
+                <optgroup label="IBM Heron r2 (Heavy-Hex)">
+                  {HARDWARE_TARGET_BACKENDS.map((backend) => (
+                    <option key={backend.id} value={backend.id} title={backend.label}>{backend.shortLabel}</option>
+                  ))}
+                </optgroup>
+                <optgroup label="BlueQubit">
+                  <option value="bluequbit:cpu">BlueQubit CPU (account sheet)</option>
+                  <option value="bluequbit:gpu" disabled>BlueQubit GPU (not enabled)</option>
+                </optgroup>
+                <optgroup label="Open Quantum">
+                  <option value="integrations:open-quantum">Open Quantum (Integrations)</option>
+                </optgroup>
               </select>
             </label>
 
-            {/* The server grid remounts as desktop panels on hydration. Wait
-                for that transition before accepting a click that opens a sheet. */}
-            <BlueQubitPanel key={ownerId ?? "guest"} triggerDisabled={!drawerHydrated} ownerId={isSignedIn ? ownerId : null} orgId={orgId}
+            <BlueQubitPanel key={ownerId ?? "guest"} open={blueQubitOpen} onOpenChange={setBlueQubitOpen} ownerId={isSignedIn ? ownerId : null} orgId={orgId}
               workspaceId={resolveRunWorkspace(cloudProjects, activeCloudProjectId, workspaceId)} projectId={activeCloudProjectId} source={source} shots={shots}
               onLoadExample={() => selectStarter(BLUEQUBIT_EXAMPLE, replacePrompt("the example"))} />
 
