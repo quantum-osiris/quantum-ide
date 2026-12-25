@@ -104,6 +104,7 @@ import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { EvidenceReceiptTab } from "@/components/workbench/evidence-receipt-tab"
 import { RunInCliModal } from "@/components/workbench/run-in-cli-modal"
 import { BenchmarkMatrix } from "./benchmark-matrix"
+import { BlochArray, QubitInfoStrip, TopologyMaps, optimizedIr } from "./quantum-visuals"
 import { CircuitDiagram } from "./circuit-diagram"
 import { WorkbenchCommandPalette, type WorkbenchLayoutPreset } from "./command-palette"
 import { DnaCodeEditor, type EditorLineRange } from "./dna-code-editor"
@@ -206,7 +207,13 @@ export function IdeWorkbench() {
   const [deepQecRequested, setDeepQecRequested] = useState(false)
 
   const router = useRouter()
-  const [centerTab, setCenterTab] = useState<"visualizer" | "terminal" | "benchmarks" | "receipt" | "frontier">("visualizer")
+  const [centerTab, setCenterTab] = useState<"visualizer" | "state" | "passes" | "terminal" | "benchmarks" | "receipt" | "frontier">("visualizer")
+  const [circuitView, setCircuitView] = useState<"wire" | "ir" | "topology">("wire")
+  // Shared qubit selection across circuit wires, topology nodes, Bloch cards and syndrome bits.
+  const [hoverQubit, setHoverQubit] = useState<number | null>(null)
+  const [pinnedQubit, setPinnedQubit] = useState<number | null>(null)
+  const highlightQubit = hoverQubit ?? pinnedQubit
+  const pinQubit = useCallback((q: number) => setPinnedQubit((prev) => (prev === q ? null : q)), [])
   const [rightTab, setRightTab] = useState<"copilot" | "radar" | "integrations">("copilot")
   // Defer the research tools until first use. Hiding a panel preserves its draft,
   // results and undo state without persisting circuit source in browser storage.
@@ -1427,6 +1434,11 @@ export function IdeWorkbench() {
     }
   )
 
+  const optimizedPreview = useMemo(
+    () => (compiledPreview.ok && circuitView === "ir" ? optimizedIr(compiledPreview.gates) : null),
+    [compiledPreview, circuitView],
+  )
+
   const disambiguatedCloud = useMemo(
     () =>
       disambiguateCloudProjects(cloudProjects, {
@@ -1439,14 +1451,14 @@ export function IdeWorkbench() {
   const starterRailContent = (
     <aside
       aria-label="Starter templates and workspace files"
-      className="h-full overflow-y-auto rounded-xl border border-[#1a2436] bg-[#0b0f18] p-3 space-y-2.5"
+      className="h-full min-w-0 overflow-y-auto overflow-x-hidden rounded-xl border border-[#1a2436] bg-[#0b0f18] p-3 space-y-2.5"
     >
       <StudioExplorer studio={studio} />
       {isSignedIn && (
         <div className="space-y-1.5 border-b border-[#1a2436] pb-2.5" data-testid="cloud-workspace-section">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] font-mono uppercase tracking-wider text-emerald-300">Cloud Workspace</span>
-            <div className="flex items-center gap-1">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-1">
+            <span className="whitespace-nowrap text-[11px] font-mono uppercase tracking-wider text-emerald-300">Cloud workspace</span>
+            <div className="flex shrink-0 items-center gap-1">
               {(disambiguatedCloud.collapsedDuplicateCount > 0 || showAllCloudDuplicates) && (
                 <button
                   type="button"
@@ -1476,7 +1488,7 @@ export function IdeWorkbench() {
               Click <strong>Save</strong> in the toolbar to store any circuit in your workspace.
             </p>
           ) : (
-            <ul className="space-y-1 max-h-48 overflow-y-auto pr-0.5">
+            <ul className="space-y-1 max-h-48 overflow-y-auto overflow-x-hidden pr-0.5">
               {disambiguatedCloud.items.map((item) => {
                 const proj = item.project
                 const selected =
@@ -2448,78 +2460,83 @@ export function IdeWorkbench() {
 
       {/* Lower Center Tabs: Visualizer & Histogram vs Live Terminal vs Decision Matrix vs Evidence Receipt */}
       <div className="rounded-xl border border-[#1a2436] bg-[#0b0f18] overflow-hidden">
-        <div className="flex flex-wrap items-center gap-1 border-b border-[#1a2436] bg-[#0e1422] px-2 py-1.5">
-          <button
-            type="button"
-            data-testid="tab-visualizer"
-            onClick={() => setCenterTab("visualizer")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-              centerTab === "visualizer"
-                ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
-                : "text-slate-400 hover:text-slate-100"
-            }`}
-          >
-            <Activity className="h-3.5 w-3.5" aria-hidden="true" />
-            Circuit &amp; Measurement Histogram
-          </button>
-          <button
-            type="button"
-            data-testid="tab-terminal"
-            onClick={() => setCenterTab("terminal")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-              centerTab === "terminal"
-                ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
-                : "text-slate-400 hover:text-slate-100"
-            }`}
-          >
-            <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
-            {terminalLabel.startsWith("worker ") ? "Run Log (osiris-cli worker)" : "Simulation Log (Browser)"}
-          </button>
-          <button
-            type="button"
-            data-testid="tab-decision-matrix"
-            onClick={() => setCenterTab("benchmarks")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-              centerTab === "benchmarks"
-                ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
-                : "text-slate-400 hover:text-slate-100"
-            }`}
-          >
-            <BarChart3 className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-            Decision Matrix · Backend comparison (simulated + cost estimates)
-          </button>
-          <button
-            type="button"
-            data-testid="tab-evidence-receipt"
-            onClick={() => setCenterTab("receipt")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-              centerTab === "receipt"
-                ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
-                : "text-slate-400 hover:text-slate-100"
-            }`}
-          >
-            <FileCheck2 className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-            Evidence Receipt (RFC 8785)
-          </button>
-          <button
-            type="button"
-            data-testid="tab-frontier-discovery"
-            onClick={() => setCenterTab("frontier")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-              centerTab === "frontier"
-                ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
-                : "text-slate-400 hover:text-slate-100"
-            }`}
-          >
-            <Dna className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-            Frontier Discovery
-          </button>
+        <div role="tablist" aria-label="Inspection panels" data-testid="inspection-tab-bar"
+          className="flex flex-nowrap items-center gap-1 overflow-x-auto border-b border-[#1a2436] bg-[#0e1422] px-2 py-1.5">
+          {([
+            ["visualizer", "tab-visualizer", "Circuit & Topology", Activity],
+            ["state", "tab-state-qec", "State & QEC", Dna],
+            ["passes", "tab-pass-search", "Pass Search & Proof", Zap],
+            ["benchmarks", "tab-decision-matrix", "Backend Matrix", BarChart3],
+            ["terminal", "tab-terminal", terminalLabel.startsWith("worker ") ? "Run Log" : "Simulation Log", Terminal],
+            ["receipt", "tab-evidence-receipt", "RFC 8785 Receipt", FileCheck2],
+            ["frontier", "tab-frontier-discovery", "Frontier", Sparkles],
+          ] as const).map(([id, testId, label, Icon]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={centerTab === id}
+              data-testid={testId}
+              onClick={() => setCenterTab(id)}
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border-[1.5px] px-2.5 py-1 text-xs font-medium transition ${
+                centerTab === id
+                  ? "border-cyan-500 bg-cyan-500/15 text-cyan-100"
+                  : "border-transparent text-slate-300 hover:text-slate-100"
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1a2436] px-3 py-1.5" data-testid="inspection-panel-subtitle">
+          <p className="text-[11px] text-slate-300">
+            {{
+              visualizer: "Circuit diagram, measurement histogram, pass-optimized IR and Heavy-Hex vs QCCD routing [SIM · FIXTURE]",
+              state: "Per-qubit Bloch vectors from the browser statevector, and syndrome fault injection vs matched control [SIM]",
+              passes: "Deterministic pass-ordering search with rewrite certificates; open any result in the 3-Way Lens",
+              benchmarks: "Decision matrix · Backend comparison (simulated + cost estimates)",
+              terminal: terminalLabel.startsWith("worker ") ? "Run log from the osiris-cli worker" : "Simulation log from the browser Web Worker",
+              receipt: "Evidence receipt, canonical JSON per RFC 8785 (JCS), SHA-256",
+              frontier: "Frontier discovery: candidate circuits with mintable receipts",
+            }[centerTab]}
+          </p>
+          <QubitInfoStrip q={highlightQubit} gates={compiledPreview.ok ? compiledPreview.gates : []} expectations={simResult?.ok ? simResult.qubitExpectations : null} />
         </div>
 
         {centerTab === "visualizer" ? (
           <div>
             <div className="p-3 space-y-2.5">
-              {compiledPreview.ok ? (
+              <div role="tablist" aria-label="Circuit views" className="inline-flex flex-wrap rounded-md border border-[#223049] bg-[#070a10] p-0.5 text-[11px]">
+                {([["wire", "Parallel Wire Diagram"], ["ir", "Pass-Optimized IR"], ["topology", "Heavy-Hex vs QCCD Map"]] as const).map(([id, label]) => (
+                  <button key={id} type="button" role="tab" aria-selected={circuitView === id} data-testid={`circuit-view-${id}`}
+                    onClick={() => setCircuitView(id)}
+                    className={`whitespace-nowrap rounded px-2 py-0.5 font-medium ${circuitView === id ? "bg-cyan-600 text-white" : "text-slate-300 hover:text-slate-100"}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {compiledPreview.ok && circuitView === "topology" ? (
+                <TopologyMaps
+                  numQubits={compiledPreview.numQubits}
+                  gates={compiledPreview.gates}
+                  activeSourceLine={activeSourceLine}
+                  activeLineRange={activeLineRange}
+                  highlightQubit={highlightQubit}
+                  onHighlightQubit={setHoverQubit}
+                  onPinQubit={pinQubit}
+                />
+              ) : compiledPreview.ok && circuitView === "ir" ? (
+                <div data-testid="pass-optimized-ir" className="space-y-1.5">
+                  <CircuitDiagram numQubits={compiledPreview.numQubits} gates={optimizedPreview?.gates ?? []}
+                    highlightQubit={highlightQubit} onHighlightQubit={setHoverQubit} onPinQubit={pinQubit} />
+                  {optimizedPreview && (
+                    <p className="font-mono text-[11px] text-slate-300" data-testid="ir-rewrite-footer">
+                      Depth {compiledPreview.metrics.depth} → <strong className="text-emerald-300">{optimizedPreview.depth}</strong> · Ops {compiledPreview.gates.length} → <strong className="text-emerald-300">{optimizedPreview.ops}</strong> · Fitness {compiledPreview.metrics.depth > 0 ? (1 - optimizedPreview.depth / compiledPreview.metrics.depth).toFixed(2) : "—"} · merkle {optimizedPreview.irSha256.slice(0, 12)}… · display only, not in the receipt
+                    </p>
+                  )}
+                </div>
+              ) : compiledPreview.ok ? (
                 <CircuitDiagram
                   numQubits={compiledPreview.numQubits}
                   gates={compiledPreview.gates}
@@ -2529,6 +2546,9 @@ export function IdeWorkbench() {
                     setActiveLineRange(null)
                     setActiveSourceLine(ln)
                   }}
+                  highlightQubit={highlightQubit}
+                  onHighlightQubit={setHoverQubit}
+                  onPinQubit={pinQubit}
                 />
               ) : (
                 <div className="rounded-lg border border-red-500/40 bg-red-950/20 p-3 font-mono text-xs text-red-300">
@@ -2589,8 +2609,18 @@ export function IdeWorkbench() {
               )}
             </div>
 
+          </div>
+        ) : centerTab === "state" ? (
+          <div data-testid="state-qec-panel">
+            <div className="p-3">
+              <BlochArray expectations={simResult?.ok ? simResult.qubitExpectations : null}
+                highlightQubit={highlightQubit} onHighlightQubit={setHoverQubit} onPinQubit={pinQubit} />
+            </div>
             {activeCircuit.id === ADAPTIVE_QEC_ID && (
               <AdaptiveQecPanel
+                highlightQubit={highlightQubit}
+                onHighlightQubit={setHoverQubit}
+                onPinQubit={pinQubit}
                 shots={shots}
                 seed={seed}
                 onSyncFaultToEditor={(updatedSource, faultLabel) => {
@@ -2608,6 +2638,12 @@ export function IdeWorkbench() {
                 }}
               />
             )}
+            {activeCircuit.id !== ADAPTIVE_QEC_ID && (
+              <p className="border-t border-[#182234] p-3 text-xs text-slate-400">Open the DNA-Lang Adaptive QEC starter for the syndrome fault-injection comparison.</p>
+            )}
+          </div>
+        ) : centerTab === "passes" ? (
+          <div>
             <PassSearchPanel
               source={source}
               onOpenInThreeWayDiff={handleOpenPassInDiffLens}
