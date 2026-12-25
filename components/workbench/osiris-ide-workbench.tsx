@@ -4,6 +4,7 @@ import { projectFilename } from "@/lib/osiris/language-files"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import dynamic from "next/dynamic"
 import Link from "next/link"
+import { takeStudioCircuit } from "@/lib/horus/studio-transfer"
 import { useRouter } from "next/navigation"
 import {
   Activity,
@@ -150,6 +151,7 @@ function preferenceStorage(): Storage | null {
 
 export function IdeWorkbench() {
   // Hydration-safe defaults; localStorage & auth state read inside useEffect only
+  const [captureIssue, setCaptureIssue] = useState(false)
   const [drawerState, setDrawerState] = useState<DrawerState>("collapsed")
   const [drawerHydrated, setDrawerHydrated] = useState(false)
   const [autoCollapsed, setAutoCollapsed] = useState(false)
@@ -750,7 +752,8 @@ export function IdeWorkbench() {
     let cancelled = false
     warmSimWorker()
     const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null
-    const wantedProject = params?.get("project") ?? null
+    const capture = params?.get("capture")
+    const wantedProject = capture ? null : params?.get("project") ?? null
     const wantedTemplate = params?.get("template") ?? null
 
     queueMicrotask(() => {
@@ -760,6 +763,29 @@ export function IdeWorkbench() {
       setDrawerState(initialDrawer)
       setEditorHeight(readEditorHeight(storage))
       setDrawerHydrated(true)
+
+      if (capture) {
+        const item = takeStudioCircuit(capture, window.sessionStorage)
+        window.history.replaceState(window.history.state, "", window.location.pathname)
+        if (item) {
+          const compiled = compileSource(item.code)
+          if (compiled.ok && compiled.numQubits <= 12) {
+            const id = "studio-" + capture
+            setActiveCloudProjectId(null)
+            setSavedSource(null)
+            setActiveCircuit({
+              id, filename: item.filename, title: item.filename, source: item.code,
+              subtitle: "HORUS Studio draft", qubits: compiled.numQubits, language: compiled.language,
+            })
+            setSource(item.code)
+            setMobilePane("editor")
+            runSimulation(item.code, item.filename, 1024, "ideal", undefined, 42, id)
+            return
+          }
+        }
+        setCaptureIssue(true)
+        return
+      }
 
       if (params?.has("research")) {
         const selected = researchSelection(params)
@@ -1566,6 +1592,10 @@ export function IdeWorkbench() {
               </button>
             )}
 
+            <a href="/horus-capture.html" target="_blank" rel="noopener"
+              className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 px-2 py-1 text-xs font-medium text-cyan-200 hover:bg-cyan-500/10">
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> HORUS Studio
+            </a>
             {/* Three-tier target selector stays readable without overflowing narrow screens. */}
             <div
               role="group"
@@ -2635,6 +2665,11 @@ export function IdeWorkbench() {
           loadResearch(item, format)
         }} />
       </dialog>
+      {captureIssue && (
+        <p role="alert" className="text-sm text-amber-300">
+          The Studio transfer expired or failed validation. Reopen your draft in HORUS Studio.
+        </p>
+      )}
       {/* Compact system status replaces the default-open onboarding wall. */}
       <div className="shrink-0">
         <HowItWorksDrawer
@@ -2646,6 +2681,7 @@ export function IdeWorkbench() {
             <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-slate-400" />
             {simResult?.ok ? (simExecutor === EXECUTOR_WORKER ? "Last simulation: Web Worker" : "Last simulation: UI thread") : "Simulator not verified"}
           </span>
+          <a href="/horus-capture.html" target="_blank" rel="noopener" className="shrink-0 whitespace-nowrap text-cyan-200 hover:underline">HORUS Studio ↗</a>
           <span className="hidden shrink-0 whitespace-nowrap text-slate-300 sm:inline">Browser simulation</span>
           <span className="hidden shrink-0 whitespace-nowrap text-slate-300 sm:inline">RFC 8785 JCS</span>
         </HowItWorksDrawer>

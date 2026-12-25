@@ -43,3 +43,7 @@ Limits are 1–4,096 shots per job, eight outstanding checks or previews per mem
 ## Rollback
 
 Disable new submissions and drain already marked work under supervision. Preserve the ID and result of every accepted provider job and retain unresolved reservations for manual review. Roll back the web and worker release independently. Leave protected records in place. Restrict the service RPC if necessary under an approved database change. Any deletion or restoration of user data requires a separate reviewed operation. Review retention and access removal before rollout, including encrypted backup retention and the private history of frozen project revisions.
+
+## HORUS Studio projects (`horus_studio_projects.sql`)
+
+**Status · local review only.** Moved here from `supabase/migrations/` so it cannot be applied by a migration push before review. It creates `public.horus_studio_projects` (owner-only RLS, forced; `authenticated` may select/delete and insert or update only `project`; anonymous JWTs refused; a trigger bumps `revision`). It has not been run against any database. Qualify it on a disposable local Supabase instance with two accounts before generating a real migration, and reconcile the remote history mismatch above first.
