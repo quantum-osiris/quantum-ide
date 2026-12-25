@@ -223,7 +223,7 @@ export async function GET() {
       id: "auto:router",
       provider: "auto",
       modelId: "auto",
-      label: "OSIRIS Auto-Router (Task-Aware)",
+      label: "HORUS Auto-Router (Task-Aware)",
       family: "auto",
       supportsTools: true,
       source: anyByok ? "tenant_byok" : "platform_env",

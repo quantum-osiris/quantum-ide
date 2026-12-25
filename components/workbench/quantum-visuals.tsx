@@ -260,11 +260,18 @@ export function BlochArray({
 }
 
 export function QubitInfoStrip({ q, gates, expectations }: { q: number | null; gates: CompiledGate[]; expectations: QubitExpectation[] | null }) {
-  if (q === null) return null
+  // Always rendered at the same size so hovering in and out never shifts the panels below.
+  if (q === null) {
+    return (
+      <div role="status" data-testid="qubit-info-strip" className="min-h-7 whitespace-nowrap rounded-md border border-transparent px-2 py-1 font-mono text-[11px] text-slate-400">
+        Hover or select a qubit to compare it across views
+      </div>
+    )
+  }
   const f = qubitFacts(gates, q)
   const e = expectations?.find((x) => x.qubit === q)
   return (
-    <div role="status" data-testid="qubit-info-strip" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2 py-1 font-mono text-[11px] text-cyan-100">
+    <div role="status" data-testid="qubit-info-strip" className="flex min-h-7 flex-nowrap items-center gap-x-3 overflow-x-auto whitespace-nowrap rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2 py-1 font-mono text-[11px] text-cyan-100">
       <strong>q[{q}]</strong>
       <span>{f.gateCount} gates</span>
       <span>2Q degree {f.degree}</span>

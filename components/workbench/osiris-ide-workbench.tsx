@@ -2461,7 +2461,7 @@ export function IdeWorkbench() {
       {/* Lower Center Tabs: Visualizer & Histogram vs Live Terminal vs Decision Matrix vs Evidence Receipt */}
       <div className="rounded-xl border border-[#1a2436] bg-[#0b0f18] overflow-hidden">
         <div role="tablist" aria-label="Inspection panels" data-testid="inspection-tab-bar"
-          className="flex flex-nowrap items-center gap-1 overflow-x-auto border-b border-[#1a2436] bg-[#0e1422] px-2 py-1.5">
+          className="flex flex-nowrap items-center gap-0.5 overflow-x-auto border-b border-[#1a2436] bg-[#0e1422] px-1.5 py-1.5">
           {([
             ["visualizer", "tab-visualizer", "Circuit & Topology", Activity],
             ["state", "tab-state-qec", "State & QEC", Dna],
@@ -2478,18 +2478,18 @@ export function IdeWorkbench() {
               aria-selected={centerTab === id}
               data-testid={testId}
               onClick={() => setCenterTab(id)}
-              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border-[1.5px] px-2.5 py-1 text-xs font-medium transition ${
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border-[1.5px] px-2 py-1 text-[11px] font-medium transition ${
                 centerTab === id
                   ? "border-cyan-500 bg-cyan-500/15 text-cyan-100"
                   : "border-transparent text-slate-300 hover:text-slate-100"
               }`}
             >
-              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+              <Icon className="hidden h-3.5 w-3.5 min-[2200px]:inline" aria-hidden="true" />
               {label}
             </button>
           ))}
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1a2436] px-3 py-1.5" data-testid="inspection-panel-subtitle">
+        <div className="space-y-1 border-b border-[#1a2436] px-3 py-1.5" data-testid="inspection-panel-subtitle">
           <p className="text-[11px] text-slate-300">
             {{
               visualizer: "Circuit diagram, measurement histogram, pass-optimized IR and Heavy-Hex vs QCCD routing [SIM · FIXTURE]",
