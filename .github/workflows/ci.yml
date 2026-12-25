@@ -37,6 +37,9 @@ jobs:
       - name: Install dependencies (frozen lockfile)
         run: pnpm install --frozen-lockfile
 
+      - name: Install the Python Ed25519 provider
+        run: 'python3 -m pip install --only-binary=:all: -r worker/requirements-signatures.txt'
+
       - name: Lint (ESLint 9)
         run: pnpm lint
 
@@ -45,9 +48,6 @@ jobs:
 
       - name: Run Python planner regression tests
         run: pnpm test:planner
-
-      - name: Install the Python Ed25519 provider
-        run: 'python3 -m pip install --only-binary=:all: -r worker/requirements-signatures.txt'
 
       - name: Python receipt and capsule conformance tests
         run: pnpm test:worker

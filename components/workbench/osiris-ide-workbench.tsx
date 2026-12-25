@@ -1724,7 +1724,9 @@ export function IdeWorkbench() {
               </select>
             </label>
 
-            <BlueQubitPanel key={ownerId ?? "guest"} ownerId={isSignedIn ? ownerId : null} orgId={orgId}
+            {/* The server grid remounts as desktop panels on hydration. Wait
+                for that transition before accepting a click that opens a sheet. */}
+            <BlueQubitPanel key={ownerId ?? "guest"} triggerDisabled={!drawerHydrated} ownerId={isSignedIn ? ownerId : null} orgId={orgId}
               workspaceId={resolveRunWorkspace(cloudProjects, activeCloudProjectId, workspaceId)} projectId={activeCloudProjectId} source={source} shots={shots}
               onLoadExample={() => selectStarter(BLUEQUBIT_EXAMPLE, replacePrompt("the example"))} />
 

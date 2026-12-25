@@ -31,6 +31,7 @@ const states: Record<string, string> = {
 
 type Editor = { source: string; shots: number; projectId: string | null; onLoadExample: () => void }
 type PanelProps = {
+  triggerDisabled?: boolean
   orgId: string
   workspaceId: string
   ownerId: string | null
@@ -63,7 +64,7 @@ export function BlueQubitPanel(props: PanelProps) {
   return (
     <Sheet open={open} onOpenChange={changeOpen}>
       <SheetTrigger asChild>
-        <button type="button" data-testid="bluequbit-cloud"
+        <button type="button" data-testid="bluequbit-cloud" disabled={props.triggerDisabled}
           className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-cyan-500/40 bg-cyan-400/10 px-2.5 text-xs font-medium text-cyan-200 hover:bg-cyan-400/20 md:min-h-8">
           <Cloud size={15} aria-hidden /> {editor ? "BlueQubit CPU" : "Personal BlueQubit account"}
           <ChevronRight size={13} aria-hidden />
