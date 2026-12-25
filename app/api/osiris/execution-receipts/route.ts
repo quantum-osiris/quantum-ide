@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server"
-import { signedIn, principal,storageFailure,workspace } from "@/lib/neon/identity"
+import { legacySignedIn as signedIn, principal,storageFailure,workspace } from "@/lib/neon/identity"
 import { transact } from "@/lib/neon/database"
 import { readReceipts,recordReceipt } from "@/lib/neon/receipts"
 import { parseJsonStrict } from "@/lib/osiris/jcs"

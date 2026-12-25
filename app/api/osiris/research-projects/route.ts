@@ -46,7 +46,7 @@ async function handle(request: Request) {
     }
     const actor = await principal(supabase, user.id, org, write)
     const selected = org?.toLowerCase() ?? Object.keys(actor.memberships)[0]
-    const workspaceId = ws === undefined ? null : await workspace(supabase, selected, ws)
+    const workspaceId = ws === undefined ? null : await workspace(supabase ?? actor, selected, ws)
     const dispatch = write ? dispatchResearchProjectsPost : dispatchResearchProjectsGet
     return await transact(actor, (tx) =>
       dispatch(request, {

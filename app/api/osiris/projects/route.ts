@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 import { ensureUserWorkspaceProvisioned } from "@/lib/osiris/onboarding-server"
 import { transact } from "@/lib/neon/database"
-import { signedIn, principal, storageFailure, workspace } from "@/lib/neon/identity"
+import { legacySignedIn as signedIn, principal, storageFailure, workspace } from "@/lib/neon/identity"
 import { compareShadow, importStarter, listProjects, saveProject, syncProject, type Project } from "@/lib/neon/projects"
 import { compileSource } from "@/lib/quantum/engine"
 
