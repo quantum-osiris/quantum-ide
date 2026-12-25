@@ -141,6 +141,21 @@ const workbenchTools = [
   ["integrations", "Integrations", "GitHub & Zenodo", GitBranch],
 ] as const
 
+function StudioLink() {
+  return (
+    <a
+      href="/horus-capture.html"
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded px-1 font-sans text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:min-h-7"
+    >
+      HORUS Studio
+      <ExternalLink className="size-3.5" aria-hidden="true" />
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  )
+}
+
 // Privacy settings can block access to the storage object itself before getItem runs.
 function preferenceStorage(): Storage | null {
   try {
@@ -152,7 +167,7 @@ function preferenceStorage(): Storage | null {
 
 export function IdeWorkbench() {
   // Hydration-safe defaults; localStorage & auth state read inside useEffect only
-  const [captureIssue, setCaptureIssue] = useState(false)
+  const [captureIssue, setCaptureIssue] = useState<string | null>(null)
   const [drawerState, setDrawerState] = useState<DrawerState>("collapsed")
   const [drawerHydrated, setDrawerHydrated] = useState(false)
   const [autoCollapsed, setAutoCollapsed] = useState(false)
@@ -412,20 +427,17 @@ export function IdeWorkbench() {
     [sessionLedger],
   )
 
-  const loadResearch = useCallback((item: ResearchCase, format: ResearchFormat) => {
-    const code = item[format]
-    const filename = item.id + "." + format
-    if (sha256Hex(code) !== (format === "dna" ? item.sourceSha256 : item.qasmSha256)) {
-      setSaveBanner("Circuit integrity error. Nothing loaded.")
-      return
-    }
-    programsDialog.current?.close()
+  // Imported files start on a clean browser target. A prior result or cloud project
+  // must never become attached to the incoming source, even for editor-only circuits.
+  const loadLocalCircuit = useCallback((item: StarterCircuitFile, templateId: string | null) => {
     ++simReqIdRef.current
     setActiveCloudProjectId(null)
     setSavedSource(null)
-    setActiveCircuit({id: item.id, filename, title: item.id, subtitle: "Offline research circuit",
-      qubits: item.qubits, language: format === "dna" ? "dna-lang" : "openqasm", source: code})
-    setSource(code)
+    setSaveBanner(null)
+    setCaptureIssue(null)
+    setContext(null)
+    setActiveCircuit(item)
+    setSource(item.source)
     setActiveLineRange(null)
     setActiveSourceLine(null)
     setDiffComparisonQasm(null)
@@ -434,7 +446,9 @@ export function IdeWorkbench() {
     setMobilePane("editor")
     setExecutionTier("tier1_browser")
     setHardwareRequested(false)
+    setHardwareStagingOpen(false)
     setHardwareStagingStatus("none")
+    setCliModalOpen(false)
     setDeepQecRequested(false)
     setShots(1024)
     setSeed(42)
@@ -443,11 +457,24 @@ export function IdeWorkbench() {
     setReceiptBundle(null)
     setLastRunSnapshot(null)
     setTerminalCompletion(null)
-    setTerminalLabel(filename)
+    setTerminalLabel(item.filename)
     setTerminalChunks([])
     setCenterTab("visualizer")
-    if (item.qubits <= MAX_QUBITS) runSimulation(code, filename, 1024, "ideal", undefined, 42, item.id)
+    if (item.qubits <= MAX_QUBITS) runSimulation(item.source, item.filename, 1024, "ideal", undefined, 42, templateId)
   }, [runSimulation])
+
+  const loadResearch = useCallback((item: ResearchCase, format: ResearchFormat) => {
+    const code = item[format]
+    if (sha256Hex(code) !== (format === "dna" ? item.sourceSha256 : item.qasmSha256)) {
+      setSaveBanner("Circuit integrity error. Nothing loaded.")
+      return
+    }
+    programsDialog.current?.close()
+    loadLocalCircuit({
+      id: item.id, filename: item.id + "." + format, title: item.id, subtitle: "Offline research circuit",
+      qubits: item.qubits, language: format === "dna" ? "dna-lang" : "openqasm", source: code,
+    }, item.id)
+  }, [loadLocalCircuit])
 
   const runCompileOnly = () => {
     const started = performance.now()
@@ -609,8 +636,18 @@ export function IdeWorkbench() {
     }
   }, [isSignedIn, savingCloud, source, activeCloudProjectId, orgId, workspaceId, activeCircuit, syncCircuitToProject])
 
+  // A Studio transfer is a one-time copy. Give edited files the same protection
+  // when changing starters or projects as when opening a research record.
+  const researchImportBusy = savingCloud || workerRunning
+  const editorState = { source, savedSource, initialSource: activeCircuit.source, busy: researchImportBusy }
+  const replacePrompt = (filename: string) => () => window.confirm(`Replace your unsaved editor changes with ${filename}?`)
+  const canOpenResearch = (filename: string) =>
+    allowResearchImport(editorState, replacePrompt(filename))
+  const currentSource = useRef(source)
+  useEffect(() => { currentSource.current = source }, [source])
+
   const handleCreateNewCircuit = async () => {
-    if (!isSignedIn || savingCloud) return
+    if (!isSignedIn || !canOpenResearch("a new circuit")) return
     const index = cloudProjects.length + 1
     const defaultName = `Quantum Circuit ${index}`
     setSavingCloud(true)
@@ -631,7 +668,8 @@ export function IdeWorkbench() {
       const data = (await res.json().catch(() => null)) as { ok?: boolean; project?: CloudProjectItem } | null
       if (res.ok && data?.ok && data.project) {
         setCloudProjects((prev) => [data.project!, ...prev])
-        selectCloudProject(data.project)
+        // Keep any edits made while the project was being created.
+        if (currentSource.current === source) selectCloudProject(data.project)
       }
     } finally {
       setSavingCloud(false)
@@ -753,10 +791,11 @@ export function IdeWorkbench() {
   useEffect(() => {
     let cancelled = false
     warmSimWorker()
-    const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null
-    const capture = params?.get("capture")
-    const wantedProject = capture ? null : params?.get("project") ?? null
-    const wantedTemplate = params?.get("template") ?? null
+    const params = new URLSearchParams(window.location.search)
+    const captures = params.getAll("capture")
+    // Even an invalid capture must block asynchronous cloud loads for this navigation.
+    const wantedProject = captures.length ? null : params.get("project")
+    const wantedTemplate = params.get("template")
 
     queueMicrotask(() => {
       if (cancelled) return
@@ -766,36 +805,43 @@ export function IdeWorkbench() {
       setEditorHeight(readEditorHeight(storage))
       setDrawerHydrated(true)
 
-      if (capture) {
-        const item = takeStudioCircuit(capture, window.sessionStorage)
-        window.history.replaceState(window.history.state, "", window.location.pathname)
-        if (item) {
-          const compiled = compileSource(item.code)
-          if (compiled.ok && compiled.numQubits <= 12) {
-            const id = "studio-" + capture
-            setActiveCloudProjectId(null)
-            setSavedSource(null)
-            setActiveCircuit({
-              id, filename: item.filename, title: item.filename, source: item.code,
-              subtitle: "HORUS Studio draft", qubits: compiled.numQubits, language: compiled.language,
-            })
-            setSource(item.code)
-            setMobilePane("editor")
-            runSimulation(item.code, item.filename, 1024, "ideal", undefined, 42, id)
-            return
-          }
+      if (captures.length) {
+        window.history.replaceState(null, "", window.location.pathname)
+        // Burn a single-use key even when a conflicting link blocks its import.
+        const item = captures.length === 1 ? takeStudioCircuit(captures[0]) : null
+        if (captures.length !== 1 || ["project", "template", "research", "tau"].some((key) => params.has(key))) {
+          setCaptureIssue("Conflicting circuit links. Open one file at a time from HORUS Studio.")
+          return
         }
-        setCaptureIssue(true)
+        if (!item) {
+          setCaptureIssue("Studio transfer unavailable or expired. Return to Studio and open the file again in the same tab.")
+          return
+        }
+        const compiled = compileSource(item.code)
+        if (!compiled.ok) {
+          setCaptureIssue("This file did not compile in the workbench. Check the source in HORUS Studio and try again.")
+          return
+        }
+        // The lookup key is transient and must never become a template ID in a receipt.
+        loadLocalCircuit({
+          id: "studio-" + compiled.sourceSha256.slice(0, 12),
+          filename: item.filename,
+          title: item.filename.replace(/\.(dna|qasm)$/, ""),
+          source: item.code,
+          subtitle: "HORUS Studio draft",
+          qubits: compiled.numQubits,
+          language: compiled.language,
+        }, null)
         return
       }
 
-      if (params?.has("research")) {
+      if (params.has("research")) {
         const selected = researchSelection(params)
         if (selected) loadResearch(selected.item, selected.format)
         else setSaveBanner("Unknown or conflicting research selection. No research circuit was loaded.")
         return
       }
-      const researchFile = params && tauEditorFile(params)
+      const researchFile = tauEditorFile(params)
       if (researchFile) {
         setActiveCircuit(researchFile)
         setSource(researchFile.source)
@@ -871,7 +917,7 @@ export function IdeWorkbench() {
       cancelled = true
       sub.subscription.unsubscribe()
     }
-  }, [runSimulation, loadCloudWorkspace, loadResearch])
+  }, [runSimulation, loadCloudWorkspace, loadResearch, loadLocalCircuit])
 
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 1024px)")
@@ -937,7 +983,8 @@ export function IdeWorkbench() {
     writeDrawerState(preferenceStorage(), "collapsed")
   }
 
-  const selectStarter = (item: StarterCircuitFile) => {
+  const selectStarter = (item: StarterCircuitFile, confirmReplace = replacePrompt(item.filename)) => {
+    if (!allowResearchImport(editorState, confirmReplace)) return
     setActiveCloudProjectId(null)
     setSavedSource(null)
     setActiveCircuit(item)
@@ -1332,7 +1379,7 @@ export function IdeWorkbench() {
               <button
                 type="button"
                 onClick={() => void handleCreateNewCircuit()}
-                disabled={savingCloud}
+                disabled={researchImportBusy}
                 className="inline-flex items-center gap-0.5 rounded border border-cyan-500/40 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-medium text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-50"
               >
                 <Plus className="h-3 w-3" />
@@ -1355,7 +1402,10 @@ export function IdeWorkbench() {
                   <li key={proj.id}>
                     <button
                       type="button"
-                      onClick={() => selectCloudProject(proj)}
+                      disabled={researchImportBusy}
+                      onClick={() => {
+                        if (canOpenResearch(proj.name)) selectCloudProject(proj)
+                      }}
                       title={`${item.cleanTitle}${item.isFork ? " (Fork)" : ""} · ${item.hashBadge} · ${item.relativeTime}`}
                       className={`w-full rounded-lg border px-2.5 py-1.5 text-left transition ${
                         selected
@@ -1447,17 +1497,17 @@ export function IdeWorkbench() {
         </div>
       )}
 
+      <StudioLink />
       <HorusCapture key={isSignedIn ? ownerId : "guest"} onDraft={(draft) => {
         const checked = compileSource(draft)
         if (!checked.ok) {
           window.alert("This draft did not compile. The current editor is unchanged.")
           return
         }
-        if (source !== (savedSource ?? activeCircuit.source) && !window.confirm("Replace your unsaved editor changes with this draft?")) return
         selectStarter({
           id: "horus-capture", filename: "capture.dna", title: "HORUS Capture",
           subtitle: "Local circuit draft", language: "dna-lang", source: draft, qubits: checked.numQubits,
-        })
+        }, () => window.confirm("Replace your unsaved editor changes with this draft?"))
       }} />
 
       <div className="flex items-center justify-between">
@@ -1594,10 +1644,6 @@ export function IdeWorkbench() {
               </button>
             )}
 
-            <a href="/horus-capture.html" target="_blank" rel="noopener"
-              className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 px-2 py-1 text-xs font-medium text-cyan-200 hover:bg-cyan-500/10">
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> HORUS Studio
-            </a>
             {/* Three-tier target selector stays readable without overflowing narrow screens. */}
             <div
               role="group"
@@ -1678,12 +1724,11 @@ export function IdeWorkbench() {
               </select>
             </label>
 
-            <BlueQubitPanel key={ownerId ?? "guest"} ownerId={isSignedIn ? ownerId : null} orgId={orgId}
+            {/* The server grid remounts as desktop panels on hydration. Wait
+                for that transition before accepting a click that opens a sheet. */}
+            <BlueQubitPanel key={ownerId ?? "guest"} triggerDisabled={!drawerHydrated} ownerId={isSignedIn ? ownerId : null} orgId={orgId}
               workspaceId={resolveRunWorkspace(cloudProjects, activeCloudProjectId, workspaceId)} projectId={activeCloudProjectId} source={source} shots={shots}
-              onLoadExample={() => {
-                if (source !== (savedSource ?? activeCircuit.source) && !window.confirm("Replace your unsaved editor changes with the example?")) return
-                selectStarter(BLUEQUBIT_EXAMPLE)
-              }} />
+              onLoadExample={() => selectStarter(BLUEQUBIT_EXAMPLE, replacePrompt("the example"))} />
 
             {/* Dynamic Primary CTA bound to active Execution Target Tier */}
             {executionTier === "tier1_browser" ? (
@@ -2022,7 +2067,7 @@ export function IdeWorkbench() {
               className="w-20 rounded border border-[#223049] bg-[#070a10] px-1.5 py-0.5 text-[11px] text-slate-200"
             />
           </label>
-          {isResultStale && (
+          {lastRunSnapshot && isResultStale && (
             <span
               data-testid="sim-stale-badge"
               className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300"
@@ -2201,6 +2246,13 @@ export function IdeWorkbench() {
           </div>
         )}
 
+        {activeCircuit.id.startsWith("studio-") && (
+          <p role="status" data-testid="studio-transfer-status" className="border-b border-border bg-muted px-3 py-1.5 text-xs text-foreground">
+            HORUS Studio · Local copy. Edits here do not update Studio.
+            {compiledPreview.ok && compiledPreview.numQubits > MAX_QUBITS &&
+              ` Editor only. ${compiledPreview.numQubits} qubits exceed the ${MAX_QUBITS}-qubit browser simulation limit.`}
+          </p>
+        )}
         {selectedResearch && (
           <p role="status" data-testid="research-status" className="border-b border-slate-800 bg-slate-950 px-3 py-1.5 text-xs text-cyan-200">
             {source !== activeCircuit.source
@@ -2507,12 +2559,6 @@ export function IdeWorkbench() {
     </section>
   )
 
-  const researchImportBusy = savingCloud || workerRunning
-  const canOpenResearch = (filename: string) =>
-    allowResearchImport(
-      { source, savedSource, initialSource: activeCircuit.source, busy: researchImportBusy },
-      () => window.confirm(`Replace your unsaved editor changes with ${filename}?`),
-    )
   const openResearchCircuit = (item: StarterCircuitFile, kind: "local-example" | "public-file") => {
     if (!canOpenResearch(item.filename)) return false
 
@@ -2668,9 +2714,17 @@ export function IdeWorkbench() {
         }} />
       </dialog>
       {captureIssue && (
-        <p role="alert" className="text-sm text-amber-300">
-          The Studio transfer expired or failed validation. Reopen your draft in HORUS Studio.
-        </p>
+        <div role="alert" className="flex items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 text-sm text-amber-300">
+          <p>{captureIssue}</p>
+          <button
+            type="button"
+            aria-label="Dismiss Studio transfer error"
+            className="shrink-0 rounded p-2 focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => setCaptureIssue(null)}
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </div>
       )}
       {/* Compact system status replaces the default-open onboarding wall. */}
       <div className="shrink-0">
@@ -2683,7 +2737,7 @@ export function IdeWorkbench() {
             <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-slate-400" />
             {simResult?.ok ? (simExecutor === EXECUTOR_WORKER ? "Last simulation: Web Worker" : "Last simulation: UI thread") : "Simulator not verified"}
           </span>
-          <a href="/horus-capture.html" target="_blank" rel="noopener" className="shrink-0 whitespace-nowrap text-cyan-200 hover:underline">HORUS Studio ↗</a>
+          <StudioLink />
           <span className="hidden shrink-0 whitespace-nowrap text-slate-300 sm:inline">Browser simulation</span>
           <span className="hidden shrink-0 whitespace-nowrap text-slate-300 sm:inline">RFC 8785 JCS</span>
         </HowItWorksDrawer>

@@ -48,7 +48,7 @@ jobs:
         run: python3 scripts/ci/verify_osiris_pr.py
 
       - name: Install the Python Ed25519 provider
-        run: python3 -m pip install --only-binary=:all: -r worker/requirements-signatures.txt
+        run: 'python3 -m pip install --only-binary=:all: -r worker/requirements-signatures.txt'
 
       - name: Python receipt and capsule conformance tests
         run: pnpm test:worker

@@ -39,7 +39,9 @@ test("local proxy is closed on hosted builds, untrusted origins and malformed ta
   for (const h of [
     { origin: null }, { origin: "https://127.0.0.1:3000" }, { origin: "http://127.0.0.1:3001" },
     { host: "example.org", origin: "http://example.org" },
+    { host: "localhost:3001", origin: "http://localhost:3001" },
     { "x-forwarded-for": "10.0.0.8" }, { "x-forwarded-host": "example.org" },
+    { "x-forwarded-proto": "https" }, { "x-forwarded-port": "3001" }, { "x-forwarded-for": "" },
     { "sec-fetch-site": "cross-site" },
   ]) {
     const r = await inferStudioDraft(req(undefined, h), env, post, ready)
@@ -95,7 +97,8 @@ test("explicit action forwards to one endpoint, omits cookies and secrets and on
 test("unverified, fixture, oversized and failed responses never supply drafts or private error details", async () => {
   for (const invalid of [
     { is_fixture: true }, { is_fixture: undefined }, { capability_class: "unverified" },
-    { provider: "other" }, { text: "" }, { model: null },
+    { provider: "other" }, { text: "" }, { model: null }, { model: "tag\0" },
+    { text: "unusable\0draft" }, { text: "字".repeat(50001) },
   ]) {
     const r = await inferStudioDraft(req(), env, async () => Response.json({ ...response, ...invalid }), ready)
     assert.equal(r.status, 502)
@@ -105,9 +108,37 @@ test("unverified, fixture, oversized and failed responses never supply drafts or
     async () => Response.json({ error: "private details" }, { status: 503 }),
     async () => { throw Error("private details") },
     async () => Response.json({ ...response, text: "x".repeat(270000) }),
+    async () => new Response(JSON.stringify(response), { headers: { "content-type": "text/html" } }),
+    async () => Response.json({ ...response, text: "\ud800" }),
   ]) {
     const r = await inferStudioDraft(req(), env, post, ready)
     assert.ok(r.status >= 500)
     assert.doesNotMatch(await r.text(), /private details/)
   }
+})
+
+test("ambiguous or aborted prompts are never sent to the local provider", async () => {
+  let calls = 0
+  const post = async () => { calls++; return Response.json(response) }
+  const ambiguous = new Request(req(), { body: '{"prompt":"first","prompt":"second"}' })
+  assert.equal((await inferStudioDraft(ambiguous, env, post, ready)).status, 400)
+  const aborted = new Request(req(), { signal: AbortSignal.abort() })
+  assert.equal((await inferStudioDraft(aborted, env, post, ready)).status, 503)
+  const unavailable = await inferStudioDraft(req(), env, post, async () => { throw Error("private path") })
+  assert.equal(unavailable.status, 503)
+  assert.doesNotMatch(await unavailable.text(), /private path/)
+  assert.equal(calls, 0)
+})
+
+test("Next's loopback host normalization keeps local inference usable", async () => {
+  const original = req(undefined, {
+    "sec-fetch-site": "same-origin", "x-forwarded-host": "127.0.0.1:3000",
+    "x-forwarded-for": "::ffff:127.0.0.1", "x-forwarded-port": "3000", "x-forwarded-proto": "http",
+  })
+  const normalized = new Request("http://localhost:3000/api/horus/capture-infer", {
+    method: "POST", headers: original.headers, body: await original.text(),
+  })
+  const r = await inferStudioDraft(normalized, env, async () => Response.json(response), ready)
+  assert.equal(r.status, 200)
+  assert.deepEqual(await r.json(), { text: "draft", model: "local:7b" })
 })
