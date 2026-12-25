@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src '{{THEME_HASH}}' '{{STUDIO_HASH}}'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; worker-src blob:; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta name="theme-color" content="#f3f6fa">
+<script>{{THEME_JS}}</script>
+<title>HORUS Studio · Quantum Agent Lab</title>
+<style>
+:root{
+ color-scheme:light;
+ --bg:#fff;--surface:#f3f6fa;--up:#fff;--hover:#e5edf4;--line:#d3dde8;--input:#a4b5c6;--wire:#788ca1;
+ --fg:#16253c;--strong:#0c1b30;--muted:#485d74;--a:#00677c;--b:#205fa4;--violet:#6648b8;--amber:#8c4c09;
+ --selected:#d9eff2;--selected-text:#005464;--on-primary:#fff;--primary-hover:#004f60;--selection:#6ca8e957;
+ --ok:#00664b;--ok-bg:#d7f4e9;--warn:#8a4106;--warn-bg:#ffedcf;
+ --backdrop:#10264266;--shadow:#13264133;
+ --mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;--font:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;
+ font:14px/1.45 var(--font);background:var(--bg);color:var(--fg)
+}
+:root.dark{
+ color-scheme:dark;
+ --bg:#090e15;--surface:#0e141e;--up:#141e2b;--hover:#203043;--line:#273649;--input:#40546a;--wire:#647a92;
+ --fg:#d9e4f1;--strong:#f2f7fc;--muted:#a2b3c8;--a:#63dfd8;--b:#93c4ff;--violet:#baa7ff;--amber:#efb769;
+ --selected:#172c37;--selected-text:#bbf6ef;--on-primary:#071b20;--primary-hover:#9aece6;--selection:#467aa278;
+ --ok:#87e7c4;--ok-bg:#102f2a;--warn:#f5c480;--warn-bg:#382b18;
+ --backdrop:#03080ec9;--shadow:#0009
+}
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--input) transparent}
+[hidden]{display:none!important}
+body{margin:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+button,input,textarea,select{font:inherit;color:inherit;outline:none}button,select,input{border-radius:7px;border:1px solid var(--input);background:var(--up);padding:7px 11px;font-size:13px}
+button{display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;white-space:nowrap;line-height:1.4;font-weight:500}
+button.bare{background:none;border-color:transparent;color:var(--muted);padding:6px}
+button:hover,select:hover,button.bare:hover{background:var(--hover);color:var(--strong)}
+::placeholder{color:var(--muted);opacity:1}
+button:disabled{opacity:.5;cursor:default}
+button.primary{color:var(--on-primary);background:var(--a);font-weight:650;border-color:transparent}
+button.primary:hover{background:var(--primary-hover)}
+:focus-visible:not(#ed){outline:2px solid var(--a);outline-offset:-2px}
+button.primary:focus-visible{outline-color:var(--on-primary);outline-offset:-4px}
+.editing:focus-within{box-shadow:inset 0 0 0 2px var(--a)}
+button svg,i{width:16px;height:16px;display:inline-flex;flex:none;vertical-align:middle}
+button svg{pointer-events:none}i svg{width:100%;height:100%}p{margin:8px 0}b{font-weight:600}
+header,footer,.row,.section,#panels,#tabs,.tools,.outbar,#crumb,.sidehead,.brand,.sidefoot,.quick,#termbar,.kicker,.msghead,.summary,.modes{display:flex;align-items:center;gap:9px;flex:none;min-width:0}
+header{padding:0 18px;height:60px;gap:15px;background:var(--surface);border-bottom:1px solid var(--line);position:relative}
+.brand{gap:6px;font-size:17px;letter-spacing:-.3px}.brand b{letter-spacing:1px;font-weight:750;color:var(--strong)}.brand svg{width:35px;height:35px;margin-right:3px}
+.line{width:1px;height:19px;background:var(--line)}.lab,.brand span{color:var(--muted)}.lab{font-size:13px}
+#title{margin-inline:auto;flex:0 1 auto;color:var(--fg);max-width:32%;min-width:0}
+#title span,.clip,#context,.list span:first-of-type,.filetab span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#expand,.count,#read{margin-left:auto}
+#theme-toggle{height:34px;width:34px;padding:0;background:transparent;color:var(--fg)}
+#theme-toggle:hover{background:var(--hover);color:var(--a)}
+.dark .moon,:root:not(.dark) .sun{display:none}
+.desk{flex:1;min-height:0;display:grid;grid-template-columns:clamp(210px,17.8vw,300px) minmax(0,1fr) clamp(308px,25vw,435px)}
+aside,main,#output{min-height:0;display:flex;flex-direction:column;min-width:0}
+aside{background:var(--surface);overflow:auto}
+#files{border-right:1px solid var(--line);padding:0 10px}
+#copilot{border-left:1px solid var(--line);overflow:hidden}
+.section{height:47px;justify-content:space-between;padding:0 15px;border-bottom:1px solid var(--line)}
+.section b,.msghead{display:inline-flex;align-items:center;gap:8px}
+.section b i,.kicker i,.msghead i,.cyan{color:var(--a)}
+#files .section{padding:0 3px 0 8px;border:0}
+.sidehead,.kicker,.eyebrow{letter-spacing:1.3px;text-transform:uppercase;font-size:10.5px;font-weight:650;color:var(--muted)}
+.sidehead{padding:18px 6px 8px;margin-top:12px;border-top:1px solid var(--line);gap:5px}
+#files .section+.sidehead{border:0;padding-top:10px;margin:0}
+.list{display:grid;gap:2px;grid-template-columns:minmax(0,1fr)}
+.list button{min-width:0;font:13px/1.45 var(--font);padding:9px 10px;gap:10px;background:none;border:0;color:var(--fg);justify-content:flex-start}
+.list button.active,.list button:hover,.selected{background:var(--selected)!important;color:var(--selected-text)!important}
+.list button.active{box-shadow:inset 2px 0 var(--a)}.list i{color:var(--muted)}
+#filelist button,.filetab,#title{font:12.5px var(--mono)}
+#filelist button{width:100%;max-width:100%}
+#lab{white-space:normal;text-align:left}
+.count{background:var(--hover);padding:1px 6px;font-size:11px;border-radius:4px}
+.sidefoot{margin-top:auto;border-top:1px solid var(--line);padding:16px 9px;font-size:12px}
+.sidefoot i{color:var(--a);width:18px;height:18px}.sidefoot .dim{margin-top:2px;font-size:11px}
+.dim,small,#notice,#context{color:var(--muted)}.grow{flex:1}
+#tabs,#panels{gap:0;overflow:auto;scrollbar-width:none}
+#tabs,.outbar{background:var(--surface);border-bottom:1px solid var(--line);height:47px}
+.filetab,#panels button{height:100%;border:0;border-radius:0;background:none;color:var(--muted);padding:0 15px}
+.filetab{border-right:1px solid var(--line);max-width:205px;flex:none}
+.filetab.active,#panels .active{box-shadow:inset 0 2px var(--a);background:var(--bg);color:var(--strong)}
+.filetab:hover,#panels button:hover{background:var(--up)}
+#crumb{padding:0 15px;height:48px;border-bottom:1px solid var(--line);font-size:12px}
+#lang{color:var(--a);font:12px var(--mono)}#run{padding:6px 12px}#stats{font:11.5px var(--mono)}
+.editing{flex:1;min-height:74px;position:relative;overflow:hidden;--pad:56px}
+#ed,#highlight,#hi,#gutter{font:14px/1.72 var(--mono);letter-spacing:0;font-variant-ligatures:none;tab-size:2;border:0;padding:0;margin:0;white-space:pre;position:absolute}
+#ed,#highlight{top:0;bottom:0;right:0;left:var(--pad);width:calc(100% - var(--pad));height:100%}
+#highlight{pointer-events:none;overflow:hidden}
+#hi,#ed{padding:14px 18px 24px 14px}
+#hi{min-width:100%;color:var(--fg)}
+#ed{background:transparent;resize:none;color:transparent;caret-color:var(--a);overflow:auto}
+#ed::selection{background:var(--selection);color:transparent}
+#gutter{width:var(--pad);color:var(--muted);text-align:right;padding:14px 14px 24px 0;border-right:1px solid var(--line)}
+.kw{color:var(--violet)}.num{color:var(--amber)}.fn{color:var(--a)}.com{color:var(--muted)}.arg{color:var(--b)}
+#grip{height:5px;background:var(--line);border-block:2px solid var(--bg);cursor:ns-resize;touch-action:none}
+#grip:hover{background:var(--a);border-color:var(--selected)}
+#output{height:var(--out,39%);flex:0 1 auto;min-height:118px}
+main.full #output{flex:1}main.full .editing,main.full #grip{display:none}
+.outbar{height:43px;gap:2px;padding:0 8px}
+#panels{height:100%;flex:1}
+#panels button{font-size:12.5px;padding:0 11px}
+#panels button.active{box-shadow:inset 0 -2px var(--a);color:var(--a);background:transparent}
+#result{flex:1;overflow:auto;padding:14px 18px;min-height:0}
+.summary{overflow-wrap:anywhere;gap:12px;flex-wrap:wrap;font:12px var(--mono);color:var(--muted)}
+.badge{font:11px var(--mono);padding:4px 7px;border-radius:5px;background:var(--ok-bg);color:var(--ok);letter-spacing:.35px}
+.badge.warn{color:var(--warn);background:var(--warn-bg)}
+.diagram{overflow:auto;margin:7px auto}.diagram svg{display:block;margin:0 auto}
+.bar{display:flex;align-items:center;gap:12px;font:12px var(--mono);margin-top:12px}
+.bar span{height:8px;flex:1;border-radius:3px;background:var(--hover)}.bar span i{display:block;height:100%;border-radius:3px;background:var(--a)}
+pre.block{font:12.5px/1.65 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 12px}
+#termbar{font:13px var(--mono);border-top:1px solid var(--line);padding:6px 16px;color:var(--a)}
+#command{background:none;flex:1;min-width:0;border:0;color:var(--fg)}
+#mode{font-size:12px;padding:5px 7px;max-width:55%}
+#thread{padding:16px;overflow:auto;flex:1;min-height:0}
+#sourceCard{background:var(--up);border:1px solid var(--line);border-radius:10px;padding:9px 13px 13px}
+#sourceCard p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden;overflow-wrap:anywhere;font-size:13.5px;line-height:1.55;margin:3px 0 11px}
+#citation{font:11.5px/1.5 var(--mono);color:var(--a);overflow-wrap:anywhere}
+#actions,.modes{display:grid;grid-template-columns:1fr 1.23fr 1.1fr;gap:6px;margin:10px 0 18px}
+#actions button{padding:8px 0;font-size:12px;gap:5px}#actions button i{color:var(--b)}
+#messages article{padding:14px 0;border-top:1px solid var(--line);font-size:13.5px;overflow-wrap:anywhere}
+.msghead{font-size:12px;font-weight:650}.msgtext{white-space:pre-wrap;line-height:1.6;margin-top:6px;color:var(--fg)}
+#compose{padding:10px 14px 12px;flex:none}.quick{margin-bottom:10px;gap:6px}.quick button{padding:6px 9px;font-size:12px;border-radius:16px;background:transparent;color:var(--fg)}
+.box{border:1px solid var(--input);border-radius:12px;padding:10px;background:var(--up)}
+.box:focus-within{border-color:var(--a);box-shadow:0 0 0 1px var(--a)}
+#chat{resize:none;background:none;border:0;display:block;width:100%;outline:none!important}
+#context{font:11px var(--mono)}#send{padding:6px}
+#notice{font-size:11px;display:block;margin-top:7px;text-align:center}
+footer{border-top:1px solid var(--line);background:var(--surface);height:27px;color:var(--muted);font:11px var(--mono);gap:16px;padding:0 16px}
+footer span{white-space:nowrap}
+#status{min-width:0;text-overflow:ellipsis;overflow:hidden}.dot{width:7px;height:7px;flex:none;border-radius:100%;background:var(--a);margin-right:-9px}
+dialog{background:var(--up);color:var(--fg);border:1px solid var(--input);padding:0;border-radius:14px;width:min(590px,94vw);max-height:91dvh;box-shadow:0 20px 80px var(--shadow)}
+dialog::backdrop{background:var(--backdrop);backdrop-filter:blur(4px)}
+dialog .section{height:54px;font-size:16px;padding:0 20px}
+#content{padding:18px 20px;overflow-wrap:anywhere}
+#content input,#content textarea{width:100%;padding:12px;background:var(--bg);margin-bottom:10px;font-size:14px;display:block}
+#content textarea{resize:vertical;min-height:130px;max-height:42dvh;height:24dvh;border:1px solid var(--input);border-radius:8px}
+#content .row{flex-wrap:wrap;margin:10px 0}#content .list{max-height:48dvh;overflow:auto}
+#content .list button{white-space:normal;text-align:left;overflow-wrap:anywhere;background:var(--up)}
+#content small{display:block;margin:6px 0}#content .modes{margin-bottom:8px}
+.modes button{padding:11px 3px}
+#toast{z-index:20;position:fixed;left:50%;transform:translateX(-50%);bottom:48px;background:var(--selected);border:1px solid var(--a);border-radius:9px;padding:10px 16px;max-width:95vw;box-shadow:0 4px 32px var(--shadow);overflow-wrap:anywhere}
+.switch{display:flex;padding:3px;gap:2px;border:1px solid var(--line);background:var(--bg);border-radius:8px}
+.switch button{background:transparent;color:var(--muted);border:none;font-size:12px;padding:5px 9px}
+.switch button.active,.switch button:hover{background:var(--selected);color:var(--a)}
+#focushead{display:none}
+
+@media(min-width:991px){
+ body.focus .desk{grid-template-columns:clamp(215px,20vw,340px) 1fr}
+ body.focus main{display:none}
+ body.focus #copilot{border:0;background:var(--bg)}
+ body.focus #copilot>.section{background:var(--surface)}
+ body.focus #thread,body.focus #compose{width:min(800px,96%);margin:0 auto}
+ body.focus #focushead{display:block;padding:clamp(8px,3vh,35px) 0 26px}
+ #focushead h1{font-size:30px;letter-spacing:-.7px;margin:6px 0;color:var(--strong);overflow-wrap:anywhere}
+ #focushead p{color:var(--muted);margin:8px 0 20px}
+ body.focus #sourceCard p,body.focus #messages article{font-size:15px}
+ body.focus #actions button{font-size:14px;padding:11px}
+ body.focus #compose{padding-bottom:20px}
+}
+@media(min-width:991px) and (max-width:1160px){.switch button{padding-inline:6px}}
+@media(max-width:990px){.switch{display:none}}
+#mobile{display:none}
+@media(max-width:1200px){.lab,.line{display:none}#panels button{padding:0 9px}#panels i{display:none}#stats{display:none}}
+@media(max-width:990px){
+ .desk{display:flex}.desk>*{display:none;flex:1}
+ body[data-view=editor] main,body[data-view=output] main,body[data-view=files] #files,body[data-view=copilot] #copilot{display:flex}
+ body[data-view=editor] #output,body[data-view=output] .editing,#grip,#expand{display:none}
+ body[data-view=output] #output{flex:1}body[data-view=editor] main.full .editing{display:block}
+ #mobile{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);background:var(--surface)}
+ #mobile button{border:0;background:transparent;border-radius:0;min-height:50px;color:var(--muted)}
+ #mobile button.active{color:var(--a);box-shadow:inset 0 2px var(--a)}
+ .desk button:not(.filetab),.list button,#content button{min-height:40px}
+ .tools button,#send,#new,#read,#close{min-height:44px;min-width:44px}
+ #mode{min-height:38px}
+ #actions{max-width:500px}
+ header{height:54px;padding:0 12px;gap:6px}
+ #title{max-width:30%}#chat,#content textarea,#content input{font-size:16px}#toast{bottom:90px}
+}
+@media(max-width:700px){
+ #title,.brand span,#save span,#export span,footer span:last-child{display:none}
+ .brand{font-size:15px}.brand svg{width:30px}
+ .tools{gap:4px;margin-left:auto}.tools button{padding:7px}
+ #mobile button{gap:4px;flex-direction:column;font-size:11px;padding:6px 0}
+ .editing{--pad:35px}#ed,#gutter,#hi{font-size:13px;line-height:1.8}#ed,#hi{padding-left:9px}#gutter{padding-right:9px}
+ #crumb{padding:0 9px;gap:4px;height:52px}#lang{font-size:10.5px}#crumb button{font-size:12px;gap:5px}
+ #result{padding:10px}#panels button{padding:0 10px}#content{padding:13px}
+ .modes button{font-size:12px;gap:5px}.modes{gap:4px}
+ footer{height:24px;font-size:10px;gap:9px;padding-inline:10px}footer .dot{margin-right:-3px}.section{height:46px}
+}
+@media(max-height:520px){footer,#notice,.quick{display:none}header{height:46px}#tabs,.outbar,#mobile button{height:40px;min-height:36px}#compose{padding:4px 12px}#chat{height:30px}.box{padding:5px}}
+.editing.prose #highlight,.editing.prose #gutter{display:none}
+.editing.prose #ed{left:0;width:100%;padding:18px 22px;color:var(--fg);white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.68 var(--font)}
+.editing.prose #ed::selection{color:var(--fg)}
+#suggest{font:12px/1.5 var(--mono);color:var(--a)}
+#sourceCard .kicker #read i{color:var(--muted)}
+@media(max-width:420px){#lang{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}#panels button{font-size:11.5px;padding:0 4px;flex:1 0 auto}#stats{display:none}}
+@media(max-width:365px){header{padding-inline:6px;gap:3px}.brand{gap:3px;font-size:14px}.brand svg{width:24px;margin-right:0}#capture i,#crumb button i,.modes button i,footer span:nth-last-child(2){display:none}}
+@media(max-width:310px){.brand svg{display:none}}
+@media(forced-colors:active){#highlight{display:none}#ed{color:CanvasText}#ed::selection{background:Highlight;color:HighlightText}.active{outline:1px solid Highlight;outline-offset:-2px}}
+</style>
+</head>
+<body data-view="editor">
+<header>
+  <div class="brand"><svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M2 8h11l7 6 7-6h11L27 20H13z" fill="var(--a)"/><path d="M3 16l9 7h16l9-7-6 11h-8l-3 9-3-9H9z" fill="var(--b)"/><circle cx="20" cy="18" r="5" fill="var(--bg)"/><circle cx="20" cy="18" r="2.3" fill="var(--a)"/></svg><b>HORUS</b><span>Studio</span></div>
+  <span class="line"></span><div class="switch" role="group" aria-label="Studio views"><button id="workspace">Conversation</button><button id="ide" class="active">IDE</button><button id="terminal" title="Project terminal" aria-label="Project terminal"><i data-icon="terminal"></i></button></div>
+  <button id="title" class="bare" title="Rename project"></button>
+  <div class="tools">
+    <button id="theme-toggle" type="button" aria-label="Switch to dark mode" title="Switch to dark mode">
+      <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 13.2A9 9 0 1 1 10.8 3.2a7 7 0 0 0 10 10Z"/></svg>
+      <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+    </button>
+    <button class="bare" id="save" aria-label="Save project" title="Save project"><i data-icon="save"></i><span id="store">Save</span></button>
+    <button id="export" aria-label="Export" title="Export"><i data-icon="export"></i><span>Export</span></button>
+    <button class="primary" id="capture"><i data-icon="plus"></i><span>Capture</span></button>
+  </div>
+</header>
+<div class="desk">
+  <aside id="files" aria-label="Project explorer">
+    <div class="section"><b>Explorer</b><button class="bare" id="new" title="New file" aria-label="New file"><i data-icon="new"></i></button></div>
+    <div class="sidehead"><i data-icon="down"></i> Project files</div>
+    <div class="list" id="filelist"></div>
+    <div class="sidehead"><i data-icon="down"></i> Workspace</div>
+    <div class="list">
+      <button id="import"><i data-icon="import"></i>Import file</button>
+      <button id="library"><i data-icon="grid"></i>Circuit library<span class="count" id="num"></span></button>
+      <button id="projects"><i data-icon="history"></i>Project history</button>
+      <button id="lab" hidden><i data-icon="external"></i>Open in Workbench</button>
+    </div>
+    <div class="sidehead"><i data-icon="down"></i> Recent</div>
+    <div id="recent" class="list recent"></div>
+    <div class="sidefoot"><i data-icon="disk"></i><div><b id="storage"></b><div class="dim" id="scope"></div></div></div>
+  </aside>
+  <main>
+    <div id="tabs"></div>
+    <div id="crumb"><span id="lang"></span><span class="dim" id="stats"></span><div class="grow"></div>
+      <button class="bare" id="convert" title="Convert selection or whole file"><i data-icon="spark"></i>Convert</button>
+      <button class="primary" id="run"><i data-icon="play"></i><span>Simulate</span></button>
+    </div>
+    <div class="editing" id="editing">
+      <div id="gutter" aria-hidden="true"></div><div id="highlight" aria-hidden="true"><pre id="hi"></pre></div><textarea autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" id="ed" wrap="off" aria-label="File editor"></textarea>
+    </div>
+    <div id="grip" tabindex="0" role="separator" aria-label="Resize output" aria-orientation="horizontal"></div>
+    <section id="output">
+      <div class="outbar"><div id="panels"></div><button class="bare" id="expand" aria-label="Expand output" title="Expand output"><i data-icon="expand"></i></button></div>
+      <div id="result"></div>
+      <div id="termbar" hidden><span>horus ›</span><input id="command" aria-label="Terminal" spellcheck="false" placeholder="Type help for commands"></div>
+    </section>
+  </main>
+  <aside id="copilot" aria-label="HORUS assistant">
+    <div class="section"><b><i data-icon="spark"></i>HORUS</b><select id="mode" aria-label="Assistant mode"><option value="offline">Offline tools</option></select></div>
+    <div id="thread">
+      <div id="focushead"><span class="eyebrow">Quantum Agent Lab</span><h1 id="focusTitle"></h1><p>Work from the captured text, review the project conversation or open your files in the IDE.</p><button id="openIDE" class="primary"><i data-icon="code"></i>Open IDE</button></div>
+      <div id="sourceCard">
+        <div class="kicker"><i data-icon="quote"></i> Captured source<button class="bare" id="read" title="Read source" aria-label="Read source"><i data-icon="external"></i></button></div>
+        <p id="quote"></p><div id="citation"></div>
+      </div>
+      <div id="actions">
+        <button data-draft="code"><i data-icon="code"></i>Code</button>
+        <button data-draft="research"><i data-icon="book"></i>Research</button>
+        <button data-draft="circuit"><i data-icon="circuit"></i>Circuit</button>
+      </div>
+      <div id="messages" aria-live="polite"></div>
+    </div>
+    <div id="compose">
+      <div class="quick"><button data-ask="Explain this file">Explain file</button><button data-ask="Suggest a control">Suggest control</button></div>
+      <div class="box"><textarea id="chat" rows="2" aria-label="Message HORUS" placeholder="Ask about this project or leave a note…"></textarea>
+        <div class="row"><span id="context"></span><div class="grow"></div><button class="primary" id="send" aria-label="Send"><i data-icon="send"></i></button></div>
+      </div>
+      <small id="notice">Project notes and offline commands</small>
+    </div>
+  </aside>
+</div>
+<nav id="mobile" aria-label="Studio views"><button data-view="files"><i data-icon="files"></i>Files</button><button data-view="editor"><i data-icon="code"></i>Editor</button><button data-view="output"><i data-icon="circuit"></i>Output</button><button data-view="copilot"><i data-icon="spark"></i>HORUS</button></nav>
+<footer><i class="dot"></i><span id="status" role="status"></span><div class="grow"></div><span id="cursor"></span><span>UTF-8</span><span>Local simulator</span></footer>
+<input id="fileinput" type="file" accept=".horus.json,.json,.dna,.qasm,.md,.txt,.py,.csv,.tex" hidden>
+<dialog id="modal" aria-labelledby="heading"><div class="section"><b id="heading"></b><button class="bare" id="close" aria-label="Close"><i data-icon="x"></i></button></div><div id="content"></div></dialog>
+<div id="toast" role="alert" hidden></div>
+<script>{{STUDIO_JS}}</script>
+</body></html>
