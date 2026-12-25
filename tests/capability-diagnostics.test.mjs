@@ -456,7 +456,7 @@ test("labels found in browser acceptance: file name follows saved language, work
   const wb = read("components/workbench/osiris-ide-workbench.tsx")
   assert.match(wb, /import \{ projectFilename \} from "@\/lib\/osiris\/language-files"/)
   assert.equal((wb.match(/syncCircuitToProject\(data\.project\)/g) ?? []).length, 2) // after PATCH and after POST saves
-  assert.match(wb, /terminalLabel\.startsWith\("worker "\) \? "Run Log \(osiris-cli worker\)"/)
+  assert.match(wb, /terminalLabel\.startsWith\("worker "\) \? "Run Log" : "Simulation Log"/)
   const panel = read("components/workbench/osiris-copilot-panel.tsx")
   assert.doesNotMatch(panel, /Cloud AI &amp; Tier 1 tools ready/)
   assert.match(panel, /fetch\("\/api\/osiris\/capabilities"/)

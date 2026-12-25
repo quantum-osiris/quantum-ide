@@ -16,8 +16,8 @@ export const EDITOR_LINE_PX = 24
 /** Vertical padding of the editor body (`py-2.5` top + bottom). */
 export const EDITOR_PADDING_PX = 20
 
-/** Default body height: 16 visible lines (was a fixed 230px ≈ 9 lines). */
-export const EDITOR_DEFAULT_HEIGHT = EDITOR_PADDING_PX + EDITOR_LINE_PX * 16
+/** Default body height: 30 visible lines (was 16, before that a fixed 230px ≈ 9 lines). */
+export const EDITOR_DEFAULT_HEIGHT = EDITOR_PADDING_PX + EDITOR_LINE_PX * 30
 export const EDITOR_MIN_HEIGHT = EDITOR_PADDING_PX + EDITOR_LINE_PX * 5
 export const EDITOR_MAX_HEIGHT = EDITOR_PADDING_PX + EDITOR_LINE_PX * 48
 

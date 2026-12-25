@@ -92,7 +92,7 @@ const DEFAULT_MODEL_CATALOG: DiscoveredCopilotModel[] = [
     id: "auto:router",
     provider: "auto",
     modelId: "auto",
-    label: "Auto-Router (Task-Aware)",
+    label: "HORUS Auto-Router (Task-Aware)",
     family: "auto",
     supportsTools: true,
     source: "platform_env",
@@ -910,7 +910,7 @@ export function OsirisCopilotPanel({
   return (
     <div className="flex h-full min-w-0 flex-col gap-3 overflow-hidden text-xs">
       {/* Copilot Header & Auth State */}
-      <div className="max-h-[45%] min-w-0 shrink-0 space-y-2 overflow-y-auto p-0.5">
+      <div className="max-h-[55%] min-w-0 shrink-0 space-y-2 overflow-y-auto px-0.5 pb-0.5" data-testid="copilot-header-region">
         <div className="flex min-h-7 min-w-0 flex-wrap items-center justify-between gap-1 text-[11px] font-semibold text-foreground">
           <span className="inline-flex min-w-0 items-center gap-1.5">
             <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
@@ -959,8 +959,8 @@ export function OsirisCopilotPanel({
 
         {isAuthenticated ? (
           <div className="min-w-0 space-y-2">
-            {/* Row 1: Model Selector + shrink-0 Tier 1 Badge (min-w-0 prevents flex clipping) */}
-            <div className="flex min-w-0 items-center justify-between gap-2 pt-0.5">
+            {/* Row 1: Model Selector + Tier 1 badge. Sticky, so scrolling the header region never clips it. */}
+            <div data-testid="copilot-model-row" className="sticky top-0 z-10 flex min-w-0 items-center justify-between gap-2 bg-card py-1">
               <div className="relative flex min-w-0 flex-1 items-center gap-1.5">
                 <Cpu className="h-3.5 w-3.5 shrink-0 text-cyan-400" aria-hidden="true" />
                 <label htmlFor="copilot-model-select" className="sr-only">
@@ -1001,10 +1001,10 @@ export function OsirisCopilotPanel({
                 <Terminal className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
                 <span>
                   {osirisCliStatus?.ideApiReachable && osirisCliStatus.ideApiAuthenticated
-                    ? `osiris-cli v${osirisCliStatus.ideApiVersion ?? "1.7.0"}`
+                    ? `HORUS CLI v${osirisCliStatus.ideApiVersion ?? "1.7.0"}`
                     : osirisCliStatus?.workerReachable
-                      ? "osiris-cli worker"
-                      : "osiris-cli Tier 1"}
+                      ? "HORUS worker"
+                      : "HORUS Tier 1"}
                 </span>
               </span>
             </div>

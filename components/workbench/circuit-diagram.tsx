@@ -1,8 +1,9 @@
 "use client"
 
 import type { CompiledGate } from "@/lib/quantum/engine"
+import type { QubitSelectionProps } from "./quantum-visuals"
 
-interface CircuitDiagramProps {
+interface CircuitDiagramProps extends QubitSelectionProps {
   numQubits: number
   gates: CompiledGate[]
   activeSourceLine?: number | null
@@ -12,7 +13,7 @@ interface CircuitDiagramProps {
 
 const GATE_COLORS: Record<string, { fill: string; stroke: string; text: string }> = {
   h: { fill: "#0e2938", stroke: "#22d3ee", text: "#67e8f9" },
-  x: { fill: "#132a24", stroke: "#10b981", text: "#6ee7b7" },
+  x: { fill: "#2a1517", stroke: "#f87171", text: "#fecaca" },
   y: { fill: "#1e2038", stroke: "#818cf8", text: "#c7d2fe" },
   z: { fill: "#1e293b", stroke: "#38bdf8", text: "#bae6fd" },
   s: { fill: "#1f2433", stroke: "#60a5fa", text: "#bfdbfe" },
@@ -20,12 +21,12 @@ const GATE_COLORS: Record<string, { fill: string; stroke: string; text: string }
   t: { fill: "#281e36", stroke: "#c084fc", text: "#e9d5ff" },
   tdg: { fill: "#281e36", stroke: "#c084fc", text: "#e9d5ff" },
   sx: { fill: "#162b2c", stroke: "#2dd4bf", text: "#99f6e4" },
-  rx: { fill: "#2b2116", stroke: "#f59e0b", text: "#fde68a" },
-  ry: { fill: "#2b2116", stroke: "#f59e0b", text: "#fde68a" },
+  rx: { fill: "#2b2116", stroke: "#fb923c", text: "#fed7aa" },
+  ry: { fill: "#0f2a20", stroke: "#10b981", text: "#6ee7b7" },
   rz: { fill: "#1b2838", stroke: "#38bdf8", text: "#bae6fd" },
   p: { fill: "#1b2838", stroke: "#38bdf8", text: "#bae6fd" },
   rzz: { fill: "#172536", stroke: "#22d3ee", text: "#a5f3fc" },
-  measure: { fill: "#181d27", stroke: "#64748b", text: "#cbd5e1" },
+  measure: { fill: "#2b2110", stroke: "#f59e0b", text: "#fde68a" },
   reset: { fill: "#261c1c", stroke: "#f87171", text: "#fecaca" },
 }
 
@@ -54,6 +55,9 @@ export function CircuitDiagram({
   activeSourceLine = null,
   activeLineRange = null,
   onSelectSourceLine,
+  highlightQubit = null,
+  onHighlightQubit,
+  onPinQubit,
 }: CircuitDiagramProps) {
   if (numQubits < 1) return null
   const maxCol = gates.length === 0 ? 0 : Math.max(...gates.map((g) => g.column))
@@ -63,7 +67,9 @@ export function CircuitDiagram({
   const rowHeight = 42
   const topPad = 26
   const width = Math.max(360, leftPad + cols * colWidth + 36)
-  const height = topPad * 2 + (numQubits - 1) * rowHeight + 16
+  const hasMeasure = gates.some((g) => g.op === "measure")
+  const busY = topPad + numQubits * rowHeight
+  const height = topPad * 2 + (numQubits - 1) * rowHeight + 16 + (hasMeasure ? rowHeight : 0)
 
   const yOf = (q: number) => topPad + q * rowHeight
   const xOf = (c: number) => leftPad + c * colWidth + colWidth / 2
@@ -91,17 +97,45 @@ export function CircuitDiagram({
         {Array.from({ length: numQubits }, (_, q) => {
           const y = yOf(q)
           return (
-            <g key={`wire-${q}`}>
-              <text x={12} y={y + 4} fill="#94a3b8" fontSize={11.5} fontWeight={600}>
+            <g
+              key={`wire-${q}`}
+              data-testid={`circuit-wire-q${q}`}
+              role="button"
+              tabIndex={0}
+              aria-label={`Qubit q[${q}]`}
+              aria-pressed={highlightQubit === q}
+              style={{ cursor: "pointer" }}
+              onMouseEnter={() => onHighlightQubit?.(q)}
+              onMouseLeave={() => onHighlightQubit?.(null)}
+              onFocus={() => onHighlightQubit?.(q)}
+              onBlur={() => onHighlightQubit?.(null)}
+              onClick={() => onPinQubit?.(q)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault()
+                  onPinQubit?.(q)
+                }
+              }}
+            >
+              <rect x={0} y={y - rowHeight / 2} width={width} height={rowHeight} fill="transparent" />
+              <text x={12} y={y + 4} fill={highlightQubit === q ? "#67e8f9" : "#94a3b8"} fontSize={11.5} fontWeight={600}>
                 {`q[${q}]`}
               </text>
-              <text x={42} y={y + 4} fill="#475569" fontSize={10}>
+              <text x={42} y={y + 4} fill="#64748b" fontSize={10}>
                 |0⟩
               </text>
-              <line x1={leftPad - 4} y1={y} x2={width - 18} y2={y} stroke="#1e293b" strokeWidth={1.5} />
+              <line x1={leftPad - 4} y1={y} x2={width - 18} y2={y} stroke={highlightQubit === q ? "#22d3ee" : "#1e293b"} strokeWidth={highlightQubit === q ? 2.6 : 1.5} />
             </g>
           )
         })}
+
+        {hasMeasure && (
+          <g data-testid="classical-bus">
+            <text x={12} y={busY + 4} fill="#fbbf24" fontSize={11} fontWeight={600}>c[{gates.filter((g) => g.op === "measure").length}]</text>
+            <line x1={leftPad - 4} y1={busY - 2} x2={width - 18} y2={busY - 2} stroke="#78350f" strokeWidth={1.2} />
+            <line x1={leftPad - 4} y1={busY + 2} x2={width - 18} y2={busY + 2} stroke="#78350f" strokeWidth={1.2} />
+          </g>
+        )}
 
         {/* 3-Way Compiler Lens Highlighted Columns */}
         {[...hiCols].map((col) => {
@@ -140,7 +174,7 @@ export function CircuitDiagram({
             return (
               <g key={`g-${idx}`} {...clickProps}>
                 <title>{`Line ${g.line}: cx q[${g.qubits[0]}], q[${g.qubits[1]}]`}</title>
-                <line x1={x} y1={yc} x2={x} y2={yt} stroke="#22d3ee" strokeWidth={1.8} />
+                <line x1={x} y1={yc} x2={x} y2={yt} stroke="#22d3ee" strokeWidth={1.8} style={{ filter: "drop-shadow(0 0 3px #22d3ee)" }} />
                 <circle cx={x} cy={yc} r={4.5} fill="#22d3ee" />
                 <circle cx={x} cy={yt} r={11} fill="#0b1522" stroke="#22d3ee" strokeWidth={1.8} />
                 <line x1={x - 6} y1={yt} x2={x + 6} y2={yt} stroke="#22d3ee" strokeWidth={1.6} />
@@ -156,7 +190,7 @@ export function CircuitDiagram({
             const yMax = Math.max(y0, y1, yt)
             return (
               <g key={`g-${idx}`}>
-                <line x1={x} y1={yMin} x2={x} y2={yMax} stroke="#22d3ee" strokeWidth={1.8} />
+                <line x1={x} y1={yMin} x2={x} y2={yMax} stroke="#22d3ee" strokeWidth={1.8} style={{ filter: "drop-shadow(0 0 3px #22d3ee)" }} />
                 <circle cx={x} cy={y0} r={4.5} fill="#22d3ee" />
                 <circle cx={x} cy={y1} r={4.5} fill="#22d3ee" />
                 <circle cx={x} cy={yt} r={11} fill="#0b1522" stroke="#22d3ee" strokeWidth={1.8} />
@@ -213,6 +247,8 @@ export function CircuitDiagram({
           if (g.op === "measure") {
             return (
               <g key={`g-${idx}`}>
+                <line x1={x - 1.5} y1={y + 13} x2={x - 1.5} y2={busY - 2} stroke="#b45309" strokeWidth={1} />
+                <line x1={x + 1.5} y1={y + 13} x2={x + 1.5} y2={busY - 2} stroke="#b45309" strokeWidth={1} />
                 <rect x={x - 14} y={y - 13} width={28} height={26} rx={4} fill={palette.fill} stroke={palette.stroke} strokeWidth={1.4} />
                 <path d={`M ${x - 8} ${y + 5} A 8 8 0 0 1 ${x + 8} ${y + 5}`} fill="none" stroke={palette.text} strokeWidth={1.3} />
                 <line x1={x} y1={y + 5} x2={x + 5} y2={y - 5} stroke={palette.text} strokeWidth={1.3} />

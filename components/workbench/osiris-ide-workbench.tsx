@@ -104,6 +104,7 @@ import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { EvidenceReceiptTab } from "@/components/workbench/evidence-receipt-tab"
 import { RunInCliModal } from "@/components/workbench/run-in-cli-modal"
 import { BenchmarkMatrix } from "./benchmark-matrix"
+import { BlochArray, QubitInfoStrip, TopologyMaps, optimizedIr } from "./quantum-visuals"
 import { CircuitDiagram } from "./circuit-diagram"
 import { WorkbenchCommandPalette, type WorkbenchLayoutPreset } from "./command-palette"
 import { DnaCodeEditor, type EditorLineRange } from "./dna-code-editor"
@@ -206,7 +207,13 @@ export function IdeWorkbench() {
   const [deepQecRequested, setDeepQecRequested] = useState(false)
 
   const router = useRouter()
-  const [centerTab, setCenterTab] = useState<"visualizer" | "terminal" | "benchmarks" | "receipt" | "frontier">("visualizer")
+  const [centerTab, setCenterTab] = useState<"visualizer" | "state" | "passes" | "terminal" | "benchmarks" | "receipt" | "frontier">("visualizer")
+  const [circuitView, setCircuitView] = useState<"wire" | "ir" | "topology">("wire")
+  // Shared qubit selection across circuit wires, topology nodes, Bloch cards and syndrome bits.
+  const [hoverQubit, setHoverQubit] = useState<number | null>(null)
+  const [pinnedQubit, setPinnedQubit] = useState<number | null>(null)
+  const highlightQubit = hoverQubit ?? pinnedQubit
+  const pinQubit = useCallback((q: number) => setPinnedQubit((prev) => (prev === q ? null : q)), [])
   const [rightTab, setRightTab] = useState<"copilot" | "radar" | "integrations">("copilot")
   // Defer the research tools until first use. Hiding a panel preserves its draft,
   // results and undo state without persisting circuit source in browser storage.
@@ -236,6 +243,7 @@ export function IdeWorkbench() {
   }
   const [includeMatchedControl, setIncludeMatchedControl] = useState<boolean>(true)
   const [cliMenuOpen, setCliMenuOpen] = useState(false)
+  const [blueQubitOpen, setBlueQubitOpen] = useState(false)
   const cliMenuRef = useRef<HTMLDivElement>(null)
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [isDesktopLg, setIsDesktopLg] = useState(false)
@@ -1426,6 +1434,11 @@ export function IdeWorkbench() {
     }
   )
 
+  const optimizedPreview = useMemo(
+    () => (compiledPreview.ok && circuitView === "ir" ? optimizedIr(compiledPreview.gates) : null),
+    [compiledPreview, circuitView],
+  )
+
   const disambiguatedCloud = useMemo(
     () =>
       disambiguateCloudProjects(cloudProjects, {
@@ -1438,14 +1451,14 @@ export function IdeWorkbench() {
   const starterRailContent = (
     <aside
       aria-label="Starter templates and workspace files"
-      className="h-full overflow-y-auto rounded-xl border border-[#1a2436] bg-[#0b0f18] p-3 space-y-2.5"
+      className="h-full min-w-0 overflow-y-auto overflow-x-hidden rounded-xl border border-[#1a2436] bg-[#0b0f18] p-3 space-y-2.5"
     >
       <StudioExplorer studio={studio} />
       {isSignedIn && (
         <div className="space-y-1.5 border-b border-[#1a2436] pb-2.5" data-testid="cloud-workspace-section">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] font-mono uppercase tracking-wider text-emerald-300">Cloud Workspace</span>
-            <div className="flex items-center gap-1">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-1">
+            <span className="whitespace-nowrap text-[11px] font-mono uppercase tracking-wider text-emerald-300">Cloud workspace</span>
+            <div className="flex shrink-0 items-center gap-1">
               {(disambiguatedCloud.collapsedDuplicateCount > 0 || showAllCloudDuplicates) && (
                 <button
                   type="button"
@@ -1475,7 +1488,7 @@ export function IdeWorkbench() {
               Click <strong>Save</strong> in the toolbar to store any circuit in your workspace.
             </p>
           ) : (
-            <ul className="space-y-1 max-h-48 overflow-y-auto pr-0.5">
+            <ul className="space-y-1 max-h-48 overflow-y-auto overflow-x-hidden pr-0.5">
               {disambiguatedCloud.items.map((item) => {
                 const proj = item.project
                 const selected =
@@ -1652,7 +1665,7 @@ export function IdeWorkbench() {
       {/* Editor Card */}
       <div className="rounded-xl border border-[#1a2436] bg-[#0b0f18] overflow-hidden">
         {/* Compact Header Toolbar: File + Active 3-Tier Execution Target Switcher + Dynamic Primary CTA + CLI/Export Menu */}
-        <div className="flex flex-col gap-1.5 border-b border-[#1a2436] bg-[#0e1422] px-2.5 py-1.5 sm:flex-row sm:items-center sm:justify-between sm:px-3">
+        <div data-testid="workbench-primary-toolbar" className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-[#1a2436] bg-[#0e1422] px-2.5 py-1.5 sm:px-3">
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             <button
               ref={foldDrawerTriggerRef}
@@ -1670,8 +1683,9 @@ export function IdeWorkbench() {
             </button>
             <button type="button" data-testid="research-programs-open" aria-haspopup="dialog"
               className="inline-flex min-h-7 items-center gap-1 rounded border border-cyan-800 px-2 text-xs text-cyan-200 hover:bg-cyan-900/40"
+              aria-label="Research programs" title="Research programs"
               onClick={() => programsDialog.current?.showModal()}>
-              <BookOpen size={14} aria-hidden /> Research programs
+              <BookOpen size={14} aria-hidden /> <span className="sr-only">Research programs</span>
             </button>
             <span className="font-mono text-xs font-semibold text-slate-100 truncate">{activeCircuit.filename}</span>
             <span
@@ -1692,174 +1706,11 @@ export function IdeWorkbench() {
             </span>
             <span
               data-testid="sim-executor"
-              className="hidden 2xl:inline-block rounded border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200"
+              className="sr-only"
             >
               {simExecutor}
             </span>
-            <span className="hidden sm:inline-flex"><WorkspacePresenceBar activeFile={activeCircuit.filename} /></span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {isSignedIn && !studio.active && (
-              <button
-                type="button"
-                disabled={savingCloud}
-                onClick={() => void handleSaveToWorkspace()}
-                className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-xs font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
-              >
-                {saveBanner ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
-                ) : (
-                  <Save className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
-                )}
-                {savingCloud ? "Saving…" : saveBanner ?? "Save"}
-              </button>
-            )}
-
-            {isSignedIn && !studio.active && cloudWriteIssue?.file === activeCircuit && (
-              <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">
-                {cloudWriteIssue.error}
-                {cloudWriteIssue.conflict && activeCloudProjectId && (
-                  <button type="button" disabled={savingCloud} onClick={() => void handleSaveToWorkspace(true)}
-                    className="rounded border border-current px-2 py-1 text-foreground disabled:opacity-50">
-                    Save as copy
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* Three-tier target selector stays readable without overflowing narrow screens. */}
-            <div
-              role="group"
-              aria-label="Execution target tier"
-              data-testid="execution-target-switcher"
-              className="grid w-full min-w-0 grid-cols-3 gap-1 rounded-lg border border-zinc-800 bg-zinc-900/80 p-1 font-mono text-[10px] md:w-auto"
-            >
-              <button
-                type="button"
-                data-testid="exec-tier-browser"
-                aria-pressed={executionTier === "tier1_browser"}
-                onClick={() => {
-                  setExecutionTier("tier1_browser")
-                  setHardwareRequested(false)
-                }}
-                title="Tier 1: Free, instant deterministic statevector/trajectory simulation in your browser (hardware=false)"
-                className={`flex min-w-0 items-center justify-center gap-1 rounded px-1.5 py-1 transition ${
-                  executionTier === "tier1_browser"
-                    ? "border border-emerald-500/30 bg-zinc-800 font-semibold text-emerald-300"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                <span className="truncate md:hidden">1 · Sim</span>
-                <span className="hidden truncate md:inline">Tier 1: Browser Sim</span>
-                <span className="shrink-0 rounded border border-emerald-500/30 px-1 text-[8px] text-emerald-300 sm:text-[9px] md:hidden">Free</span>
-              </button>
-              <button
-                type="button"
-                data-testid="exec-tier-preflight"
-                aria-pressed={executionTier === "tier2_preflight"}
-                onClick={() => {
-                  setExecutionTier("tier2_preflight")
-                  setHardwareRequested(false)
-                }}
-                title="Tier 2: Local compilation and offline Heavy-Hex vs QCCD routing and cost estimates"
-                className={`min-w-0 rounded px-1.5 py-1 transition ${
-                  executionTier === "tier2_preflight"
-                    ? "border border-emerald-500/30 bg-zinc-800 font-semibold text-emerald-300"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                <span className="block truncate md:hidden">2 · Dry Run</span>
-                <span className="hidden truncate md:block">Tier 2: ISA Dry-Run</span>
-              </button>
-              <button
-                type="button"
-                data-testid="exec-tier-hardware"
-                aria-pressed={executionTier === "tier3_hardware"}
-                onClick={() => {
-                  setExecutionTier("tier3_hardware")
-                  setHardwareRequested(true)
-                }}
-                title="Tier 3: Stage hash-locked QPU execution capsule or BYOK Vault hardware dispatch (zero auto-charge)"
-                className={`min-w-0 rounded px-1.5 py-1 transition ${
-                  executionTier === "tier3_hardware"
-                    ? "border border-emerald-500/30 bg-zinc-800 font-semibold text-emerald-300"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                <span className="block truncate md:hidden">3 · QPU</span>
-                <span className="hidden truncate md:block">Tier 3: Hardware QPU</span>
-              </button>
-            </div>
-
-            <label className="inline-flex shrink-0 items-center gap-1 font-mono text-[10px] text-slate-400">
-              <span className="sr-only">Backend target</span>
-              <select
-                value={selectedHardwareBackend}
-                aria-label="Backend target"
-                data-testid="workbench-target-backend-select"
-                onChange={(e) => selectHardwareBackend(e.target.value)}
-                className="max-w-28 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-1 text-[10px] text-slate-200 sm:max-w-36"
-              >
-                {!selectedHardwareBackend && <option disabled value="">Select a target</option>}
-                {HARDWARE_TARGET_BACKENDS.map((backend) => (
-                  <option key={backend.id} value={backend.id}>{backend.label}</option>
-                ))}
-              </select>
-            </label>
-
-            {/* The server grid remounts as desktop panels on hydration. Wait
-                for that transition before accepting a click that opens a sheet. */}
-            <BlueQubitPanel key={ownerId ?? "guest"} triggerDisabled={!drawerHydrated} ownerId={isSignedIn ? ownerId : null} orgId={orgId}
-              workspaceId={resolveRunWorkspace(cloudProjects, activeCloudProjectId, workspaceId)} projectId={activeCloudProjectId} source={source} shots={shots}
-              onLoadExample={() => selectStarter(BLUEQUBIT_EXAMPLE, replacePrompt("the example"))} />
-
-            {/* Dynamic Primary CTA bound to active Execution Target Tier */}
-            {executionTier === "tier1_browser" ? (
-              <button
-                type="button"
-                data-testid="run-in-browser-btn"
-                onClick={() => {
-                  collapseOnFirstInteraction()
-                  if (deepQecRequested || (compiledPreview.ok && compiledPreview.numQubits > MAX_QUBITS)) {
-                    setCliModalOpen(true)
-                    return
-                  }
-                  runSimulation(source, activeCircuit.filename, shots, noiseKey, undefined, seed, activeCircuit.id)
-                }}
-                className="inline-flex items-center gap-1 rounded-md bg-cyan-500 px-2.5 py-1 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
-              >
-                <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Compile &amp; Verify</span>
-                <span className="sm:hidden">Compile &amp; Run</span>
-              </button>
-            ) : executionTier === "tier2_preflight" ? (
-              <button
-                type="button"
-                data-testid="run-preflight-btn"
-                onClick={handleRunPreflightCheck}
-                className="inline-flex items-center gap-1 rounded-md bg-sky-400 px-2.5 py-1 text-xs font-semibold text-slate-950 hover:bg-sky-300"
-              >
-                <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-                Run Pre-Flight Check
-              </button>
-            ) : (
-              <button
-                type="button"
-                data-testid="stage-hardware-dispatch-btn"
-                disabled={!selectedHardwareBackend}
-                onClick={() => {
-                  collapseOnFirstInteraction()
-                  setHardwareRequested(true)
-                  setCliModalOpen(true)
-                }}
-                className="inline-flex items-center gap-1 rounded-md border border-amber-400/60 bg-amber-500 px-2.5 py-1 text-xs font-semibold text-slate-950 hover:bg-amber-400"
-              >
-                <Rocket className="h-3.5 w-3.5" aria-hidden="true" />
-                Stage Hardware Dispatch
-              </button>
-            )}
-
+            <span className="hidden min-[1800px]:inline-flex"><WorkspacePresenceBar activeFile={activeCircuit.filename} /></span>
             <button
               type="button"
               aria-label="Toggle 3-Way Lens"
@@ -1876,7 +1727,7 @@ export function IdeWorkbench() {
               }`}
             >
               <ArrowLeftRight className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-              <span className="hidden sm:inline">3-Way Lens</span>
+              <span className="sr-only">3-Way Lens</span>
             </button>
 
             <button
@@ -1897,7 +1748,7 @@ export function IdeWorkbench() {
               ) : (
                 <Maximize2 className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
               )}
-              <span className="hidden sm:inline">{editorMaximized ? "Restore" : "Maximize"}</span>
+              <span className="sr-only">{editorMaximized ? "Restore" : "Maximize"}</span>
             </button>
 
             {/* Grouped Secondary CLI & Export Controls with Inline Explanation */}
@@ -1917,7 +1768,7 @@ export function IdeWorkbench() {
                 }`}
               >
                 <Terminal className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-                <span className="hidden sm:inline">CLI &amp; Export</span>
+                <span className="hidden xl:inline">CLI &amp; Export</span>
                 <ChevronDown className="hidden h-3 w-3 text-slate-400 sm:inline" aria-hidden="true" />
               </button>
 
@@ -2062,30 +1913,214 @@ export function IdeWorkbench() {
               {copilotOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
             </button>
           </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {isSignedIn && !studio.active && (
+              <button
+                type="button"
+                disabled={savingCloud}
+                onClick={() => void handleSaveToWorkspace()}
+                className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-xs font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+              >
+                {saveBanner ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+                ) : (
+                  <Save className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+                )}
+                {savingCloud ? "Saving…" : saveBanner ?? "Save"}
+              </button>
+            )}
+
+            {isSignedIn && !studio.active && cloudWriteIssue?.file === activeCircuit && (
+              <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">
+                {cloudWriteIssue.error}
+                {cloudWriteIssue.conflict && activeCloudProjectId && (
+                  <button type="button" disabled={savingCloud} onClick={() => void handleSaveToWorkspace(true)}
+                    className="rounded border border-current px-2 py-1 text-foreground disabled:opacity-50">
+                    Save as copy
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Three-tier target selector stays readable without overflowing narrow screens. */}
+            <div
+              role="group"
+              aria-label="Execution target tier"
+              data-testid="execution-target-switcher"
+              className="grid w-full min-w-0 grid-cols-3 gap-1 rounded-lg border border-zinc-800 bg-zinc-900/80 p-1 text-[11px] font-medium md:inline-flex md:w-auto"
+            >
+              <button
+                type="button"
+                data-testid="exec-tier-browser"
+                aria-pressed={executionTier === "tier1_browser"}
+                onClick={() => {
+                  setExecutionTier("tier1_browser")
+                  setHardwareRequested(false)
+                }}
+                title="Tier 1: Free, instant deterministic statevector/trajectory simulation in your browser (hardware=false)"
+                className={`flex min-w-0 items-center justify-center gap-1 rounded px-1.5 py-1 transition ${
+                  executionTier === "tier1_browser"
+                    ? "border-[1.5px] border-emerald-500 bg-emerald-600 font-semibold text-white"
+                    : "border-[1.5px] border-transparent text-slate-300 hover:text-slate-100"
+                }`}
+              >
+                <span className="truncate md:hidden">1 · Sim</span>
+                <span className="hidden whitespace-nowrap md:inline">Browser Sim</span>
+                <span className="shrink-0 rounded border border-emerald-500/30 px-1 text-[8px] text-emerald-300 sm:text-[9px] md:hidden">Free</span>
+              </button>
+              <button
+                type="button"
+                data-testid="exec-tier-preflight"
+                aria-pressed={executionTier === "tier2_preflight"}
+                onClick={() => {
+                  setExecutionTier("tier2_preflight")
+                  setHardwareRequested(false)
+                }}
+                title="Tier 2: Local compilation and offline Heavy-Hex vs QCCD routing and cost estimates"
+                className={`min-w-0 rounded px-1.5 py-1 transition ${
+                  executionTier === "tier2_preflight"
+                    ? "border-[1.5px] border-emerald-500 bg-emerald-600 font-semibold text-white"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <span className="block truncate md:hidden">2 · Dry Run</span>
+                <span className="hidden whitespace-nowrap md:block">ISA Dry-Run</span>
+              </button>
+              <button
+                type="button"
+                data-testid="exec-tier-hardware"
+                aria-pressed={executionTier === "tier3_hardware"}
+                onClick={() => {
+                  setExecutionTier("tier3_hardware")
+                  setHardwareRequested(true)
+                }}
+                title="Tier 3: Stage hash-locked QPU execution capsule or BYOK Vault hardware dispatch (zero auto-charge)"
+                className={`min-w-0 rounded px-1.5 py-1 transition ${
+                  executionTier === "tier3_hardware"
+                    ? "border-[1.5px] border-emerald-500 bg-emerald-600 font-semibold text-white"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <span className="block truncate md:hidden">3 · QPU</span>
+                <span className="hidden whitespace-nowrap md:block">Hardware QPU</span>
+              </button>
+            </div>
+
+            {/* One Backend Target selector, grouped by provider. Cloud simulators open their account sheet;
+                selecting them never changes the staged hardware target. */}
+            <label className="inline-flex shrink-0 items-center gap-1 text-[11px] text-slate-400">
+              <span className="sr-only">Backend target</span>
+              <select
+                value={selectedHardwareBackend}
+                aria-label="Backend target"
+                data-testid="workbench-target-backend-select"
+                onChange={(e) => {
+                  const v = e.target.value
+                  if (v === "bluequbit:cpu") {
+                    if (drawerHydrated) setBlueQubitOpen(true)
+                    return
+                  }
+                  if (v === "integrations:open-quantum") {
+                    setCopilotOpen(true)
+                    showTool("integrations")
+                    return
+                  }
+                  selectHardwareBackend(v)
+                }}
+                className="max-w-40 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-1 font-mono text-[11px] text-slate-200"
+              >
+                {!selectedHardwareBackend && <option disabled value="">Select a target</option>}
+                <optgroup label="IBM Heron r2 (Heavy-Hex)">
+                  {HARDWARE_TARGET_BACKENDS.map((backend) => (
+                    <option key={backend.id} value={backend.id} title={backend.label}>{backend.shortLabel}</option>
+                  ))}
+                </optgroup>
+                <optgroup label="BlueQubit">
+                  <option value="bluequbit:cpu">BlueQubit CPU (account sheet)</option>
+                  <option value="bluequbit:gpu" disabled>BlueQubit GPU (not enabled)</option>
+                </optgroup>
+                <optgroup label="Open Quantum">
+                  <option value="integrations:open-quantum">Open Quantum (Integrations)</option>
+                </optgroup>
+              </select>
+            </label>
+
+            <BlueQubitPanel key={ownerId ?? "guest"} open={blueQubitOpen} onOpenChange={setBlueQubitOpen} ownerId={isSignedIn ? ownerId : null} orgId={orgId}
+              workspaceId={resolveRunWorkspace(cloudProjects, activeCloudProjectId, workspaceId)} projectId={activeCloudProjectId} source={source} shots={shots}
+              onLoadExample={() => selectStarter(BLUEQUBIT_EXAMPLE, replacePrompt("the example"))} />
+
+            {/* Dynamic Primary CTA bound to active Execution Target Tier */}
+            {executionTier === "tier1_browser" ? (
+              <button
+                type="button"
+                data-testid="run-in-browser-btn"
+                onClick={() => {
+                  collapseOnFirstInteraction()
+                  if (deepQecRequested || (compiledPreview.ok && compiledPreview.numQubits > MAX_QUBITS)) {
+                    setCliModalOpen(true)
+                    return
+                  }
+                  runSimulation(source, activeCircuit.filename, shots, noiseKey, undefined, seed, activeCircuit.id)
+                }}
+                className="inline-flex items-center gap-1 rounded-md bg-cyan-500 px-2.5 py-1 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+              >
+                <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Compile &amp; Verify</span>
+                <span className="sm:hidden">Compile &amp; Run</span>
+              </button>
+            ) : executionTier === "tier2_preflight" ? (
+              <button
+                type="button"
+                data-testid="run-preflight-btn"
+                onClick={handleRunPreflightCheck}
+                className="inline-flex items-center gap-1 rounded-md bg-sky-400 px-2.5 py-1 text-xs font-semibold text-slate-950 hover:bg-sky-300"
+              >
+                <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                Run Pre-Flight Check
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="stage-hardware-dispatch-btn"
+                disabled={!selectedHardwareBackend}
+                onClick={() => {
+                  collapseOnFirstInteraction()
+                  setHardwareRequested(true)
+                  setCliModalOpen(true)
+                }}
+                className="inline-flex items-center gap-1 rounded-md border border-amber-400/60 bg-amber-500 px-2.5 py-1 text-xs font-semibold text-slate-950 hover:bg-amber-400"
+              >
+                <Rocket className="h-3.5 w-3.5" aria-hidden="true" />
+                Stage Hardware Dispatch
+              </button>
+            )}
+
+          </div>
         </div>
 
         {/* Sticky proof/compile telemetry: reports only values available from the existing engine. */}
         <div
           data-testid="live-proof-telemetry"
-          className="sticky top-0 z-20 flex flex-wrap items-center gap-1.5 border-b border-zinc-800 bg-zinc-950/90 px-3 py-2 font-mono text-xs backdrop-blur-md"
+          className="sticky top-0 z-20 flex flex-wrap items-center gap-1 border-b border-zinc-800 bg-zinc-950/90 px-3 py-1 font-mono text-[11px] backdrop-blur-md"
         >
-          <span className="rounded border border-zinc-800 bg-zinc-900 px-1 py-1 text-slate-300 transition-colors duration-300 sm:px-2">
+          <span className="rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 text-slate-300 transition-colors duration-300 sm:px-2">
             <span className="sm:hidden">D{compiledPreview.ok ? compiledPreview.metrics.depth : "—"}{compiledPreview.ok && ` · ${compiledPreview.numQubits}Q/${compiledPreview.metrics.twoQubitGates}×2Q`}</span>
             <span className="hidden sm:inline">Depth <strong className="text-slate-100">{compiledPreview.ok ? compiledPreview.metrics.depth : "—"}</strong>{compiledPreview.ok && <span className="ml-1 text-slate-500">· {compiledPreview.numQubits}Q / {compiledPreview.metrics.twoQubitGates} 2Q</span>}</span>
           </span>
           <span
             data-testid="unitary-proof-status"
             title={tierDecision.isDynamicCptp ? "Dynamic channel; no unitary equivalence claim is made." : "Unitary equivalence is not computed by this workbench preview."}
-            className={`rounded border px-1 py-1 transition-colors duration-300 sm:px-2 ${
+            className={`rounded border px-1 py-0.5 transition-colors duration-300 sm:px-2 ${
               tierDecision.isDynamicCptp
                 ? "border-cyan-500/30 bg-cyan-500/10 text-cyan-200"
                 : "border-amber-500/30 bg-amber-500/10 text-amber-200"
             }`}
           >
             <span className="sm:hidden">{tierDecision.isDynamicCptp ? "DYN·CPTP" : "ΔU N/A"}</span>
-            <span className="hidden sm:inline">{tierDecision.isDynamicCptp ? "DYNAMIC · CPTP" : "UNITARY PROOF · NOT COMPUTED"}</span>
+            <span className="hidden sm:inline">{tierDecision.isDynamicCptp ? "DYNAMIC · CPTP" : "Unitary: not computed"}</span>
           </span>
-          <span className="rounded border border-zinc-800 bg-zinc-900 px-1 py-1 text-slate-300 sm:px-2">
+          <span className="rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 text-slate-300 sm:px-2">
             <span className="sm:hidden">F—·{selectedHardwareBackend ? "HR2" : "—"}</span>
             <span className="hidden sm:inline">Fitness — · {selectedHardwareBackend ? "Heron r2" : "Select a target"}</span>
           </span>
@@ -2095,13 +2130,13 @@ export function IdeWorkbench() {
               data-testid="telemetry-receipt-link"
               onClick={() => setCenterTab("receipt")}
               title="Open RFC 8785 evidence receipt"
-              className="max-w-full truncate rounded border border-emerald-500/30 bg-emerald-500/10 px-1 py-1 text-emerald-300 hover:bg-emerald-500/20 sm:px-2"
+              className="max-w-full truncate rounded border border-emerald-500/30 bg-emerald-500/10 px-1 py-0.5 text-emerald-300 hover:bg-emerald-500/20 sm:px-2"
             >
               <span className="sm:hidden">SHA: {receiptBundle.receipt.receipt_sha256.slice(0, 8)}…</span>
               <span className="hidden sm:inline">SHA-256: {receiptBundle.receipt.receipt_sha256.slice(0, 8)}…</span>
             </button>
           ) : (
-            <span className="max-w-full truncate rounded border border-zinc-800 bg-zinc-900 px-1 py-1 text-slate-500 sm:px-2">
+            <span className="max-w-full truncate rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 text-slate-500 sm:px-2">
               <span className="sm:hidden">SHA: pending</span>
               <span className="hidden sm:inline">SHA-256: awaiting receipt</span>
             </span>
@@ -2425,78 +2460,83 @@ export function IdeWorkbench() {
 
       {/* Lower Center Tabs: Visualizer & Histogram vs Live Terminal vs Decision Matrix vs Evidence Receipt */}
       <div className="rounded-xl border border-[#1a2436] bg-[#0b0f18] overflow-hidden">
-        <div className="flex flex-wrap items-center gap-1 border-b border-[#1a2436] bg-[#0e1422] px-2 py-1.5">
-          <button
-            type="button"
-            data-testid="tab-visualizer"
-            onClick={() => setCenterTab("visualizer")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-              centerTab === "visualizer"
-                ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
-                : "text-slate-400 hover:text-slate-100"
-            }`}
-          >
-            <Activity className="h-3.5 w-3.5" aria-hidden="true" />
-            Circuit &amp; Measurement Histogram
-          </button>
-          <button
-            type="button"
-            data-testid="tab-terminal"
-            onClick={() => setCenterTab("terminal")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-              centerTab === "terminal"
-                ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
-                : "text-slate-400 hover:text-slate-100"
-            }`}
-          >
-            <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
-            {terminalLabel.startsWith("worker ") ? "Run Log (osiris-cli worker)" : "Simulation Log (Browser)"}
-          </button>
-          <button
-            type="button"
-            data-testid="tab-decision-matrix"
-            onClick={() => setCenterTab("benchmarks")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-              centerTab === "benchmarks"
-                ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
-                : "text-slate-400 hover:text-slate-100"
-            }`}
-          >
-            <BarChart3 className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-            Decision Matrix · Backend comparison (simulated + cost estimates)
-          </button>
-          <button
-            type="button"
-            data-testid="tab-evidence-receipt"
-            onClick={() => setCenterTab("receipt")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-              centerTab === "receipt"
-                ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
-                : "text-slate-400 hover:text-slate-100"
-            }`}
-          >
-            <FileCheck2 className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-            Evidence Receipt (RFC 8785)
-          </button>
-          <button
-            type="button"
-            data-testid="tab-frontier-discovery"
-            onClick={() => setCenterTab("frontier")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-              centerTab === "frontier"
-                ? "bg-cyan-500/15 text-cyan-200 border border-cyan-500/30"
-                : "text-slate-400 hover:text-slate-100"
-            }`}
-          >
-            <Dna className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-            Frontier Discovery
-          </button>
+        <div role="tablist" aria-label="Inspection panels" data-testid="inspection-tab-bar"
+          className="flex flex-nowrap items-center gap-0.5 overflow-x-auto border-b border-[#1a2436] bg-[#0e1422] px-1.5 py-1.5">
+          {([
+            ["visualizer", "tab-visualizer", "Circuit & Topology", Activity],
+            ["state", "tab-state-qec", "State & QEC", Dna],
+            ["passes", "tab-pass-search", "Pass Search & Proof", Zap],
+            ["benchmarks", "tab-decision-matrix", "Backend Matrix", BarChart3],
+            ["terminal", "tab-terminal", terminalLabel.startsWith("worker ") ? "Run Log" : "Simulation Log", Terminal],
+            ["receipt", "tab-evidence-receipt", "RFC 8785 Receipt", FileCheck2],
+            ["frontier", "tab-frontier-discovery", "Frontier", Sparkles],
+          ] as const).map(([id, testId, label, Icon]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={centerTab === id}
+              data-testid={testId}
+              onClick={() => setCenterTab(id)}
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border-[1.5px] px-2 py-1 text-[11px] font-medium transition ${
+                centerTab === id
+                  ? "border-cyan-500 bg-cyan-500/15 text-cyan-100"
+                  : "border-transparent text-slate-300 hover:text-slate-100"
+              }`}
+            >
+              <Icon className="hidden h-3.5 w-3.5 min-[2200px]:inline" aria-hidden="true" />
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="space-y-1 border-b border-[#1a2436] px-3 py-1.5" data-testid="inspection-panel-subtitle">
+          <p className="text-[11px] text-slate-300">
+            {{
+              visualizer: "Circuit diagram, measurement histogram, pass-optimized IR and Heavy-Hex vs QCCD routing [SIM · FIXTURE]",
+              state: "Per-qubit Bloch vectors from the browser statevector, and syndrome fault injection vs matched control [SIM]",
+              passes: "Deterministic pass-ordering search with rewrite certificates; open any result in the 3-Way Lens",
+              benchmarks: "Decision matrix · Backend comparison (simulated + cost estimates)",
+              terminal: terminalLabel.startsWith("worker ") ? "Run log from the osiris-cli worker" : "Simulation log from the browser Web Worker",
+              receipt: "Evidence receipt, canonical JSON per RFC 8785 (JCS), SHA-256",
+              frontier: "Frontier discovery: candidate circuits with mintable receipts",
+            }[centerTab]}
+          </p>
+          <QubitInfoStrip q={highlightQubit} gates={compiledPreview.ok ? compiledPreview.gates : []} expectations={simResult?.ok ? simResult.qubitExpectations : null} />
         </div>
 
         {centerTab === "visualizer" ? (
           <div>
             <div className="p-3 space-y-2.5">
-              {compiledPreview.ok ? (
+              <div role="tablist" aria-label="Circuit views" className="inline-flex flex-wrap rounded-md border border-[#223049] bg-[#070a10] p-0.5 text-[11px]">
+                {([["wire", "Parallel Wire Diagram"], ["ir", "Pass-Optimized IR"], ["topology", "Heavy-Hex vs QCCD Map"]] as const).map(([id, label]) => (
+                  <button key={id} type="button" role="tab" aria-selected={circuitView === id} data-testid={`circuit-view-${id}`}
+                    onClick={() => setCircuitView(id)}
+                    className={`whitespace-nowrap rounded px-2 py-0.5 font-medium ${circuitView === id ? "bg-cyan-600 text-white" : "text-slate-300 hover:text-slate-100"}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {compiledPreview.ok && circuitView === "topology" ? (
+                <TopologyMaps
+                  numQubits={compiledPreview.numQubits}
+                  gates={compiledPreview.gates}
+                  activeSourceLine={activeSourceLine}
+                  activeLineRange={activeLineRange}
+                  highlightQubit={highlightQubit}
+                  onHighlightQubit={setHoverQubit}
+                  onPinQubit={pinQubit}
+                />
+              ) : compiledPreview.ok && circuitView === "ir" ? (
+                <div data-testid="pass-optimized-ir" className="space-y-1.5">
+                  <CircuitDiagram numQubits={compiledPreview.numQubits} gates={optimizedPreview?.gates ?? []}
+                    highlightQubit={highlightQubit} onHighlightQubit={setHoverQubit} onPinQubit={pinQubit} />
+                  {optimizedPreview && (
+                    <p className="font-mono text-[11px] text-slate-300" data-testid="ir-rewrite-footer">
+                      Depth {compiledPreview.metrics.depth} → <strong className="text-emerald-300">{optimizedPreview.depth}</strong> · Ops {compiledPreview.gates.length} → <strong className="text-emerald-300">{optimizedPreview.ops}</strong> · Fitness {compiledPreview.metrics.depth > 0 ? (1 - optimizedPreview.depth / compiledPreview.metrics.depth).toFixed(2) : "—"} · merkle {optimizedPreview.irSha256.slice(0, 12)}… · display only, not in the receipt
+                    </p>
+                  )}
+                </div>
+              ) : compiledPreview.ok ? (
                 <CircuitDiagram
                   numQubits={compiledPreview.numQubits}
                   gates={compiledPreview.gates}
@@ -2506,6 +2546,9 @@ export function IdeWorkbench() {
                     setActiveLineRange(null)
                     setActiveSourceLine(ln)
                   }}
+                  highlightQubit={highlightQubit}
+                  onHighlightQubit={setHoverQubit}
+                  onPinQubit={pinQubit}
                 />
               ) : (
                 <div className="rounded-lg border border-red-500/40 bg-red-950/20 p-3 font-mono text-xs text-red-300">
@@ -2566,8 +2609,18 @@ export function IdeWorkbench() {
               )}
             </div>
 
+          </div>
+        ) : centerTab === "state" ? (
+          <div data-testid="state-qec-panel">
+            <div className="p-3">
+              <BlochArray expectations={simResult?.ok ? simResult.qubitExpectations : null}
+                highlightQubit={highlightQubit} onHighlightQubit={setHoverQubit} onPinQubit={pinQubit} />
+            </div>
             {activeCircuit.id === ADAPTIVE_QEC_ID && (
               <AdaptiveQecPanel
+                highlightQubit={highlightQubit}
+                onHighlightQubit={setHoverQubit}
+                onPinQubit={pinQubit}
                 shots={shots}
                 seed={seed}
                 onSyncFaultToEditor={(updatedSource, faultLabel) => {
@@ -2585,6 +2638,12 @@ export function IdeWorkbench() {
                 }}
               />
             )}
+            {activeCircuit.id !== ADAPTIVE_QEC_ID && (
+              <p className="border-t border-[#182234] p-3 text-xs text-slate-400">Open the DNA-Lang Adaptive QEC starter for the syndrome fault-injection comparison.</p>
+            )}
+          </div>
+        ) : centerTab === "passes" ? (
+          <div>
             <PassSearchPanel
               source={source}
               onOpenInThreeWayDiff={handleOpenPassInDiffLens}

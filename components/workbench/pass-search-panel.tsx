@@ -15,6 +15,7 @@ import {
   type AdaptiveQecFaultTarget,
 } from "@/lib/quantum/adaptive-qec"
 import { EvidenceBadge } from "./evidence-badge"
+import type { QubitSelectionProps } from "./quantum-visuals"
 
 const TOPOLOGY_OPTIONS: ReadonlyArray<{ id: PassSearchTopology; label: string }> = [
   { id: "logical", label: "Logical IR" },
@@ -296,11 +297,14 @@ export function AdaptiveQecPanel({
   shots = 1024,
   seed = 42,
   onSyncFaultToEditor,
+  highlightQubit = null,
+  onHighlightQubit,
+  onPinQubit,
 }: {
   shots?: number
   seed?: number
   onSyncFaultToEditor?: (updatedSource: string, faultLabel: string) => void
-} = {}) {
+} & QubitSelectionProps = {}) {
   const [faultTarget, setFaultTarget] = useState<AdaptiveQecFaultTarget>("x_q1")
   const demo = useMemo(
     () => runAdaptiveQecFaultComparison(faultTarget, shots, seed),
@@ -363,27 +367,58 @@ export function AdaptiveQecPanel({
       {!demo.ok ? (
         <p className="text-red-300">Demo did not run: {demo.error}</p>
       ) : (
-        <div className="grid gap-2 sm:grid-cols-2">
-          {demo.arms.map((arm) => (
-            <div key={arm.label} className="rounded-md border border-[#1d2b42] bg-[#090e18] p-2 font-mono text-[11px] text-slate-300">
-              <div className="mb-1 font-sans text-xs font-semibold text-slate-100">{arm.label}</div>
-              <div>syndrome (q4 q3): {arm.dominantSyndrome}</div>
-              <div>
-                data qubits recovered to |000⟩:{" "}
-                <span className={arm.dataRecoveredShare < 0.99 ? "text-amber-300 font-semibold" : "text-emerald-300"}>
-                  {(arm.dataRecoveredShare * 100).toFixed(1)}%
-                </span>{" "}
-                of {arm.shots} shots
+        <div className="grid gap-2 sm:grid-cols-2" data-testid="syndrome-compare-cards">
+          {demo.arms.map((arm, idx) => {
+            const injected = idx === 0
+            const top = Object.entries(arm.counts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? ""
+            const syndromeHot = arm.dominantSyndrome !== "00"
+            const recovered = arm.dataRecoveredShare
+            return (
+              <div key={arm.label} data-testid={injected ? "syndrome-card-injected" : "syndrome-card-control"}
+                className={`rounded-lg border p-2.5 font-mono text-[11px] text-slate-300 ${injected ? "border-amber-500/40 bg-amber-500/5" : "border-emerald-500/40 bg-emerald-500/5"}`}>
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
+                  <span className={`text-[10px] font-bold uppercase tracking-wider ${injected ? "text-amber-300" : "text-emerald-300"}`}>
+                    {injected ? `Injected (${activeOption.shortLabel})` : "Matched control (0 fault)"}
+                  </span>
+                  <span data-testid="recovery-badge"
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${recovered >= 0.999 ? "bg-emerald-600 text-white" : "bg-amber-500 text-slate-950"}`}>
+                    RECOVERY {(recovered * 100).toFixed(recovered >= 0.999 ? 0 : 1)}%
+                  </span>
+                </div>
+                <div className="flex items-center gap-0.5 text-lg font-bold" aria-label={`Most frequent outcome ${top}, bitstring q4 to q0`}>
+                  <span className="text-slate-500">|</span>
+                  {top.split("").map((bit, k) => {
+                    const q = top.length - 1 - k
+                    const hi = highlightQubit === q
+                    return (
+                      <span key={k} role="button" tabIndex={0} title={`q[${q}]${q >= 3 ? " syndrome ancilla" : " data"}`}
+                        onMouseEnter={() => onHighlightQubit?.(q)} onMouseLeave={() => onHighlightQubit?.(null)}
+                        onFocus={() => onHighlightQubit?.(q)} onBlur={() => onHighlightQubit?.(null)}
+                        onClick={() => onPinQubit?.(q)}
+                        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPinQubit?.(q) } }}
+                        className={`cursor-pointer rounded px-0.5 ${hi ? "bg-cyan-500/30 text-cyan-100" : q >= 3 ? (bit === "1" ? "text-amber-300" : "text-emerald-300") : "text-slate-100"}`}>
+                        {bit}
+                      </span>
+                    )
+                  })}
+                  <span className="text-slate-500">⟩</span>
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${syndromeHot ? "border-amber-500/50 bg-amber-500/15 text-amber-200" : "border-emerald-500/50 bg-emerald-500/15 text-emerald-200"}`}>
+                    syndrome {arm.dominantSyndrome}
+                  </span>
+                  <span className="text-slate-400">{arm.shots} shots</span>
+                </div>
+                <div className="mt-1 truncate text-slate-400" title={Object.entries(arm.counts).map(([k, v]) => `${k}:${v}`).join(", ")}>
+                  counts:{" "}
+                  {Object.entries(arm.counts)
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([k, v]) => `${k}:${v}`)
+                    .join(", ")}
+                </div>
               </div>
-              <div className="truncate">
-                counts:{" "}
-                {Object.entries(arm.counts)
-                  .sort((a, b) => b[1] - a[1])
-                  .map(([k, v]) => `${k}:${v}`)
-                  .join(", ")}
-              </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       )}
       <p className="text-[11px] text-slate-500">

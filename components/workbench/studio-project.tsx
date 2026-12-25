@@ -36,17 +36,18 @@ export function StudioExplorer({ studio: s }: Props) {
           <History className={icon} aria-hidden /> History
         </button>
       </div>
-      <div className="grid grid-cols-2 gap-1.5">
-        <button type="button" className={button + " !px-1"} onClick={s.openCapture} disabled={s.busy}>
+      <div role="toolbar" aria-label="Project actions" className="grid min-w-0 grid-cols-3 gap-1">
+        <button type="button" className={button + " !min-h-9 !px-1"} onClick={s.openCapture} disabled={s.busy}>
           <CirclePlus className="size-3.5" aria-hidden /> Capture
         </button>
-        <button type="button" className={button + " !px-1"} onClick={s.openImport} disabled={s.busy}>
+        <button type="button" className={button + " !min-h-9 !px-1"} onClick={s.openImport} disabled={s.busy}>
           <ArrowUpFromLine className="size-3.5" aria-hidden /> Import
         </button>
+        <button type="button" className={button + " !min-h-9 !px-1"} onClick={s.startProject} disabled={s.busy || !!p || !s.source.trim()}
+          title="Start a project from the editor" aria-label="Start from editor">
+          <FilePlus2 className="size-3.5" aria-hidden /> Start
+        </button>
       </div>
-      {!p && <button type="button" className={small + " !justify-start !px-1"} onClick={s.startProject} disabled={s.busy || !s.source.trim()}>
-        <FilePlus2 className={icon} aria-hidden /> Start from editor
-      </button>}
       {p && <>
         <button type="button" className="flex min-h-9 min-w-0 items-center gap-2 text-left text-sm font-semibold hover:text-primary"
           onClick={() => s.show("rename")} title={p.title} aria-label={"Rename project " + p.title} disabled={s.busy}>

@@ -179,7 +179,7 @@ export function DnaCodeEditor({
           data-testid="gene-cost-bar"
           role="toolbar"
           aria-label="DNA-Lang gene navigation and gate costs"
-          className="flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto border-b border-[#141d2e] bg-[#090e18] px-3 py-1.5 font-mono text-[10px] sm:flex-wrap sm:overflow-visible"
+          className="flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto border-b border-[#141d2e] bg-[#090e18] px-3 py-1 font-mono text-[11px]"
         >
           {onAskCopilot && (
             <button

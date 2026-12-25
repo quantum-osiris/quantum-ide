@@ -32,6 +32,9 @@ const states: Record<string, string> = {
 type Editor = { source: string; shots: number; projectId: string | null; onLoadExample: () => void }
 type PanelProps = {
   triggerDisabled?: boolean
+  /** Controlled mode: the Workbench target selector opens the sheet instead of a separate pill. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
   orgId: string
   workspaceId: string
   ownerId: string | null
@@ -41,11 +44,14 @@ type PanelProps = {
 export function BlueQubitPanel(props: PanelProps) {
   const { orgId, workspaceId, ownerId } = props
   const editor = "source" in props ? props : null
-  const [open, setOpen] = useState(false)
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
+  const controlled = props.open !== undefined
+  const open = controlled ? Boolean(props.open) : uncontrolledOpen
   const [changed, setChanged] = useState(false)
   const [confirmedOwner, setConfirmedOwner] = useState<string | null>(null)
   function changeOpen(next: boolean) {
-    setOpen(next)
+    if (controlled) props.onOpenChange?.(next)
+    else setUncontrolledOpen(next)
     if (!next) setConfirmedOwner(null)
   }
   useEffect(() => {
@@ -63,6 +69,7 @@ export function BlueQubitPanel(props: PanelProps) {
   }, [open, ownerId])
   return (
     <Sheet open={open} onOpenChange={changeOpen}>
+      {!controlled && (
       <SheetTrigger asChild>
         <button type="button" data-testid="bluequbit-cloud" disabled={props.triggerDisabled}
           className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-cyan-500/40 bg-cyan-400/10 px-2.5 text-xs font-medium text-cyan-200 hover:bg-cyan-400/20 md:min-h-8">
@@ -70,6 +77,7 @@ export function BlueQubitPanel(props: PanelProps) {
           <ChevronRight size={13} aria-hidden />
         </button>
       </SheetTrigger>
+      )}
       <SheetContent className="h-dvh w-full gap-0 overflow-y-auto overscroll-contain border-slate-800 bg-[#080e18] text-slate-100 sm:max-w-[32rem] [&>button]:right-2 [&>button]:top-2 [&>button]:p-3">
         <SheetHeader className="border-b border-slate-800 p-5 pr-14">
           <SheetTitle className="flex items-center gap-2 text-lg text-white">
