@@ -141,8 +141,12 @@ test("S7-03: Enterprise SAML/SSO enforcement blocks password-only JWTs and permi
     "app/api/osiris/integrations/route.ts",
     "app/api/osiris/providers/test/route.ts",
   ]) {
-    assert.match(read(rel), /enforceOrgSsoSession/, `${rel} must enforce organization SSO policy`)
+    assert.match(read(rel), /enforceOrgSsoSession|store\.ssoBlocked\(/, `${rel} must enforce organization SSO policy`)
   }
+  // The shared vault store enforces SSO on both identity backends.
+  const store = read("lib/osiris/vault-store.ts")
+  assert.match(store, /ssoBlocked: \(orgId\) => enforceOrgSsoSession\(db, orgId\)/)
+  assert.match(store, /return enforceOrgSsoPolicy\(/)
 })
 
 test("S7-04 & S7-05: IBM Quantum & IonQ verifiers filter out retired backends and enforce fail-closed auth", async () => {

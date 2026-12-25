@@ -41,11 +41,17 @@ test("historical physical IDs stay readable, while retired hardware and emulator
 
 // Load the actual Next route with a local workspace double. No network or secrets.
 test("the vault exposes a retired key for scoped revocation only", async () => {
-  const sessionUrl = "data:text/javascript,export const client = {}; export const workspaceClient = () => client"
+  const sessionUrl = "data:text/javascript,export const client = {}; export const workspaceClient = () => client;"
+    + " export const workspaceClientForRequest = async () => ({ supabase: client, bearerToken: null })"
   const hooks = registerHooks({
     resolve(specifier, context, next) {
       if (specifier === "next/server") return next("next/server.js", context)
-      if (specifier === "@/lib/osiris-hosted-workspace/session") return { shortCircuit: true, url: sessionUrl }
+      if (specifier === "server-only") return { shortCircuit: true, url: "data:text/javascript," }
+      if (specifier === "@/lib/osiris-hosted-workspace/session" || specifier.endsWith("osiris-hosted-workspace/session")) {
+        return { shortCircuit: true, url: sessionUrl }
+      }
+      if (specifier.startsWith(".") && !/\.[a-z]+$/.test(specifier) && context.parentURL?.includes("/lib/")
+          && !context.parentURL.includes("node_modules")) return next(specifier + ".ts", context)
       if (specifier.startsWith("@/")) return next(new URL("../" + specifier.slice(2) + ".ts", import.meta.url).href, context)
       return next(specifier, context)
     },

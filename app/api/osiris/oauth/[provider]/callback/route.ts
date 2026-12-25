@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { sharedCookieDomain } from "@/lib/osiris-hosted-workspace/config"
-import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
+import { vaultStoreFromRedirect, type VaultStore } from "@/lib/osiris/vault-store"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
 import {
   OAUTH_PROVIDERS,
@@ -107,27 +107,19 @@ export async function GET(
     return redirectWithError(canonicalOrigin, url.hostname, provider, "csrf_mismatch")
   }
 
-  const supabase = await workspaceClient({ writable: true })
-  if (!supabase) {
+  let store: VaultStore
+  try {
+    store = await vaultStoreFromRedirect(request)
+  } catch {
+    return redirectWithError(canonicalOrigin, url.hostname, provider, "unauthorized")
+  }
+  const user = { id: store.userId }
+  if (user.id !== saved.userId) {
     return redirectWithError(canonicalOrigin, url.hostname, provider, "unauthorized")
   }
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
-  if (authError || !user || user.id !== saved.userId) {
-    return redirectWithError(canonicalOrigin, url.hostname, provider, "unauthorized")
-  }
-
-  const { data: membership } = await supabase
-    .from("organization_members")
-    .select("role")
-    .eq("org_id", saved.orgId)
-    .eq("user_id", user.id)
-    .single()
-
-  if (!membership || !["owner", "admin"].includes(membership.role)) {
+  const role = await store.role(saved.orgId).catch(() => null)
+  if (!role || !["owner", "admin"].includes(role)) {
     return redirectWithError(canonicalOrigin, url.hostname, provider, "forbidden")
   }
 
@@ -215,23 +207,16 @@ export async function GET(
   const expiresIn = typeof tokenData.expires_in === "number" ? tokenData.expires_in : null
   const expiresAt = expiresIn ? new Date(Date.now() + expiresIn * 1000).toISOString() : null
 
-  const { error: upsertErr } = await supabase.from("tenant_provider_secrets").upsert(
-    {
-      org_id: saved.orgId,
-      provider,
-      auth_kind: "oauth",
-      label: `${cfg.name} OAuth`,
-      encrypted_access_token: encryptedAccess.ciphertext,
-      encrypted_refresh_token: encryptedRefresh,
-      key_fingerprint: encryptedAccess.fingerprint,
-      scopes: typeof tokenData.scope === "string" ? tokenData.scope : cfg.scopes,
-      expires_at: expiresAt,
-      connected_by: user.id,
-      updated_at: new Date().toISOString(),
-      revoked_at: null,
-    },
-    { onConflict: "org_id,provider" },
-  )
+  const upsertErr = await store.upsert(saved.orgId, {
+    provider,
+    auth_kind: "oauth",
+    label: `${cfg.name} OAuth`,
+    encrypted_access_token: encryptedAccess.ciphertext,
+    encrypted_refresh_token: encryptedRefresh,
+    key_fingerprint: encryptedAccess.fingerprint,
+    scopes: typeof tokenData.scope === "string" ? tokenData.scope : cfg.scopes,
+    expires_at: expiresAt,
+  }).then(() => null, (error: unknown) => error ?? new Error("storage_failed"))
 
   if (upsertErr) {
     return redirectWithError(canonicalOrigin, url.hostname, provider, "storage_failed")

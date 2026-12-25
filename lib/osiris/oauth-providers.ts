@@ -139,14 +139,17 @@ export async function resolveTenantProviderToken(
   // Reject legacy rows and untyped callers before lookup, decryption or fallback.
   if (!isVaultProvider(provider)) return undefined
   try {
-    const client = supabase as SecretLookupClient
-    const { data, error } = await client
-      .from("tenant_provider_secrets")
-      .select("encrypted_access_token, expires_at")
-      .eq("org_id", orgId)
-      .eq("provider", provider)
-      .is("revoked_at", null)
-      .maybeSingle()
+    // Either a Supabase client (RLS session) or a VaultStore from lib/osiris/vault-store.
+    const store = supabase as { secret?: (org: string, p: string) => Promise<{ encrypted_access_token: string; expires_at: string | null } | null> }
+    const { data, error } = typeof store.secret === "function"
+      ? { data: await store.secret(orgId, provider), error: null }
+      : await (supabase as SecretLookupClient)
+          .from("tenant_provider_secrets")
+          .select("encrypted_access_token, expires_at")
+          .eq("org_id", orgId)
+          .eq("provider", provider)
+          .is("revoked_at", null)
+          .maybeSingle()
 
     if (!error && data?.encrypted_access_token) {
       const expired =

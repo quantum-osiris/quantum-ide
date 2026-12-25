@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
-import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
+import { StorageError } from "@/lib/neon/database"
+import { vaultStore, type VaultStore } from "@/lib/osiris/vault-store"
 import { cloudModelsDisabled, describeCapabilities, isLocalOllamaUrl, probeOsirisIdeApi, probeWorker } from "@/lib/osiris/capabilities"
 import {
   classifyModelFamily,
@@ -28,31 +29,26 @@ function formatOllamaLabel(modelId: string): string {
  * Signed-in capability report: what the workflow can actually do for the caller's organization.
  * Presence only; no secret value or prefix is ever returned. Executes nothing and calls no model.
  */
-export async function GET() {
-  const supabase = await workspaceClient()
-  if (!supabase) {
+export async function GET(request: Request) {
+  let store: VaultStore
+  try {
+    store = await vaultStore(request)
+  } catch (error) {
+    if (error instanceof StorageError && error.status === 401) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: NO_STORE })
+    }
     return NextResponse.json(
       { ...describeCapabilities(process.env), error_code: "WORKSPACE_UNCONFIGURED" },
       { status: 503, headers: NO_STORE },
     )
   }
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: NO_STORE })
 
-  // RLS limits both reads to organizations the caller belongs to.
-  const { data: org } = await supabase.from("organizations").select("id").limit(1).maybeSingle()
+  // Both reads are limited to organizations the caller belongs to.
+  const orgId = await store.defaultOrg().catch(() => null)
   let tenantByok: { anthropic: boolean; openai: boolean; mistral?: boolean; google?: boolean } | null = null
   const noCloud = cloudModelsDisabled(process.env)
-  if (org?.id && !noCloud) {
-    const { data: rows } = await supabase
-      .from("tenant_provider_secrets")
-      .select("provider")
-      .eq("org_id", org.id)
-      .is("revoked_at", null)
-      .in("provider", ["anthropic", "openai", "mistral", "google"])
-    const providers = new Set((rows ?? []).map((r: { provider: string }) => r.provider))
+  if (orgId && !noCloud) {
+    const providers = await store.providers(orgId, ["anthropic", "openai", "mistral", "google"]).catch(() => new Set<string>())
     tenantByok = {
       anthropic: providers.has("anthropic"),
       openai: providers.has("openai"),
@@ -233,7 +229,7 @@ export async function GET() {
 
   return NextResponse.json(
     {
-      orgId: org?.id ?? null,
+      orgId: orgId ?? null,
       ...report,
       copilot: {
         ...report.copilot,

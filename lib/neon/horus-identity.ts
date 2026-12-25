@@ -62,8 +62,10 @@ function cookieResponse(token: string | null, expires?: Date) {
   return response
 }
 
-function managedAuth(request: Request) {
-  requireHorusOrigin(request)
+function managedAuth(request: Request, navigation = false) {
+  // A top-level GET arriving from an OAuth provider is cross-site by design.
+  // Only the read-only session lookup may skip the origin check, and only for GET.
+  if (!navigation || request.method !== "GET" || request.headers.has("authorization")) requireHorusOrigin(request)
   const baseUrl = process.env.NEON_AUTH_BASE_URL
   if (!baseUrl) throw new StorageError("NEON_AUTH_UNCONFIGURED")
   const endpoint = new URL(baseUrl)
@@ -160,8 +162,8 @@ function managedAuth(request: Request) {
 }
 
 /** The verified Neon Auth user behind this request's session cookie. */
-export async function neonSessionUser(request: Request) {
-  const { owner, email } = await managedAuth(request).session()
+export async function neonSessionUser(request: Request, navigation = false) {
+  const { owner, email } = await managedAuth(request, navigation).session()
   return { id: owner, email: typeof email === "string" ? email.toLowerCase() : null }
 }
 

@@ -23,6 +23,22 @@ export async function signedIn(request: Request, writable = false): Promise<Sign
   if (identityBackend() === "neon") {
     return { via: "neon", user: await neonSessionUser(request), supabase: null }
   }
+  return supabaseSignedIn(request, writable)
+}
+
+/**
+ * For a top-level GET redirect from an OAuth provider, after the caller has
+ * verified its single-use state cookie. Never use for anything that writes
+ * on the strength of the session alone.
+ */
+export async function signedInFromRedirect(request: Request): Promise<SignedIn> {
+  if (identityBackend() === "neon") {
+    return { via: "neon", user: await neonSessionUser(request, true), supabase: null }
+  }
+  return supabaseSignedIn(request, true)
+}
+
+async function supabaseSignedIn(request: Request, writable: boolean): Promise<SignedIn> {
   const { user, supabase } = await legacySignedIn(request, writable)
   return { via: "supabase", user: { id: user.id, email: user.email ?? null }, supabase }
 }
@@ -123,4 +139,23 @@ export async function memberRole(auth: SignedIn, orgId: string): Promise<{ role:
     .eq("user_id", auth.user.id)
     .single()
   return data?.role ? { role: String(data.role) } : null
+}
+
+/** Neon identity only: the signed-in user and their principal for one organization. */
+export async function neonActor(request: Request, orgId: string, write = false) {
+  const auth = await signedIn(request)
+  if (auth.via !== "neon") throw new StorageError("IDENTITY_BACKEND_MISMATCH")
+  return { user: auth.user, actor: await principal(null, auth.user.id, orgId, write) }
+}
+
+/** Maps a Neon storage error to the JSON shape the osiris routes already use. */
+export function neonRouteFailure(error: unknown, forbidden = "Organization access denied") {
+  const headers = { "Cache-Control": "no-store" }
+  if (error instanceof StorageError) {
+    if (error.status === 401) return Response.json({ error: "Unauthorized" }, { status: 401, headers })
+    if (error.status === 403) return Response.json({ error: forbidden }, { status: 403, headers })
+    if (error.status === 400) return Response.json({ error: "Invalid request", error_code: error.message }, { status: 400, headers })
+    if (error.status === 404) return Response.json({ error: "Not found", error_code: error.message }, { status: 404, headers })
+  }
+  return Response.json({ error: "Workspace store unavailable", error_code: "NEON_UNAVAILABLE" }, { status: 503, headers })
 }
