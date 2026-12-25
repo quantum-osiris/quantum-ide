@@ -42,14 +42,21 @@ test("a dirty editor requires confirmation against the saved revision or origina
 test("both imports detach the old cloud project and invalidate its results before any new simulation", () => {
   const workbench = readFileSync(new URL("../components/workbench/osiris-ide-workbench.tsx", import.meta.url), "utf8")
   const handler = workbench.match(/const openResearchCircuit[\s\S]*?return true/)?.[0] ?? ""
-  assert.match(workbench, /const canOpenResearch = \(filename: string\) =>\s+allowResearchImport\(/)
+  assert.match(workbench, /const canOpenResearch =[\s\S]*?!studio\.dirty \|\| confirmReplace\(\)[\s\S]*?allowResearchImport\(editorState, confirmReplace\)/)
   assert.match(handler, /if \(!canOpenResearch\(item\.filename\)\) return false[\s\S]*setActiveCloudProjectId\(null\)/)
   assert.match(workbench, /<ProgramLibrary onLoad=[\s\S]*?if \(!canOpenResearch\([^\n]+\)\) return[\s\S]*?loadResearch\(item, format\)/)
   for (const reset of ["setSavedSource", "setSimResult", "setLastRunSnapshot", "setReceiptBundle"]) {
     assert.ok(handler.includes(`${reset}(null)`))
   }
-  assert.match(handler, /\+\+simReqIdRef\.current[\s\S]*kind === "local-example"[\s\S]*runSimulation\(item\.source,/)
-  assert.match(workbench, /openResearchCircuit\(matched, "local-example"\)/)
-  assert.match(workbench, /return openResearchCircuit\(imported, "public-file"\)/)
+  assert.match(handler, /\+\+simReqIdRef\.current[\s\S]*runSimulation\(item\.source,/)
+  assert.match(workbench, /openResearchCircuit\(matched\)/)
+  // Public imports now enter through the project hook and must never auto-run.
+  assert.match(workbench, /return studio\.importSource\(imported\)/)
+  assert.match(workbench, /canReplace: name => allowResearchImport\(editorState,[\s\S]*?loadLocalCircuit\(\{ \.\.\.file, qubits \}, null, false\)/)
+  const local = workbench.match(/const loadLocalCircuit[\s\S]*?\}, \[runSimulation\]\)/)?.[0] ?? ""
+  for (const reset of ["setActiveCloudProjectId", "setSavedSource", "setSimResult", "setLastRunSnapshot", "setReceiptBundle"]) {
+    assert.ok(local.includes(`${reset}(null)`))
+  }
+  assert.match(local, /\+\+simReqIdRef\.current[\s\S]*if \(simulate && item.qubits <= MAX_QUBITS\) runSimulation/)
   assert.doesNotMatch(workbench, /Loaded Reference Context/)
 })

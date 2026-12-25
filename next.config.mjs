@@ -78,6 +78,10 @@ const nextConfig = {
   },
   async redirects() {
     return [
+      // Studio uses the same editor, theme and local simulator as the Workbench.
+      // Existing query parameters (including one-use capture keys) are preserved.
+      { source: "/horus-capture.html", destination: "/?studio=1", permanent: false },
+      { source: "/studio", destination: "/?studio=1", permanent: false },
       // Hardware submission is not offered here; the server refuses it. The old page is retired and its URL
       // goes to the evidence ledger, which holds the archived (HARDWARE_REPORTED) records. `permanent: true`
       // makes Next.js answer 308 (owner decision, 2026-12-21).

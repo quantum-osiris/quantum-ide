@@ -64,13 +64,6 @@ if (resolve(process.argv[1] ?? "") === resolve(thisFile)) {
     nodeBin = found
   }
 
-  // The link audit runs before Next builds. Generate the same public document
-  // here so a fresh checkout exercises the actual Studio page.
-  const studio = spawnSync(nodeBin, [join(repoRoot, "scripts/build-studio.mjs")], {
-    cwd: repoRoot, stdio: "inherit",
-  })
-  if (studio.status !== 0) process.exit(studio.status ?? 1)
-
   const result = spawnSync(
     nodeBin,
     ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", "--test", ...testArgs],

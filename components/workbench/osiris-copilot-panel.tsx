@@ -1,8 +1,10 @@
 "use client"
 
+import { describeDocument, evidenceForTurn } from "@/lib/horus/analysis"
 import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import {
+  Activity,
   AlertTriangle,
   ArrowLeftRight,
   BookOpen,
@@ -346,12 +348,14 @@ export function OsirisCopilotPanel({
   activeSource,
   externalPrompt,
   onClearExternalPrompt,
-  onApplyPatch,
+  onApplyPatch: applyCircuitPatch,
   workbenchContext,
   onRefreshSimulation,
-  onOpenResearch,
-  onOpenCliModal,
-  onToggleDiffLens,
+  commands = [],
+  bufferId,
+  documentMode = false,
+  onOpenCliModal: openCli,
+  onToggleDiffLens: toggleLens,
   initialOrgId = "",
   initialWorkspaceId = "",
 }: {
@@ -362,12 +366,17 @@ export function OsirisCopilotPanel({
   onApplyPatch?: (updatedContent: string, summary: string) => void
   workbenchContext?: WorkbenchContextSnapshot
   onRefreshSimulation?: () => void
-  onOpenResearch?: (tool: "radar" | "github" | "zenodo") => void
+  bufferId: string
+  commands?: import("@/lib/horus/tools").HorusCommand[]
+  documentMode?: boolean
   onOpenCliModal?: () => void
   onToggleDiffLens?: () => void
   initialOrgId?: string
   initialWorkspaceId?: string
 }) {
+  const onApplyPatch = documentMode ? undefined : applyCircuitPatch
+  const onOpenCliModal = documentMode ? undefined : openCli
+  const onToggleDiffLens = documentMode ? undefined : toggleLens
   const [authStatus, setAuthStatus] = useState<"checking" | "guest" | "authenticated">("checking")
   const turnSeqRef = useRef(0)
   const [orgId, setOrgId] = useState(initialOrgId)
@@ -393,7 +402,7 @@ export function OsirisCopilotPanel({
     verified?: boolean
   } | null>(null)
   const [appliedKeys, setAppliedKeys] = useState<Record<string, "applied" | "rejected">>({})
-  const [localTurns, setLocalTurns] = useState<Array<{ id: string; turn: LocalCopilotTurnResult }>>([])
+  const [localTurns, setLocalTurns] = useState<Array<{ id: string; file: string; turn: LocalCopilotTurnResult }>>([])
   const [nonUnitaryConfirmed, setNonUnitaryConfirmed] = useState<Record<string, boolean>>({})
   const [undoSnapshots, setUndoSnapshots] = useState<Record<string, string>>({})
   const [patchErrorByKey, setPatchErrorByKey] = useState<Record<string, string | null>>({})
@@ -649,16 +658,8 @@ export function OsirisCopilotPanel({
   const effectiveInput = externalPrompt ? `${externalPrompt}\n${input}`.trim() : input
   const isStreaming = copilot.status === "submitted" || copilot.status === "streaming"
 
-  const localOnly = !isAuthenticated || modelStatus?.source === "deterministic_fallback"
-  const commands = [
-    ...(onRefreshSimulation ? [{ name: "/run", label: "Run with editor settings", action: onRefreshSimulation }] : []),
-    ...(onOpenResearch ? [
-      { name: "/radar", label: "Open Research Radar", action: () => onOpenResearch("radar") },
-      { name: "/github", label: "Browse GitHub circuits", action: () => onOpenResearch("github") },
-      { name: "/zenodo", label: "Find Zenodo records", action: () => onOpenResearch("zenodo") },
-    ] : []),
-  ]
-  const slash = /^\/[a-z]*$/i.test(input.trim()) && commands.length > 0
+  const localOnly = documentMode || !isAuthenticated || modelStatus?.source === "deterministic_fallback"
+  const slash = input.trim().startsWith("/") && commands.length > 0
   const suggestions = slash ? commands.filter((c) => c.name.startsWith(input.trim().toLowerCase())) : commands
   const executeCommand = (command: (typeof commands)[number]) => {
     if (slash) setInput("")
@@ -741,13 +742,15 @@ export function OsirisCopilotPanel({
     const canonicalTranscript = JSON.stringify({
       activeFile,
       activeSourceSha256,
-      localTurns: localTurns.map(({ id, turn }) => ({
-        id,
+      localTurns: localTurns.map(({ id, file, turn }) => ({
+        id, file,
         prompt: turn.prompt,
+        evidence: evidenceForTurn(turn.toolCalls),
         replyText: turn.replyText,
         patchSha256: turn.patch?.updatedSourceSha256 ?? null,
       })),
       cloudMessages: copilot.messages.map((m) => ({
+        evidence: m.role === "assistant" ? "[ASSERTED]" : null,
         id: m.id,
         role: m.role,
         text: m.parts
@@ -769,13 +772,17 @@ export function OsirisCopilotPanel({
   }
 
   const runLocalDeterministicTurn = (promptText: string) => {
-    const turn = runDeterministicCopilotTurn({
+    const turn: LocalCopilotTurnResult = documentMode ? {
+      prompt: promptText,
+      replyText: describeDocument(activeFile, activeSource, promptText),
+      toolCalls: [], patch: null, equivalenceClassification: null,
+    } : runDeterministicCopilotTurn({
       prompt: promptText,
       activeFile,
       activeSource,
     })
     const turnId = `local-${Date.now()}-${++turnSeqRef.current}`
-    setLocalTurns((prev) => [...prev, { id: turnId, turn }])
+    setLocalTurns((prev) => [...prev, { id: turnId, file: bufferId, turn }])
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("osiris:onboarding-step", { detail: { step: "usedCopilot" } }))
     }
@@ -907,7 +914,7 @@ export function OsirisCopilotPanel({
         <div className="flex min-h-7 min-w-0 flex-wrap items-center justify-between gap-1 text-[11px] font-semibold text-foreground">
           <span className="inline-flex min-w-0 items-center gap-1.5">
             <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
-            <span className="truncate text-sm">{isAuthenticated ? "Copilot" : "Local Copilot"}</span>
+            <span className="truncate text-sm">HORUS <span className="text-xs font-normal text-muted-foreground">{localOnly ? "· Local Copilot" : "· Copilot"}</span></span>
           </span>
           <div className="flex shrink-0 items-center gap-1">
             {hasThreadHistory && (
@@ -1123,7 +1130,12 @@ export function OsirisCopilotPanel({
           </div>
         ) : null}
 
-        {/* Live Reactive Workbench Telemetry Bar */}
+        {documentMode ? (
+          <div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/40 p-2 text-xs">
+            <strong className="truncate font-mono">{activeFile}</strong>
+            <span className="shrink-0 text-muted-foreground">Local document · {activeSource.split("\n").length} lines</span>
+          </div>
+        ) : (
         <div
           data-testid="copilot-workbench-context-bar"
           className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-border bg-muted/50 p-2 font-mono text-[10px]"
@@ -1195,7 +1207,7 @@ export function OsirisCopilotPanel({
                 </button>
               )}
           </div>
-        </div>
+        </div>)}
       </div>
 
       {/* Actionable error banner */}
@@ -1285,7 +1297,19 @@ export function OsirisCopilotPanel({
             Suggested actions
           </button>
         )}
-        {(!hasThreadHistory || promptsForcedOpen) && (
+        {(!hasThreadHistory || promptsForcedOpen) && documentMode && (
+          <div className="space-y-2">
+            <h2 className="text-sm font-semibold">Work with this file</h2>
+            <p className="leading-relaxed text-muted-foreground">Find passages locally or select text in the editor to prepare a new draft. The original stays intact.</p>
+            {["Explain this file", "Suggest a control"].map(label => <button
+              key={label} type="button" className="mr-1 min-h-10 rounded-lg border px-3 hover:bg-muted"
+              onClick={() => runLocalDeterministicTurn(label)}>{label}</button>)}
+            {commands.filter(c => ["/convert", "/notes", "/drive"].includes(c.name)).map(c =>
+              <button key={c.name} type="button" className="flex min-h-10 w-full items-center justify-between rounded-lg border px-3 hover:bg-muted"
+                onClick={c.action}>{c.label}<code className="text-primary">{c.name}</code></button>)}
+          </div>
+        )}
+        {(!hasThreadHistory || promptsForcedOpen) && !documentMode && (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-1">
               <h2 className="text-sm font-semibold">Suggested for this circuit</h2>
@@ -1324,13 +1348,13 @@ export function OsirisCopilotPanel({
         )}
 
         {/* Local Deterministic Governed Tool-Calling Turns */}
-        {localTurns.map(({ id, turn }) => {
+        {localTurns.map(({ id, file, turn }) => {
           const patch: GovernedCopilotPatch | null = turn.patch
           const patchKey = `local-patch-${id}`
           const decision = appliedKeys[patchKey]
           const confirmed = Boolean(nonUnitaryConfirmed[patchKey])
           const check = patch ? validatePatchApplication(patch, activeSource, confirmed) : null
-          const isStale = check?.errorCode === "STALE_BUFFER_SHA256_MISMATCH" && decision !== "applied"
+          const isStale = (file !== bufferId || check?.errorCode === "STALE_BUFFER_SHA256_MISMATCH") && decision !== "applied"
           const rawDiff = patch ? lineDiff(activeSource, patch.updatedContent) : []
           const diffStats = summarizeDiffStats(rawDiff)
           const previewDiff = patch ? buildBalancedUnifiedPreview(activeSource, patch.updatedContent, 28) : null
@@ -1352,14 +1376,13 @@ export function OsirisCopilotPanel({
 
               <div className="space-y-2.5 rounded-md border border-border bg-card/80 p-2.5">
                 <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  <span>Copilot · Local analysis</span>
+                  <span>HORUS · Local analysis {evidenceForTurn(turn.toolCalls)}</span>
                   <span className="rounded bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300">
-                    DETERMINISTIC
+                    LOCAL
                   </span>
                 </div>
 
-                {/* Collapsible Deterministic Tool-Loop Summary Pill (D10) */}
-                <div>
+                {turn.toolCalls.length > 0 && <div>
                   <button
                     type="button"
                     aria-expanded={loopExpanded}
@@ -1393,7 +1416,7 @@ export function OsirisCopilotPanel({
                       ))}
                     </div>
                   )}
-                </div>
+                </div>}
 
                 <OsirisMarkdown
                   content={turn.replyText}
@@ -1409,7 +1432,7 @@ export function OsirisCopilotPanel({
                           )
                       : undefined
                   }
-                  onStageBackend={onOpenCliModal ? () => onOpenCliModal() : undefined}
+                  onStageBackend={documentMode ? undefined : commands.find(c => c.name === "/backends")?.action}
                   enableCitationBadges
                 />
 
@@ -1622,7 +1645,7 @@ export function OsirisCopilotPanel({
                           <button
                             type="button"
                             data-testid="copilot-apply-diff-btn"
-                            disabled={!check?.allowed}
+                            disabled={!onApplyPatch || isStale || !check?.allowed}
                             onClick={() => {
                               const verifyNow = validatePatchApplication(patch, activeSource, confirmed)
                               if (!verifyNow.allowed) {
@@ -1656,6 +1679,7 @@ export function OsirisCopilotPanel({
                             <button
                               type="button"
                               data-testid="copilot-undo-patch-btn"
+                              disabled={!onApplyPatch || file !== bufferId || activeSource !== patch.updatedContent}
                               onClick={() => {
                                 onApplyPatch?.(undoSource, "Reverted Copilot optimization patch")
                                 setAppliedKeys((prev) => {
@@ -1717,7 +1741,7 @@ export function OsirisCopilotPanel({
               }`}
             >
               <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                <span>{msg.role === "user" ? "You" : "Quantum Agent Lab Copilot"}</span>
+                <span>{msg.role === "user" ? "You" : "HORUS [ASSERTED]"}</span>
                 {msg.role === "assistant" &&
                   (msgTrace?.selectedModel ? (
                     <span
@@ -1762,7 +1786,7 @@ export function OsirisCopilotPanel({
                                 )
                             : undefined
                         }
-                        onStageBackend={onOpenCliModal ? () => onOpenCliModal() : undefined}
+                        onStageBackend={documentMode ? undefined : commands.find(c => c.name === "/backends")?.action}
                         enableCitationBadges
                         verifiedCitations={msgVerifiedCitations}
                       />
@@ -1803,8 +1827,7 @@ export function OsirisCopilotPanel({
                     const compileFailed = Boolean(compileInfo && compileInfo.ok === false)
                     const currentBufferSha = sha256Hex(activeSource)
                     const baseMismatch = Boolean(
-                      output.baseSourceSha256 &&
-                        output.baseSourceSha256 !== currentBufferSha &&
+                      (output.filePath !== activeFile || output.baseSourceSha256 !== currentBufferSha) &&
                         decision !== "applied",
                     )
                     return (
@@ -1936,7 +1959,7 @@ export function OsirisCopilotPanel({
                             <>
                               <button
                                 type="button"
-                                disabled={compileFailed || baseMismatch}
+                                disabled={!onApplyPatch || compileFailed || baseMismatch}
                                 onClick={() => {
                                   if (compileFailed) return
                                   if (output.baseSourceSha256 && output.baseSourceSha256 !== sha256Hex(activeSource)) {
@@ -1967,6 +1990,7 @@ export function OsirisCopilotPanel({
                               {undoSource !== undefined && (
                                 <button
                                   type="button"
+                                  disabled={!onApplyPatch || output.filePath !== activeFile || activeSource !== output.updatedContent}
                                   onClick={() => {
                                     onApplyPatch?.(undoSource, "Reverted Copilot patch")
                                     setAppliedKeys((prev) => {
@@ -2196,6 +2220,16 @@ export function OsirisCopilotPanel({
         }}
         className="relative min-w-0 shrink-0 space-y-2 p-0.5"
       >
+        <div role="group" aria-label="HORUS tools" className="flex flex-wrap items-center gap-1">
+          {([["/compile", "Compile", Terminal], ["/run", "Run", Play], ["/drive", "Drive", Database],
+            ["/vercel", "Vercel", Activity]] as const).map(([name, label, Icon]) => {
+            const command = commands.find(c => c.name === name)
+            return command && <button key={name} type="button" title={command.label + " (" + name + ")"}
+              onClick={command.action} className="inline-flex min-h-8 items-center gap-1 rounded-md border border-border px-2 text-xs font-medium text-foreground hover:border-primary/50 hover:bg-muted">
+              <Icon className="size-3.5 text-primary" aria-hidden />{label}
+            </button>
+          })}
+        </div>
         {isStreaming && <p role="status" className="text-xs text-muted-foreground">
           {copilot.status === "submitted" ? "Waiting for a response…" : "Receiving response…"}
         </p>}
@@ -2263,7 +2297,7 @@ export function OsirisCopilotPanel({
               }
             }}
             placeholder={
-              externalPrompt ? "Add a question or send the context…" : localOnly ? "Ask about this circuit…" : "Ask Copilot…"
+              documentMode ? "Find a passage or type / for tools…" : externalPrompt ? "Add a question or send the context…" : localOnly ? "Ask about this circuit…" : "Ask Copilot…"
             }
             aria-label="Quantum Agent Lab Copilot prompt"
             className="max-h-28 min-h-8 min-w-0 flex-1 resize-none bg-transparent py-1 pr-1 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-50"
@@ -2291,7 +2325,7 @@ export function OsirisCopilotPanel({
           )}
         </div>
         <p className="flex justify-between gap-2 px-1 text-[10px] text-muted-foreground">
-          <span>{localOnly ? "Local engine" : "Cloud model"} · {effectiveContext.simulation.noiseModel}</span>
+          <span>{documentMode ? "Local file search" : (localOnly ? "Local engine" : "Cloud model") + " · " + effectiveContext.simulation.noiseModel}</span>
           <span>Shift + Enter for a new line</span>
         </p>
       </form>

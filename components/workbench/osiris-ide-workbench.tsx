@@ -1,7 +1,7 @@
 "use client"
 
 import { projectFilename } from "@/lib/osiris/language-files"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import dynamic from "next/dynamic"
 import Link from "next/link"
 import { takeStudioCircuit } from "@/lib/horus/studio-transfer"
@@ -115,7 +115,11 @@ import { HowItWorksDrawer } from "./how-it-works-drawer"
 import { OsirisCopilotPanel } from "./osiris-copilot-panel"
 import { OsirisLiveTerminal } from "./osiris-live-terminal"
 import { AdaptiveQecPanel, PassSearchPanel, type PassSearchActionPayload } from "./pass-search-panel"
-import { HorusCapture } from "./horus-capture"
+import { StudioDialogs, StudioExplorer, StudioFileBar, StudioTextEditor, useStudioProject } from "./studio-project"
+import { useHorusAccount } from "./horus-account"
+import { workspaceCommands, type WorkspaceActions } from "@/lib/horus/tools"
+const HorusBackends = dynamic(() => import("./horus-backends").then(m => m.HorusBackends))
+const HorusConnections = dynamic(() => import("./horus-connections").then(m => m.HorusConnections))
 import { resolveRunWorkspace } from "./bluequbit-client"
 import { BlueQubitPanel } from "./bluequbit-panel"
 import { WorkspacePresenceBar } from "./workspace-presence"
@@ -136,25 +140,10 @@ const OsirisResearchRadarPanel = dynamic(() => import("./osiris-research-radar")
 const ResearchIntegrationsPanel = dynamic(() => import("./research-integrations-panel").then((m) => m.ResearchIntegrationsPanel), { loading: loadingResearch })
 
 const workbenchTools = [
-  ["copilot", "Copilot", "Quantum Agent Lab Copilot", Sparkles],
+  ["copilot", "HORUS", "Quantum Agent Lab Copilot", Sparkles],
   ["radar", "Radar", "Research Radar", BookOpen],
   ["integrations", "Integrations", "GitHub & Zenodo", GitBranch],
 ] as const
-
-function StudioLink() {
-  return (
-    <a
-      href="/horus-capture.html"
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded px-1 font-sans text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:min-h-7"
-    >
-      HORUS Studio
-      <ExternalLink className="size-3.5" aria-hidden="true" />
-      <span className="sr-only"> (opens in a new tab)</span>
-    </a>
-  )
-}
 
 // Privacy settings can block access to the storage object itself before getItem runs.
 function preferenceStorage(): Storage | null {
@@ -167,6 +156,8 @@ function preferenceStorage(): Storage | null {
 
 export function IdeWorkbench() {
   // Hydration-safe defaults; localStorage & auth state read inside useEffect only
+  const { identity, openAccount, dialog: accountDialog } = useHorusAccount()
+  const [connection, setConnection] = useState<"backends" | "drive" | "vercel" | null>(null)
   const [captureIssue, setCaptureIssue] = useState<string | null>(null)
   const [drawerState, setDrawerState] = useState<DrawerState>("collapsed")
   const [drawerHydrated, setDrawerHydrated] = useState(false)
@@ -191,6 +182,16 @@ export function IdeWorkbench() {
 
   const [activeCircuit, setActiveCircuit] = useState<StarterCircuitFile>(STARTER_CIRCUITS[0])
   const [source, setSource] = useState<string>(STARTER_CIRCUITS[0].source)
+  const untouchedInitialBuffer = useRef(true)
+  const linkedProjectOpened = useRef(false)
+  const pendingFork = useRef<{ file: StarterCircuitFile; scope: string } | null>(null)
+  const accountScope = JSON.stringify([isSignedIn, ownerId, orgId, workspaceId, identity?.owner, identity?.workspaceId])
+  useLayoutEffect(() => {
+    const pending = pendingFork.current
+    if (pending && (activeCircuit !== pending.file || pending.scope !== accountScope || activeCloudProjectId)) {
+      pendingFork.current = null
+    }
+  }, [activeCircuit, accountScope, activeCloudProjectId])
   const [shots, setShots] = useState<number>(1024)
   const [seed, setSeed] = useState<number>(42)
   const [noiseKey, setNoiseKey] = useState<"ideal" | "heron" | "qccd">("ideal")
@@ -249,6 +250,7 @@ export function IdeWorkbench() {
   const [receiptBundle, setReceiptBundle] = useState<EvidenceReceiptBundleV2 | null>(null)
   const [lastRunSnapshot, setLastRunSnapshot] = useState<{
     source: string
+    filename: string
     shots: number
     seed: number
     noiseKey: "ideal" | "heron" | "qccd"
@@ -384,6 +386,7 @@ export function IdeWorkbench() {
         setSimResult(sim)
         setReceiptBundle(simulationBundle)
         setLastRunSnapshot({
+          filename,
           source: codeToRun,
           shots: shotCount,
           seed: seedToRun,
@@ -429,7 +432,7 @@ export function IdeWorkbench() {
 
   // Imported files start on a clean browser target. A prior result or cloud project
   // must never become attached to the incoming source, even for editor-only circuits.
-  const loadLocalCircuit = useCallback((item: StarterCircuitFile, templateId: string | null) => {
+  const loadLocalCircuit = useCallback((item: StarterCircuitFile, templateId: string | null, simulate = true) => {
     ++simReqIdRef.current
     setActiveCloudProjectId(null)
     setSavedSource(null)
@@ -460,7 +463,7 @@ export function IdeWorkbench() {
     setTerminalLabel(item.filename)
     setTerminalChunks([])
     setCenterTab("visualizer")
-    if (item.qubits <= MAX_QUBITS) runSimulation(item.source, item.filename, 1024, "ideal", undefined, 42, templateId)
+    if (simulate && item.qubits <= MAX_QUBITS) runSimulation(item.source, item.filename, 1024, "ideal", undefined, 42, templateId)
   }, [runSimulation])
 
   const loadResearch = useCallback((item: ResearchCase, format: ResearchFormat) => {
@@ -544,7 +547,8 @@ export function IdeWorkbench() {
         setCloudProjects(list)
         if (wantedProjectId) {
           const found = list.find((p) => p.id === wantedProjectId)
-          if (found && found.sourceCode.trim()) {
+          if (found && found.sourceCode.trim() && untouchedInitialBuffer.current && !linkedProjectOpened.current) {
+            linkedProjectOpened.current = true
             const filename = projectFilename(found.name, found.language)
             setActiveCloudProjectId(found.id)
             setActiveCircuit({
@@ -641,8 +645,60 @@ export function IdeWorkbench() {
   const researchImportBusy = savingCloud || workerRunning
   const editorState = { source, savedSource, initialSource: activeCircuit.source, busy: researchImportBusy }
   const replacePrompt = (filename: string) => () => window.confirm(`Replace your unsaved editor changes with ${filename}?`)
-  const canOpenResearch = (filename: string) =>
-    allowResearchImport(editorState, replacePrompt(filename))
+  const compiledPreview = useMemo(() => compileSource(source), [source])
+  const selectedResearch = researchCase(activeCircuit.id)
+  const isResultStale =
+    !lastRunSnapshot ||
+    lastRunSnapshot.filename !== activeCircuit.filename ||
+    lastRunSnapshot.source !== source ||
+    lastRunSnapshot.shots !== shots ||
+    lastRunSnapshot.seed !== seed ||
+    lastRunSnapshot.noiseKey !== noiseKey
+
+  const studio = useStudioProject({
+    source, activeCircuit, identity, busy: researchImportBusy,
+    canReplace: name => allowResearchImport(editorState, replacePrompt(name)),
+    openFile: (file, isCircuit) => {
+      untouchedInitialBuffer.current = false
+      const qubits = isCircuit ? compileSource(file.source).numQubits : 0
+      loadLocalCircuit({ ...file, qubits }, null, false)
+    },
+    trace: !isResultStale && simResult?.ok && compiledPreview.ok && !selectedResearch
+      ? { evidence: "[SIM]", file: activeCircuit.filename, sourceSha256: compiledPreview.sourceSha256,
+          shots, counts: simResult.counts, seed, noiseKey }
+      : null,
+  })
+  const { openCapture } = studio
+  const canOpenResearch = (filename: string, confirmReplace = replacePrompt(filename)) => {
+    if (studio.busy) return false
+    if (studio.active) return !studio.dirty || confirmReplace()
+    return allowResearchImport(editorState, confirmReplace)
+  }
+  useEffect(() => {
+    if (activeCircuit !== STARTER_CIRCUITS[0] || source !== activeCircuit.source || studio.active) untouchedInitialBuffer.current = false
+  }, [activeCircuit, source, studio.active])
+  const dirty = studio.active ? studio.dirty : source !== (savedSource ?? activeCircuit.source)
+  const confirmLeave = useCallback(() => !dirty || window.confirm("Leave the Workbench and discard unsaved changes?"), [dirty])
+  useEffect(() => {
+    if (!dirty) return
+    // Next.js Link and the palette can leave the Workbench without beforeunload.
+    const guardLink = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null
+      if (!(link instanceof HTMLAnchorElement) || link.hasAttribute("download") || (link.target && link.target !== "_self")) return
+      if (link.origin === location.origin && link.pathname !== location.pathname && !confirmLeave()) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+    }
+    const protect = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true }
+    window.addEventListener("beforeunload", protect)
+    document.addEventListener("click", guardLink, true)
+    return () => {
+      window.removeEventListener("beforeunload", protect)
+      document.removeEventListener("click", guardLink, true)
+    }
+  }, [dirty, confirmLeave])
   const currentSource = useRef(source)
   useEffect(() => { currentSource.current = source }, [source])
 
@@ -758,6 +814,7 @@ export function IdeWorkbench() {
   }
 
   const selectCloudProject = (proj: CloudProjectItem) => {
+    studio.close()
     const filename = projectFilename(proj.name, proj.language)
     const nextCode = proj.sourceCode || STARTER_CIRCUITS[0].source
     setActiveCloudProjectId(proj.id)
@@ -810,16 +867,16 @@ export function IdeWorkbench() {
         // Burn a single-use key even when a conflicting link blocks its import.
         const item = captures.length === 1 ? takeStudioCircuit(captures[0]) : null
         if (captures.length !== 1 || ["project", "template", "research", "tau"].some((key) => params.has(key))) {
-          setCaptureIssue("Conflicting circuit links. Open one file at a time from HORUS Studio.")
+          setCaptureIssue("Conflicting circuit links. Open one transfer at a time.")
           return
         }
         if (!item) {
-          setCaptureIssue("Studio transfer unavailable or expired. Return to Studio and open the file again in the same tab.")
+          setCaptureIssue("Studio transfer unavailable or expired. Use Capture or Import to reopen the original.")
           return
         }
         const compiled = compileSource(item.code)
         if (!compiled.ok) {
-          setCaptureIssue("This file did not compile in the workbench. Check the source in HORUS Studio and try again.")
+          setCaptureIssue("This file did not compile in the workbench. Use Import to review the original.")
           return
         }
         // The lookup key is transient and must never become a template ID in a receipt.
@@ -835,6 +892,12 @@ export function IdeWorkbench() {
         return
       }
 
+      if (params.get("studio") === "1" && !["project","template","research","tau"].some(key => params.has(key))) {
+        openCapture()
+        params.delete("studio")
+        window.history.replaceState(window.history.state, "", window.location.pathname +
+          (params.size ? "?" + params.toString() : "") + window.location.hash)
+      }
       if (params.has("research")) {
         const selected = researchSelection(params)
         if (selected) loadResearch(selected.item, selected.format)
@@ -917,7 +980,7 @@ export function IdeWorkbench() {
       cancelled = true
       sub.subscription.unsubscribe()
     }
-  }, [runSimulation, loadCloudWorkspace, loadResearch, loadLocalCircuit])
+  }, [runSimulation, loadCloudWorkspace, loadResearch, loadLocalCircuit, openCapture])
 
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 1024px)")
@@ -941,9 +1004,14 @@ export function IdeWorkbench() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && isSignedIn) {
+      if (document.querySelector("dialog[open]")) {
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") e.preventDefault()
+        return
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
         e.preventDefault()
-        void handleSaveToWorkspace()
+        if (studio.active || !isSignedIn || identity) studio.save()
+        else void handleSaveToWorkspace()
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
         e.preventDefault()
         if (isDesktopLg) setStarterRailOpen((prev) => !prev)
@@ -953,7 +1021,7 @@ export function IdeWorkbench() {
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [isSignedIn, handleSaveToWorkspace, isDesktopLg, isFoldableMd])
+  }, [isSignedIn, handleSaveToWorkspace, isDesktopLg, isFoldableMd, studio, identity])
 
   const applyLayoutPreset = useCallback((preset: WorkbenchLayoutPreset) => {
     if (preset === "full_3pane") {
@@ -984,7 +1052,8 @@ export function IdeWorkbench() {
   }
 
   const selectStarter = (item: StarterCircuitFile, confirmReplace = replacePrompt(item.filename)) => {
-    if (!allowResearchImport(editorState, confirmReplace)) return
+    if (!canOpenResearch(item.filename, confirmReplace)) return
+    studio.close()
     setActiveCloudProjectId(null)
     setSavedSource(null)
     setActiveCircuit(item)
@@ -1005,15 +1074,6 @@ export function IdeWorkbench() {
     }
     setMobilePane("editor")
   }
-
-  const compiledPreview = useMemo(() => compileSource(source), [source])
-  const selectedResearch = researchCase(activeCircuit.id)
-  const isResultStale =
-    !lastRunSnapshot ||
-    lastRunSnapshot.source !== source ||
-    lastRunSnapshot.shots !== shots ||
-    lastRunSnapshot.seed !== seed ||
-    lastRunSnapshot.noiseKey !== noiseKey
 
   const tierDecision = useMemo(
     () =>
@@ -1277,7 +1337,7 @@ export function IdeWorkbench() {
     [collapseOnFirstInteraction],
   )
 
-  const handleForkOptimizedQasm = useCallback(
+  const handleForkOptimizedQasm = (
     (payload: { qasm: string; passes: string[]; depthBefore: number; depthAfter: number }) => {
       collapseOnFirstInteraction()
       const baseStem = activeCircuit.filename.replace(/\.(dna|qasm)$/i, "")
@@ -1296,6 +1356,9 @@ export function IdeWorkbench() {
         language: "openqasm",
         source: forkedSource,
       }
+      if (!canOpenResearch(forkedFilename)) return
+      const localProject = studio.active
+      studio.close()
       setSessionForks((prev) => [forkItem, ...prev.filter((item) => item.id !== forkItem.id)])
       setActiveCloudProjectId(null)
       setSavedSource(null)
@@ -1316,7 +1379,9 @@ export function IdeWorkbench() {
         forkItem.id,
       )
 
-      if (isSignedIn) {
+      if (!localProject && isSignedIn) {
+        const pending = { file: forkItem, scope: accountScope }
+        pendingFork.current = pending
         void fetch("/api/osiris/projects", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1332,6 +1397,8 @@ export function IdeWorkbench() {
         })
           .then((r) => (r.ok ? r.json() : null))
           .then((data: { ok?: boolean; project?: CloudProjectItem } | null) => {
+            if (pendingFork.current !== pending) return
+            pendingFork.current = null
             if (data?.ok && data.project) {
               setCloudProjects((prev) => [data.project!, ...prev.filter((p) => p.id !== data.project!.id)])
               setActiveCloudProjectId(data.project.id)
@@ -1340,8 +1407,7 @@ export function IdeWorkbench() {
           })
           .catch(() => {})
       }
-    },
-    [collapseOnFirstInteraction, activeCircuit, runSimulation, shots, noiseKey, seed, isSignedIn, orgId, workspaceId],
+    }
   )
 
   const disambiguatedCloud = useMemo(
@@ -1358,6 +1424,7 @@ export function IdeWorkbench() {
       aria-label="Starter templates and workspace files"
       className="h-full overflow-y-auto rounded-xl border border-[#1a2436] bg-[#0b0f18] p-3 space-y-2.5"
     >
+      <StudioExplorer studio={studio} />
       {isSignedIn && (
         <div className="space-y-1.5 border-b border-[#1a2436] pb-2.5" data-testid="cloud-workspace-section">
           <div className="flex items-center justify-between gap-1">
@@ -1497,19 +1564,6 @@ export function IdeWorkbench() {
         </div>
       )}
 
-      <StudioLink />
-      <HorusCapture key={isSignedIn ? ownerId : "guest"} onDraft={(draft) => {
-        const checked = compileSource(draft)
-        if (!checked.ok) {
-          window.alert("This draft did not compile. The current editor is unchanged.")
-          return
-        }
-        selectStarter({
-          id: "horus-capture", filename: "capture.dna", title: "HORUS Capture",
-          subtitle: "Local circuit draft", language: "dna-lang", source: draft, qubits: checked.numQubits,
-        }, () => window.confirm("Replace your unsaved editor changes with this draft?"))
-      }} />
-
       <div className="flex items-center justify-between">
         <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400">Starter Circuits</span>
         <FileCode2 className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
@@ -1577,6 +1631,8 @@ export function IdeWorkbench() {
       aria-label="Quantum code editor and simulation workbench"
       className="h-full min-w-0 overflow-x-hidden overflow-y-auto space-y-2 pr-0.5"
     >
+      <StudioFileBar studio={studio} compiled={compiledPreview} />
+      {!studio.isCircuit ? <StudioTextEditor studio={studio} onChange={setSource} /> : <>
       {/* Editor Card */}
       <div className="rounded-xl border border-[#1a2436] bg-[#0b0f18] overflow-hidden">
         {/* Compact Header Toolbar: File + Active 3-Tier Execution Target Switcher + Dynamic Primary CTA + CLI/Export Menu */}
@@ -1628,7 +1684,7 @@ export function IdeWorkbench() {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {isSignedIn && (
+            {isSignedIn && !studio.active && (
               <button
                 type="button"
                 disabled={savingCloud}
@@ -2248,7 +2304,7 @@ export function IdeWorkbench() {
 
         {activeCircuit.id.startsWith("studio-") && (
           <p role="status" data-testid="studio-transfer-status" className="border-b border-border bg-muted px-3 py-1.5 text-xs text-foreground">
-            HORUS Studio · Local copy. Edits here do not update Studio.
+            HORUS · Local copy of a legacy transfer. Save to keep this revision.
             {compiledPreview.ok && compiledPreview.numQubits > MAX_QUBITS &&
               ` Editor only. ${compiledPreview.numQubits} qubits exceed the ${MAX_QUBITS}-qubit browser simulation limit.`}
           </p>
@@ -2344,6 +2400,7 @@ export function IdeWorkbench() {
         <div className="flex flex-wrap items-center gap-1 border-b border-[#1a2436] bg-[#0e1422] px-2 py-1.5">
           <button
             type="button"
+            data-testid="tab-visualizer"
             onClick={() => setCenterTab("visualizer")}
             className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
               centerTab === "visualizer"
@@ -2356,6 +2413,7 @@ export function IdeWorkbench() {
           </button>
           <button
             type="button"
+            data-testid="tab-terminal"
             onClick={() => setCenterTab("terminal")}
             className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
               centerTab === "terminal"
@@ -2556,11 +2614,13 @@ export function IdeWorkbench() {
           </div>
         )}
       </div>
+      </>}
     </section>
   )
 
-  const openResearchCircuit = (item: StarterCircuitFile, kind: "local-example" | "public-file") => {
+  const openResearchCircuit = (item: StarterCircuitFile) => {
     if (!canOpenResearch(item.filename)) return false
+    studio.close()
 
     // Detach before the next save and ignore any in-flight simulation of the previous file.
     setActiveCloudProjectId(null)
@@ -2584,12 +2644,41 @@ export function IdeWorkbench() {
     setTerminalLabel(item.filename)
     setTerminalChunks([])
     setTerminalCompletion(null)
-    if (kind === "local-example") {
-      runSimulation(item.source, item.filename, shots, noiseKey, undefined, seed, item.id)
-    }
+    runSimulation(item.source, item.filename, shots, noiseKey, undefined, seed, item.id)
     setMobilePane("editor")
     return true
   }
+
+  function revealTab(tab: typeof centerTab) {
+    setCenterTab(tab)
+    setMobilePane(tab === "benchmarks" ? "matrix" : "editor")
+    requestAnimationFrame(() => document.querySelector('[data-testid="tab-' +
+      (tab === "receipt" ? "evidence-receipt" : tab === "benchmarks" ? "decision-matrix" : tab) + '"]')?.scrollIntoView({ block: "nearest" }))
+  }
+  const runEditor = () => {
+    if (studio.isCircuit) runSimulation(source, activeCircuit.filename, shots, noiseKey, undefined, seed, activeCircuit.id)
+  }
+  const actions: WorkspaceActions = {
+    help: () => setCommandPaletteOpen(true), account: openAccount,
+    capture: openCapture, import: studio.openImport, history: () => studio.openHistory(),
+    save: studio.save, notes: studio.active && studio.openNotes, convert: studio.active && studio.openConvert,
+    export: studio.active && studio.exportProject, backends: () => setConnection("backends"),
+    drive: () => setConnection("drive"), vercel: () => setConnection("vercel"),
+    radar: () => showTool("radar"),
+    github: () => { setIntegrationTab("github"); showTool("integrations") },
+    zenodo: () => { setIntegrationTab("zenodo"); showTool("integrations") },
+    run: studio.isCircuit && runEditor,
+    compile: studio.isCircuit && (() => { runCompileOnly(); revealTab("terminal") }),
+    circuit: studio.isCircuit && (() => revealTab("visualizer")),
+    terminal: studio.isCircuit && (() => revealTab("terminal")),
+    matrix: studio.isCircuit && (() => revealTab("benchmarks")),
+    evidence: studio.isCircuit && (() => revealTab("receipt")),
+    cli: studio.isCircuit && (() => setCliModalOpen(true)),
+    lens: studio.isCircuit && (() => { setDiffViewOpen(prev => !prev); setMobilePane("editor") }),
+  }
+  const commands = workspaceCommands.filter(({ key }) => actions[key]).map(({ name, label, invoke }) => ({
+    name, label, action: () => invoke(actions),
+  }))
 
   const rightCopilotContent = (
     <aside
@@ -2621,6 +2710,9 @@ export function IdeWorkbench() {
       <div className="flex-1 min-h-0 overflow-hidden p-3">
         <div className="h-full" hidden={rightTab !== "copilot"}>
           <OsirisCopilotPanel
+            commands={commands}
+            documentMode={!studio.isCircuit}
+            bufferId={activeCircuit.id}
             activeFile={activeCircuit.filename}
             activeSource={source}
             initialOrgId={orgId}
@@ -2628,16 +2720,11 @@ export function IdeWorkbench() {
             externalPrompt={externalPrompt}
             onClearExternalPrompt={() => setExternalPrompt(null)}
             workbenchContext={workbenchContext}
-            onOpenResearch={(tool) => {
-              if (tool !== "radar") setIntegrationTab(tool)
-              showTool(tool === "radar" ? "radar" : "integrations")
-            }}
-            onRefreshSimulation={() =>
-              runSimulation(source, activeCircuit.filename, shots, noiseKey, undefined, seed, activeCircuit.id)
-            }
+            onRefreshSimulation={studio.isCircuit ? runEditor : undefined}
             onOpenCliModal={() => setCliModalOpen(true)}
             onToggleDiffLens={() => setDiffViewOpen((prev) => !prev)}
             onApplyPatch={(updatedContent, summary) => {
+              if (!studio.isCircuit) return
               setSource(updatedContent)
               runSimulation(updatedContent, activeCircuit.filename, shots, noiseKey, summary, seed, activeCircuit.id)
             }}
@@ -2649,14 +2736,14 @@ export function IdeWorkbench() {
             activeFile={activeCircuit.filename}
             activeSource={source}
             initialOrgId={orgId}
-            onCiteInEditor={(line) => setSource((prev) => `${line}\n${prev}`)}
+            onCiteInEditor={(line) => { if (!studio.readOnly) setSource((prev) => `${line}\n${prev}`) }}
             getRelatedExample={(item) => {
               const matched = findRelatedExample(item, STARTER_CIRCUITS)
               if (!matched) return null
               return {
                 title: matched.title,
                 disabled: researchImportBusy,
-                open: () => openResearchCircuit(matched, "local-example"),
+                open: () => openResearchCircuit(matched),
               }
             }}
             onAskCopilot={(prompt) => {
@@ -2685,7 +2772,7 @@ export function IdeWorkbench() {
                 language,
                 source: nextSource,
               }
-              return openResearchCircuit(imported, "public-file")
+              return studio.importSource(imported)
             }}
           />}
         </div>
@@ -2698,6 +2785,14 @@ export function IdeWorkbench() {
       data-testid="workbench-root-shell"
       className="mx-auto flex w-full max-w-[1640px] flex-col gap-2 px-3 py-2 pb-[calc(4.5rem+env(safe-area-inset-bottom))] sm:px-4 md:pb-2.5 lg:h-[calc(100dvh-5.4rem)] lg:overflow-hidden"
     >
+      <StudioDialogs studio={studio} />
+      {accountDialog}
+      {connection === "backends" && <HorusBackends source={studio.isCircuit ? source : ""}
+        qasm={studio.isCircuit && compiledPreview.ok ? compiledPreview.openqasm3 : ""} shots={shots}
+        onClose={() => setConnection(null)} onSignIn={() => { setConnection(null); openAccount() }} />}
+      {connection && connection !== "backends" && <HorusConnections key={[connection, identity?.owner, identity?.orgId, identity?.workspaceId].join("/")} mode={connection}
+        filename={activeCircuit.filename} source={source} onClose={() => setConnection(null)}
+        onSignIn={() => { setConnection(null); openAccount() }} onImport={studio.importSource} />}
       <dialog ref={programsDialog} aria-label="Research programs"
         className="m-auto max-h-[92dvh] w-[min(58rem,96vw)] overflow-auto rounded-2xl border border-slate-700 bg-[#080e17] p-4 text-slate-100 backdrop:bg-black/75">
         <div className="mb-3 flex items-center justify-between gap-3">
@@ -2709,6 +2804,7 @@ export function IdeWorkbench() {
         </div>
         <ProgramLibrary onLoad={(item, format) => {
           if (!canOpenResearch(`${item.id}.${format}`)) return
+          studio.close()
           setExternalPrompt(null)
           loadResearch(item, format)
         }} />
@@ -2733,13 +2829,19 @@ export function IdeWorkbench() {
           onToggle={toggleDrawer}
           onClose={closeDrawer}
         >
-          <span role="status" className="inline-flex min-w-0 items-center gap-1.5 truncate text-slate-300">
+          <span role="status" className="max-sm:sr-only inline-flex min-w-0 items-center gap-1.5 truncate text-slate-300">
             <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-slate-400" />
-            {simResult?.ok ? (simExecutor === EXECUTOR_WORKER ? "Last simulation: Web Worker" : "Last simulation: UI thread") : "Simulator not verified"}
+            {!studio.isCircuit ? "Local document" : isResultStale && simResult ? "Run out of date" : simResult?.ok ? (simExecutor === EXECUTOR_WORKER ? "Last simulation: Web Worker" : "Last simulation: UI thread") : "Simulator not verified"}
           </span>
-          <StudioLink />
-          <span className="hidden shrink-0 whitespace-nowrap text-slate-300 sm:inline">Browser simulation</span>
-          <span className="hidden shrink-0 whitespace-nowrap text-slate-300 sm:inline">RFC 8785 JCS</span>
+          <button type="button" className="shrink-0 rounded px-1 py-1 font-sans font-semibold text-primary hover:bg-muted sm:hidden"
+            onClick={() => setCommandPaletteOpen(true)}>Tools</button>
+          <button type="button" className="shrink-0 rounded px-1.5 py-1 font-sans font-semibold text-primary hover:bg-muted"
+            onClick={() => setConnection("backends")}>Backends</button>
+          <button type="button" className="shrink-0 rounded px-1.5 py-1 font-sans font-semibold text-primary hover:bg-muted"
+            aria-label="Workspace account" title={identity ? "Signed in to Neon" : "Check Neon workspace access"} onClick={openAccount}>{identity ? "Neon · " + identity.role : "Neon access"}</button>
+          <span className="hidden shrink-0 whitespace-nowrap text-muted-foreground md:inline">RFC 8785 JCS</span>
+          {!copilotOpen && <button type="button" className="inline-flex items-center gap-1 px-1 font-semibold text-primary"
+            onClick={() => { setCopilotOpen(true); showTool("copilot") }}><Sparkles size={14} /> HORUS</button>}
         </HowItWorksDrawer>
       </div>
 
@@ -2770,74 +2872,36 @@ export function IdeWorkbench() {
         </div>
       )}
 
-      {/* Desktop (>= 1024px): Independent-Scrolling Resizable 3-Pane IDE Shell (D1) */}
-      {isDesktopLg ? (
-        <div className="flex-1 min-h-0">
-          <ResizablePanelGroup direction="horizontal" className="h-full gap-1.5">
-            {starterRailOpen && (
-              <>
-                <ResizablePanel defaultSize={17} minSize={13} maxSize={28} className="h-full min-h-0">
-                  {starterRailContent}
-                </ResizablePanel>
-                <ResizableHandle withHandle className="bg-[#182234] hover:bg-cyan-500/40" />
-              </>
-            )}
-
-            <ResizablePanel
-              defaultSize={starterRailOpen && copilotOpen ? 51 : starterRailOpen || copilotOpen ? 68 : 100}
-              minSize={34}
-              className="h-full min-h-0"
-            >
-              {centerWorkbenchContent}
-            </ResizablePanel>
-
-            {copilotOpen && (
-              <>
-                <ResizableHandle withHandle className="bg-[#182234] hover:bg-cyan-500/40" />
-                <ResizablePanel defaultSize={32} minSize={24} maxSize={48} className="h-full min-h-0">
-                  {rightCopilotContent}
-                </ResizablePanel>
-              </>
-            )}
-          </ResizablePanelGroup>
-        </div>
-      ) : (
-        /* Mobile (< 768px) Single-Tab View & Unfolded Foldable / Tablet (768px..1023px) 2-Pane Split (D7) */
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-12 items-start lg:grid-cols-[17fr_51fr_32fr] lg:min-h-0 lg:flex-1 lg:items-stretch lg:overflow-hidden">
-          {/* Mobile Circuits Tab */}
-          <div className={mobilePane === "files" ? "block md:hidden" : "hidden lg:block lg:min-h-0 lg:min-w-0"}>{starterRailContent}</div>
-
-          {/* Mobile Matrix Direct Tab (< 768px) */}
-          <div className={mobilePane === "matrix" ? "block md:hidden" : "hidden"}>
-            <div className="rounded-xl border border-[#1a2436] bg-[#0b0f18] p-3">
-              <BenchmarkMatrix
-                key={`mobile-${activeCircuit.id}`}
-                initialSource={source}
-                controlledShots={shots}
-                controlledSeed={seed}
-                orgId={orgId || undefined}
-                workspaceId={workspaceId || undefined}
-              />
-            </div>
-          </div>
-
-          {/* Center Editor & Tabs (visible on Mobile 'editor' tab AND always visible on Foldable md: 2-pane) */}
-          <div
-            className={`${copilotOpen ? "md:col-span-7" : "md:col-span-12"} min-w-0 lg:col-span-1 lg:min-h-0 ${
-              mobilePane === "editor" ? "block" : "hidden md:block"
-            }`}
-          >
+      {/* Keep one tree mounted across resize, panel collapse and tab changes.
+          Only the desktop split uses the resizer's inline flex dimensions. */}
+      <div className="min-h-0 min-w-0 lg:flex-1">
+        <ResizablePanelGroup direction="horizontal"
+          className="gap-1.5 max-lg:grid! max-lg:h-auto! max-lg:overflow-visible! md:max-lg:grid-cols-12">
+          <ResizablePanel defaultSize={17} minSize={13} maxSize={28}
+            className={`min-h-0 min-w-0 md:max-lg:hidden lg:h-full ${mobilePane === "files" ? "" : "max-md:hidden"} ${starterRailOpen ? "" : "lg:hidden"}`}>
+            {starterRailContent}
+          </ResizablePanel>
+          <ResizableHandle withHandle disabled={!isDesktopLg || !starterRailOpen}
+            className={`bg-border hover:bg-primary/40 ${starterRailOpen ? "max-lg:hidden" : "hidden"}`} />
+          <ResizablePanel defaultSize={51} minSize={34}
+            className={`min-w-0 min-h-0 lg:h-full ${copilotOpen ? "md:max-lg:col-span-7" : "md:max-lg:col-span-12"} ${mobilePane === "editor" ? "" : "max-md:hidden"}`}>
             {centerWorkbenchContent}
+          </ResizablePanel>
+          <ResizableHandle withHandle disabled={!isDesktopLg || !copilotOpen}
+            className={`bg-border hover:bg-primary/40 ${copilotOpen ? "max-lg:hidden" : "hidden"}`} />
+          <ResizablePanel defaultSize={32} minSize={24} maxSize={48}
+            className={`min-h-0 min-w-0 md:max-lg:col-span-5 lg:h-full ${copilotOpen ? "" : "hidden"} ${mobilePane === "copilot" ? "" : "max-md:hidden"}`}>
+            {rightCopilotContent}
+          </ResizablePanel>
+        </ResizablePanelGroup>
+        {mobilePane === "matrix" && studio.isCircuit && !isDesktopLg && !isFoldableMd && (
+          <div className="rounded-xl border border-border bg-card p-3 md:hidden">
+            <BenchmarkMatrix key={`mobile-${activeCircuit.id}`} initialSource={source}
+              controlledShots={shots} controlledSeed={seed}
+              orgId={orgId || undefined} workspaceId={workspaceId || undefined} />
           </div>
-
-          {/* Right Copilot & Research Radar (visible on Mobile 'copilot' tab AND side-by-side on Foldable md: 2-pane) */}
-          {copilotOpen && (
-            <div className={`md:col-span-5 min-w-0 lg:col-span-1 lg:min-h-0 ${mobilePane === "copilot" ? "block" : "hidden md:block"}`}>
-              {rightCopilotContent}
-            </div>
-          )}
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Mobile (< 768px) Sticky Bottom 4-Tab Bar (Circuits · Editor · Matrix · Copilot) (D7) */}
       <nav
@@ -2856,6 +2920,7 @@ export function IdeWorkbench() {
           <button
             key={key}
             type="button"
+            disabled={key === "matrix" && !studio.isCircuit}
             aria-pressed={mobilePane === key}
             onClick={() => {
               setMobilePane(key)
@@ -2904,6 +2969,16 @@ export function IdeWorkbench() {
 
       <WorkbenchCommandPalette
         open={commandPaletteOpen}
+        circuitMode={studio.isCircuit}
+        horusCommands={commands.filter(c => c.name !== "/help").map(c => ({
+          ...c, action: () => {
+            if (["/github","/zenodo","/radar"].includes(c.name)) {
+              setMobilePane("copilot")
+              setCopilotOpen(true)
+            }
+            c.action()
+          },
+        }))}
         onOpenChange={setCommandPaletteOpen}
         starters={STARTER_CIRCUITS.map((s) => ({
           id: s.id,
@@ -2946,7 +3021,7 @@ export function IdeWorkbench() {
           setMobilePane("copilot")
           setExternalPrompt("Explain this circuit and optimize its gate depth")
         }}
-        onNavigate={(href) => router.push(href)}
+        onNavigate={(href) => { if (confirmLeave()) router.push(href) }}
       />
     </div>
   )

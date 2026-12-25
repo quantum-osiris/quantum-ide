@@ -1,88 +1,113 @@
 "use client"
 
-import { useRef, useState } from "react"
-import { CAPTURE_EXAMPLE, draftCapture, type CaptureMode } from "@/lib/horus/capture-draft"
+import { useEffect, useRef, useState } from "react"
+import { CAPTURE_EXAMPLE, type CaptureMode } from "@/lib/horus/capture-draft"
+import { convertPassage, type StudioProject } from "@/lib/horus/studio-project"
+import { studioIntent } from "@/lib/horus/studio-draft"
 
-type Draft = ReturnType<typeof draftCapture>
-const button = "min-h-10 rounded-md border border-slate-700 px-3 py-1 text-sm text-slate-200 hover:border-cyan-400 focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-50"
-
-function download(draft: Draft) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(draft)], { type: "application/json" }))
-  const link = document.createElement("a")
-  link.href = url
-  link.download = "capture.horus.json"
-  link.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 5000)
+type CaptureProps = {
+  source?: string
+  selection: [number, number] | null
+  parent?: StudioProject | null
+  onDraft: (draft: StudioProject) => void
 }
 
-export function HorusCapture({ onDraft }: { onDraft: (source: string) => void }) {
+export function HorusCapture({ source, selection, parent, onDraft }: CaptureProps) {
   const input = useRef<HTMLTextAreaElement>(null)
-  const [source, setSource] = useState("")
-  const [draft, setDraft] = useState<Draft | null>(null)
+  const output = useRef<HTMLElement>(null)
+  const [passage, setPassage] = useState(source ?? "")
+  const [preview, setPreview] = useState<StudioProject | null>(null)
   const [error, setError] = useState("")
+  const [range, setRange] = useState(selection)
+  const converting = source !== undefined
+
+  useEffect(() => {
+    if (selection) input.current?.setSelectionRange(...selection)
+  }, [selection])
+
+  useEffect(() => {
+    if (preview && output.current) {
+      output.current.focus({ preventScroll: true })
+      output.current.scrollIntoView({ block: "nearest" })
+    }
+  }, [preview])
 
   function replace(text: string) {
-    setSource(text)
-    setDraft(null)
+    setPassage(text)
+    setPreview(null)
+    setRange(null)
     setError("")
   }
+
+  const excerpt = range ? passage.slice(...range) : passage
+  let suggestion
+  if (excerpt.trim()) {
+    try { suggestion = studioIntent(excerpt) }
+    catch { /* Preview reports validation details. */ }
+  }
+
   function make(mode: CaptureMode) {
-    const field = input.current
-    if (!field) return
-    const { selectionStart: lo, selectionEnd: hi } = field
-    setDraft(null)
     setError("")
     try {
-      setDraft(lo === hi ? draftCapture(source, mode) : draftCapture(source, mode, lo, hi))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to draft this passage.")
+      const [start, end] = range ?? [0, passage.length]
+      setPreview(convertPassage(passage, mode, start, end, parent ?? undefined))
+    } catch (e) {
+      setPreview(null)
+      setError(e instanceof Error ? e.message : "Unable to draft this passage.")
     }
   }
+
+  const action = "min-h-10 rounded-md border border-input px-3 py-1.5 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
   return (
-    <details className="min-w-0 rounded-lg border border-slate-700 bg-[#0b1420] text-sm text-slate-200">
-      <summary className="cursor-pointer px-3 py-3 font-medium text-cyan-200">
-        HORUS Capture <span className="ml-2 text-xs font-normal text-slate-400">Local drafts</span>
-      </summary>
-      <div className="grid min-w-0 gap-3 px-3 pb-3">
-        <p className="text-xs leading-5 text-slate-300">
-          Paste a passage and highlight the lines to use, or draft from the whole text. Fixed templates run in this tab. Leave out secrets.
-        </p>
-        <label className="grid min-w-0 gap-1">
-          Source passage
-          <textarea ref={input} value={source} rows={4} autoComplete="off" spellCheck={false}
-            className="min-w-0 rounded-md border border-slate-700 bg-slate-950 p-2 text-base focus-visible:outline-2 focus-visible:outline-cyan-300"
-            placeholder={CAPTURE_EXAMPLE} onChange={e => replace(e.currentTarget.value)} />
-        </label>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <button type="button" className={button} disabled={!!source} onClick={() => replace(CAPTURE_EXAMPLE)}>Use Bell example</button>
-          <button type="button" className={button} onClick={() => replace("")}>Clear</button>
-        </div>
-        <p className="text-xs leading-5 text-slate-400">
-          Circuit examples include Bell pair XX, YY or ZZ and “GHZ state on 4 qubits with Z readout”. The code option drafts an offline Python text inspector.
-        </p>
-        <div role="group" aria-label="Choose a draft" className="flex flex-wrap gap-2">
-          {(["circuit", "research", "code"] as const).map(mode => (
-            <button key={mode} type="button" disabled={!source.trim()} onClick={() => make(mode)}
-              className={button + " flex-1 capitalize"}>{mode}</button>
-          ))}
-        </div>
-        {error && <p role="alert" className="text-amber-200">{error}</p>}
-        {draft && (
-          <section aria-label="Draft preview" className="grid min-w-0 gap-2 border-t border-slate-700 pt-3">
-            <p role="status" className="text-xs leading-5 text-slate-300">{draft.messages[0].text}</p>
-            <h3 className="font-mono text-xs text-cyan-200">{draft.active}</h3>
-            <pre tabIndex={0} className="max-h-56 overflow-auto rounded-md bg-slate-950 p-3 font-mono text-xs leading-5">{draft.files[draft.active]}</pre>
-            <p className="text-xs leading-5 text-amber-100">The plain-text export includes your full passage, selection and draft. Only the circuit is sent to the editor.</p>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className={button} onClick={() => download(draft)}>Export .horus.json</button>
-              {draft.active.endsWith(".dna") && (
-                <button type="button" className="min-h-10 rounded-md bg-cyan-300 px-3 py-1 font-medium text-slate-950 hover:bg-cyan-200"
-                  onClick={() => onDraft(draft.files[draft.active])}>Open in IDE</button>
-              )}
-            </div>
-          </section>
-        )}
+    <div className="grid min-w-0 gap-3">
+      <p className="text-sm leading-5 text-muted-foreground">
+        {converting ? "Select a passage or convert the whole file." : "Paste text or a circuit, then select any excerpt."}
+        {" "}Drafts stay local and preserve the original.
+      </p>
+      <label className="grid min-w-0 gap-1.5 text-sm font-medium">
+        {converting ? "Current file" : "Source passage"}
+        <textarea ref={input} value={passage} rows={6} autoComplete="off" spellCheck={false} readOnly={converting}
+          className="max-h-[35dvh] min-w-0 rounded-lg border border-input bg-background p-3 text-base font-normal focus-visible:outline-2 focus-visible:outline-ring sm:text-sm"
+          placeholder={CAPTURE_EXAMPLE} onChange={e => replace(e.currentTarget.value)}
+          onSelect={e => {
+            const { selectionStart: lo, selectionEnd: hi } = e.currentTarget
+            const next = lo === hi ? null : [lo, hi] as [number, number]
+            if (next?.[0] !== range?.[0] || next?.[1] !== range?.[1]) {
+              setRange(next)
+              setPreview(null)
+            }
+          }} />
+      </label>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs text-muted-foreground">
+          {range ? "Selection" : "Full text"} · {new TextEncoder().encode(excerpt).length.toLocaleString()} bytes
+        </span>
+        {!converting && <div className="flex flex-wrap gap-x-3 text-sm font-medium text-primary">
+          <button type="button" className="min-h-9 hover:underline"
+            onClick={() => replace(passage ? "" : CAPTURE_EXAMPLE)}>{passage ? "Clear" : "Use Bell example"}</button>
+          {!passage && <button type="button" className="min-h-9 hover:underline"
+            onClick={() => replace("Prepare a 4-qubit GHZ state using a binary tree and measure in Z.")}>Use GHZ example</button>}
+        </div>}
       </div>
-    </details>
+      {suggestion && <p className="text-sm text-primary">{suggestion.label} · Suggested {suggestion.target} draft</p>}
+      <div role="group" aria-label="Choose a draft" className="flex flex-wrap gap-2">
+        {(["circuit", "research", "code"] as const).map(mode => (
+          <button key={mode} type="button" disabled={!excerpt.trim()} onClick={() => make(mode)}
+            className={action + " flex-1 capitalize"}>{mode}</button>
+        ))}
+      </div>
+      {error && <p role="alert" className="break-words text-sm text-destructive">{error}</p>}
+      {preview && (
+        <section ref={output} tabIndex={-1} aria-label="Draft preview" className="grid min-w-0 gap-3 border-t border-border pt-3 outline-none">
+          <h3 className="break-all font-mono text-sm font-semibold">{preview.active}</h3>
+          <p role="status" className="text-sm leading-5 text-muted-foreground">{preview.messages.at(-1)?.text}</p>
+          <pre tabIndex={0} className="max-h-48 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs leading-5">{preview.files[preview.active]}</pre>
+          <button type="button" className="min-h-11 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground"
+            onClick={() => {
+              try { onDraft(preview) } catch (e) { setError(e instanceof Error ? e.message : "Could not open the draft.") }
+            }}>{parent ? "Add file to project" : "Open in editor"}</button>
+        </section>
+      )}
+    </div>
   )
 }

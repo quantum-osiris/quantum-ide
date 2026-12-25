@@ -16,11 +16,6 @@ async function stage(page: Page, code: string) {
 test("Studio sends one local circuit and never puts the draft in the URL", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   await stage(page, bell)
-  const studio = page.getByRole("region", { name: "Workbench help and status" }).getByRole("link", { name: /HORUS Studio/ })
-  await expect(studio).toBeInViewport()
-  await expect(studio).toHaveAttribute("target", "_blank")
-  await expect(studio).toHaveAttribute("rel", /noopener/)
-  await expect(studio).toHaveAttribute("href", "/horus-capture.html")
   const writes: string[] = []
   page.on("request", request => {
     if (request.method() !== "GET" && new URL(request.url()).pathname.startsWith("/api/")) writes.push(request.url())
@@ -38,7 +33,7 @@ test("Studio sends one local circuit and never puts the draft in the URL", async
   const tabs = page.getByTestId("mobile-bottom-tabbar")
   await tabs.getByRole("button", { name: "Circuits" }).press("Enter")
   const rail = page.getByRole("complementary", { name: "Starter templates and workspace files" })
-  await expect(rail.getByRole("link", { name: /HORUS Studio/ })).toBeVisible()
+  await expect(rail.getByRole("region", {name:"Studio project explorer"}).getByRole("button", { name: "Capture", exact: true })).toBeVisible()
   const confirm = page.waitForEvent("dialog")
   page.once("dialog", dialog => dialog.dismiss())
   await rail.getByRole("button", { name: /GHZ 4Q/ }).click()
@@ -80,4 +75,20 @@ test("Conflicting selections and inaccessible session storage do not import data
   await page.getByRole("button", { name: "Dismiss Studio transfer error" }).click()
   await expect(page.getByTestId("studio-transfer-status")).toHaveCount(0)
   expect(errors).toEqual([])
+})
+
+test("the Studio aliases keep duplicate and conflicting selectors visible to the Workbench guard", async ({ request }) => {
+  for (const alias of ["/studio", "/horus-capture.html"]) {
+    const params = new URLSearchParams({ studio: "0", capture: id, project: "other", from: "/report?x=4" })
+    params.append("capture", id)
+    const response = await request.get(alias + "?" + params, { maxRedirects: 0 })
+    expect(response.status()).toBe(307)
+    const target = new URL(response.headers().location, response.url())
+    expect(target.origin).toBe(new URL(response.url()).origin)
+    expect(target.pathname).toBe("/")
+    expect(target.searchParams.getAll("studio")).toEqual(["1"])
+    expect(target.searchParams.getAll("capture")).toEqual([id, id])
+    expect(target.searchParams.get("project")).toBe("other")
+    expect(target.searchParams.get("from")).toBe("/report?x=4")
+  }
 })

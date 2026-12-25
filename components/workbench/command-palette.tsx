@@ -33,6 +33,8 @@ export interface CommandPaletteStarterItem {
 }
 
 export interface WorkbenchCommandPaletteProps {
+  horusCommands?: import("@/lib/horus/tools").HorusCommand[]
+  circuitMode?: boolean
   open: boolean
   onOpenChange: (next: boolean) => void
   starters: readonly CommandPaletteStarterItem[]
@@ -51,6 +53,8 @@ export interface WorkbenchCommandPaletteProps {
 }
 
 export function WorkbenchCommandPalette({
+  horusCommands = [],
+  circuitMode = true,
   open,
   onOpenChange,
   starters,
@@ -71,7 +75,7 @@ export function WorkbenchCommandPalette({
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault()
-        onOpenChange(!open)
+        if (!document.querySelector("dialog[open]")) onOpenChange(!open)
       } else if (e.key === "Escape" && open) {
         onOpenChange(false)
       }
@@ -126,7 +130,7 @@ export function WorkbenchCommandPalette({
               No matching Quantum Agent Lab command or circuit.
             </Command.Empty>
 
-            <Command.Group
+            {circuitMode && <Command.Group
               heading="Execution & Compiler Lenses"
               className="text-[10px] font-mono uppercase tracking-wider text-slate-400 px-1"
             >
@@ -183,6 +187,15 @@ export function WorkbenchCommandPalette({
                   <span>Copy lowered OpenQASM 3.0 to clipboard</span>
                 </span>
               </Command.Item>
+            </Command.Group>}
+
+            <Command.Group heading="HORUS tools" className="px-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+              {horusCommands.map(c => (
+                <Command.Item key={c.name} value={c.name + " " + c.label} className={itemClass}
+                  onSelect={() => runAndClose(c.action)}>
+                  <span>{c.label}</span><code className="text-primary">{c.name}</code>
+                </Command.Item>
+              ))}
             </Command.Group>
 
             <Command.Group
