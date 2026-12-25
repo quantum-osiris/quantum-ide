@@ -169,3 +169,13 @@ All automated coding agents operating inside this workspace are bound by [`bridg
 - **Propose Only:** Agents leave proposed diffs in the working tree; a human operator reviews and performs all `git commit`, `git push`, tag, and release actions.
 - **Offline Testing:** Do not invoke live QPU endpoints, cloud LLM APIs, or external network services from automated test runs.
 - **Secret Hygiene:** Never read, print, archive, or commit `.env*` files, private keys, or provider tokens.
+
+## HORUS Studio
+
+Run `pnpm dev` and open `/horus-capture.html`. Both `pnpm dev` and `pnpm build` generate the single-file editor from `studio/` and the current Workbench compiler. Run `node scripts/build-studio.mjs` again after editing the template or worker. The generated file at `public/horus-capture.html` can also run offline. Its inline scripts have content hashes, and the simulation worker runs locally.
+
+Import a compatible source file or a `.horus.json` snapshot from `horus capture`. Imports create an independent copy. Export the project to keep the source, draft files and notes together. Review exports before sharing because they are unencrypted. Hosted account saves require the configured account store. The SQL in `supabase/review/` is for review only.
+
+**Open in Workbench** transfers only the active circuit in the current tab. A single-use key expires in two minutes. The URL contains no source. Circuits larger than 12 qubits open for editing. The browser uses the Workbench compiler, which supports a subset of DNA-Lang. For strict sources or CLI-specific readout mappings, use `horus capture project.horus.json --qasm > circuit.qasm` with dnalang-core installed and import that file. Review the lowered OpenQASM. Browser histograms use qubit order and the CLI can emit different barriers or classical slots. Receipts and digests apply to the exact compiler output.
+
+Run `pnpm test` for contract and build checks. With the app running locally, run `PLAYWRIGHT_BASE_URL=http://localhost:3000 pnpm exec playwright test tests/e2e/studio-*.spec.ts` for Studio account, readout and transfer checks.

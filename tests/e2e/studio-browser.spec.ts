@@ -89,3 +89,28 @@ test("a versioned Bell organism survives capture and cannot silently run as a te
   await expect(editor).toHaveValue(source)
   await expect(editor).not.toBeEditable()
 })
+
+test("unusual readout order is visible and a confirmed edit transfers once", async ({ page }) => {
+  const source = [
+    "organism Reverse {",
+    "  gene pair() on a, b { flip a; cleave b -> cb; cleave a -> ca; }",
+    "  genome { pair() @ [0, 1]; }",
+    "}",
+  ].join("\n")
+  await page.goto(studio)
+  const editor = page.getByLabel("File editor")
+  await editor.fill(source)
+  await editor.press("Shift+Tab")
+  await expect(editor).not.toBeFocused()
+  await page.getByRole("button", { name: "Simulate", exact: true }).click()
+  await expect(page.locator("#result")).toContainText("Check measurement order")
+  await page.getByRole("button", { name: "Open in Workbench" }).click()
+  await page.getByRole("button", { name: "Cancel", exact: true }).click()
+  await expect(editor).toHaveValue(source)
+  const dialogs: string[] = []
+  page.on("dialog", async d => { dialogs.push(d.type()); await d.accept() })
+  await page.getByRole("button", { name: "Open in Workbench" }).click()
+  await page.getByRole("button", { name: "Continue", exact: true }).click()
+  await expect(page.getByTestId("dna-code-editor").locator("textarea")).toHaveValue(source)
+  expect(dialogs).toEqual([])
+})
