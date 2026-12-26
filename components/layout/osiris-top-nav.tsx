@@ -1,5 +1,7 @@
 "use client"
 
+import { useNativeNeon } from "@/components/neon-mode"
+
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
@@ -83,6 +85,7 @@ export function TopNav() {
       }),
     [pathname],
   )
+  const nativeNeon = useNativeNeon()
   const [userLabel, setUserLabel] = useState<string | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const toggleRef = useRef<HTMLButtonElement>(null)
@@ -99,6 +102,7 @@ export function TopNav() {
   }
 
   useEffect(() => {
+    if (nativeNeon) return
     let cancelled = false
     const client = getOsirisRealtimeClient()
     if (!client) return
@@ -127,12 +131,15 @@ export function TopNav() {
       cancelled = true
       sub.subscription.unsubscribe()
     }
-  }, [])
+  }, [nativeNeon])
 
   // Hidden on legacy /archive/* routes
   if (pathname.startsWith("/archive")) return null
 
-  const authHref = userLabel ? "/mission-control/workspace" : "/auth"
+  // The editor owns its Neon sign-in button via the account portal. Keep
+  // the legacy fallback reachable if this deployment has no auth service.
+  const routeToWorkbench = nativeNeon && pathname !== "/" && pathname !== "/workbench"
+  const authHref = routeToWorkbench ? "/?account=neon" : userLabel ? "/mission-control/workspace" : "/auth"
 
   return (
     <header className="sticky top-0 z-50 border-b border-border bg-card text-card-foreground pt-[env(safe-area-inset-top)]">

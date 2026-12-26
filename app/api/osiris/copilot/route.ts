@@ -12,7 +12,11 @@ import { NextResponse, type NextRequest } from "next/server"
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 import { z } from "zod"
 import { workspaceConfig } from "@/lib/osiris-hosted-workspace/config"
-import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
+import { signedIn, storageFailure } from "@/lib/neon/identity"
+import { copilotScope } from "@/lib/neon/copilot-scope"
+import { StorageError, transact } from "@/lib/neon/database"
+import { horusBody } from "@/lib/neon/horus-access"
+import { consumeQuota, recordRun, vaultSecret, type RunRecord } from "@/lib/neon/runs"
 import {
   buildDeterministicCopilotFallback,
   ollamaModelSupportsTools,
@@ -79,6 +83,7 @@ const OptionalUuidOrEmpty = z
   })
 
 const CopilotRequestSchema = z.object({
+  expectedOwner: OptionalUuidOrEmpty,
   orgId: OptionalUuidOrEmpty,
   workspaceId: OptionalUuidOrEmpty,
   projectId: OptionalUuidOrEmpty,
@@ -153,27 +158,20 @@ function streamStaticAssistantReply(text: string, source: string) {
 }
 
 export async function POST(request: NextRequest) {
-  const supabase = await workspaceClient({ writable: true })
-  if (!supabase) {
-    return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
-  }
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
-  if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
-
-  const rawText = await request.text().catch(() => "")
-  if (Buffer.byteLength(rawText, "utf8") > MAX_COPILOT_BODY_BYTES) {
-    return jsonNoStore({ error: "Copilot payload exceeds maximum size limit" }, 413)
-  }
-
+  const auth = await signedIn(request, true).catch(storageFailure)
+  if (auth instanceof Response) return auth
+  const { user, supabase } = auth
   let rawBody: unknown
-  try {
-    rawBody = JSON.parse(rawText)
-  } catch {
-    return jsonNoStore({ error: "Invalid JSON body" }, 400)
+  if (supabase === null) {
+    try { rawBody = await horusBody(request, MAX_COPILOT_BODY_BYTES) }
+    catch (error) { return storageFailure(error) }
+  } else {
+    const rawText = await request.text().catch(() => "")
+    if (Buffer.byteLength(rawText, "utf8") > MAX_COPILOT_BODY_BYTES) {
+      return jsonNoStore({ error: "Copilot payload exceeds maximum size limit" }, 413)
+    }
+    try { rawBody = JSON.parse(rawText) }
+    catch { return jsonNoStore({ error: "Invalid JSON body" }, 400) }
   }
 
   const parsed = CopilotRequestSchema.safeParse(rawBody)
@@ -184,45 +182,57 @@ export async function POST(request: NextRequest) {
   let { orgId, workspaceId, projectId } = parsed.data
   const { activeFile, activeSource, workbenchTelemetrySummary, messages, provider, modelId } = parsed.data
 
-  if (!orgId || !workspaceId) {
-    try {
-      const provisioned = await ensureUserWorkspaceProvisioned(supabase, {
-        id: user.id,
-        email: user.email,
-      })
-      orgId = orgId ?? provisioned.orgId
-      workspaceId = workspaceId ?? provisioned.workspaceId
-      projectId = projectId ?? provisioned.projectId
-    } catch (err) {
-      return jsonNoStore(
-        { error: err instanceof Error ? err.message : "Failed to initialize workspace context" },
-        500,
-      )
+  let native: Awaited<ReturnType<typeof copilotScope>> | undefined
+  if (supabase === null) {
+    if (!orgId || !workspaceId || parsed.data.expectedOwner !== user.id) {
+      return storageFailure(new StorageError("SESSION_SCOPE_MISMATCH", 403))
     }
-  }
+    try {
+      native = await copilotScope(user.id, { orgId, workspaceId, write: true }, projectId)
+      orgId = native.orgId
+      workspaceId = native.workspaceId
+    } catch (error) { return storageFailure(error) }
+  } else {
+    if (!orgId || !workspaceId) {
+      try {
+        const provisioned = await ensureUserWorkspaceProvisioned(supabase, {
+          id: user.id,
+          email: user.email,
+        })
+        orgId = orgId ?? provisioned.orgId
+        workspaceId = workspaceId ?? provisioned.workspaceId
+        projectId = projectId ?? provisioned.projectId
+      } catch (err) {
+        return jsonNoStore(
+          { error: err instanceof Error ? err.message : "Failed to initialize workspace context" },
+          500,
+        )
+      }
+    }
 
-  // Verify tenant membership under RLS before invoking any model or tool.
-  const { data: org, error: orgError } = await supabase
-    .from("organizations")
-    .select("id, monthly_shot_quota")
-    .eq("id", orgId)
-    .single()
+    // Verify tenant membership under RLS before invoking any model or tool.
+    const { data: org, error: orgError } = await supabase
+      .from("organizations")
+      .select("id, monthly_shot_quota")
+      .eq("id", orgId)
+      .single()
 
-  if (orgError || !org) {
-    return jsonNoStore({ error: "Organization access denied" }, 403)
-  }
+    if (orgError || !org) {
+      return jsonNoStore({ error: "Organization access denied" }, 403)
+    }
 
-  // Atomic S2-05 token quota check when RPC is deployed (reserve nominal 1000-token turn envelope).
-  const { data: quotaRows, error: quotaRpcErr } = await supabase.rpc("consume_org_quota", {
-    target_org_id: orgId,
-    add_shots: 0,
-    add_cpu_ms: 0,
-    add_tokens: 1000,
-  })
-  if (!quotaRpcErr && Array.isArray(quotaRows) && quotaRows.length > 0) {
-    const q = quotaRows[0] as { allowed?: boolean }
-    if (q.allowed === false) {
-      return jsonNoStore({ error: "Monthly organization token quota exceeded" }, 429)
+    // Atomic S2-05 token quota check when RPC is deployed (reserve nominal 1000-token turn envelope).
+    const { data: quotaRows, error: quotaRpcErr } = await supabase.rpc("consume_org_quota", {
+      target_org_id: orgId,
+      add_shots: 0,
+      add_cpu_ms: 0,
+      add_tokens: 1000,
+    })
+    if (!quotaRpcErr && Array.isArray(quotaRows) && quotaRows.length > 0) {
+      const q = quotaRows[0] as { allowed?: boolean }
+      if (q.allowed === false) {
+        return jsonNoStore({ error: "Monthly organization token quota exceeded" }, 429)
+      }
     }
   }
 
@@ -231,7 +241,7 @@ export async function POST(request: NextRequest) {
   const resolvedOrgId = orgId
   const resolvedWorkspaceId = workspaceId
 
-  void (async () => {
+  if (supabase) void (async () => {
     try {
       const { data: existingSession } = await supabase
         .from("copilot_sessions")
@@ -253,28 +263,16 @@ export async function POST(request: NextRequest) {
     }
   })()
 
-  const [zenodoToken, githubToken, resolvedRoute] = await Promise.all([
-    resolveTenantProviderToken(
-      supabase,
-      resolvedOrgId,
-      "zenodo",
-      process.env.ZENODO_ACCESS_TOKEN || process.env.ZENODO_TOKEN,
-    ),
-    resolveTenantProviderToken(
-      supabase,
-      resolvedOrgId,
-      "github",
-      process.env.GITHUB_ACCESS_TOKEN || process.env.GITHUB_TOKEN,
-    ),
-    resolveCopilotModelChain(supabase, resolvedOrgId, {
-      provider,
-      modelId,
-      prompt: lastPrompt,
-      activeFile,
-      activeSource,
-    }),
-  ])
-
+  const actor = native?.actor
+  const vault = actor ? {
+    secret: async (org: string, providerId: string) => {
+      if (org !== resolvedOrgId) throw new StorageError("FORBIDDEN", 403)
+      return vaultSecret(actor, org, providerId)
+    },
+  } : supabase
+  const resolvedRoute = await resolveCopilotModelChain(vault, resolvedOrgId, {
+    provider, modelId, prompt: lastPrompt, activeFile, activeSource,
+  })
   let resolvedModel = resolvedRoute.chain[0] ?? null
 
   if (!resolvedModel) {
@@ -284,6 +282,18 @@ export async function POST(request: NextRequest) {
     )
   }
 
+  // Match the existing per-turn quota reservation. No charge for local fallback.
+  // A denied or unavailable quota check stops before any model or tool invocation.
+  if (actor) {
+    try {
+      const quota = await consumeQuota(actor, resolvedOrgId, { tokens: 1000 })
+      if (!quota.allowed) return jsonNoStore({ error: "Monthly organization token quota exceeded" }, 429)
+    } catch (error) { return storageFailure(error) }
+  }
+  const [zenodoToken, githubToken] = await Promise.all([
+    resolveTenantProviderToken(vault, resolvedOrgId, "zenodo", actor ? undefined : process.env.ZENODO_ACCESS_TOKEN || process.env.ZENODO_TOKEN),
+    resolveTenantProviderToken(vault, resolvedOrgId, "github", actor ? undefined : process.env.GITHUB_ACCESS_TOKEN || process.env.GITHUB_TOKEN),
+  ])
   const proposedPatches = new Map<string, string>()
 
   // Tier 1 auto-approved CLI runner with immutable audit logging into Sprint 1 public.cli_runs schema.
@@ -376,14 +386,11 @@ export async function POST(request: NextRequest) {
         ? "not separately versioned"
         : null
 
+    let receiptRunId: string = runId
     if (res.errorCode !== "BACKEND_REQUIRED") {
-      const writer = runWriterClient()
-      await (writer ?? supabase!).from("cli_runs").insert({
-        id: runId,
-        org_id: resolvedOrgId,
+      const record: RunRecord = {
         workspace_id: resolvedWorkspaceId,
         project_id: projectId ?? null,
-        actor_id: user!.id,
         command: command.cmd,
         args: argv,
         governance_tier: COMMAND_TIERS[command.cmd],
@@ -395,11 +402,19 @@ export async function POST(request: NextRequest) {
         hardware: false,
         shots_used: shotsUsed,
         duration_ms: res.durationMs,
-      })
+      }
+      if (actor) receiptRunId = await recordRun(actor, resolvedOrgId, record)
+      else if (supabase) {
+        const writer = runWriterClient()
+        await (writer ?? supabase).from("cli_runs").insert({
+          ...record, id: runId, org_id: resolvedOrgId, actor_id: user.id,
+        })
+      }
     }
 
     return {
-      runId,
+      runId: receiptRunId,
+      ...(actor && receiptRunId !== runId && { executionId: runId }),
       label:
         command.cmd === "sim"
           ? res.ok
@@ -703,6 +718,16 @@ export async function POST(request: NextRequest) {
         }),
         execute: async ({ query, limit }) => {
           const safePattern = `%${query.replace(/[%_\\]/g, " ").trim().slice(0, 80)}%`
+          // Native workspaces have project metadata, no legacy embedding store.
+          if (actor) {
+            const matches = await transact(actor, async tx => (await tx.query(
+              `select id, name, description from qal.projects where org_id=$1 and workspace_id=$2
+               and not archived and (name ilike $3 or description ilike $3) order by updated_at desc,id limit $4`,
+              [resolvedOrgId, resolvedWorkspaceId, safePattern, limit],
+            )).rows)
+            return { source: "project_metadata", query, matches }
+          }
+          if (!supabase) throw new StorageError("WORKSPACE_UNCONFIGURED")
           const { data } = await supabase
             .from("workspace_embeddings")
             .select("id, source_kind, source_ref, content_excerpt, metadata")

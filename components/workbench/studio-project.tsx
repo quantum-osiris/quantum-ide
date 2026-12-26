@@ -43,10 +43,13 @@ export function StudioExplorer({ studio: s, newAction }: Props & { newAction?: R
         <button type="button" className={button + " !px-1"} onClick={s.openImport} disabled={s.busy}>
           <ArrowUpFromLine className="size-3.5" aria-hidden /> Import
         </button>
-        {newAction}
-        {!p && <button type="button" className={button + " !px-1"} onClick={s.startProject} disabled={s.busy || !s.source.trim()}>
-          <FilePlus2 className={icon} aria-hidden /> Start from editor
-        </button>}
+        <div className="wb-create" role="group" aria-label="Create project">
+          {newAction}
+          {!p && <button type="button" aria-label="Start from editor" title="Create project from the current editor"
+            onClick={s.startProject} disabled={s.busy || !s.source.trim()}>
+            <FilePlus2 className={icon} aria-hidden /> From editor
+          </button>}
+        </div>
       </div>
       {p && <>
         <button type="button" className="flex min-h-9 min-w-0 items-center gap-2 text-left text-sm font-semibold hover:text-primary"

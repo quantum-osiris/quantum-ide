@@ -44,11 +44,11 @@
 .wb-telemetry :is(input,select) {background:var(--well);font-family:var(--font-ibm-plex-mono,ui-monospace),monospace;font-size:11.5px; height:27px}
 .wb-telemetry input {min-width:52px;padding:0 5px;appearance:textfield}
 .wb-telemetry input::-webkit-inner-spin-button {appearance:none}
-.wb-stats {display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-left:auto; color:var(--muted-foreground)}
+.wb-stats {display:flex; align-items:center; flex-wrap:wrap; gap:4px; margin-left:auto; color:var(--muted-foreground)}
 .wb-stats>* {white-space:nowrap}
 .wb-stats>b,.wb-stats b {color:var(--foreground);font-family:var(--font-ibm-plex-mono,ui-monospace),monospace}
 .wb-stats button {border:1px solid var(--input);color:var(--primary);font-weight:550;border-radius:5px; padding:3px 5px; background:var(--card)}
-.wb-stats>span {padding:3px 5px}
+.wb-stats>span {padding:3px}
 .wb-stats>span:last-child {font-size:10px;letter-spacing:0}
 .wb-center [data-testid=dna-code-editor] {border-bottom:1px solid var(--border)}
 .wb-center [data-testid=dna-code-editor-gutter] {color:var(--code-ink);background:var(--card)}
@@ -156,4 +156,108 @@
    and hit-test character cell to the native caret at that breakpoint. */
 @media (max-width:768px) {
   .wb-center [data-testid=dna-code-editor-viewport] :is(pre,span.invisible) {font-size:16px}
+}
+/* One shared editor/inspector workspace. Each pane owns its scroll position. */
+.wb-views,.wb-views [role=group],.wb-create,.wb-dock {display:flex;align-items:center;gap:6px}
+.wb-views {flex-wrap:wrap;padding:5px 10px;font-size:12px}
+.wb-views [role=group] {padding:2px;background:var(--muted);gap:2px;border-radius:7px}
+.wb-views [role=group] button,.wb-option,.wb-expand {
+ display:inline-flex;align-items:center;gap:5px;white-space:nowrap;border-radius:5px;
+ padding:4px 8px;color:var(--muted-foreground);font-family:var(--font-sans),sans-serif;font-size:12px;font-weight:550;
+}
+.wb-views button:is(:hover,[aria-pressed=true]),.wb-option:is(:hover,[aria-pressed=true]),.wb-expand:hover {
+ color:var(--primary);background:var(--card);box-shadow:0 0 0 1px var(--input);
+}
+.wb-layout {margin-left:auto}
+.wb-views .wb-save {height:30px}
+.wb-create {grid-column:1/-1;gap:0}
+.wb-rail .wb-create button {flex:auto;color:var(--primary)}
+.wb-rail .wb-create button:first-child:not(:only-child) {border-radius:6px 0 0 6px}
+.wb-rail .wb-create button+button {border-radius:0 6px 6px 0;border-left:0}
+select.wb-option {width:83px;cursor:pointer;background:var(--card)}
+.wb-dock {position:sticky;top:0;z-index:8;background:var(--card);border-radius:11px 11px 0 0;border-bottom:1px solid var(--border)}
+.wb-dock .wb-tabs {border:0;position:static;min-width:0;flex:1}
+.wb-expand {margin-right:4px;flex:none;height:32px}
+.wb-tabs .wb-short {display:none}
+@container (width < 930px) {
+ .wb-dock .wb-tabs button {padding-inline:6px}
+}
+@container (width < 880px) {
+ .wb-tabs .wb-title {display:none}
+ .wb-tabs .wb-short {display:inline}
+ .wb-dock .wb-tabs button {flex:1}
+}
+@container (width < 480px) {
+ .wb-dock .wb-tabs {gap:0;padding-inline:2px}
+ .wb-dock .wb-tabs button {padding-inline:4px}
+}
+.wb-stage {display:grid;min-width:0;gap:8px;grid-template-columns:minmax(0,1fr)}
+.wb-inspection,.wb-editor-card,.wb-source {min-width:0;min-height:0}
+.wb-inspection {container-type:inline-size}
+.wb-editor-card [data-testid=dna-code-editor-viewport] :is(pre,textarea) {tab-size:2;font-variant-ligatures:none;letter-spacing:0}
+.wb-editor-card [data-testid=dna-code-editor-viewport] textarea {scrollbar-width:auto;scrollbar-color:var(--muted-foreground) var(--muted)}
+.wb-editor-card textarea::-webkit-scrollbar {height:12px;width:12px}
+.wb-editor-card textarea::-webkit-scrollbar-track {background:var(--muted)}
+.wb-editor-card textarea::-webkit-scrollbar-thumb {background:var(--muted-foreground);border:2px solid var(--muted);border-radius:8px}
+.wb-editor-card [data-testid=dna-code-editor-gutter] {padding-bottom:28px}
+.wb-squiggle {text-decoration:underline wavy var(--destructive);text-underline-offset:3px}
+.wb-diagnostic {background:var(--card);color:var(--destructive);font-size:12px;text-align:left;padding:4px 12px;max-height:55px;overflow:auto}
+.wb-gate-hint {position:absolute;pointer-events:none;z-index:12;background:var(--card);border:1px solid var(--input);
+ border-radius:8px;padding:10px;box-shadow:0 6px 24px #0002;color:var(--foreground);width:min(232px,96%);font-size:11px}
+.wb-gate-hint strong {color:var(--primary)}
+.wb-gate-hint code {white-space:pre;display:block;line-height:17px;padding:8px;background:var(--muted);margin-block:6px;border-radius:5px}
+.wb-gate-hint small {font:11px var(--font-sans);color:var(--muted-foreground)}
+@media(min-width:1024px) {
+ .wb-center[data-circuit=true] {display:flex;flex-direction:column;overflow:hidden;scrollbar-gutter:auto}
+ .wb-controls {flex:none;max-height:56%}
+ .wb-controls:has([data-testid=preflight-readiness-strip]) {overflow:auto}
+ .wb-stage {flex:1;min-height:0;grid-template-rows:minmax(0,max-content) minmax(95px,1fr)}
+ .wb-stage[data-expand=true] {grid-template-rows:minmax(0,39fr) minmax(0,61fr)}
+ .wb-editor-card,.wb-source:not([hidden]),.wb-editor-card [data-testid=dna-code-editor] {display:flex;flex-direction:column;min-height:0}
+ .wb-source:not([hidden]) {flex:1}
+ .wb-editor-card [data-testid=gene-cost-bar] {flex:none;max-height:105px;overflow:auto}
+ .wb-editor-card [data-testid=dna-code-editor-viewport] {min-height:0;flex-shrink:1}
+ .wb-editor-card [data-testid=editor-height-splitter] {flex:none}
+ .wb-inspection,.wb-editor-card[data-lens=true] {overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+ .wb-editor-card[data-lens=true] {display:block}
+ .wb-center .wb-stage:has([data-lens=true]) {grid-template-rows:minmax(0,56fr) minmax(0,44fr)}
+}
+/* Leave 30 source lines and the tab strip visible even when the controls
+   occupy two rows at desktop height. Opening a tab expands its content. */
+@media (min-width:1024px) and (min-height:1000px) {
+ .wb-stage {grid-template-rows:minmax(0,max-content) minmax(48px,1fr)}
+ @container (width < 750px) {
+  .wb-primary {padding-block:4px}
+  .wb-telemetry,.wb-views {padding-block:3px}
+  .wb-stage {gap:4px}
+ }
+}
+@container (width >= 660px) {
+ .wb-center .wb-stage[data-split=true] {grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+ .wb-stage[data-split=true] :is(.wb-expand,[data-testid=editor-height-splitter]) {display:none}
+ .wb-stage[data-split=true] [data-testid=dna-code-editor],.wb-stage[data-split=true] [data-testid=dna-code-editor-viewport] {flex:1}
+}
+@container (width < 660px) {
+ .wb-views .wb-layout {display:none}
+ .wb-views {padding-inline:5px}
+ .wb-views .wb-save {margin-left:auto}
+ .wb-telemetry {flex-wrap:wrap}
+}
+@container (width < 500px) {
+ .wb-telemetry label {min-width:0;flex:1 0 42%;display:flex;align-items:center;flex-direction:row}
+ .wb-telemetry label:last-of-type {flex:1 0 42%}
+ .wb-telemetry label :is(select,input) {min-width:0;flex:1!important;width:60px!important}
+ .wb-views [role=group] button {padding-inline:5px}
+ .wb-views .wb-save span {display:none}
+}
+@container (width < 1000px) {
+ .wb-telemetry {flex-wrap:wrap}
+}
+@media(max-width:1023px) {
+ .wb-expand,.wb-views .wb-layout {display:none}
+ .wb-dock {top:48px}
+}
+@media(min-width:1024px) and (max-height:700px) {
+ .wb-controls {overflow:auto;max-height:45%}
+ .wb-stage {grid-template-rows:minmax(0,60fr) minmax(0,40fr)}
 }

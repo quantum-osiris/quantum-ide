@@ -132,7 +132,7 @@ export function useStudioProject({ source, activeCircuit, busy, canReplace, open
 
   function openConvert() {
     const editor = document.querySelector<HTMLTextAreaElement>('[data-testid="dna-code-editor"] textarea, [data-testid="studio-text-editor"]')
-    setSelection(editor && editor.selectionEnd > editor.selectionStart
+    setSelection(editor && editor.dataset.folded !== "true" && editor.selectionEnd > editor.selectionStart
       ? [editor.selectionStart, editor.selectionEnd] : null)
     show("convert")
   }

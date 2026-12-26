@@ -1,3 +1,7 @@
+import { identityBackend, signedIn, principal, storageFailure } from "@/lib/neon/identity"
+import { horusBody } from "@/lib/neon/horus-access"
+import { transact, StorageError } from "@/lib/neon/database"
+import { localRun, localRuns } from "@/lib/neon/local-cli"
 import crypto from "node:crypto"
 import { NextResponse } from "next/server"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
@@ -117,7 +121,35 @@ function runWriterClient(): SupabaseClient | null {
 
 const LEDGER_ROW_COLUMNS = `${STORED_RUN_COLUMNS}, execution_status, request_sha256, error_code, idempotency_key, input_manifest_sha256`
 
+async function nativeCli(req: Request) {
+  try {
+    const auth = await signedIn(req)
+    if (auth.via !== "neon" || process.env.FF_NEON_WRITE !== "1") throw new StorageError("NEON_CLI_DISABLED")
+    const params = new URL(req.url).searchParams
+    if (req.method === "GET") {
+      const org = params.get("orgId") ?? ""
+      const ws = params.get("workspaceId"), project = params.get("projectId")
+      if (!UUID_RE.test(org) || (ws !== null && !UUID_RE.test(ws)) || (project !== null && !UUID_RE.test(project)) ||
+          [...params.keys()].some(key => params.getAll(key).length !== 1)) throw new StorageError("INVALID_SCOPE",400)
+      const n = Number(params.get("limit") ?? 25)
+      const actor = await principal(null,auth.user.id,org)
+      const limit = Number.isFinite(n) ? Math.min(100,Math.max(1,Math.trunc(n))) : 25
+      const runs = await transact(actor, tx => localRuns(tx,org,ws,project,limit))
+      return jsonNoStore({ runs })
+    }
+    const parsed = CliRequestSchema.safeParse(await horusBody(req, MAX_CLI_BODY_BYTES))
+    if (!parsed.success) throw new StorageError("INVALID_CLI_REQUEST",400)
+    const actor = await principal(null,auth.user.id,parsed.data.orgId,true)
+    return await transact(actor, async tx => {
+      const result = await localRun(tx,actor,parsed.data,runInProcessTier1)
+      // An unsuccessful response rolls back the entire transaction, including quota.
+      return jsonNoStore(result, result.ok ? 200 : 422)
+    })
+  } catch (error) { return storageFailure(error) }
+}
+
 export async function GET(req: Request) {
+  if (identityBackend() === "neon") return nativeCli(req)
   const supabase = await workspaceClient({ writable: false })
   if (!supabase) {
     return jsonNoStore(
@@ -172,6 +204,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  if (identityBackend() === "neon") return nativeCli(req)
   const supabase = await workspaceClient({ writable: true })
   if (!supabase) {
     return jsonNoStore(

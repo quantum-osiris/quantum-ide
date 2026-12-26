@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { CheckCircle2, Circle, Plug, Play, Sparkles, X } from "lucide-react"
+import { useNativeNeon } from "@/components/neon-mode"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import type { OnboardingSteps } from "@/lib/osiris/onboarding"
 
@@ -15,6 +16,7 @@ interface OnboardingApiState {
 }
 
 export function OnboardingChecklist() {
+  const native = useNativeNeon()
   const [visible, setVisible] = useState(false)
   const [loading, setLoading] = useState(false)
   const [state, setState] = useState<OnboardingApiState | null>(null)
@@ -49,13 +51,12 @@ export function OnboardingChecklist() {
 
   useEffect(() => {
     let active = true
-    const client = getOsirisRealtimeClient()
-    if (!client) return
+    const client = native ? null : getOsirisRealtimeClient()
+    if (!native && !client) return
 
-    void client.auth
-      .getUser()
-      .then(async ({ data }) => {
-        if (!active || !data.user) return
+    const signedIn = client ? client.auth.getUser().then(({ data }) => Boolean(data.user)) : Promise.resolve(true)
+    void signedIn.then(async allowed => {
+        if (!active || !allowed) return
         setLoading(true)
         try {
           const res = await fetch("/api/osiris/onboarding", { cache: "no-store" })
@@ -66,7 +67,7 @@ export function OnboardingChecklist() {
           if (!active || !payload?.ok) return
 
           // Auto-provision default org + starter project + 3 starter files idempotently on first login
-          if (!payload.onboarded) {
+          if (!native && !payload.onboarded) {
             const provRes = await fetch("/api/osiris/onboarding", {
               method: "POST",
               cache: "no-store",
@@ -95,7 +96,7 @@ export function OnboardingChecklist() {
     return () => {
       active = false
     }
-  }, [])
+  }, [native])
 
   useEffect(() => {
     if (!state || state.dismissed) return

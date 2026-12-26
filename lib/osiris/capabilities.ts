@@ -119,6 +119,9 @@ export function platformCopilotProvider(env: Env): PlatformCopilotProvider | nul
 }
 
 export function workspaceStoreConfigured(env: Env): boolean {
+  if (env.QAL_IDENTITY_BACKEND === "neon") {
+    return present(env, "NEON_AUTH_BASE_URL") && present(env, "NEON_DATABASE_URL") && env.FF_NEON_WRITE === "1"
+  }
   return present(env, "OSIRIS_WORKSPACE_SUPABASE_URL") &&
     Boolean(env.OSIRIS_WORKSPACE_SUPABASE_PUBLISHABLE_KEY?.trim().startsWith("sb_publishable_"))
 }
@@ -247,7 +250,9 @@ export function describeCapabilities(
   const worker = opts.worker ?? null
 
   const actions: string[] = []
-  if (!storeOk) actions.push("Set OSIRIS_WORKSPACE_SUPABASE_URL and an sb_publishable_ OSIRIS_WORKSPACE_SUPABASE_PUBLISHABLE_KEY.")
+  if (!storeOk) actions.push(env.QAL_IDENTITY_BACKEND === "neon"
+    ? "Check Neon Auth, the Neon database connection and the project write flag."
+    : "Set OSIRIS_WORKSPACE_SUPABASE_URL and an sb_publishable_ OSIRIS_WORKSPACE_SUPABASE_PUBLISHABLE_KEY.")
   if (noCloud) {
     actions.push("OSIRIS_NO_CLOUD is set: no model provider will be called; Copilot replies come from the labelled local fallback.")
   } else if (expectedSource === "deterministic_fallback") {

@@ -1,6 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
-import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
+import { signedIn, storageFailure } from "@/lib/neon/identity"
+import { copilotScope } from "@/lib/neon/copilot-scope"
+import { vaultSecret } from "@/lib/neon/runs"
+import { horusBody } from "@/lib/neon/horus-access"
 import { resolveTenantProviderToken } from "@/lib/osiris/oauth-providers"
 import { ensureUserWorkspaceProvisioned } from "@/lib/osiris/onboarding-server"
 import {
@@ -25,6 +28,8 @@ const RadarRequestSchema = z.object({
     .refine((v) => v === undefined || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v), {
       message: "Invalid orgId UUID",
     }),
+  expectedOwner: z.string().uuid().optional(),
+  workspaceId: z.string().uuid().optional(),
   query: z.string().min(2).max(300).optional(),
   activeFile: z.string().max(256).optional(),
   activeSource: z.string().max(12_000).optional(),
@@ -36,27 +41,20 @@ function jsonNoStore(body: unknown, status = 200) {
 }
 
 export async function POST(request: NextRequest) {
-  const supabase = await workspaceClient({ writable: true })
-  if (!supabase) {
-    return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
-  }
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
-  if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
-
-  const rawText = await request.text().catch(() => "")
-  if (Buffer.byteLength(rawText, "utf8") > MAX_RADAR_BODY_BYTES) {
-    return jsonNoStore({ error: "Request body exceeds maximum size limit" }, 413)
-  }
-
+  const auth = await signedIn(request, true).catch(storageFailure)
+  if (auth instanceof Response) return auth
+  const { user, supabase } = auth
   let body: unknown
-  try {
-    body = JSON.parse(rawText)
-  } catch {
-    return jsonNoStore({ error: "Invalid JSON body" }, 400)
+  if (!supabase) {
+    try { body = await horusBody(request, MAX_RADAR_BODY_BYTES) }
+    catch (error) { return storageFailure(error) }
+  } else {
+    const rawText = await request.text().catch(() => "")
+    if (Buffer.byteLength(rawText, "utf8") > MAX_RADAR_BODY_BYTES) {
+      return jsonNoStore({ error: "Request body exceeds maximum size limit" }, 413)
+    }
+    try { body = JSON.parse(rawText) }
+    catch { return jsonNoStore({ error: "Invalid JSON body" }, 400) }
   }
 
   const parsed = RadarRequestSchema.safeParse(body)
@@ -67,25 +65,34 @@ export async function POST(request: NextRequest) {
   let { orgId } = parsed.data
   const { query, activeFile, activeSource, limit } = parsed.data
 
-  if (!orgId) {
-    const provisioned = await ensureUserWorkspaceProvisioned(supabase, {
-      id: user.id,
-      email: user.email,
-    })
-    orgId = provisioned.orgId
+  let zenodoToken: string | undefined, githubToken: string | undefined
+  if (!supabase) {
+    const { workspaceId, expectedOwner } = parsed.data
+    if (!orgId || !workspaceId || expectedOwner !== user.id) {
+      return jsonNoStore({ error: "SESSION_SCOPE_MISMATCH" }, 403)
+    }
+    try {
+      const scope = await copilotScope(user.id, { orgId, workspaceId })
+      // Never substitute the platform's credentials for this organization's.
+      const vault = { secret: (org: string, provider: string) => vaultSecret(scope.actor, org, provider) }
+      ;[zenodoToken, githubToken] = await Promise.all([
+        resolveTenantProviderToken(vault, scope.orgId, "zenodo"),
+        resolveTenantProviderToken(vault, scope.orgId, "github"),
+      ])
+    } catch (error) { return storageFailure(error) }
+  } else {
+    if (!orgId) {
+      const provisioned = await ensureUserWorkspaceProvisioned(supabase, { id: user.id, email: user.email })
+      orgId = provisioned.orgId
+    }
+    const { data: org } = await supabase.from("organizations").select("id").eq("id", orgId).single()
+    if (!org) return jsonNoStore({ error: "Organization access denied" }, 403)
+    ;[zenodoToken, githubToken] = await Promise.all([
+      resolveTenantProviderToken(supabase, orgId, "zenodo", process.env.ZENODO_ACCESS_TOKEN || process.env.ZENODO_TOKEN),
+      resolveTenantProviderToken(supabase, orgId, "github", process.env.GITHUB_ACCESS_TOKEN || process.env.GITHUB_TOKEN),
+    ])
   }
-
-  const { data: org } = await supabase.from("organizations").select("id").eq("id", orgId).single()
-  if (!org) return jsonNoStore({ error: "Organization access denied" }, 403)
-
   const searchQuery = deriveSearchQuery(query, activeFile, activeSource)
-
-  // Resolve decrypted per-tenant OAuth/BYOK tokens from public.tenant_provider_secrets,
-  // falling back cleanly to optional server env tokens or public search.
-  const [zenodoToken, githubToken] = await Promise.all([
-    resolveTenantProviderToken(supabase, orgId, "zenodo", process.env.ZENODO_ACCESS_TOKEN || process.env.ZENODO_TOKEN),
-    resolveTenantProviderToken(supabase, orgId, "github", process.env.GITHUB_ACCESS_TOKEN || process.env.GITHUB_TOKEN),
-  ])
 
   const [zenodoTwoPass, githubTwoPass] = await Promise.all([
     searchZenodoTwoPass({

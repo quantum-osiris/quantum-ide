@@ -34,6 +34,8 @@ import {
 } from "lucide-react"
 import { useEscapeKey } from "@/hooks/use-escape-key"
 import { useOsirisCopilot } from "@/hooks/use-osiris-copilot"
+import { verifiedNeonScope } from "./verified-neon-scope"
+import { useNativeNeon } from "@/components/neon-mode"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import {
   buildBalancedUnifiedPreview,
@@ -272,7 +274,7 @@ function describeKeyStoragePosture(source: string, provider: string | null): {
     return {
       label: "AES-256-GCM vaulted BYOK",
       tooltip:
-        "BYOK key encrypted with AES-256-GCM in Supabase tenant_provider_secrets (RLS-isolated); decrypted ephemerally server-side for /api/osiris/copilot — never stored in browser storage or logged.",
+        "BYOK keys are encrypted with AES-256-GCM in tenant_provider_secrets. Only the server decrypts credentials for the active organization.",
     }
   }
   if (source === "local_ollama") {
@@ -360,6 +362,8 @@ export function OsirisCopilotPanel({
   documentMode = false,
   onOpenCliModal: openCli,
   onToggleDiffLens: toggleLens,
+  expectedOwner,
+  onOpenAccount,
   initialOrgId = "",
   initialWorkspaceId = "",
 }: {
@@ -375,18 +379,22 @@ export function OsirisCopilotPanel({
   documentMode?: boolean
   onOpenCliModal?: () => void
   onToggleDiffLens?: () => void
+  expectedOwner?: string | null
+  onOpenAccount?: () => void
   initialOrgId?: string
   initialWorkspaceId?: string
 }) {
   const onApplyPatch = documentMode ? undefined : applyCircuitPatch
   const onOpenCliModal = documentMode ? undefined : openCli
   const onToggleDiffLens = documentMode ? undefined : toggleLens
+  const native = useNativeNeon()
+  const [nativeOwner, setNativeOwner] = useState("")
   const [authStatus, setAuthStatus] = useState<"checking" | "guest" | "authenticated">("checking")
   const turnSeqRef = useRef(0)
   const [orgId, setOrgId] = useState(initialOrgId)
   const [workspaceId, setWorkspaceId] = useState(initialWorkspaceId)
   const [input, setInput] = useState("")
-  const [availableModels, setAvailableModels] = useState<DiscoveredCopilotModel[]>(DEFAULT_MODEL_CATALOG)
+  const [availableModels, setAvailableModels] = useState<DiscoveredCopilotModel[]>(native ? [] : DEFAULT_MODEL_CATALOG)
   const [selectedModelId, setSelectedModelId] = useState<string>("auto:router")
   const [customProvider, setCustomProvider] = useState<RoutableProvider>("openai")
   const [customModelSlug, setCustomModelSlug] = useState<string>("o3-mini")
@@ -423,16 +431,25 @@ export function OsirisCopilotPanel({
   } | null>(null)
   useEscapeKey(approvalModal !== null && !approvalModal.loading, () => setApprovalModal(null))
 
+  const scopeMatches = !native || (Boolean(nativeOwner) &&
+    (expectedOwner === undefined || nativeOwner === expectedOwner) &&
+    (!initialOrgId || orgId === initialOrgId) && (!initialWorkspaceId || workspaceId === initialWorkspaceId))
+  const isAuthenticated = authStatus === "authenticated" && scopeMatches
   useEffect(() => {
-    if (authStatus !== "authenticated") return
+    if (!isAuthenticated) return
     let cancelled = false
     const ctrl = new AbortController()
     const timer = window.setTimeout(() => ctrl.abort(), 4500)
-    fetch("/api/osiris/capabilities", { cache: "no-store", signal: ctrl.signal })
+    const query = native ? "?" + new URLSearchParams({ orgId, workspaceId }) : ""
+    fetch("/api/osiris/capabilities" + query, { cache: "no-store", redirect: "error", signal: ctrl.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then(
         (
           cap: {
+            owner?: string
+            orgId?: string
+            workspaceId?: string
+            canChat?: boolean
             copilot?: {
               expectedSource?: string
               platformProvider?: string | null
@@ -443,7 +460,9 @@ export function OsirisCopilotPanel({
           } | null,
         ) => {
           if (cancelled) return
-          if (!cap?.copilot) {
+          if (!cap?.copilot || (native && (cap.owner !== nativeOwner || cap.orgId !== orgId ||
+              cap.workspaceId !== workspaceId || cap.canChat !== true || !cap.copilot.availableModels?.length))) {
+            if (native) setAvailableModels([])
             setModelStatus({
               source: "deterministic_fallback",
               provider: null,
@@ -465,7 +484,8 @@ export function OsirisCopilotPanel({
             setSelectedModelId(primary.id)
           }
           setModelStatus({
-            source: cap.copilot.expectedSource ?? (primary ? "platform_env" : "deterministic_fallback"),
+            source: native && primary ? primary.source
+              : cap.copilot.expectedSource ?? (primary ? "platform_env" : "deterministic_fallback"),
             provider: primary?.provider ?? cap.copilot.platformProvider ?? null,
             modelId: primary?.modelId ?? null,
             verified: Boolean(cap.copilot.verified),
@@ -474,6 +494,7 @@ export function OsirisCopilotPanel({
       )
       .catch(() => {
         if (!cancelled) {
+          if (native) setAvailableModels([])
           setModelStatus({
             source: "deterministic_fallback",
             provider: null,
@@ -488,10 +509,21 @@ export function OsirisCopilotPanel({
       ctrl.abort()
       window.clearTimeout(timer)
     }
-  }, [authStatus])
+  }, [isAuthenticated, native, nativeOwner, orgId, workspaceId])
 
   useEffect(() => {
     let active = true
+    if (native) {
+      const ctrl = new AbortController()
+      void verifiedNeonScope(expectedOwner, initialOrgId, initialWorkspaceId, ctrl.signal).catch(() => null).then(data => {
+        if (!active) return
+        setNativeOwner(data?.owner ?? "")
+        setOrgId(data?.orgId ?? "")
+        setWorkspaceId(data?.workspaceId ?? "")
+        setAuthStatus(data ? "authenticated" : "guest")
+      })
+      return () => { active = false; ctrl.abort() }
+    }
     const client = getOsirisRealtimeClient()
     if (!client) {
       queueMicrotask(() => {
@@ -548,9 +580,8 @@ export function OsirisCopilotPanel({
       active = false
       sub.subscription.unsubscribe()
     }
-  }, [])
+  }, [native, initialOrgId, initialWorkspaceId, expectedOwner])
 
-  const isAuthenticated = authStatus === "authenticated"
   const effectiveOrgId = orgId.trim() || initialOrgId.trim()
   const effectiveWorkspaceId = workspaceId.trim() || initialWorkspaceId.trim()
   const isCustomSlugSelected = selectedModelId === CUSTOM_MODEL_OPTION_ID
@@ -627,6 +658,7 @@ export function OsirisCopilotPanel({
   }, [isCustomSlugSelected, customProvider, customModelSlug, activeModelOption])
 
   const copilot = useOsirisCopilot({
+    expectedOwner: native ? nativeOwner : undefined,
     orgId: effectiveOrgId,
     workspaceId: effectiveWorkspaceId,
     activeFile,
@@ -667,7 +699,8 @@ export function OsirisCopilotPanel({
   const effectiveInput = externalPrompt ? `${externalPrompt}\n${input}`.trim() : input
   const isStreaming = copilot.status === "submitted" || copilot.status === "streaming"
 
-  const localOnly = documentMode || !isAuthenticated || modelStatus?.source === "deterministic_fallback"
+  const localOnly = documentMode || !isAuthenticated || modelStatus?.source === "deterministic_fallback" ||
+    (native && (!modelStatus || availableModels.length === 0))
   const slash = input.trim().startsWith("/") && commands.length > 0
   const suggestions = slash ? commands.filter((c) => c.name.startsWith(input.trim().toLowerCase())) : commands
   const executeCommand = (command: (typeof commands)[number]) => {
@@ -956,8 +989,11 @@ export function OsirisCopilotPanel({
             <span>New thread</span>
           </button>
           {!isAuthenticated && authStatus !== "checking" && (
-            <Link
-              href="/auth"
+            native && onOpenAccount ? <button type="button" onClick={onOpenAccount}
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-1 text-xs font-medium text-primary hover:bg-muted">
+              <LogIn className="h-3 w-3" />Sign in
+            </button> : <Link
+              href={native ? "/?account=neon" : "/auth"}
               title="Sign in to use Quantum Agent Lab Copilot with cloud models"
               className="inline-flex min-h-8 items-center gap-1 rounded-md px-1 text-xs font-medium text-primary hover:bg-muted"
             >
@@ -969,7 +1005,7 @@ export function OsirisCopilotPanel({
       </div>
 
       {/* Keep the native model picker accessible when a long thread scrolls to its latest message. */}
-      {isAuthenticated && (
+      {isAuthenticated && (!native || availableModels.length > 0) && (
         <div data-testid="copilot-model-row" className="relative flex shrink-0 min-w-0 items-center gap-2 rounded-md border border-input bg-muted px-2.5 py-2 focus-within:outline-2 focus-within:outline-primary">
           <Cpu className="size-4 shrink-0 text-primary" aria-hidden />
           <span data-testid="copilot-model-label" aria-hidden className="min-w-0 flex-1 text-[13px] font-semibold">
@@ -1218,8 +1254,9 @@ export function OsirisCopilotPanel({
                 </button>
               )}
               {copilot.errorInfo.code === "AUTH" && (
-                <Link
-                  href="/auth"
+                native && onOpenAccount ? <button type="button" onClick={onOpenAccount}
+                  className="rounded bg-muted px-2.5 py-1 text-xs font-medium text-foreground">Sign in</button> : <Link
+                  href={native ? "/?account=neon" : "/auth"}
                   className="rounded bg-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-100 hover:bg-zinc-700"
                 >
                   Sign in

@@ -1,9 +1,9 @@
-import { compileSource, stripCommentsPreserveLines, type CompileResult, type GenomeCall, type QubitExpectation } from "../quantum/engine.ts"
+import { compileLocalSource, stripCommentsPreserveLines, type CompileResult, type GenomeCall, type QubitExpectation } from "../quantum/engine.ts"
 import { extractGeneCostSummaries } from "../quantum/gene-costs.ts"
 
 export function compileInspection(source: string) {
   const calls: GenomeCall[] = []
-  const compiled = compileSource(source, { onGenomeCall: call => calls.push(call) })
+  const compiled = compileLocalSource(source, { onGenomeCall: call => calls.push(call) })
   // Compiler columns refer to the comment-stripped stream. Preserve its exact
   // semantics while mapping selections back to UTF-16 offsets in the textarea.
   if (compiled.ok && calls.length && source.includes("/*")) {

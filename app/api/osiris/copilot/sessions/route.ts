@@ -2,6 +2,11 @@ import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
+import { identityBackend, storageFailure } from "@/lib/neon/identity"
+import { StorageError, transact } from "@/lib/neon/database"
+import { horusBody, horusJson } from "@/lib/neon/horus-access"
+import { neonSessionUser } from "@/lib/neon/horus-identity"
+import { copilotScope } from "@/lib/neon/copilot-scope"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -32,7 +37,94 @@ const AppendMessageSchema = z.object({
 
 const PostBodySchema = z.discriminatedUnion("action", [CreateSessionSchema, AppendMessageSchema])
 
+const querySchema = z.object({
+  orgId: z.string().uuid(),
+  workspaceId: z.string().uuid().optional(),
+  sessionId: z.string().uuid().optional(),
+}).strict()
+
+// Historic assistant and tool turns remain readable. Browser submissions can
+// only describe the authenticated user's own message, never execution evidence.
+const nativeBody = z.discriminatedUnion("action", [
+  CreateSessionSchema.strict(),
+  AppendMessageSchema.extend({
+    workspaceId: z.string().uuid().optional(),
+    role: z.literal("user"),
+    toolCalls: z.array(z.never()).max(0).default([]),
+  }).strict(),
+])
+
+async function sessionScope(owner: string, input: z.infer<typeof querySchema>, write: boolean, projectId?: string) {
+  const { orgId, workspaceId } = input
+  const scope = await copilotScope(owner, workspaceId ? { orgId, workspaceId, write } : { write }, projectId)
+  if (scope.orgId !== orgId.toLowerCase() || (write && !scope.canChat)) throw new StorageError("FORBIDDEN", 403)
+  return scope
+}
+
+const fields = "id, org_id, workspace_id, project_id, title, created_by, created_at, updated_at"
+
+async function neonGet(request: Request) {
+  const { id } = await neonSessionUser(request)
+  const params = new URL(request.url).searchParams
+  const query = querySchema.safeParse(Object.fromEntries(params))
+  if (!query.success || Object.keys(query.data).length !== params.size) throw new StorageError("INVALID_QUERY", 400)
+  const { actor, orgId, workspaceId } = await sessionScope(id, query.data, false)
+  const { sessionId } = query.data
+  return transact(actor, async tx => {
+    const scope = [orgId, workspaceId, id]
+    const sessions = await tx.query(
+      `select ${fields} from qal.copilot_sessions
+       where org_id=$1 and workspace_id=$2 and created_by=$3
+       order by updated_at desc, id desc limit 30`, scope)
+    if (!sessionId) return horusJson({ ok: true, sessions: sessions.rows })
+    // A session older than the first page is still accessible to its owner.
+    const args = [...scope, sessionId]
+    const found = await tx.query(
+      "select id from qal.copilot_sessions where org_id=$1 and workspace_id=$2 and created_by=$3 and id=$4", args)
+    if (!found.rows.length) throw new StorageError("SESSION_NOT_FOUND", 404)
+    const messages = await tx.query(
+      `select m.id, m.session_id, m.role, m.content, m.tool_calls, m.created_by, m.created_at
+       from qal.copilot_messages m join qal.copilot_sessions s on (m.org_id,m.session_id)=(s.org_id,s.id)
+       where s.org_id=$1 and s.workspace_id=$2 and s.created_by=$3 and s.id=$4
+       order by m.created_at, m.id limit 200`, args)
+    return horusJson({ ok: true, sessions: sessions.rows, messages: messages.rows })
+  })
+}
+
+async function neonPost(request: Request) {
+  const { id } = await neonSessionUser(request)
+  if (new URL(request.url).search) throw new StorageError("INVALID_QUERY", 400)
+  const parsed = nativeBody.safeParse(await horusBody(request, MAX_BODY_BYTES))
+  if (!parsed.success) throw new StorageError("INVALID_SESSION_PAYLOAD", 400)
+  const body = parsed.data
+  const { actor, orgId, workspaceId } = await sessionScope(id, body, true,
+    body.action === "create_session" ? body.projectId : undefined)
+  return transact(actor, async tx => {
+    if (body.action === "create_session") {
+      const created = await tx.query(
+        `insert into qal.copilot_sessions (org_id, workspace_id, project_id, title, created_by)
+         values ($1,$2,$3,$4,$5) returning ${fields}`, [orgId, workspaceId, body.projectId ?? null, body.title, id])
+      if (!created.rows[0]) throw new StorageError("SESSION_WRITE_FAILED")
+      return horusJson({ ok: true, session: created.rows[0] }, 201)
+    }
+    // Acquire the owner's session lock and bump the index in the same transaction
+    // as the message. A failed insert rolls back both statements.
+    const updated = await tx.query(
+      `update qal.copilot_sessions set updated_at=clock_timestamp()
+       where org_id=$1 and workspace_id=$2 and created_by=$3 and id=$4 returning id`,
+      [orgId, workspaceId, id, body.sessionId])
+    if (!updated.rows[0]) throw new StorageError("SESSION_NOT_FOUND", 404)
+    const inserted = await tx.query(
+      `insert into qal.copilot_messages (org_id, session_id, role, content, created_by)
+       values ($1,$2,'user',$3,$4) returning id, session_id, role, content, tool_calls, created_by, created_at`,
+      [orgId, body.sessionId, body.content, id])
+    if (!inserted.rows[0]) throw new StorageError("MESSAGE_WRITE_FAILED")
+    return horusJson({ ok: true, message: inserted.rows[0] }, 201)
+  })
+}
+
 export async function GET(request: NextRequest) {
+  if (identityBackend() === "neon") return neonGet(request).catch(storageFailure)
   const supabase = await workspaceClient({ writable: false })
   if (!supabase) {
     return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
@@ -87,6 +179,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (identityBackend() === "neon") return neonPost(request).catch(storageFailure)
   const supabase = await workspaceClient({ writable: false })
   if (!supabase) {
     return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)

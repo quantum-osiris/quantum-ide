@@ -1,5 +1,7 @@
 "use client"
 
+import { NativeGateCounts } from "./native-gate-counts"
+
 import { useId, useMemo, useRef } from "react"
 import { GitGraph, Network, WandSparkles } from "lucide-react"
 import type { CompileResult } from "@/lib/quantum/engine"
@@ -164,6 +166,7 @@ function WirePanel({ diagram, source, compiled, optimized }: {
           <code>{pass.report.certificates_merkle_root}</code></details>
       </> : <span>{before.measurements} measurement{before.measurements === 1 ? "" : "s"}</span>}
     </div>
+    {pass && <NativeGateCounts gates={gates} numQubits={compiled.numQubits} />}
     {pass && <p className={ui.note}>[SIM] {pass.best.passes.join(" → ") || "Search retained the original circuit."}
       {!!removed && " · " + removed + " selected operation" + (removed === 1 ? "" : "s") + " removed."}</p>}
     {!pass && compiled.schedule && <p className={ui.note}>Ideal gates only. Delays and barriers remain in the original schedule.</p>}

@@ -16,6 +16,8 @@ import {
   Sparkles,
 } from "lucide-react"
 
+import { useNativeNeon } from "@/components/neon-mode"
+import { verifiedNeonScope, type VerifiedScope } from "./verified-neon-scope"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 
 import {
@@ -69,6 +71,9 @@ export function OsirisResearchRadarPanel({
   activeFile,
   activeSource,
   initialOrgId = "",
+  initialWorkspaceId = "",
+  expectedOwner,
+  onOpenAccount,
   onCiteInEditor,
   onCiteInManifest,
   onAskCopilot,
@@ -78,11 +83,16 @@ export function OsirisResearchRadarPanel({
   activeFile: string
   activeSource: string
   initialOrgId?: string
+  initialWorkspaceId?: string
+  expectedOwner?: string | null
+  onOpenAccount?: () => void
   onCiteInEditor?: (citationComment: string) => void
   onCiteInManifest?: (manifestJson: string) => void
   onAskCopilot?: (prompt: string) => void
   getRelatedExample?: (item: ResearchItem) => { title: string; open: () => void; disabled: boolean } | null
 }) {
+  const native = useNativeNeon()
+  const [scope, setScope] = useState<VerifiedScope | null>(null)
   const [authStatus, setAuthStatus] = useState<
     "checking" | "guest" | "authenticated"
   >("checking")
@@ -104,6 +114,16 @@ export function OsirisResearchRadarPanel({
   useEffect(() => {
     let active = true
 
+    if (native) {
+      const controller = new AbortController()
+      void verifiedNeonScope(expectedOwner, initialOrgId, initialWorkspaceId, controller.signal).catch(() => null).then(data => {
+        if (!active) return
+        setScope(data)
+        setOrgId(data?.orgId ?? "")
+        setAuthStatus(data ? "authenticated" : "guest")
+      })
+      return () => { active = false; controller.abort() }
+    }
     const client = getOsirisRealtimeClient()
 
     if (!client) {
@@ -169,10 +189,12 @@ export function OsirisResearchRadarPanel({
       active = false
       sub.subscription.unsubscribe()
     }
-  }, [])
+  }, [native, initialOrgId, initialWorkspaceId, expectedOwner])
 
   const effectiveOrgId = orgId.trim() || initialOrgId.trim()
-  const isAuthenticated = authStatus === "authenticated"
+  const isAuthenticated = authStatus === "authenticated" && (!native || (Boolean(scope) &&
+    (!expectedOwner || scope?.owner === expectedOwner) && (!initialOrgId || scope?.orgId === initialOrgId) &&
+    (!initialWorkspaceId || scope?.workspaceId === initialWorkspaceId)))
 
   const loadLocalLedgerFallback = useCallback(() => {
     const ledgerHits = searchLocalLedgerPriorArt(
@@ -205,6 +227,7 @@ export function OsirisResearchRadarPanel({
         cache: "no-store",
         body: JSON.stringify({
           ...(effectiveOrgId ? { orgId: effectiveOrgId } : {}),
+          ...(scope && { workspaceId: scope.workspaceId, expectedOwner: scope.owner }),
           ...(query.trim() ? { query: query.trim() } : {}),
           activeFile,
           activeSource: activeSource.slice(0, 10_000),
@@ -263,6 +286,7 @@ export function OsirisResearchRadarPanel({
     }
   }, [
     isAuthenticated,
+    scope,
     effectiveOrgId,
     query,
     activeFile,
@@ -352,8 +376,9 @@ export function OsirisResearchRadarPanel({
               <span>Auto-scan</span>
             </label>
           ) : authStatus !== "checking" ? (
-            <Link
-              href="/auth"
+            native && onOpenAccount ? <button type="button" onClick={onOpenAccount}
+              className="rounded bg-primary px-2 py-1 text-primary-foreground">Sign in</button> : <Link
+              href={native ? "/?account=neon" : "/auth"}
               className="inline-flex shrink-0 items-center gap-1 rounded bg-cyan-500 px-2 py-0.5 text-[10px] font-semibold text-slate-950 hover:bg-cyan-400"
             >
               <LogIn className="h-3 w-3" />

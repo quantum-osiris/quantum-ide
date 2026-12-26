@@ -1,5 +1,5 @@
 /**
- * Deterministic DNA-Lang + OpenQASM 3.0 Compiler, Statevector & Trajectory Simulator,
+ * Deterministic DNA-Lang + OpenQASM 3.0 Compiler, Statevector, Trajectory & Tableau Simulator,
  * Stabilizer/Bloch Analyzer, QEC Syndrome Decoder, and FIPS 180-4 SHA-256 Receipt Engine.
  *
  * Strictly erasable TypeScript with zero Node-only or browser-only imports so it runs
@@ -9,6 +9,9 @@
 import { matchResearchSource } from "./prospective.ts"
 import { matchTauSource } from "./tau-family.ts"
 import { readIdleSchedule, type IdleSchedule } from "./idle-schedule.ts"
+
+import { MAX_TABLEAU_QUBITS, sampleTableau, usesTableau, type SimulationMode } from "./tableau.ts"
+export { MAX_TABLEAU_QUBITS, canUseTableau, usesTableau, type SimulationMode } from "./tableau.ts"
 
 export type GateOp =
   | "h"
@@ -104,6 +107,8 @@ export interface GenomeCall {
 }
 
 export interface CompileOptions {
+  /** Explicit local simulation profile. Hardware adapters retain the legacy 64-wire ceiling. */
+  localTableau?: boolean
   onGenomeCall?: (call: GenomeCall) => void
   /** Allow classical `if`/`when` conditions on bits not preceded by a mid-circuit measurement. */
   allowUnmeasuredConditionals?: boolean
@@ -731,6 +736,7 @@ function invertUnitaryInstructions(
 // ── DNA-Lang `organism` Parser (v0.4 + v2 Dynamic QEC) ────────────────────────
 
 function compileDnaLang(cleaned: string, sourceSha256: string, options?: CompileOptions): CompileResult {
+  const wireLimit = options?.localTableau ? MAX_TABLEAU_QUBITS : MAX_COMPILE_QUBITS
   const diagnostics: CompilerDiagnostic[] = []
   const orgMatch = /^\s*organism\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{([\s\S]*)\}\s*$/.exec(cleaned)
   if (!orgMatch) {
@@ -765,12 +771,12 @@ function compileDnaLang(cleaned: string, sourceSha256: string, options?: Compile
       const kind = headerDecl[1]
       const count = Number(headerDecl[2])
       const declLine = lineAtOffset(cleaned, innerStart + cursor)
-      if (!Number.isInteger(count) || count < 1 || count > MAX_COMPILE_QUBITS) {
+      if (!Number.isInteger(count) || count < 1 || count > wireLimit) {
         diagnostics.push({
           line: declLine,
           column: 1,
           severity: "error",
-          message: `Declaration '${kind} ${count}' out of supported range 1..${MAX_COMPILE_QUBITS}.`,
+          message: `Declaration '${kind} ${count}' out of supported range 1..${wireLimit}.`,
         })
       } else if (kind === "qubits") {
         declaredQubits = Math.max(declaredQubits, count)
@@ -1091,12 +1097,12 @@ function compileDnaLang(cleaned: string, sourceSha256: string, options?: Compile
     const seen = new Set<number>()
     for (const part of parts) {
       const qIdx = Number(part)
-      if (!Number.isInteger(qIdx) || qIdx < 0 || qIdx >= MAX_COMPILE_QUBITS || (declaredQubits > 0 && qIdx >= declaredQubits)) {
+      if (!Number.isInteger(qIdx) || qIdx < 0 || qIdx >= wireLimit || (declaredQubits > 0 && qIdx >= declaredQubits)) {
         diagnostics.push({
           line,
           column: 1,
           severity: "error",
-          message: `Qubit index '${part}' must be an integer in 0..${(declaredQubits || MAX_COMPILE_QUBITS) - 1}.`,
+          message: `Qubit index '${part}' must be an integer in 0..${(declaredQubits || wireLimit) - 1}.`,
         })
         return null
       }
@@ -1306,6 +1312,7 @@ interface QasmMacroDef {
 }
 
 function compileOpenQasm(cleaned: string, sourceSha256: string, options?: CompileOptions): CompileResult {
+  const wireLimit = options?.localTableau ? MAX_TABLEAU_QUBITS : MAX_COMPILE_QUBITS
   const diagnostics: CompilerDiagnostic[] = []
   const stmts = splitQasmStatementsWithLines(cleaned, 0, cleaned)
   const qubitRegs = new Map<string, { offset: number; size: number }>()
@@ -1399,13 +1406,13 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
       }
       const info = qubitRegs.get(reg)
       const offset = info ? info.offset : 0
-      const limit = info ? info.size : declaredQubits || MAX_COMPILE_QUBITS
-      if (idx < 0 || offset + idx >= MAX_COMPILE_QUBITS || (declaredQubits > 0 && idx >= limit)) {
+      const limit = info ? info.size : declaredQubits || wireLimit
+      if (idx < 0 || offset + idx >= wireLimit || (declaredQubits > 0 && idx >= limit)) {
         diagnostics.push({
           line,
           column: 1,
           severity: "error",
-          message: `Qubit index ${idx} exceeds declared register size (${declaredQubits || MAX_COMPILE_QUBITS}).`,
+          message: `Qubit index ${idx} exceeds declared register size (${declaredQubits || wireLimit}).`,
         })
         return null
       }
@@ -1455,6 +1462,7 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
     }
   }
 
+  let expansions = 0
   const executeQasmStatement = (
     stmt: { text: string; line: number },
     qubitEnv: Record<string, number[]>,
@@ -1462,6 +1470,13 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
     activeCondition: ClassicalCondition | undefined,
     callDepth: number,
   ): void => {
+    // Bound nested loop and macro expansion independently of source byte size.
+    if (++expansions > 32768 || rawInstructions.length > 32768) {
+      if (!diagnostics.some(d => d.message === "OpenQASM expansion limit exceeded.")) {
+        diagnostics.push({line: stmt.line, column: 1, severity: "error", message: "OpenQASM expansion limit exceeded."})
+      }
+      return
+    }
     if (callDepth > 16) {
       diagnostics.push({
         line: stmt.line,
@@ -1503,12 +1518,12 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
       const count = Number(q3 ? q3[1] : q2![2])
       const regName = q3 ? q3[2] : q2![1]
       if (qubitRegs.size === 0) primaryQregName = regName
-      if (!Number.isInteger(count) || count < 1 || declaredQubits + count > MAX_COMPILE_QUBITS) {
+      if (!Number.isInteger(count) || count < 1 || declaredQubits + count > wireLimit) {
         diagnostics.push({
           line: stmt.line,
           column: 1,
           severity: "error",
-          message: `Qubit register size ${count} out of supported range 1..${MAX_COMPILE_QUBITS}.`,
+          message: `Qubit register size ${count} out of supported range 1..${wireLimit}.`,
         })
       } else {
         qubitRegs.set(regName, { offset: declaredQubits, size: count })
@@ -1593,12 +1608,12 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
       }
       const start = Math.round(sEv.value)
       const end = Math.round(eEv.value)
-      if (end - start + 1 > 64) {
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end - start + 1 > wireLimit) {
         diagnostics.push({
           line: stmt.line,
           column: 1,
           severity: "error",
-          message: `Loop range [${start}:${end}] exceeds 64-round unrolling cap.`,
+          message: `Loop range [${start}:${end}] exceeds ${wireLimit}-round unrolling cap.`,
         })
         return
       }
@@ -1606,7 +1621,7 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
         text: bs.text,
         line: stmt.line,
       }))
-      for (let val = start; val <= end; val++) {
+      for (let val = start; val <= end && expansions <= 32768; val++) {
         const nextAngleEnv = { ...angleEnv, [loopVar]: val }
         for (const bs of bodyStmts) {
           executeQasmStatement(bs, qubitEnv, nextAngleEnv, activeCondition, callDepth + 1)
@@ -2294,6 +2309,10 @@ function finalizeCompiledCircuit(
   }
 }
 
+export function compileLocalSource(source: string, options?: CompileOptions): CompileResult {
+  return compileSource(source, { ...options, localTableau: true })
+}
+
 export function compileSource(source: string, options?: CompileOptions): CompileResult {
   const sourceSha256 = sha256Hex(source)
   if (!source || !source.trim()) {
@@ -2683,21 +2702,24 @@ export function simulateSource(
     seed?: number
     noise?: Partial<NoiseConfig>
     timestamp?: string
+    /** Omit for byte-compatible statevector runs. Auto and tableau fall back for non-Clifford gates. */
+    mode?: SimulationMode
   },
 ): SimulationResult {
   const t0 = Date.now()
-  const compile = compileSource(source)
+  const compile = options?.mode ? compileLocalSource(source) : compileSource(source)
+  const tableau = usesTableau(compile, options?.mode)
   const noise: NoiseConfig = {
     depolarizing1Q: Math.max(0, Math.min(0.5, options?.noise?.depolarizing1Q ?? 0)),
     depolarizing2Q: Math.max(0, Math.min(0.5, options?.noise?.depolarizing2Q ?? 0)),
     readoutError: Math.max(0, Math.min(0.45, options?.noise?.readoutError ?? 0)),
   }
   const hasNoise = noise.depolarizing1Q > 0 || noise.depolarizing2Q > 0 || noise.readoutError > 0
-  const maxAllowedShots = hasNoise || compile.metrics.hasMidCircuitMeasurement ? MAX_SHOTS_TRAJECTORY : MAX_SHOTS_EXACT
+  const maxAllowedShots = hasNoise || compile.metrics.hasMidCircuitMeasurement || (tableau && compile.numQubits > MAX_QUBITS) ? MAX_SHOTS_TRAJECTORY : MAX_SHOTS_EXACT
   const shots = Math.max(1, Math.min(maxAllowedShots, Math.floor(options?.shots ?? 1024)))
   const seed = (options?.seed ?? 20261117) >>> 0
 
-  if (!compile.ok || compile.numQubits > MAX_QUBITS) {
+  if (!compile.ok || (!tableau && compile.numQubits > MAX_QUBITS)) {
     const overLimit = compile.ok && compile.numQubits > MAX_QUBITS
     const rejectedCompile: CompileResult = overLimit
       ? {
@@ -2736,9 +2758,13 @@ export function simulateSource(
     }
   }
 
+  const rng = createSeededRng(seed)
+  if (tableau) {
+    const data = sampleTableau(compile, shots, noise, rng)
+    return finishSimulation(compile, shots, seed, noise, t0, options?.timestamp, data, null, "STABILIZER_TABLEAU")
+  }
   const n = compile.numQubits
   const dim = 1 << n
-  const rng = createSeededRng(seed)
   const counts: Record<string, number> = {}
 
   // Ideal reference statevector (unitary prefix up to terminal measurements)
@@ -2890,6 +2916,29 @@ export function simulateSource(
     }
   }
 
+  const resetEvents: ResetEvent[] = Array.from(resetStats.entries())
+    .map(([g, st]) => ({
+      qubit: g.qubits[0],
+      step: st.step,
+      line: g.line,
+      firedShots: st.fired,
+      meanPreResetP1: st.fired > 0 ? Number((st.sumP1 / st.fired).toFixed(6)) : null,
+      postReset: 0 as const,
+    }))
+    .sort((a, b) => a.step - b.step)
+
+  return finishSimulation(compile, shots, seed, noise, t0, options?.timestamp,
+    { counts, qubitExpectations: computeQubitExpectations(refRe, refIm, n),
+      ...computeTwoQubitCorrelators(refRe, refIm, n), resetEvents }, exactProbs, "dna-lang-ts-statevector/1.0")
+}
+
+function finishSimulation(
+  compile: CompileResult, shots: number, seed: number, noise: NoiseConfig, t0: number, time: string | undefined,
+  data: Pick<SimulationResult, "counts" | "qubitExpectations" | "correlators" | "bellWitness" | "resetEvents">,
+  exactProbs: Float64Array | null, engine: "STABILIZER_TABLEAU" | "dna-lang-ts-statevector/1.0",
+): SimulationResult {
+  const { counts, qubitExpectations, correlators, bellWitness, resetEvents } = data
+  const n = compile.numQubits
   // Sort outcomes and compute Shannon entropy
   const entries = Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
   let entropy = 0
@@ -2904,10 +2953,7 @@ export function simulateSource(
     if (p > 0) entropy -= p * Math.log2(p)
   }
 
-  const qubitExpectations = computeQubitExpectations(refRe, refIm, n)
-  const { correlators, bellWitness } = computeTwoQubitCorrelators(refRe, refIm, n)
-
-  const timestamp = options?.timestamp ?? new Date().toISOString()
+  const timestamp = time ?? new Date().toISOString()
   const canonicalOutput = JSON.stringify({
     counts: Object.fromEntries(Object.entries(counts).sort((a, b) => a[0].localeCompare(b[0]))),
     noise,
@@ -2918,7 +2964,7 @@ export function simulateSource(
   })
   const outputSha256 = sha256Hex(canonicalOutput)
   const receiptPayload = JSON.stringify({
-    engine: "dna-lang-ts-statevector/1.0",
+    engine,
     evidence_class: "SIMULATED",
     hardware: false,
     output_sha256: outputSha256,
@@ -2929,16 +2975,6 @@ export function simulateSource(
     timestamp,
   })
   const receiptSha256 = sha256Hex(receiptPayload)
-  const resetEvents: ResetEvent[] = Array.from(resetStats.entries())
-    .map(([g, st]) => ({
-      qubit: g.qubits[0],
-      step: st.step,
-      line: g.line,
-      firedShots: st.fired,
-      meanPreResetP1: st.fired > 0 ? Number((st.sumP1 / st.fired).toFixed(6)) : null,
-      postReset: 0 as const,
-    }))
-    .sort((a, b) => a.step - b.step)
   const resetCount = compile.metrics.resets
 
   return {
@@ -2955,15 +2991,20 @@ export function simulateSource(
     qubitExpectations,
     correlators,
     bellWitness,
-    scientificNote: compile.schedule
+    scientificNote: engine === "STABILIZER_TABLEAU"
+      ? "[SIM] STABILIZER_TABLEAU · SIMULATED · hardware=false. Seeded Clifford trajectories, MSB-first q[n-1]…q[0]. "
+        + (compile.metrics.hasMidCircuitMeasurement ? "Dynamic results report measured bits and reset statistics." :
+          "Expectations refer to the ideal state before measurement.")
+        + (compile.schedule ? " Idle intervals act as identity." : "")
+      : compile.schedule
       ? "SIMULATED · hardware=false. Timing and barriers are retained in QASM. Idle time has no physical evolution in this simulation."
-      : useTrajectories
+      : !exactProbs
       ? "Executed via seeded Monte Carlo quantum trajectories with configured depolarizing/readout channels (SIMULATED, hardware=false). Bitstring order is MSB-first q[n-1]...q[0]."
       : "Executed via exact 2^N statevector evolution + deterministic seeded shot sampling (SIMULATED, hardware=false). Bitstring order is MSB-first q[n-1]...q[0].",
     receipt: {
       receipt_version: "1.0",
       receipt_id: `sim-${receiptSha256.slice(0, 12)}`,
-      engine: "dna-lang-ts-statevector/1.0",
+      engine,
       evidence_class: "SIMULATED",
       hardware: false,
       timestamp,

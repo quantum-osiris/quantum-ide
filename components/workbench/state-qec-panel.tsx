@@ -7,6 +7,7 @@ import { ADAPTIVE_QEC_FAULT_OPTIONS, buildAdaptiveQecSourceForFault, type Adapti
 import { sha256Hex, type SimulationResult, type QubitExpectation } from "@/lib/quantum/engine"
 import { runSimulationJob, type SimRun } from "@/lib/quantum/sim-client"
 import type { SimJob } from "@/lib/quantum/sim-protocol"
+import { RecoveryPreview, ThresholdSweep } from "./qec-analysis"
 import { useInspection } from "./inspection-context"
 import styles from "./state-qec-panel.module.css"
 
@@ -196,9 +197,12 @@ export function StateQecPanel({ source, simResult, stale, shots, seed, onSyncFau
   return <div className={styles.panel} data-testid="state-qec-panel">
     <section className={styles.section} aria-label="Per-qubit Bloch spheres">
       <h3><Axis3d size={16} aria-hidden />Bloch spheres {result && <span className={styles.badge}>[SIM]</span>}</h3>
-      {result ? <BlochArray result={result} />
+      {result?.ok && !result.qubitExpectations.length ? <p>Bloch vectors are unavailable for this simulation mode.</p>
+        : result ? <BlochArray result={result} />
         : <p role="status">{stale ? "The circuit changed. " : ""}Run the active circuit to inspect its qubit states.</p>}
     </section>
+    <RecoveryPreview key={digest} source={source} />
+    <ThresholdSweep seed={seed} />
     <section className={styles.section} aria-label="Syndrome comparison" data-testid="adaptive-qec-panel">
       <div className={styles.row}>
         <h3><ShieldCheck size={16} aria-hidden />Fault injection <span className={styles.badge}>[SIM]</span></h3>

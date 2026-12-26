@@ -13,6 +13,7 @@ import { createAnthropic } from "@ai-sdk/anthropic"
 import { createOpenAI } from "@ai-sdk/openai"
 import type { LanguageModel } from "ai"
 import type { SupabaseClient } from "@supabase/supabase-js"
+import type { VaultStore } from "./vault-store.ts"
 import { compileSource, simulateSource } from "../quantum/engine.ts"
 import { isBitFlipQecPrompt, synthesizeBitFlipQecProposal } from "./copilot-circuit.ts"
 import { resolveTenantProviderToken } from "./oauth-providers.ts"
@@ -58,7 +59,7 @@ export interface CopilotModelSelection {
  *  5. Server `AI_GATEWAY_API_KEY`
  */
 export async function resolveCopilotModel(
-  supabase: SupabaseClient | null,
+  supabase: SupabaseClient | Pick<VaultStore, "secret"> | null,
   orgId?: string | null,
   selection?: CopilotModelSelection,
 ): Promise<ResolvedCopilotModel | null> {
@@ -271,7 +272,7 @@ export async function resolveCopilotModel(
  * Resolves a task-aware failover chain of Copilot models for `POST /api/osiris/copilot`.
  */
 export async function resolveCopilotModelChain(
-  supabase: SupabaseClient | null,
+  supabase: SupabaseClient | Pick<VaultStore, "secret"> | null,
   orgId?: string | null,
   opts?: {
     provider?: CopilotModelSelection["provider"]
@@ -327,7 +328,7 @@ export async function resolveCopilotModelChain(
 }
 
 async function resolveAutoCandidates(
-  supabase: SupabaseClient | null,
+  supabase: SupabaseClient | Pick<VaultStore, "secret"> | null,
   orgId: string | null | undefined,
   intent: RoutingIntent,
 ): Promise<ResolvedCopilotModel[]> {

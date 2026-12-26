@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useMemo, useRef } from "react"
+import { useCallback, useEffect, useMemo, useRef } from "react"
 import { useChat } from "@ai-sdk/react"
 import { DefaultChatTransport } from "ai"
 import { classifyCopilotError, type CopilotErrorInfo } from "@/lib/osiris/copilot-errors"
@@ -13,6 +13,7 @@ export interface CopilotModelSelectionInput {
 }
 
 export interface UseOsirisCopilotOptions {
+  expectedOwner?: string
   orgId: string
   workspaceId: string
   projectId?: string
@@ -26,6 +27,7 @@ export interface UseOsirisCopilotOptions {
 
 export function useOsirisCopilot(opts: UseOsirisCopilotOptions) {
   const {
+    expectedOwner,
     orgId,
     workspaceId,
     projectId,
@@ -37,9 +39,15 @@ export function useOsirisCopilot(opts: UseOsirisCopilotOptions) {
     onRouteTraceHeader,
   } = opts
   const onSourceHeaderRef = useRef(onSourceHeader)
-  onSourceHeaderRef.current = onSourceHeader
   const onRouteTraceRef = useRef(onRouteTraceHeader)
-  onRouteTraceRef.current = onRouteTraceHeader
+  useEffect(() => {
+    onSourceHeaderRef.current = onSourceHeader
+    onRouteTraceRef.current = onRouteTraceHeader
+  }, [onSourceHeader, onRouteTraceHeader])
+  const readHeaders = useCallback((headers: Headers) => {
+    onSourceHeaderRef.current?.(headers.get("X-OSIRIS-Copilot-Source"))
+    onRouteTraceRef.current?.(headers.get("X-Osiris-Route-Trace"))
+  }, [])
 
   const transport = useMemo(
     () =>
@@ -47,12 +55,11 @@ export function useOsirisCopilot(opts: UseOsirisCopilotOptions) {
         api: "/api/osiris/copilot",
         fetch: async (input, init) => {
           const res = await globalThis.fetch(input, init)
-          onSourceHeaderRef.current?.(res.headers.get("X-OSIRIS-Copilot-Source"))
-          onRouteTraceRef.current?.(res.headers.get("X-Osiris-Route-Trace"))
+          readHeaders(res.headers)
           return res
         },
       }),
-    [],
+    [readHeaders],
   )
 
   const {
@@ -70,6 +77,7 @@ export function useOsirisCopilot(opts: UseOsirisCopilotOptions) {
 
   const buildRequestBody = useCallback(
     () => ({
+      ...(expectedOwner ? { expectedOwner } : {}),
       ...(orgId ? { orgId } : {}),
       ...(workspaceId ? { workspaceId } : {}),
       ...(projectId ? { projectId } : {}),
@@ -79,7 +87,7 @@ export function useOsirisCopilot(opts: UseOsirisCopilotOptions) {
       ...(selectedModel?.provider ? { provider: selectedModel.provider } : {}),
       ...(selectedModel?.modelId ? { modelId: selectedModel.modelId } : {}),
     }),
-    [orgId, workspaceId, projectId, activeFile, activeSource, workbenchTelemetrySummary, selectedModel],
+    [expectedOwner, orgId, workspaceId, projectId, activeFile, activeSource, workbenchTelemetrySummary, selectedModel],
   )
 
   const sendMessage = useCallback(
