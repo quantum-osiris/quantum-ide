@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, type FormEvent } from "react"
+import { useEffect, useRef, type FormEvent, type ReactNode } from "react"
 import {
   ArrowDownToLine, ArrowUpFromLine, BookOpen, ChevronRight, CirclePlus, FileCode2, FilePlus2, FileText,
   FolderOpen, History, LockKeyhole, NotebookPen, Pencil, Save, Sparkles, X,
@@ -24,10 +24,10 @@ const headings = {
   import: "Import a project or file", export: "Export a local copy",
 }
 
-export function StudioExplorer({ studio: s }: Props) {
+export function StudioExplorer({ studio: s, newAction }: Props & { newAction?: ReactNode }) {
   const p = s.project
   return (
-    <section aria-label="Studio project explorer" className="grid min-w-0 gap-2 border-b border-border pb-3">
+    <section aria-label="Studio project explorer" className="wb-explorer grid min-w-0 gap-2 border-b border-border pb-3">
       <div className="flex min-w-0 items-center justify-between gap-2">
         <h2 className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold text-foreground">
           <FolderOpen className={icon + " text-primary"} aria-hidden /> Project
@@ -36,22 +36,22 @@ export function StudioExplorer({ studio: s }: Props) {
           <History className={icon} aria-hidden /> History
         </button>
       </div>
-      <div role="toolbar" aria-label="Project actions" className="grid min-w-0 grid-cols-3 gap-1">
-        <button type="button" className={button + " !min-h-9 !px-1"} onClick={s.openCapture} disabled={s.busy}>
+      <div className="grid grid-cols-2 gap-1.5">
+        <button type="button" className={button + " !px-1"} onClick={s.openCapture} disabled={s.busy}>
           <CirclePlus className="size-3.5" aria-hidden /> Capture
         </button>
-        <button type="button" className={button + " !min-h-9 !px-1"} onClick={s.openImport} disabled={s.busy}>
+        <button type="button" className={button + " !px-1"} onClick={s.openImport} disabled={s.busy}>
           <ArrowUpFromLine className="size-3.5" aria-hidden /> Import
         </button>
-        <button type="button" className={button + " !min-h-9 !px-1"} onClick={s.startProject} disabled={s.busy || !!p || !s.source.trim()}
-          title="Start a project from the editor" aria-label="Start from editor">
-          <FilePlus2 className="size-3.5" aria-hidden /> Start
-        </button>
+        {newAction}
+        {!p && <button type="button" className={button + " !px-1"} onClick={s.startProject} disabled={s.busy || !s.source.trim()}>
+          <FilePlus2 className={icon} aria-hidden /> Start from editor
+        </button>}
       </div>
       {p && <>
         <button type="button" className="flex min-h-9 min-w-0 items-center gap-2 text-left text-sm font-semibold hover:text-primary"
           onClick={() => s.show("rename")} title={p.title} aria-label={"Rename project " + p.title} disabled={s.busy}>
-          <span className="min-w-0 flex-1 truncate">{p.title}</span><Pencil className="size-3.5 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{p.title}</span><Pencil className="size-3.5 shrink-0" aria-hidden />
         </button>
         <div className="flex min-w-0 items-center justify-between gap-1 text-xs text-muted-foreground">
           <span role="status" data-testid="studio-project-state">{s.dirty ? "Unsaved" : "Saved"}{s.header && " · r" + s.header.revision}</span>
@@ -59,13 +59,14 @@ export function StudioExplorer({ studio: s }: Props) {
             <FilePlus2 className={icon} aria-hidden /> New file
           </button>
         </div>
-        <div role="group" aria-label="Project files" className="grid max-h-64 min-w-0 gap-0.5 overflow-y-auto">
+        <h3 className="wb-group-title">Project files</h3>
+        <div role="group" aria-label="Project files" className="grid min-w-0 gap-0.5">
           {[...Object.keys(p.files), ORIGINAL].map(name => {
             const Icon = name === ORIGINAL ? LockKeyhole : circuitFile(name) ? FileCode2 : FileText
             return <button key={name} type="button" title={name} aria-pressed={p.active === name}
               className="flex min-h-10 min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left font-mono text-xs text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-primary/10 aria-pressed:font-semibold aria-pressed:text-primary"
               disabled={s.busy} onClick={() => s.switchFile(name)}>
-              <Icon className={icon} aria-hidden /><span className="min-w-0 truncate">{name}</span>
+              <Icon className={icon} aria-hidden /><span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
             </button>
           })}
         </div>
@@ -89,7 +90,7 @@ export function StudioFileBar({ studio: s, compiled }: Props & { compiled?: Comp
         <button type="button" className={small + " !min-w-0 !shrink !justify-start !font-mono !text-primary"}
           title={p.active} aria-label={s.readOnly ? "Original source" : "Rename file " + p.active}
           disabled={s.busy || s.readOnly} onClick={() => s.show("file")}>
-          <span className="truncate">{p.active}</span>
+          <span className="[overflow-wrap:anywhere]">{p.active}</span>
           {s.readOnly ? <LockKeyhole className={icon} aria-hidden /> : <Pencil className="size-3 shrink-0" aria-hidden />}
         </button>
         <span className="shrink-0 px-2 text-xs text-muted-foreground">{s.readOnly ? "Read only" : s.dirty ? "Unsaved" : "Saved"}</span>
@@ -135,12 +136,12 @@ function HistoryPanel({ studio: s }: Props) {
             <div key={row.id + "-" + row.revision} className="flex min-w-0 items-center gap-1 rounded-lg border border-border px-2">
               <button type="button" className="min-h-12 min-w-0 flex-1 py-2 text-left hover:text-primary"
                 disabled={s.busy} onClick={() => s.openRevision(row)}>
-                <span className="block truncate text-sm font-medium">{row.title}</span>
+                <span className="block [overflow-wrap:anywhere] text-sm font-medium">{row.title}</span>
                 <span className="block text-xs text-muted-foreground">
                   {row.updatedAt.slice(0, 10)}{history.source === "workspace" && " · r" + row.revision}
                   {row.traceSha256 && " · Simulation"}
                 </span>
-                {row.entrySha256 && <code className="block truncate text-xs text-muted-foreground" title={row.entrySha256}>
+                {row.entrySha256 && <code className="block [overflow-wrap:anywhere] text-xs text-muted-foreground" title={row.entrySha256}>
                   SHA-256 {row.entrySha256.slice(0, 14)}…
                 </code>}
               </button>
@@ -266,7 +267,7 @@ export function StudioDialogs({ studio: s }: Props) {
           <p className="text-sm text-muted-foreground">Files are unencrypted. Project exports include the original passage, files and private notes. Review before sharing.</p>
           <button type="button" className={solid} onClick={() => s.exportFile(true)}>Export .horus.json</button>
           <button type="button" className={button} onClick={() => s.exportFile(false)}>
-            <span className="min-w-0 truncate">Download {p.active}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">Download {p.active}</span>
           </button>
         </>}
         {["new", "file", "rename", "notes"].includes(panel) && <StudioForm studio={s} />}

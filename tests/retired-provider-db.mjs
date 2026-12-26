@@ -11,7 +11,7 @@ const read = (file) => readFileSync(new URL("../supabase/" + file, import.meta.u
 const migration = read("migrations/20261224050838_retire_quantinuum_writes.sql")
 const vault = read("migrations/20261121000002_osiris_sprint2_vault_quota_verified.sql").split("create index")[0]
 const providerConfig = read("migrations/20261121000006_osiris_quantinuum_nexus_provider.sql").split("-- 2. Hardware")[0]
-const providers = read("migrations/20261206000001_osiris_google_bluequbit_providers.sql")
+const providers = read("migrations/20261207021841_osiris_google_bluequbit_providers.sql")
 const fixtureId = "00000000-0000-4000-8000-000000000001"
 const insert = `insert into public.tenant_provider_secrets(org_id, provider, encrypted_access_token, connected_by, config)
   values ('${fixtureId}', $1, 'fixture', '${fixtureId}', $2::jsonb)`

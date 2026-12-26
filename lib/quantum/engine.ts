@@ -93,7 +93,18 @@ export interface CompileResult {
   hasClassicalFeedForward?: boolean
 }
 
+/** Editor-only coordinates. Never serialize them into the IR or evidence record. */
+export interface GenomeCall {
+  line: number
+  column: number
+  text: string
+  name: string
+  first: number
+  count: number
+}
+
 export interface CompileOptions {
+  onGenomeCall?: (call: GenomeCall) => void
   /** Allow classical `if`/`when` conditions on bits not preceded by a mid-circuit measurement. */
   allowUnmeasuredConditionals?: boolean
 }
@@ -110,6 +121,8 @@ export interface QubitExpectation {
   y: number
   z: number
   p1: number
+  /** Tr(ρ²) of the reduced one-qubit state from the same statevector as X, Y and Z. */
+  purity: number
 }
 
 export interface PauliCorrelator {
@@ -381,7 +394,7 @@ function evalAngleExpr(raw: string, env: Record<string, number>, line: number): 
 
 // ── Comment Stripping Preserving Line Numbers ─────────────────────────────────
 
-function stripCommentsPreserveLines(source: string): string {
+export function stripCommentsPreserveLines(source: string, offsets?: number[]): string {
   let out = ""
   let i = 0
   while (i < source.length) {
@@ -392,12 +405,13 @@ function stripCommentsPreserveLines(source: string): string {
     if (source[i] === "/" && source[i + 1] === "*") {
       i += 2
       while (i < source.length && !(source[i] === "*" && source[i + 1] === "/")) {
-        if (source[i] === "\n") out += "\n"
+        if (source[i] === "\n") { offsets?.push(i); out += "\n" }
         i++
       }
       i += 2
       continue
     }
+    offsets?.push(i)
     out += source[i]
     i++
   }
@@ -476,8 +490,8 @@ function lineAtOffset(text: string, offset: number): number {
  * Splits a DNA-Lang block into top-level statements separated by `;` OR `\n`,
  * while keeping `{ ... }`, `( ... )`, and `[ ... ]` groups intact on one statement.
  */
-function splitDnaStatementsWithLines(block: string, baseOffset: number, fullText: string): Array<{ text: string; line: number }> {
-  const out: Array<{ text: string; line: number }> = []
+function splitDnaStatementsWithLines(block: string, baseOffset: number, fullText: string): Array<{ text: string; line: number; column: number }> {
+  const out: Array<{ text: string; line: number; column: number }> = []
   let start = 0
   let braceDepth = 0
   let parenDepth = 0
@@ -488,7 +502,8 @@ function splitDnaStatementsWithLines(block: string, baseOffset: number, fullText
     const trimmed = raw.trim()
     if (trimmed) {
       const leadingWs = raw.length - raw.trimStart().length
-      out.push({ text: trimmed, line: lineAtOffset(fullText, baseOffset + start + leadingWs) })
+      const offset = baseOffset + start + leadingWs
+      out.push({ text: trimmed, line: lineAtOffset(fullText, offset), column: offset - fullText.lastIndexOf("\n", offset - 1) })
     }
   }
 
@@ -1124,6 +1139,7 @@ function compileDnaLang(cleaned: string, sourceSha256: string, options?: Compile
     const rawArgs = (invMatch ? invMatch[2] : callMatch![2]) ?? ""
     const rawTargets = invMatch ? invMatch[3] : callMatch![3]
 
+    const first = rawInstructions.length
     const gene = genes.get(geneName)
     if (!gene) {
       // Built-in `readout() @ [0, 1, 2, ...]` convenience macro when not shadowed by a user gene
@@ -1141,6 +1157,7 @@ function compileDnaLang(cleaned: string, sourceSha256: string, options?: Compile
             line: gStmt.line,
           })
         }
+        options?.onGenomeCall?.({ ...gStmt, name: geneName, first, count: rawInstructions.length - first })
         continue
       }
 
@@ -1185,6 +1202,7 @@ function compileDnaLang(cleaned: string, sourceSha256: string, options?: Compile
             message: `Primitive '${geneName}' requires ${primSpec.qubits} qubit wire(s), got ${wires.length}.`,
           })
         }
+        options?.onGenomeCall?.({ ...gStmt, name: geneName, first, count: rawInstructions.length - first })
         continue
       }
 
@@ -1253,6 +1271,7 @@ function compileDnaLang(cleaned: string, sourceSha256: string, options?: Compile
     } else {
       rawInstructions.push(...localBuf)
     }
+    options?.onGenomeCall?.({ ...gStmt, name: geneName, first, count: rawInstructions.length - first })
   }
 
   if (diagnostics.some((d) => d.severity === "error")) {
@@ -2571,6 +2590,8 @@ function computeQubitExpectations(re: Float64Array, im: Float64Array, n: number)
       y: Number(ey.toFixed(6)),
       z: Number(ez.toFixed(6)),
       p1: Number(p1.toFixed(6)),
+      // ρ = (I + xX + yY + zZ)/2. Use full precision before rounding the expectations.
+      purity: Number(Math.min(1, (1 + ex * ex + ey * ey + ez * ez) / 2).toFixed(6)),
     })
   }
   return out

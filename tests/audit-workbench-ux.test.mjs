@@ -33,6 +33,7 @@ import {
 import { PREPAINT_SCRIPT } from "../lib/workbench/prepaint-hints.ts"
 import {
   disambiguateCloudProjects,
+  projectGroups,
   formatRelativeTimestamp,
   parseForkTitle,
 } from "../lib/workbench/workspace-disambiguation.ts"
@@ -65,10 +66,10 @@ test("1 & 4. Editor Accessibility & Gene Strip: single accessible textarea, aria
   assert.ok(gutterSection.length > 100)
   assert.doesNotMatch(gutterSection, /<button\b/)
 
-  // Gene navigation occupies one scrollable strip at every width, so it never pushes the editor down.
+  // Mobile gene navigation occupies one scrollable strip; wider viewports allow wrapping.
   assert.match(editor, /data-testid="gene-cost-bar"[\s\S]*?flex-nowrap/)
   assert.match(editor, /data-testid="gene-cost-bar"[\s\S]*?overflow-x-auto/)
-  assert.doesNotMatch(editor, /data-testid="gene-cost-bar"[^>]*sm:flex-wrap/)
+  assert.match(editor, /data-testid="gene-cost-bar"[\s\S]*?sm:flex-wrap/)
   assert.match(editor, /data-testid="dna-editor-highlight-band"/)
   assert.match(editor, /scrollToLineSpan\(g\.startLine,\s*g\.endLine\)/)
 
@@ -78,8 +79,8 @@ test("1 & 4. Editor Accessibility & Gene Strip: single accessible textarea, aria
 })
 
 test("2. Editor Viewport Sizing, Pre-Paint CSS Variable, Resizable Splitter & Slim CLI/Export Menu", () => {
-  // Default height shows 30 visible lines (740px)
-  assert.equal(EDITOR_DEFAULT_HEIGHT, 740)
+  // Default height shows 30 visible lines, including room for the native scrollbar
+  assert.equal(EDITOR_DEFAULT_HEIGHT, 636)
   assert.equal(visibleEditorLines(EDITOR_DEFAULT_HEIGHT), 30)
   assert.equal(clampEditorHeight(50), EDITOR_MIN_HEIGHT)
   assert.equal(clampEditorHeight(9999), EDITOR_MAX_HEIGHT)
@@ -90,6 +91,7 @@ test("2. Editor Viewport Sizing, Pre-Paint CSS Variable, Resizable Splitter & Sl
   assert.equal(parseStoredEditorHeight("abc"), null)
   assert.equal(parseStoredEditorHeight("80"), null)
   assert.equal(parseStoredEditorHeight("524"), 524)
+  assert.equal(parseStoredEditorHeight("1172"), 1172)
 
   const mem = new Map()
   const storage = {
@@ -185,9 +187,9 @@ test("3. Active 3-Tier Execution Target Switcher & Deterministic Pre-Flight Read
 
   const wb = read("components/workbench/osiris-ide-workbench.tsx")
   assert.match(wb, /data-testid="execution-target-switcher"/)
-  assert.match(wb, />Browser Sim</)
-  assert.match(wb, />ISA Dry-Run</)
-  assert.match(wb, />Hardware QPU</)
+  assert.match(wb, /Tier 1: Browser Sim/)
+  assert.match(wb, /Tier 2: ISA Dry-Run/)
+  assert.match(wb, /Tier 3: Hardware QPU/)
   assert.match(wb, /Stage Hardware Dispatch/)
   assert.match(wb, /data-testid="preflight-readiness-strip"/)
 
@@ -306,7 +308,7 @@ test("7, 8 & 9. Pass-Ordering Preview Loop, Evidence Receipt -> Zenodo Sandbox T
   assert.match(passPanel, /Open in 3-Way Lens Diff/)
   assert.match(passPanel, /data-testid="pass-search-fork-qasm-btn"/)
   assert.match(passPanel, /Fork Optimized QASM to Workspace/)
-  assert.match(passPanel, /data-testid="adaptive-qec-fault-selector"/)
+  assert.match(read("components/workbench/state-qec-panel.tsx"), /data-testid="adaptive-qec-fault-selector"/)
 
   const receiptTab = read("components/workbench/evidence-receipt-tab.tsx")
   assert.match(receiptTab, /data-testid="archive-zenodo-sandbox-btn"/)
@@ -342,4 +344,17 @@ test("7, 8 & 9. Pass-Ordering Preview Loop, Evidence Receipt -> Zenodo Sandbox T
     assert.equal(res.arms[1].dominantSyndrome, "00")
     assert.equal(res.arms[1].dataRecoveredShare, 1)
   }
+})
+
+test("the rail nests forks and duplicate saves without losing selectable IDs", () => {
+  const projects = ["Bell (Opt d=15) (Fork)", "Bell", "Bell", "GHZ"].map((name, i) => ({
+    name, id:String(i), language: i ? "dnalang" : "openqasm3", sourceCode:"same bytes", updatedAt:"",
+  }))
+  const grouped = projectGroups(projects, null)
+  assert.equal(grouped.length, 2)
+  assert.equal(grouped[0].parent.project.id, "1")
+  assert.deepEqual(grouped[0].others.map(row => row.project.id), ["0", "2"])
+  const active = projectGroups(projects, "0")
+  assert.equal(active[0].parent.project.id, "0")
+  assert.deepEqual(active.flatMap(g => [g.parent, ...g.others]).map(row => row.project.id), ["0","1","2","3"])
 })

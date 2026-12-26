@@ -52,19 +52,19 @@ export function CopilotActions({
               else if (local) onLocal(chip.prompt)
               else onDraft(chip.prompt)
             }}
-            className="group flex w-full items-start gap-2.5 rounded-lg border border-border bg-card p-2.5 text-left transition-colors hover:border-primary/45 hover:bg-primary/5 disabled:cursor-wait disabled:opacity-60"
+            className="group flex w-full items-start gap-2.5 rounded-lg border border-input bg-card p-2.5 text-left transition-colors hover:border-primary hover:bg-primary/5 disabled:cursor-wait disabled:opacity-60"
           >
-            <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${color}`}>
+            <span className={`grid size-7 shrink-0 place-items-center rounded-md ${color}`}>
               <Icon className="size-4" aria-hidden="true" />
             </span>
             <span className="min-w-0 flex-1">
               <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
                 <span className="text-[13px] font-semibold text-foreground">{title}</span>
-                <span className="text-[10px] font-medium text-muted-foreground">
+                <span className="text-xs font-medium text-muted-foreground">
                   {ledger ? "Offline" : refresh ? "Workbench" : local ? "Local" : "Draft"}
                 </span>
               </span>
-              <span className="mt-1 block break-words text-xs leading-[1.45] text-muted-foreground">
+              <span className="mt-1 block text-xs leading-[1.45] text-muted-foreground">
                 {label.replaceAll("_", " ")}
               </span>
             </span>

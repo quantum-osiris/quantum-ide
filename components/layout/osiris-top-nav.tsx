@@ -69,7 +69,7 @@ export function TopNav() {
   useEffect(() => {
     // Next may replace viewport metadata during a client-side navigation.
     const color = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
-    if (color) color.content = theme === "dark" ? "#07090e" : "#f3f6fa"
+    if (color) color.content = theme === "dark" ? "#060b13" : "#eef2f6"
   }, [theme, pathname])
   // The menu remembers the path it was opened on, so any navigation closes it without an effect.
   const [menuOpenedAt, setMenuOpenedAt] = useState<string | null>(null)

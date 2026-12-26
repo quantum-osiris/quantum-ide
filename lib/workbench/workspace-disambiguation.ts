@@ -194,3 +194,20 @@ export function disambiguateCloudProjects<T extends CloudWorkspaceLike>(
     collapsedDuplicateCount,
   }
 }
+
+// A visual grouping only. Related titles are not proof of common ancestry.
+// Keep every ID selectable, even for identical bytes and cross-language forks.
+export function projectGroups<T extends CloudWorkspaceLike>(projects: readonly T[], activeId: string | null) {
+  const { items } = disambiguateCloudProjects(projects, { collapseIdentical: false })
+  const groups = new Map<string, typeof items>()
+  for (const item of items) {
+    const key = item.cleanTitle.replace(/\s*\(opt d=\d+\)$/i, "").trim().toLowerCase()
+    const rows = groups.get(key) ?? []
+    rows.push(item)
+    groups.set(key, rows)
+  }
+  return Array.from(groups, ([key, rows]) => {
+    const parent = rows.find(r => r.project.id === activeId) ?? rows.find(r => !r.isFork) ?? rows[0]
+    return { key, parent, others: rows.filter(r => r !== parent) }
+  })
+}

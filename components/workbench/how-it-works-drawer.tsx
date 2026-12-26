@@ -29,7 +29,7 @@ export function HowItWorksDrawer({
   return (
     <section aria-label="Workbench help and status" className="space-y-2">
       <div className="flex min-h-12 sm:min-h-8 min-w-0 items-center gap-1 overflow-hidden rounded-md border border-emerald-500/25 bg-zinc-950 px-2 text-[11px] font-mono sm:gap-3 sm:px-2.5">
-        <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden whitespace-nowrap sm:gap-3">{children}</div>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5 sm:gap-x-3">{children}</div>
         <button
           ref={toggleRef}
           type="button"
@@ -40,7 +40,7 @@ export function HowItWorksDrawer({
           className="ml-auto inline-flex min-h-10 sm:min-h-0 shrink-0 items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 font-medium text-slate-200 hover:border-emerald-500/40 hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
         >
           <HelpCircle className="size-3" aria-hidden="true" />
-          Guide
+          <span className="max-[380px]:sr-only">Guide</span>
           {open ? <ChevronUp className="size-3" aria-hidden="true" /> : <ChevronDown className="size-3" aria-hidden="true" />}
         </button>
       </div>

@@ -11,15 +11,16 @@
 export const EDITOR_HEIGHT_KEY = "qal.editor.height.v1"
 export const EDITOR_HEIGHT_CSS_VAR = "--qal-editor-h"
 
-/** Pixel height of one editor line (`leading-[1.5rem]` at the root font size). */
-export const EDITOR_LINE_PX = 24
+/** Pixel height of one editor line (`leading-[20px]` at the root font size). */
+export const EDITOR_LINE_PX = 20
 /** Vertical padding of the editor body (`py-2.5` top + bottom). */
 export const EDITOR_PADDING_PX = 20
 
-/** Default body height: 30 visible lines (was 16, before that a fixed 230px ≈ 9 lines). */
-export const EDITOR_DEFAULT_HEIGHT = EDITOR_PADDING_PX + EDITOR_LINE_PX * 30
+/** Default body height: 30 lines with room for the native horizontal scrollbar. */
+export const EDITOR_DEFAULT_HEIGHT = EDITOR_PADDING_PX + EDITOR_LINE_PX * 30 + 16
 export const EDITOR_MIN_HEIGHT = EDITOR_PADDING_PX + EDITOR_LINE_PX * 5
-export const EDITOR_MAX_HEIGHT = EDITOR_PADDING_PX + EDITOR_LINE_PX * 48
+// Preserve the full range of pixel heights saved with the previous 24px line spacing.
+export const EDITOR_MAX_HEIGHT = 1172
 
 export interface EditorHeightStorage {
   getItem(key: string): string | null
