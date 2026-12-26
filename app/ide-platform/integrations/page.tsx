@@ -30,6 +30,8 @@ import {
   normalizeOAuthErrorCode,
 } from "@/lib/osiris/oauth-display"
 import type { RetiredVaultProvider, VaultProvider } from "@/lib/osiris/oauth-providers"
+import { useNativeNeon } from "@/components/neon-mode"
+import { verifiedNeonScope } from "@/components/workbench/verified-neon-scope"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import { BlueQubitPanel } from "@/components/workbench/bluequbit-panel"
 import { GoogleReadonlyKnowledgeCard } from "@/components/osiris/google-readonly-knowledge-card"
@@ -155,6 +157,7 @@ const PROVIDER_CATALOG: ProviderCardSpec[] = [
 const CATEGORIES = ["All", "Research & Git", "Quantum Hardware", "AI Models"] as const
 
 function IntegrationsContent() {
+  const native = useNativeNeon()
   const searchParams = useSearchParams()
   const connectedBanner = normalizeOAuthConnected(searchParams.get("connected"))
   const errorCode = normalizeOAuthErrorCode(searchParams.get("error"))
@@ -203,6 +206,24 @@ function IntegrationsContent() {
 
   useEffect(() => {
     let cancelled = false
+    if (native) {
+      const controller = new AbortController()
+      void verifiedNeonScope(undefined, "", "", controller.signal).then(scope => {
+        if (cancelled) return
+        if (!scope) {
+          setAuthStatus("guest")
+          return
+        }
+        setOrgId(scope.orgId)
+        setAuthStatus("authenticated")
+      }).catch(() => {
+        if (!cancelled) setAuthStatus("guest")
+      })
+      return () => {
+        cancelled = true
+        controller.abort()
+      }
+    }
     const client = getOsirisRealtimeClient()
     if (!client) {
       queueMicrotask(() => {
@@ -242,7 +263,7 @@ function IntegrationsContent() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [native])
 
   useEffect(() => {
     if (authStatus !== "authenticated" || orgId.trim().length !== 36) return
@@ -259,6 +280,7 @@ function IntegrationsContent() {
 
   const saveByokKey = async (provider: VaultProvider, name: string) => {
     const apiKey = (keyDrafts[provider] ?? "").trim()
+    setKeyDrafts((prev) => ({ ...prev, [provider]: "" }))
     if (!orgId.trim() || apiKey.length < 8) {
       setErrorMsg("Enter a valid Organization UUID and a key of at least 8 characters.")
       return
@@ -279,17 +301,14 @@ function IntegrationsContent() {
           apiKey,
         }),
       })
-      const data = (await res.json().catch(() => null)) as { error?: string } | null
       if (!res.ok) {
-        setErrorMsg(data?.error ?? `Failed to save ${name} key (${res.status})`)
+        setErrorMsg(`Failed to save ${name} key (${res.status})`)
         return
       }
-      // Immediately clear plaintext input after encryption & storage
-      setKeyDrafts((prev) => ({ ...prev, [provider]: "" }))
       setStatusMsg(`Encrypted ${name} secret saved (AES-256-GCM). Plaintext is never stored or returned.`)
       await refreshIntegrations()
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Network error saving secret")
+    } catch {
+      setErrorMsg("Network error saving secret")
     } finally {
       setBusyProvider(null)
     }
@@ -397,7 +416,7 @@ function IntegrationsContent() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-border bg-card">
         <div className="flex flex-wrap items-center gap-2">
-          <Link href="/ide-platform">
+          <Link href={native ? "/" : "/ide-platform"} aria-label="Back to workspace">
             <Button variant="ghost" size="sm">
               <ChevronRight className="h-4 w-4 rotate-180" />
             </Button>
@@ -462,7 +481,7 @@ function IntegrationsContent() {
                   before storing provider keys.
                 </p>
               </div>
-              <Link href="/auth?next=/ide-platform/integrations">
+              <Link href={native ? "/?account=neon" : "/auth?next=/ide-platform/integrations"}>
                 <Button size="sm" variant="secondary">
                   Sign In / Get Started
                 </Button>
@@ -476,6 +495,7 @@ function IntegrationsContent() {
                 </label>
                 <Input
                   id="vault-org-id"
+                  readOnly={native}
                   value={orgId}
                   onChange={(e) => setOrgId(e.target.value)}
                   placeholder="00000000-0000-4000-8000-000000000000"
@@ -517,10 +537,13 @@ function IntegrationsContent() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="max-w-xl space-y-1">
                 <h2 className="font-semibold text-cyan-200">BlueQubit · Cloud CPU simulator</h2>
-                <p className="text-sm text-slate-300">Manage your private CPU simulator key here. Hardware pricing uses a separate one-time key.
+                <p className="text-sm text-slate-300">{native
+                  ? "Personal simulator keys are managed separately through your previous account."
+                  : "Manage your private CPU simulator key here. Hardware pricing uses a separate one-time key."}
                   {" "}<Link href="/horus/studies#cost" className="text-cyan-300 underline">Review HORUS studies and QPU costs</Link></p>
               </div>
-              {personal && personal.orgId === orgId.trim() ? <BlueQubitPanel {...personal} />
+              {native ? <Link href="/auth?next=/" prefetch={false} className="text-sm text-cyan-300 underline">Previous account</Link>
+                : personal && personal.orgId === orgId.trim() ? <BlueQubitPanel {...personal} />
                 : <Link href="/" className="text-sm text-cyan-300 underline">Open your personal workspace</Link>}
             </div>
             {legacyBlueQubit && (

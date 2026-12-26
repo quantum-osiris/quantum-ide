@@ -1,4 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server"
+import { identityBackend, neonActor, neonRouteFailure } from "@/lib/neon/identity"
+import { neonAuditRows, omittedLegacySources } from "@/lib/neon/audit-export"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { rowsToCsv } from "@/lib/osiris/billing"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
@@ -12,7 +14,22 @@ function jsonNoStore(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: NO_STORE })
 }
 
-export async function GET(request: NextRequest) {
+async function readAudit(request: NextRequest, orgId: string) {
+  if (identityBackend() === "neon") {
+    const params = new URL(request.url).searchParams
+    for (const key of params.keys()) {
+      if (!["orgId", "format"].includes(key) || params.getAll(key).length !== 1) {
+        return jsonNoStore({ error: "Invalid audit query" }, 400)
+      }
+    }
+    try {
+      const { actor } = await neonActor(request, orgId)
+      return await neonAuditRows(actor, orgId, null)
+    } catch (error) {
+      return neonRouteFailure(error, "Organization administrator access required")
+    }
+  }
+
   const supabase = await workspaceClient({ writable: false })
   if (!supabase) {
     return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
@@ -23,14 +40,6 @@ export async function GET(request: NextRequest) {
     error: authError,
   } = await supabase.auth.getUser()
   if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
-
-  const url = new URL(request.url)
-  const orgId = url.searchParams.get("orgId") ?? ""
-  const format = url.searchParams.get("format") === "csv" ? "csv" : "json"
-
-  if (!UUID_RE.test(orgId)) {
-    return jsonNoStore({ error: "Valid orgId query parameter is required" }, 400)
-  }
 
   const { data: membership } = await supabase
     .from("organization_members")
@@ -70,6 +79,22 @@ export async function GET(request: NextRequest) {
       .limit(200),
   ])
 
+  return { runsRes, verRes, zenRes, auditRes }
+}
+
+export async function GET(request: NextRequest) {
+  const url = new URL(request.url)
+  const orgId = url.searchParams.get("orgId") ?? ""
+  const format = url.searchParams.get("format") === "csv" ? "csv" : "json"
+
+  if (!UUID_RE.test(orgId)) {
+    return jsonNoStore({ error: "Valid orgId query parameter is required" }, 400)
+  }
+
+  const result = await readAudit(request, orgId)
+  if (result instanceof Response) return result
+  const { runsRes, verRes, zenRes, auditRes } = result
+  const omitted = identityBackend() === "neon" ? omittedLegacySources.slice(1) : null
   const exportedAt = new Date().toISOString()
 
   if (format === "csv") {
@@ -120,6 +145,7 @@ export async function GET(request: NextRequest) {
       status: 200,
       headers: {
         ...NO_STORE,
+        ...(omitted ? { "X-OSIRIS-Export-Omitted": omitted.join(",") } : {}),
         "Content-Type": "text/csv; charset=utf-8",
         "Content-Disposition": `attachment; filename="osiris-audit-${orgId.slice(0, 8)}.csv"`,
       },
@@ -127,6 +153,7 @@ export async function GET(request: NextRequest) {
   }
 
   return jsonNoStore({
+    ...(omitted ? { omittedSources: omitted } : {}),
     orgId,
     exportedAt,
     counts: {

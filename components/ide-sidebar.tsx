@@ -35,7 +35,7 @@ const sidebarItems = [
   { icon: FolderKanban, label: "Council & Tasks", href: "/mission-control", shortcut: "C" },
   { icon: LayoutDashboard, label: "Templates", href: "/ide-platform/templates", shortcut: "L" },
   { icon: Puzzle, label: "Template Registry", href: "/ide-platform/marketplace", shortcut: "M" },
-  { icon: Plug, label: "GitHub, Zenodo & BYOK Integrations", href: "/ide-platform/integrations", shortcut: "I" },
+  { icon: Plug, label: "Integrations", href: "/ide-platform/integrations", shortcut: "I" },
   { icon: ShieldCheck, label: "Verify & Ledger", href: "/verify", shortcut: "V" },
   { icon: Book, label: "Docs", href: "/docs", shortcut: "?" },
   { icon: Settings, label: "Settings", href: "/ide-platform/settings", shortcut: "," },
@@ -112,7 +112,7 @@ export function IDESidebar() {
                       <ItemIcon className={cn("h-4 w-4 shrink-0", isActive && "text-primary")} aria-hidden="true" />
                       {!collapsed && (
                         <>
-                          <span className="flex-1 truncate">{item.label}</span>
+                          <span className="min-w-0 flex-1 whitespace-normal leading-snug">{item.label}</span>
                           <kbd className="hidden lg:inline-flex h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground opacity-100">
                             {item.shortcut}
                           </kbd>

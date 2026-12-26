@@ -55,6 +55,12 @@ export async function POST(request: NextRequest) {
     return jsonNoStore({ error: "Forbidden: organization owner or admin role required" }, 403)
   }
 
+  // The Stripe webhook still reconciles legacy accounts. Do not accept
+  // payment for a plan that cannot be credited to a native workspace.
+  if (auth.via === "neon") {
+    return jsonNoStore({ error: "Checkout is unavailable for Neon workspaces.", error_code: "BILLING_UNAVAILABLE" }, 503)
+  }
+
   const stripeSecret = process.env.STRIPE_SECRET_KEY?.trim()
   const priceId =
     planTier === "pro"

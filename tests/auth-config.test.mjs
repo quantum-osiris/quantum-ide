@@ -2,7 +2,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { resolveBrowserSupabaseConfig } from "../lib/osiris-hosted-workspace/browser-config.ts"
-import { isProtectedWorkspacePath } from "../lib/osiris-hosted-workspace/config.ts"
+import { isProtectedWorkspacePath, workspaceAuthRoute } from "../lib/osiris-hosted-workspace/config.ts"
 import {
   describeAuthError,
   isInvalidApiKeyError,
@@ -59,4 +59,20 @@ test("read-only guest views (/ide-platform/terminal, /benchmarks) are public whi
   assert.equal(isProtectedWorkspacePath("/ide-platform/settings"), true)
   assert.equal(isProtectedWorkspacePath("/mission-control/workspace"), true)
   assert.equal(isProtectedWorkspacePath("/mission-control/developer"), true)
+})
+
+test("Neon settings, vault and audit share the active account without claiming previous-account routes", () => {
+  for (const name of ["integrations", "settings"]) {
+    const path = "/ide-platform/" + name
+    assert.equal(workspaceAuthRoute(path, "neon"), "neon-page")
+    assert.equal(workspaceAuthRoute(path, "supabase"), "legacy")
+    assert.equal(workspaceAuthRoute(path + "/other", "neon"), "legacy")
+  }
+  for (const path of ["/api/osiris/integrations", "/api/osiris/audit-export", "/api/osiris/audit/export", "/api/osiris/cli"]) {
+    assert.equal(workspaceAuthRoute(path, "neon"), "neon-api")
+    assert.equal(workspaceAuthRoute(path, undefined), "legacy")
+  }
+  for (const path of ["/auth", "/mission-control/workspace", "/api/osiris/cli/queue", "/api/osiris/plugins"]) {
+    assert.equal(workspaceAuthRoute(path, "neon"), "legacy")
+  }
 })

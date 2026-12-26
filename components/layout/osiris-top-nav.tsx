@@ -140,6 +140,8 @@ export function TopNav() {
   // the legacy fallback reachable if this deployment has no auth service.
   const routeToWorkbench = nativeNeon && pathname !== "/" && pathname !== "/workbench"
   const authHref = routeToWorkbench ? "/?account=neon" : userLabel ? "/mission-control/workspace" : "/auth"
+  const accountTitle = routeToWorkbench ? "Neon account" : userLabel ? "Open Workspace Overview" : "Sign In or Create Account"
+  const AccountIcon = routeToWorkbench || userLabel ? UserCheck : LogIn
 
   return (
     <header className="sticky top-0 z-50 border-b border-border bg-card text-card-foreground pt-[env(safe-area-inset-top)]">
@@ -261,21 +263,14 @@ export function TopNav() {
           <div id="horus-nav-account" className="peer empty:hidden" />
           <Link
             href={authHref}
-            title={userLabel ? "Open Workspace Overview" : "Sign In or Create Account"}
-            aria-label={userLabel ? `Open Workspace Overview (${userLabel})` : "Sign In or Create Account"}
+            title={accountTitle}
+            aria-label={userLabel ? `${accountTitle} (${userLabel})` : accountTitle}
             className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring xl:min-h-8 ${userLabel ? "max-xl:peer-[:not(:empty)]:hidden" : "peer-[:not(:empty)]:hidden"}`}
           >
-            {userLabel ? (
-              <>
-                <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden max-w-[110px] truncate sm:inline lg:max-xl:hidden">{userLabel}</span>
-              </>
-            ) : (
-              <>
-                <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Sign In</span>
-              </>
-            )}
+            <AccountIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden max-w-[110px] truncate sm:inline lg:max-xl:hidden">
+              {routeToWorkbench ? "Neon account" : userLabel || "Sign In"}
+            </span>
           </Link>
 
           {userLabel && (
@@ -370,8 +365,8 @@ export function TopNav() {
               onClick={closeMenu}
               className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <LogIn className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{userLabel ? "Workspace overview" : "Sign In / Get Started"}</span>
+              <AccountIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{routeToWorkbench ? "Neon account" : userLabel ? "Workspace overview" : "Sign In / Get Started"}</span>
             </Link>
           </nav>
         </div>
