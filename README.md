@@ -1,183 +1,150 @@
-# Quantum-OSIRIS Workspace
+# Quantum Agent Lab (`quantum-ide`)
 
-**Local-First Governed AI Systems · Quantum Control · Fault-Tolerant QEC · Artificial Life · Reproducible Research**
+**Governed Quantum Research Workbench · `dna::}{::lang` & OpenQASM 3.0 Compiler · HORUS Copilot · Tamper-Evident RFC 8785 Provenance**
 
-**Author:** Devin Phillip Davis (Agile Defense Systems LLC)
+**Production:** [quantumagentlab.com](https://www.quantumagentlab.com)  
+**Author & Operator:** Devin Phillip Davis — Agile Defense Systems LLC (Lexington, KY · CAGE `9HUP5`)
 
 ---
 
 ## Overview
 
-Quantum Agent Lab is an independent research workbench. It provides no Quantinuum account, emulator or hardware access. References to Quantinuum identify research targets, software or published work. They imply no affiliation, endorsement or approved integration.
+`quantum-ide` powers **Quantum Agent Lab**, an independent web workbench and execution worker for authoring, compiling, verifying, and benchmarking parameterized quantum circuits and fault-tolerant quantum error-correction (QEC) protocols in **`dna::}{::lang`** and **OpenQASM 3.0**.
 
-This workspace aggregates the repositories of the **Quantum-OSIRIS** research and engineering ecosystem. Across all projects, the architecture enforces a strict separation between **probabilistic proposal** (language models, evolutionary search, adaptive controllers) and **deterministic authority** (static verification, policy governors, budget gates, and RFC 8785 / SHA-256 hash-chained evidence ledgers).
+Across every UI surface, API route, and worker execution path, the platform enforces a strict authority boundary between probabilistic assistance and deterministic execution:
 
 > **Core Invariant:** *Models propose; deterministic software authorizes, evaluates, measures, and records outcomes.*
 
----
-
-## Workspace Directory & Subproject Matrix
-
-### 1. Core Governance, CLI & Dual-Substrate Edge
-
-| Directory | Package / Role | Key Capabilities & Verification Scope | Archive / DOI |
-| :--- | :--- | :--- | :--- |
-| [`osiris-cli/`](osiris-cli/README.md) | **Governed AI & Quantum CLI** (`osiris-cli`) | Local-first console & CLI sitting between LLMs and quantum backends (IBM Quantum, local Aer simulators). Enforces pre-flight checks, shot budget gates, Tier 3 signed approval tokens, and `exec-canon-1` / RFC 8785 hash-chained receipts. | [`10.5281/zenodo.24082031`](https://doi.org/10.5281/zenodo.24082031) |
-| [`osiris-governance/`](osiris-governance/README.md) | **Capability Governor & Control Plane** (`osiris-governance`) | Provider-neutral authority boundary (`CapabilityGovernor`), `OSIRIS-CANONICAL-JSON-V1` (strict RFC 8785 subset), Ed25519 proposal byte-binding, fail-closed policy evaluation, and zero-filesystem offline `ReplayAdapter`. | — |
-| [`osiris-edge-bridge/`](osiris-edge-bridge/README.md) | **Android Edge Bridge** (`com.osiris.edge.bridge`) | Local Android micro-server (`127.0.0.1:8080`) for Samsung Galaxy Z Fold 8 (`SM-F971U1` / Snapdragon 8 Elite Gen 5) & S26 Ultra. Provides Ed25519 request verification, 300s replay protection, response attestation (`osiris.edge-attestation.v1`), SHA-256 ledger (`bridge_ledger.jsonl`), and LiteRT-LM / Ollama streaming. | — |
-| [`quantum-ide/`](quantum-ide/README.md) | **Quantum Agent Lab Web IDE & Worker** | Next.js / TypeScript web platform, Python execution worker, dual-substrate capsule schemas (`schemas/evidence-receipt.schema.json`), Supabase RLS migrations, and RC1 readiness documentation (`docs/osiris/`). | — |
-
-### 2. Quantum Compilers, Error Correction & Benchmarks
-
-| Directory | Package / Role | Key Capabilities & Verification Scope | Archive / DOI |
-| :--- | :--- | :--- | :--- |
-| [`dnalang-core/`](dnalang-core/README.md) | **`dna::}{::lang` Compiler & GA** (`dnalang`) | Domain-specific language for parameterized quantum circuit families (`organism` / `gene` / `genome`), flat circuit IR lowering to Qiskit & OpenQASM 3, evolutionary search over dynamical-decoupling sequences, and write-ahead SHA-256 hardware ledgers. | [`10.5281/zenodo.22862567`](https://doi.org/10.5281/zenodo.22862567) |
-| [`osiris-qec/`](https://github.com/quantum-osiris/osiris-qec) | **20Q Toroidal Wen-Plaquette QEC** (`OSIRIS-QEC-002`) | Provenance-locked compiler and verification suite for the `[[16, 2, 4]]` periodic Wen-plaquette codespace preparation protocol (16 data + 4 recycled ancilla qubits, mid-circuit `Reset`, 2-round LUT feed-forward) with offline compilation for the Quantinuum `H2-1` target, frozen ISA SHA-256 locks and `rfc8785==0.1.4` WAL ledgers. | [`10.5281/zenodo.24424726`](https://doi.org/10.5281/zenodo.24424726) |
-| [`quantinuum-qccd-showcase/`](https://github.com/quantum-osiris/quantinuum-qccd-showcase) | **Archived research: QCCD stack study** (`qccd-showcase`) | Independent offline study of compilation and simulation. No provider credentials or live connection. | Repository linked at left |
-
-### 3. Adaptive Systems, Artificial Life & Multi-Experiment Workflows
-
-| Directory | Package / Role | Key Capabilities & Verification Scope | Archive / DOI |
-| :--- | :--- | :--- | :--- |
-| [`organism_sim/`](organism_sim/README.md) | **Rule-Evolving ALife Simulator** (`organism_sim`) | Pure-NumPy Learning Classifier System (XCS lineage) with ternary conditions, closed action DSL (`dnalang.action_dsl`), regulatory gene networks (`grn`), routed message bus, and 19 pre-registered / quantified benchmark scorecards. | [`10.5281/zenodo.22862567`](https://doi.org/10.5281/zenodo.22862567) |
-| [`bridge/`](bridge/README.md) | **Evolutionary Quantum Control Bridge** (`aegis-bridge`) | Joins `organism_sim`'s adaptive controller with `dnalang-core`'s dynamical-decoupling search space under Qiskit Aer quasi-static dephasing, static $ZZ$ crosstalk, and calibration drift schedules, with dual-key (`genome_key` + `calibration_hash`) hash-chained provenance. | [`10.5281/zenodo.22862567`](https://doi.org/10.5281/zenodo.22862567) |
-| [`intersect-multi-experiment-workflow/`](intersect-multi-experiment-workflow/README.md) | **ORNL INTERSECT Reference Architecture** (`intersect_workflow`) | Autonomous laboratory workflow DAGs, closed-loop experiment steering, Pareto/Bayesian GP active learning, EPICS/OPC-UA/SiLA 2 hardware bridges, W3C PROV-O / RO-Crate 1.1 lineage, LTL/Petri-net verification, and live SSE operational dashboard. | — |
-
-### 4. Archives, Snapshots & Web Properties
-
-| Path | Description |
-| :--- | :--- |
-| [`quantum-osiris/`](quantum-osiris/README.md) | Organization profile repository (`github.com/quantum-osiris`) detailing research principles, Zenodo DOIs, and repository continuity. |
-| [`quantumosiris-site/`](quantumosiris-site/README.md) | Static project board and Zenodo record index deployed to `quantumosiris.com`. |
-| [`quantum-osiris-portfolio/`](quantum-osiris-portfolio/package.json) | Next.js interactive research portfolio application. |
-| [`osiris-research-archive/`](osiris-research-archive/README.md) | Historical OSIRIS v4.6 / v6.0 monograph, paper artifacts, and experimental archive. |
-| [`osiris-cli-echo/`](osiris-cli-echo/README.md) | Working echo / staging checkout of `osiris-cli`. |
-| [`osiris-node-alpha-snapshot/`](osiris-node-alpha-snapshot/README.md) | Private dual-node workspace snapshot (Node Alpha Termux + Node Beta WSL2, excluding secrets). |
-| [`GAP_REPORT.md`](GAP_REPORT.md) | Static audit and verification matrix comparing the OSIRIS v6.3.0 specification (`ACC-01` through `ACC-06`) against repository implementations. |
+* **No Implied Vendor Affiliation:** Quantum Agent Lab is an independent research workbench. References to IBM Quantum, BlueQubit, Open Quantum, or Quantinuum (H-Series / QCCD) identify compilation targets, published noise/topology models, or operator-configured BYOK adapters and imply no vendor endorsement or bundled hardware access.
 
 ---
 
-## Architecture & Dual-Substrate Topology
+## Key Capabilities
 
-```mermaid
-flowchart TD
-    subgraph Alpha["Node Alpha (Android Edge: Galaxy Z Fold 8 / S26 Ultra)"]
-        KB["OsirisSmartKeyboardService / PrivacyInputFilter"]
-        EB["osiris-edge-bridge (127.0.0.1:8080)"]
-        TERMUX["Termux CLI / LiteRT-LM / Local Ollama"]
-        KB -->|"Redacted / Authorized Intent"| EB
-        EB <-->|"Ed25519 Signed IPC + Replay Guard"| TERMUX
-    end
+### 1. Unified HORUS Workbench (`/`, `/workbench`)
+* **Dual-Language Source & Lowering:** Author `dna::}{::lang` (`organism` / `gene` / `genome`) or raw **OpenQASM 3.0** with real-time AST diagnostics, deterministic lowering, and 3-Way Lens diffing.
+* **Three-Tier Execution Boundary:**
+  * **Tier 1 (`Browser Sim`):** Zero-network TypeScript Web Worker statevector & seeded noisy trajectory simulation with deterministic shot sampling and sub-10ms feedback.
+  * **Tier 2 (`ISA Dry-Run`):** Target-specific gate decomposition, coupling-map routing estimation, unitary/local-window equivalence proofs (`max |ΔU| < 1e-7`), and governed diff proposals.
+  * **Tier 3 (`Hardware QPU`):** Fail-closed, administrator-gated dispatch to authenticated backends (**IBM Quantum Heron r2**, **BlueQubit**, **Open Quantum**) requiring explicit shot-budget reservation and signed approval tokens.
+* **Unified Project Explorer & Capture (HORUS Studio):** Capture research passages, import `.dna` / `.qasm` / `.horus.json` snapshots, fork revisions, and inspect grouped revision history. Legacy `/studio` and `/horus-capture.html` routes redirect cleanly to `/?studio=1` while preserving one-time `?capture=` handoffs.
 
-    subgraph Beta["Node Beta (WSL2 / Workstation & Quantum Control Plane)"]
-        GOV["osiris-governance (CapabilityGovernor & RFC 8785 JCS)"]
-        CLI["osiris-cli (Pre-Flight Verifier & Capsule Runner)"]
-        IDE["quantum-ide (Web IDE, Copilot & Worker)"]
-        DNA["dnalang-core & bridge (DD Search & Aer Surrogate)"]
-        QEC["osiris-qec (ISA Lock & BP+OSD)"]
-    end
+### 2. Interactive Circuit, Topology & QEC Inspection Suite
+* **Circuit & Topology Maps:** Tactical parallel-wire and pass-optimized IR diagrams alongside side-by-side **IBM Heron r2 (Heavy-Hex)** vs. **QCCD Trapped-Ion (All-to-All)** coupling graphs highlighting active 2Q couplers and degree-3 bridge SWAP routing overhead.
+* **State & QEC Analysis:** Per-qubit 3D-projected Bloch spheres (`<X>`, `<Y>`, `<Z>`, purity) and side-by-side **Syndrome Fault-Injection vs. Matched Control** comparison cards (e.g., 5Q repetition Toffoli recovery, Steane `[[7,1,3]]`, and Laflamme `[[5,1,3]]` 15-branch classical feed-forward).
+* **Seeded Pass-Ordering Search & Equivalence Proofs:** Deterministic genetic pass search (`cancel-inverses`, `fuse-rotations`, `commute-schedule`) with certified local-window rewrite Merkle proofs.
+* **Bi-Directional Cross-Highlighting:** Hovering or selecting any `gene` invocation, source line, circuit wire, topology node, or Bloch sphere synchronizes highlights across source, lowered gates, and physical couplers.
+* **Multi-Backend Decision Matrix:** Side-by-side evaluation across Statevector, Heavy-Hex, and QCCD presets with explicit epistemic tags (`SIMULATOR_MEASURED`, `ANALYTIC_MODEL`, `HEURISTIC_ESTIMATE`, `UNAVAILABLE`) and interactive `p1`/`p2`/`pm` calibration scrubbing.
 
-    subgraph Backends["Execution & Provenance Substrates"]
-        SIM["Local Simulators (Stim, Qiskit Aer)"]
-        QPU["Physical QPUs (IBM Quantum)"]
-        LEDGER["Tamper-Evident SHA-256 / RFC 8785 Ledgers"]
-    end
+### 3. Embedded HORUS Copilot, Radar & Integrations
+* **HORUS Auto-Router & Vaulted BYOK:** Task-aware model routing across AES-256-GCM vaulted BYOK providers and local runtimes without exposing raw secrets to client bundles or logs.
+* **Governed Patch Proposals:** Copilot circuit syntheses and rewrites emit SHA-256 base-bound diff hunks labeled with equivalence status (`UNITARY_EQUIVALENT` vs. `UNVERIFIED-EQUIVALENCE`) requiring explicit operator confirmation before mutating the active buffer.
+* **Research Radar & Public Provenance:** Read-only GitHub allowlist browsing, Zenodo metadata draft generation, and sanitized provenance bundle export (automatically stripping recognized credentials and unverified receipt links if source bytes drift).
 
-    Alpha <-->|"Signed Execution Capsules & Attested Receipts"| Beta
-    IDE --> GOV
-    GOV --> CLI
-    CLI --> DNA
-    CLI --> QEC
-    CLI -->|"Tier 1 / Tier 2 (SIMULATED)"| SIM
-    CLI -->|"Tier 3 Signed Token + Shot Cap (HARDWARE_ATTESTED)"| QPU
-    DNA --> LEDGER
-    QEC --> LEDGER
-    CLI --> LEDGER
-    EB --> LEDGER
+### 4. Tamper-Evident Provenance & Evidence Ledger
+* **Strict Simulation vs. Hardware Separation:** Simulated and dry-run paths never emit `HARDWARE_ATTESTED` or `hardware: true`. Every output carries fail-closed provenance metadata (`[QPU]`, `[SIM]`, `[FIXTURE]`, `[ASSERTED]`).
+* **RFC 8785 Canonical Receipts:** Execution capsules, compiler outputs, and ledger entries are canonicalized via **RFC 8785 JCS** (`schemas/evidence-receipt.schema.json`), bound with SHA-256 Merkle chains and Ed25519 / post-quantum-ready signature envelopes, and verifiable offline under `/verify`.
+
+---
+
+## Repository Structure
+
+```text
+quantum-ide/
+├── app/                  # Next.js 16 App Router pages, Workbench routes & fail-closed API endpoints
+├── circuits/             # Starter & research program circuit library (.dna, .qasm)
+├── components/           # Workbench UI, HORUS Copilot, Circuit/Topology SVGs, Bloch & QEC inspectors
+├── contracts/            # Frozen IDE/runtime API contracts (osiris-ide-api-v1.json)
+├── db/migrations/        # Neon Postgres schema, identity bridge, organization & revision migrations
+├── docs/                 # Architecture, Neon validation, security & UI verification documentation
+├── hooks/                # Client state, Web Worker compiler/simulator & cross-highlight hooks
+├── lib/                  # DNA-Lang/OpenQASM 3 compiler, pass search, RFC 8785 JCS & backend adapters
+├── public/               # Static assets, brand marks & offline fixtures
+├── research/             # Reproducible quantum benchmark specifications & experiment manifests
+├── schemas/              # JSON Schemas (evidence-receipt.schema.json, capsule contracts)
+├── scripts/              # Migration runners, verification & maintenance utilities
+├── sdk/                  # TypeScript SDK & CI integration helpers
+├── tests/                # Unit, contract, Postgres & Playwright Chromium e2e suites
+└── worker/               # Python execution worker & deterministic backend verification runner
 ```
 
 ---
 
-## Core Research & Engineering Principles
+## Local Development & Setup
 
-1. **Falsifiability by Design:** Experiments pre-register hypotheses, evaluation procedures, and pass/fail criteria prior to execution. Negative results and refutations (e.g., `bridge` Tier 4 calibration shock, `dnalang-core` virtual-$Z$ null control, and refuted claims in the `osiris-cli` claims register) are preserved in version-controlled scorecards.
-2. **Strict `SIMULATED` vs. `HARDWARE` Provenance:** Simulated and offline compilation runs never emit `HARDWARE_ATTESTED` or `hardware: true`. Every execution writes a hash-chained receipt verifiable offline.
-3. **Deterministic Byte Binding (RFC 8785):** Governance permits, claim closures, and execution ledgers bind via SHA-256 and Ed25519 over canonical JSON (`rfc8785==0.1.4` / `OSIRIS-CANONICAL-JSON-V1`).
-4. **Fail-Closed Safety & Privacy:** Path access is guarded by `SafePathGuard` (blocking `.env*`, keyrings, `.bash_history`, `*.age`, and `apikey_*.json`), dynamic code evaluation is restricted by an AST firewall, and all automated test suites run deterministically offline.
+### Prerequisites
+* **Node.js** 22+ with `corepack` enabled (`pnpm`)
+* **Python** 3.11+ (optional, required only for `worker/` and `osiris/` Python test suites)
+* **PostgreSQL 16 / Neon Serverless Postgres** (optional for local Tier-1 browser simulation; required for authenticated workspace persistence, organization ledgers, and revision history)
 
----
-
-## Self-Hosting with Neon (Lakebase Postgres)
-
-For developers self-hosting Quantum Agent Lab (`quantum-ide`), we recommend [Neon](https://neon.tech) (Lakebase Postgres) for serverless Postgres state and isolated branch verification:
-
-- **Serverless Postgres Persistence:** `quantum-ide` ships `@neondatabase/serverless` (`package.json`) and documents Neon Postgres world-state persistence (`world_states` in [`docs/WORLD_ENGINE_INTEGRATION.md`](docs/WORLD_ENGINE_INTEGRATION.md)). Configure `NEON_DATABASE_URL` / `DATABASE_URL` in your local runtime environment (never committed to git).
-- **Copy-on-Write Branch Verification & Agent Sandboxes:** Use ephemeral Neon branches to run live PostgreSQL 16 migration and RLS privilege checks ([`docs/osiris/DATABASE_SECURITY_VALIDATION.md`](docs/osiris/DATABASE_SECURITY_VALIDATION.md)) or isolate agent-generated apps without writing `.env` credentials into the working tree:
+### 1. Install Dependencies
 
 ```bash
+corepack enable
+corepack pnpm install
+```
+
+### 2. Configure Environment
+
+Copy `.env.local.example` to `.env.local` (never commit `.env*` files) or run directly inside an isolated **Neon** branch environment without writing credentials to disk:
+
+```bash
+# Option A: Ephemeral Neon copy-on-write branch (recommended)
 neon checkout pr-verify --create --no-env-pull
 neon-env run -- corepack pnpm dev
+
+# Option B: Local .env.local
+cp .env.local.example .env.local
+corepack pnpm dev
 ```
+
+Open `http://localhost:3000` (or `/workbench`). Core environment variables (names only):
+* `DATABASE_URL` / `NEON_DATABASE_URL` — Neon Postgres connection string for workspaces, auth identity bridge, and benchmark ledgers.
+* `ADMIN_EMAILS` — Comma-separated operator email allowlist for administrator RBAC and hardware gate management.
+* `OPEN_QUANTUM_API_KEY`, `BLUEQUBIT_API_KEY`, `IBM_QUANTUM_TOKEN`, `IBM_QUANTUM_INSTANCE` — Optional server-side backend credentials (live job submission remains fail-closed behind administrator locks and per-job budget gates).
 
 ---
 
-## Quick Verification Commands (Offline Test Suites)
+## Verification & Offline Test Suites
 
-Each subproject maintains an independent, zero-network test suite:
+All automated test suites run deterministically offline without invoking live QPU hardware, spending cloud credits, or calling external LLM APIs:
 
 ```bash
-# 1. Governed CLI & RFC 8785 verification suite
-pytest osiris-cli/tests/ -q
+# 1. TypeScript typecheck & linter
+corepack pnpm lint
+corepack pnpm exec tsc --noEmit
 
-# 2. Capability governor & canonical JSON conformance
-pytest osiris-governance/ -q
+# 2. Unit, compiler, equivalence proof & contract test suite
+corepack pnpm test
 
-# 3. dna::}{::lang compiler, OpenQASM 3 lowering & invariance checks
-pytest dnalang-core/ -q
+# 3. Production build check
+corepack pnpm build
 
-# 4. Artificial-life LCS & regulatory gene benchmarks
-pytest organism_sim/ -q
+# 4. Playwright Chromium e2e & HORUS Studio/Workbench regression suite
+PLAYWRIGHT_BASE_URL=http://localhost:3000 corepack pnpm exec playwright test
 
-# 5. Evolutionary DD controller × dnalang-core bridge
-pytest bridge/tests/ -q
-
-# 6. 20-qubit Wen-plaquette feed-forward QEC & manifest lock checks
-pytest osiris-qec/ -q
-
-# 7. Quantum IDE TypeScript & Python worker tests
-corepack pnpm --dir quantum-ide test
-pytest quantum-ide/worker/ quantum-ide/osiris/tests/ -q
+# 5. Python execution worker & governance contract checks
+pytest worker/ osiris/tests/ -q
 ```
+
 ---
 
-## Deployment: Database Backend
+## Database & Persistence Architecture (Neon Postgres)
 
-The control plane persists evidence receipts and capsule state in Postgres. The current managed deployment uses Supabase (with RLS migrations in this repository).
+Workspace revisions, managed authentication bridges, organization benchmark ledgers, and vaulted session metadata run on **[Neon](https://neon.tech)** serverless PostgreSQL (`@neondatabase/serverless`):
 
-For operators who self-host or prefer a managed-Postgres vendor, we recommend Neon:
+* **Copy-on-Write Isolation:** Ephemeral Neon branches map 1:1 onto per-PR verification and per-experiment sandboxes without mutating production ledgers.
+* **Local-First Provenance Truth:** Canonical receipts remain RFC 8785 JSON hash-chained artifacts verifiable offline; Postgres acts as the authenticated revision store, access-control layer, and query surface.
 
-- Branch-per-database maps directly onto the OSIRIS per-experiment ephemeral workspace pattern — each experiment can take an isolated branch without touching the production ledger.
-- Receipt files and RLS remain local-first: the canonical ledger stays on-disk, hash-chained, RFC 8785 canonical; the Postgres layer is a mirror and query surface, not the source of truth.
-- No dependency on Neon in core code paths: `schemas/evidence-receipt.schema.json` and the worker run cleanly against any standard Postgres or the bundled local development database.
-
-Get started at [neon.tech/opensource](https://neon.tech/opensource) for the Open Source program backing this project's database, or point `DATABASE_URL` at your own Postgres.
 ---
 
-## Agent & Contributor Rules
+## Governance & Contributor Rules
 
-All automated coding agents operating inside this workspace are bound by [`bridge/GEMINI.md`](bridge/GEMINI.md):
-- **Propose Only:** Agents leave proposed diffs in the working tree; a human operator reviews and performs all `git commit`, `git push`, tag, and release actions.
-- **Offline Testing:** Do not invoke live QPU endpoints, cloud LLM APIs, or external network services from automated test runs.
-- **Secret Hygiene:** Never read, print, archive, or commit `.env*` files, private keys, or provider tokens.
+Automated coding agents and contributors operating in this repository must adhere to `AGENTS.md`:
+1. **Propose Only:** Leave uncommitted diffs or feature-branch PRs for human review; never push directly to `main`, rewrite history, or deploy to production without explicit operator approval.
+2. **Zero Unapproved Spend:** Never submit live QPU jobs, run paid hosted inference, or mutate production database branches during development or CI.
+3. **Secret Hygiene:** Never read, print, log, or commit `.env*`, keyrings, `apikey*.json`, or bearer tokens.
 
-## HORUS Studio
+---
 
-Run `pnpm dev` and open `/` or `/workbench`. Studio lives in the Workbench project explorer. Existing links to `/studio` and `/horus-capture.html` redirect to the capture dialog at `/?studio=1`. The standalone HTML build has been retired. An existing same-tab `?capture=` transfer can still be consumed once within two minutes.
-
-Choose **Capture** to preview a local draft or **Import** to open a UTF-8 source file or a `.horus.json` snapshot. **Start from editor** turns the current buffer into a project. The original passage stays read-only in `source.txt`. Select text and choose **Convert** to retain the excerpt alongside the proposed file. Only `.dna` and `.qasm` use the circuit editor. Other files, including Python, open as plain text.
-
-Use **Export** to download a local copy before leaving the tab. Project exports include the passage, files and notes in unencrypted form. **Save** asks for confirmation before writing a private workspace revision and can include a matching browser simulation. Project history can open the latest revision or import an earlier revision, previous account project or browser draft as an independent copy. Copies do not update the old store. Workspace access requires a configured Neon identity and membership.
-
-The browser supports a subset of DNA-Lang. For strict sources or CLI-specific readout mappings, use `horus capture project.horus.json --qasm > circuit.qasm` with dnalang-core installed and import the resulting file. Review the lowered OpenQASM. Browser histograms use qubit order and the CLI can emit different barriers or classical slots. Receipts and digests apply to the exact compiler output.
-
-Run `pnpm test` for contract checks. With the app running locally, run `PLAYWRIGHT_BASE_URL=http://localhost:3000 pnpm exec playwright test tests/e2e/studio-*.spec.ts` to test project, revision and transfer flows.
+© 2026 Agile Defense Systems LLC. All rights reserved.
