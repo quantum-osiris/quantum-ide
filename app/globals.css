@@ -6,33 +6,34 @@
 
 :root {
   color-scheme: light;
-  --surface-well: #ffffff;
-  --border-subtle: #cbd5e1;
-  --code-gutter: #1e293b;
   --background: #eef2f6;
   --foreground: #0f172a;
   --card: #f8fafc;
   --card-foreground: var(--foreground);
-  --popover: #ffffff;
+  --well: #ffffff;
+  --code-ink: #1e293b;
+  --popover: var(--card);
   --popover-foreground: var(--foreground);
-  --primary: #00677c;
-  --primary-foreground: #fff;
-  --secondary: #007355;
-  --secondary-foreground: #fff;
+  --primary: #00566a;
+  --primary-foreground: #f8fafc;
+  --secondary: #005c43;
+  --secondary-foreground: #f8fafc;
   --muted: #e2e8f0;
   --muted-foreground: #334155;
-  --accent: #8c4c09;
-  --accent-foreground: #fff;
-  --destructive: #b32139;
-  --destructive-foreground: #fff;
+  --accent: #793d03;
+  --accent-foreground: #f8fafc;
+  --destructive: #a31632;
+  --destructive-foreground: #f8fafc;
+  /* Separators are decorative. Interactive boundaries use the darker input token. */
+  --divider: #cbd5e1;
   --border: #94a3b8;
-  --input: #94a3b8;
-  --ring: #007389;
+  --input: #63748c;
+  --ring: #006277;
   --chart-1: var(--primary);
   --chart-2: var(--secondary);
   --chart-3: var(--accent);
-  --chart-4: #6648b8;
-  --chart-5: #9f347b;
+  --chart-4: #5e38a7;
+  --chart-5: #932f72;
   --radius: 0.5rem;
   --lambda-phi: var(--accent);
   --coherence: var(--primary);
@@ -52,41 +53,28 @@
 
 .dark {
   color-scheme: dark;
-  --surface-well: #060b13;
-  --border-subtle: #1e293b;
-  --code-gutter: #94a3b8;
   --background: #060b13;
-  --foreground: #e2e8f0;
+  --foreground: #f1f5f9;
   --card: #0b1220;
-  --card-foreground: #e2e8f0;
-  --popover: #0b1220;
-  --popover-foreground: #e2e8f0;
+  --well: #080f1b;
+  --code-ink: #cfdef2;
+  --popover: #101b2b;
   --primary: #22d3ee;
   --primary-foreground: #060b13;
   --secondary: #10b981;
   --secondary-foreground: #060b13;
-  --muted: #111a2b;
-  --muted-foreground: #94a3b8;
-  --accent: oklch(0.75 0.18 85);
-  --accent-foreground: oklch(0.15 0.01 260);
-  --destructive: oklch(0.6 0.22 25);
-  --destructive-foreground: oklch(0.98 0.005 0);
+  --muted: #152238;
+  --muted-foreground: #b6c6dc;
+  --accent: #fbbf24;
+  --accent-foreground: #060b13;
+  --destructive: #ff8795;
+  --destructive-foreground: #060b13;
+  --divider: #1e293b;
   --border: #1e293b;
-  --input: #1e293b;
+  --input: #6f839f;
   --ring: #22d3ee;
-  --chart-1: oklch(0.7 0.15 195);
-  --chart-2: oklch(0.65 0.18 160);
-  --chart-3: oklch(0.75 0.18 85);
-  --chart-4: oklch(0.65 0.15 280);
-  --chart-5: oklch(0.7 0.12 340);
-  --sidebar: #0b1220;
-  --sidebar-foreground: oklch(0.98 0.005 0);
-  --sidebar-primary: oklch(0.7 0.15 195);
-  --sidebar-primary-foreground: oklch(0.15 0.01 260);
-  --sidebar-accent: oklch(0.15 0.015 260);
-  --sidebar-accent-foreground: oklch(0.98 0.005 0);
-  --sidebar-border: #1e293b;
-  --sidebar-ring: oklch(0.7 0.15 195);
+  --chart-4: #b9a4fa;
+  --chart-5: #f59ace;
 }
 
 /*
@@ -94,10 +82,10 @@
  * `text-slate-500` for 10-12px secondary text (editor gutter and splitter, telemetry badges, panel
  * captions, footer). Tailwind's default slate-500, oklch(55.4% 0.046 257.417) = #62748e, measures
  * 4.08:1 on #090d16 and 3.72:1 on zinc-900. Only the lightness is raised (same chroma and hue), giving
- * 4.89:1 on zinc-900 and 5.37:1 on #090d16. tests/contrast-tokens.test.mjs pins every surface.
+ * a legible secondary ink on both surfaces. tests/contrast-tokens.test.mjs pins every surface.
  */
 @theme {
-  --color-slate-500: oklch(62% 0.046 257.417);
+  --color-slate-500: oklch(70% 0.046 257.417);
 }
 
 @theme inline {
@@ -108,6 +96,9 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
+  --color-well: var(--well);
+  --color-code-ink: var(--code-ink);
+  --color-divider: var(--divider);
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
@@ -591,7 +582,7 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--border);
+  background: var(--input);
   border-radius: 4px;
 }
 
@@ -803,4 +794,86 @@ html[data-qal-drawer="collapsed"] [data-testid="how-it-works-panel"],
 html[data-qal-auth="1"] [data-testid="how-it-works-panel"],
 html[data-qal-auth="1"] [data-signed-out-banner] {
   display: none;
+}
+
+/* These rails can be resized independently of the viewport. Keep a native
+   model picker over a multiline label and a single scrollport for the thread. */
+.horus-tools {
+  container: horus-tabs / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr);
+}
+
+.horus-tools > button {
+  min-width: 0;
+  transition: none;
+  border: 1px solid transparent;
+  color: var(--muted-foreground);
+}
+
+.horus-tools > button[aria-pressed="true"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
+  box-shadow: none;
+}
+
+.horus-tools > button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+
+.horus-tools span {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+
+@container horus-tabs (max-width: 18rem) {
+  .horus-tools > button { flex-direction: column; gap: 2px; padding-inline: 1px; }
+}
+
+.horus-copilot {
+  container: horus / inline-size;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.horus-copilot :is(button, a, summary, input, select):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+.horus-copilot textarea:focus-visible {
+  /* The surrounding composer indicates focus. */
+  outline: none;
+  box-shadow: none;
+}
+
+.horus-copilot input::placeholder { color: var(--muted-foreground); }
+.horus-copilot .horus-stream { scrollbar-width: thin; }
+.horus-copilot .horus-stream pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+@container horus (max-width: 23rem) {
+  .horus-thread .horus-copy span { display: none; }
+}
+
+@container horus (max-width: 18.75rem) {
+  .horus-thread :is(a, .horus-new) svg { display: none; }
+}
+
+@container horus (max-width: 19.5rem) {
+  .horus-quick > button { flex-direction: column; gap: 2px; padding-block: 4px; }
+}
+
+@container horus (max-width: 14rem) {
+  .horus-quick { grid-template-columns: 1fr 1fr; }
+  .horus-quick > button { flex-direction: row; gap: 4px; }
+}
+
+@media (forced-colors: active) {
+  .horus-tools > button[aria-pressed="true"] { border-color: Highlight; }
 }

@@ -381,16 +381,23 @@ test("Research Radar & PRIOR ART provenance tags distinguish FETCHED FROM ZENODO
   assert.match(priorArtTurn.replyText, /10\.5281\/zenodo\./)
 })
 
-test("Copilot, Markdown, and Research Radar UI contracts enforce flex truncation, proposal gates, table overflow, backend cards, and security tooltips", () => {
+test("Copilot, Markdown, and Research Radar UI contracts enforce responsive labels, proposal gates, table overflow, backend cards, and security tooltips", () => {
   const copilot = read("components/workbench/osiris-copilot-panel.tsx")
   const markdown = read("components/workbench/osiris-markdown.tsx")
   const radar = read("components/workbench/osiris-research-radar.tsx")
   const capRoute = read("app/api/osiris/capabilities/route.ts")
 
-  // 1. Copilot flex truncation & auto-growing textarea composer
+  // 1. The native model picker overlays the full wrapping selection, even at narrow pane widths.
   assert.match(copilot, /flex h-full min-w-0 flex-col gap-3 overflow-hidden text-xs/)
   assert.match(copilot, /id="copilot-model-select"/)
-  assert.match(copilot, /w-full min-w-0 flex-1 truncate.*pr-7/)
+  const modelPicker = copilot.slice(copilot.indexOf('data-testid="copilot-model-label"'), copilot.indexOf("</select>"))
+  assert.match(modelPicker, /\{selectedModelLabel\}/)
+  assert.match(modelPicker, /aria-label="Select Copilot AI Model"/)
+  assert.match(modelPicker, /onChange=\{\(event\) => handleModelChange\(event\.target.value\)\}/)
+  assert.doesNotMatch(modelPicker, /truncate|line-clamp|text-ellipsis/)
+  assert.match(copilot, /model.id === "auto:router" \? "HORUS Auto-Router" : model.label/)
+  assert.match(copilot, /"HORUS Tier 1"/)
+  assert.doesNotMatch(copilot, /osiris-cli Tier 1|OSIRIS Auto-Router/)
   assert.match(copilot, /id="osiris-copilot-prompt"/)
   assert.match(copilot, /<textarea/)
   assert.match(copilot, /shrink-0/)

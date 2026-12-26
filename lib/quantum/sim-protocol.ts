@@ -7,6 +7,7 @@
  * Erasable TypeScript, relative `.ts` imports only, so `node --test` can load it.
  */
 import { simulateSource, type NoiseConfig, type SimulationResult } from "./engine.ts"
+import { runAdaptiveQecFaultComparison, type AdaptiveQecFaultTarget } from "./adaptive-qec.ts"
 import {
   computeDecisionMatrix,
   type CalibrationOverrides,
@@ -21,15 +22,18 @@ export type SimExecutor = typeof EXECUTOR_WORKER | typeof EXECUTOR_UI_THREAD
 
 export type SimJob =
   | { kind: "simulate"; source: string; shots: number; seed: number; noise: NoiseConfig }
+  | { kind: "qec-comparison"; fault: AdaptiveQecFaultTarget; shots: number; seed: number }
   | { kind: "matrix"; source: string; shots: number; seed: number; overrides?: CalibrationOverrides }
   /** Deterministic gate for a Copilot code proposal (`source`) against the active buffer (`baseSource`). */
   | { kind: "verify_proposal"; source: string; baseSource: string }
 
 export type SimJobResult<J extends SimJob> = J extends { kind: "simulate" }
   ? SimulationResult
-  : J extends { kind: "verify_proposal" }
-    ? CodeProposalVerification
-    : DecisionMatrixResult | DecisionMatrixError
+  : J extends { kind: "qec-comparison" }
+    ? ReturnType<typeof runAdaptiveQecFaultComparison>
+    : J extends { kind: "verify_proposal" }
+      ? CodeProposalVerification
+      : DecisionMatrixResult | DecisionMatrixError
 
 export interface SimRequest {
   id: number
@@ -42,8 +46,9 @@ export type SimResponse =
 
 export function runSimJob(
   job: SimJob,
-): SimulationResult | DecisionMatrixResult | DecisionMatrixError | CodeProposalVerification {
+): SimJobResult<SimJob> {
   if (job.kind === "simulate") return simulateSource(job.source, { shots: job.shots, seed: job.seed, noise: job.noise })
+  if (job.kind === "qec-comparison") return runAdaptiveQecFaultComparison(job.fault, job.shots, job.seed)
   if (job.kind === "verify_proposal") return verifyCodeProposal(job.baseSource, job.source)
   return computeDecisionMatrix({ source: job.source, shots: job.shots, seed: job.seed, overrides: job.overrides })
 }

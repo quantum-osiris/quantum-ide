@@ -1,297 +1,217 @@
 "use client"
 
-import type { CompiledGate } from "@/lib/quantum/engine"
-import type { QubitSelectionProps } from "./quantum-visuals"
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
+import { busWidth, type DiagramGate } from "@/lib/workbench/circuit-inspection"
+import type { useInspection } from "./inspection-context"
+import ui from "./circuit-suite.module.css"
 
-interface CircuitDiagramProps extends QubitSelectionProps {
+export type Inspection = NonNullable<ReturnType<typeof useInspection>>
+export interface CircuitDiagramProps {
   numQubits: number
-  gates: CompiledGate[]
+  gates: DiagramGate[]
   activeSourceLine?: number | null
   activeLineRange?: { startLine: number; endLine: number } | null
   onSelectSourceLine?: (line: number | null) => void
+  inspection?: Inspection | null
 }
 
-const GATE_COLORS: Record<string, { fill: string; stroke: string; text: string }> = {
-  h: { fill: "#0e2938", stroke: "#22d3ee", text: "#67e8f9" },
-  x: { fill: "#2a1517", stroke: "#f87171", text: "#fecaca" },
-  y: { fill: "#1e2038", stroke: "#818cf8", text: "#c7d2fe" },
-  z: { fill: "#1e293b", stroke: "#38bdf8", text: "#bae6fd" },
-  s: { fill: "#1f2433", stroke: "#60a5fa", text: "#bfdbfe" },
-  sdg: { fill: "#1f2433", stroke: "#60a5fa", text: "#bfdbfe" },
-  t: { fill: "#281e36", stroke: "#c084fc", text: "#e9d5ff" },
-  tdg: { fill: "#281e36", stroke: "#c084fc", text: "#e9d5ff" },
-  sx: { fill: "#162b2c", stroke: "#2dd4bf", text: "#99f6e4" },
-  rx: { fill: "#2b2116", stroke: "#fb923c", text: "#fed7aa" },
-  ry: { fill: "#0f2a20", stroke: "#10b981", text: "#6ee7b7" },
-  rz: { fill: "#1b2838", stroke: "#38bdf8", text: "#bae6fd" },
-  p: { fill: "#1b2838", stroke: "#38bdf8", text: "#bae6fd" },
-  rzz: { fill: "#172536", stroke: "#22d3ee", text: "#a5f3fc" },
-  measure: { fill: "#2b2110", stroke: "#f59e0b", text: "#fde68a" },
-  reset: { fill: "#261c1c", stroke: "#f87171", text: "#fecaca" },
-}
+const yOf = (q: number) => 44 + q * 44
+const labelWidth = 76
 
-function formatAngleShort(rad: number): string {
-  const ratio = rad / Math.PI
-  const nice: Array<[number, string]> = [
-    [1, "π"],
-    [-1, "-π"],
-    [0.5, "π/2"],
-    [-0.5, "-π/2"],
-    [0.25, "π/4"],
-    [-0.25, "-π/4"],
-    [1 / 3, "π/3"],
-    [-1 / 3, "-π/3"],
-    [2 / 3, "2π/3"],
-  ]
-  for (const [val, label] of nice) {
-    if (Math.abs(ratio - val) < 1e-4) return label
+function activate(event: KeyboardEvent, action: () => void) {
+  if (event.key === " " || event.key === "Enter") {
+    event.preventDefault()
+    event.stopPropagation()
+    action()
   }
-  return rad.toFixed(2)
 }
 
-export function CircuitDiagram({
-  numQubits,
-  gates,
-  activeSourceLine = null,
-  activeLineRange = null,
-  onSelectSourceLine,
-  highlightQubit = null,
-  onHighlightQubit,
-  onPinQubit,
-}: CircuitDiagramProps) {
-  if (numQubits < 1) return null
-  const maxCol = gates.length === 0 ? 0 : Math.max(...gates.map((g) => g.column))
-  const cols = Math.max(1, maxCol + 1)
-  const leftPad = 62
-  const colWidth = 54
-  const rowHeight = 42
-  const topPad = 26
-  const width = Math.max(360, leftPad + cols * colWidth + 36)
-  const hasMeasure = gates.some((g) => g.op === "measure")
-  const busY = topPad + numQubits * rowHeight
-  const height = topPad * 2 + (numQubits - 1) * rowHeight + 16 + (hasMeasure ? rowHeight : 0)
+export function qubitButton(inspection: Inspection | null | undefined, q: number, location: string) {
+  if (!inspection) return {}
+  const hover = () => inspection.hoverQubit(q)
+  const leave = () => inspection.hoverQubit(null)
+  const select = () => inspection.selectQubit(q)
+  return {
+    role: "button", tabIndex: 0, "aria-label": location + " · " + inspection.qubitLabel(q),
+    "data-qubit": q, "data-highlighted": inspection.qubits.includes(q),
+    onMouseEnter: hover, onMouseLeave: leave, onFocus: hover, onBlur: leave, onClick: select,
+    onKeyDown: (event: KeyboardEvent) => activate(event, select),
+  }
+}
 
-  const yOf = (q: number) => topPad + q * rowHeight
-  const xOf = (c: number) => leftPad + c * colWidth + colWidth / 2
-  const isGateHighlighted = (line: number) =>
-    (activeSourceLine !== null && line === activeSourceLine) ||
-    (activeLineRange !== null && line >= activeLineRange.startLine && line <= activeLineRange.endLine)
-  const hiCols = new Set<number>()
-  if (activeSourceLine !== null || activeLineRange !== null) {
-    for (const g of gates) {
-      if (isGateHighlighted(g.line)) hiCols.add(g.column)
+export function matchesGate(g: DiagramGate, i: number, props: CircuitDiagramProps) {
+  const { inspection, activeLineRange, activeSourceLine } = props
+  if (inspection?.gateIndices.length) return (g.origins ?? [i]).some(id => inspection.gateIndices.includes(id))
+  if (inspection?.qubits.length) return g.qubits.some(q => inspection.qubits.includes(q))
+  return (g.sourceLines ?? [g.line]).some(line => line === activeSourceLine ||
+    !!activeLineRange && line >= activeLineRange.startLine && line <= activeLineRange.endLine)
+}
+
+function angle(rad: number) {
+  if (rad === 0) return "0"
+  for (const d of [1, 2, 3, 4, 6, 8]) {
+    const n = Math.round(Math.abs(rad) * d / Math.PI)
+    if (n && n <= 9 && Math.abs(n * Math.PI / d - Math.abs(rad)) < 1e-8) {
+      return (rad < 0 ? "−" : "") + (n === 1 ? "" : n) + "π" + (d === 1 ? "" : "/" + d)
     }
   }
+  return Number(rad.toPrecision(3)).toString()
+}
 
-  return (
-    <div className="w-full overflow-x-auto rounded-lg border border-[#1c2536] bg-[#070a10] p-2.5">
-      <svg
-        width={width}
-        height={height}
-        viewBox={`0 0 ${width} ${height}`}
-        role="img"
-        aria-label={`Quantum circuit diagram with ${numQubits} qubits and ${gates.length} operations`}
-        className="block font-mono select-none"
-      >
-        {/* Qubit labels & horizontal wires */}
-        {Array.from({ length: numQubits }, (_, q) => {
-          const y = yOf(q)
-          return (
-            <g
-              key={`wire-${q}`}
-              data-testid={`circuit-wire-q${q}`}
-              role="button"
-              tabIndex={0}
-              aria-label={`Qubit q[${q}]`}
-              aria-pressed={highlightQubit === q}
-              style={{ cursor: "pointer" }}
-              onMouseEnter={() => onHighlightQubit?.(q)}
-              onMouseLeave={() => onHighlightQubit?.(null)}
-              onFocus={() => onHighlightQubit?.(q)}
-              onBlur={() => onHighlightQubit?.(null)}
-              onClick={() => onPinQubit?.(q)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault()
-                  onPinQubit?.(q)
-                }
-              }}
-            >
-              <rect x={0} y={y - rowHeight / 2} width={width} height={rowHeight} fill="transparent" />
-              <text x={12} y={y + 4} fill={highlightQubit === q ? "#67e8f9" : "#94a3b8"} fontSize={11.5} fontWeight={600}>
-                {`q[${q}]`}
-              </text>
-              <text x={42} y={y + 4} fill="#64748b" fontSize={10}>
-                |0⟩
-              </text>
-              <line x1={leftPad - 4} y1={y} x2={width - 18} y2={y} stroke={highlightQubit === q ? "#22d3ee" : "#1e293b"} strokeWidth={highlightQubit === q ? 2.6 : 1.5} />
-            </g>
-          )
-        })}
+function gateLabel(g: DiagramGate) {
+  const bits = [g.flatClbit ?? g.qubits[0], ...(g.extraFlatClbits ?? [])]
+  return [
+    g.op.toUpperCase() + (g.params.length ? "(" + g.params.join(", ") + ")" : ""),
+    g.qubits.map(q => "q[" + q + "]").join(", "),
+    g.op === "measure" ? "→ " + bits.map(i => "c[" + i + "]").join(", ") : "",
+    g.condition ? "if " + g.condition.expr : "",
+    "Column " + (g.column + 1),
+    "Source " + (g.sourceLines ?? [g.line]).map(n => "L" + n).join(", "),
+  ].filter(Boolean).join(" · ")
+}
 
-        {hasMeasure && (
-          <g data-testid="classical-bus">
-            <text x={12} y={busY + 4} fill="#fbbf24" fontSize={11} fontWeight={600}>c[{gates.filter((g) => g.op === "measure").length}]</text>
-            <line x1={leftPad - 4} y1={busY - 2} x2={width - 18} y2={busY - 2} stroke="#78350f" strokeWidth={1.2} />
-            <line x1={leftPad - 4} y1={busY + 2} x2={width - 18} y2={busY + 2} stroke="#78350f" strokeWidth={1.2} />
-          </g>
-        )}
+// Keep each compiler column intact. Parallel readouts use separate vertical
+// lanes so the arrows and classical destinations remain individually visible.
+function layout(gates: DiagramGate[], available: number) {
+  const columns: { main: boolean, lanes: number, x: number, w: number }[] = []
+  const lanes = gates.map(g => {
+    const c = columns[g.column] ??= { main: false, lanes: 0, x: 0, w: 0 }
+    if (g.op === "measure") return c.lanes++
+    c.main = true
+    return -1
+  })
+  const base = columns.reduce((n, col) => {
+    col.w = (col.main ? 68 : 0) + col.lanes * 44 + (col.main ? 0 : 12)
+    return n + col.w
+  }, 0)
+  const pad = Math.max(0, (available - base - labelWidth - 22) / Math.max(1, columns.length))
+  let width = labelWidth
+  columns.forEach(c => {
+    c.x = width
+    c.w += pad
+    width += c.w
+  })
+  const centers = gates.map((g, i) => {
+    const c = columns[g.column]
+    return c.x + pad / 2 + (lanes[i] < 0 ? 34 : (c.main ? 68 : 6) + 22 + lanes[i] * 44)
+  })
+  return { columns, centers, width: Math.max(width + 22, available, 200) }
+}
 
-        {/* 3-Way Compiler Lens Highlighted Columns */}
-        {[...hiCols].map((col) => {
-          const cx = xOf(col)
-          return (
-            <rect
-              key={`hi-col-${col}`}
-              x={cx - colWidth / 2 + 4}
-              y={8}
-              width={colWidth - 8}
-              height={height - 16}
-              rx={6}
-              fill="#22d3ee"
-              fillOpacity={0.13}
-              stroke="#22d3ee"
-              strokeOpacity={0.55}
-              strokeWidth={1.3}
-              strokeDasharray="3 2"
-            />
-          )
-        })}
+function GateMark({ g, busY }: { g: DiagramGate, busY: number }) {
+  const [a, b] = g.qubits.map(yOf)
+  const ys = g.qubits.map(yOf)
+  const lo = Math.min(...ys), hi = Math.max(...ys)
+  const target = ys[ys.length - 1]
+  if (ys.length > 1) return <>
+    <line y1={lo} y2={hi} stroke="currentColor" strokeWidth={2.5} className={ui.glow} />
+    {g.op === "swap" ? ys.map(y => <path key={y} transform={"translate(0 " + y + ")"}
+      d="M-7 -7 7 7 M-7 7 7 -7" stroke="currentColor" strokeWidth={3} />)
+      : ys.slice(0, g.op === "cx" || g.op === "ccx" ? -1 : undefined).map(y =>
+        <circle key={y} cy={y} r={5.5} fill="currentColor" />)}
+    {(g.op === "cx" || g.op === "ccx") && <g transform={"translate(0 " + target + ")"}>
+      <circle r={12} fill="var(--well)" stroke="currentColor" strokeWidth={2.5} />
+      <path d="M-8 0H8 M0 -8V8" stroke="currentColor" strokeWidth={2} />
+    </g>}
+    {g.op === "rzz" && <g transform={"translate(0 " + (a + b) / 2 + ")"}>
+      <rect x={-25} y={-10} width={50} height={20} rx={5} className={ui.block} />
+      <text y={4} fontSize={10} textAnchor="middle" fill="currentColor">RZZ</text>
+    </g>}
+  </>
+  if (g.op === "measure") return <>
+    <path d={"M0 " + (a + 15) + " V" + (busY - 6)} stroke="currentColor" strokeWidth={1.8} strokeDasharray="4 3" />
+    <path d={"M-5 " + (busY - 8) + " h10 l-5 7 Z"} fill="currentColor" />
+    <text y={busY + 17} fill="currentColor" textAnchor="middle" fontSize={11}>{g.flatClbit ?? g.qubits[0]}{g.extraFlatClbits?.length ? "+" : ""}</text>
+    <rect x={-17} y={a - 15} width={34} height={30} rx={6} className={ui.block} />
+    <text y={a + 5} fill="currentColor" textAnchor="middle" fontSize={14}>M</text>
+  </>
+  const w = g.params.length || g.op === "reset" ? 54 : 36
+  const rad = g.params.length ? angle(g.params[0]) : ""
+  return <>
+    <rect x={-w / 2} y={a - 16} width={w} height={32} rx={6} className={ui.block} />
+    <text y={a + (rad ? -2 : 4)} fill="currentColor" textAnchor="middle" fontSize={g.op === "reset" ? 11 : 13}>{g.op.toUpperCase()}</text>
+    {rad && <text y={a + 10} fontSize={10} textAnchor="middle" fill="currentColor"
+      textLength={rad.length > 7 ? 46 : undefined} lengthAdjust="spacingAndGlyphs">{rad}</text>}
+  </>
+}
 
-        {/* Gates */}
-        {gates.map((g, idx) => {
-          const x = xOf(g.column)
-          const isPinned = isGateHighlighted(g.line)
-          const clickProps = onSelectSourceLine
-            ? {
-                style: { cursor: "pointer" as const },
-                onClick: () => onSelectSourceLine(isPinned ? null : g.line),
-              }
-            : {}
-          if (g.op === "cx") {
-            const yc = yOf(g.qubits[0])
-            const yt = yOf(g.qubits[1])
-            return (
-              <g key={`g-${idx}`} {...clickProps}>
-                <title>{`Line ${g.line}: cx q[${g.qubits[0]}], q[${g.qubits[1]}]`}</title>
-                <line x1={x} y1={yc} x2={x} y2={yt} stroke="#22d3ee" strokeWidth={1.8} style={{ filter: "drop-shadow(0 0 3px #22d3ee)" }} />
-                <circle cx={x} cy={yc} r={4.5} fill="#22d3ee" />
-                <circle cx={x} cy={yt} r={11} fill="#0b1522" stroke="#22d3ee" strokeWidth={1.8} />
-                <line x1={x - 6} y1={yt} x2={x + 6} y2={yt} stroke="#22d3ee" strokeWidth={1.6} />
-                <line x1={x} y1={yt - 6} x2={x} y2={yt + 6} stroke="#22d3ee" strokeWidth={1.6} />
-              </g>
-            )
-          }
-          if (g.op === "ccx") {
-            const y0 = yOf(g.qubits[0])
-            const y1 = yOf(g.qubits[1])
-            const yt = yOf(g.qubits[2])
-            const yMin = Math.min(y0, y1, yt)
-            const yMax = Math.max(y0, y1, yt)
-            return (
-              <g key={`g-${idx}`}>
-                <line x1={x} y1={yMin} x2={x} y2={yMax} stroke="#22d3ee" strokeWidth={1.8} style={{ filter: "drop-shadow(0 0 3px #22d3ee)" }} />
-                <circle cx={x} cy={y0} r={4.5} fill="#22d3ee" />
-                <circle cx={x} cy={y1} r={4.5} fill="#22d3ee" />
-                <circle cx={x} cy={yt} r={11} fill="#0b1522" stroke="#22d3ee" strokeWidth={1.8} />
-                <line x1={x - 6} y1={yt} x2={x + 6} y2={yt} stroke="#22d3ee" strokeWidth={1.6} />
-                <line x1={x} y1={yt - 6} x2={x} y2={yt + 6} stroke="#22d3ee" strokeWidth={1.6} />
-              </g>
-            )
-          }
-          if (g.op === "cz") {
-            const y0 = yOf(g.qubits[0])
-            const y1 = yOf(g.qubits[1])
-            return (
-              <g key={`g-${idx}`}>
-                <line x1={x} y1={y0} x2={x} y2={y1} stroke="#38bdf8" strokeWidth={1.8} />
-                <circle cx={x} cy={y0} r={4.5} fill="#38bdf8" />
-                <circle cx={x} cy={y1} r={4.5} fill="#38bdf8" />
-              </g>
-            )
-          }
-          if (g.op === "swap") {
-            const y0 = yOf(g.qubits[0])
-            const y1 = yOf(g.qubits[1])
-            return (
-              <g key={`g-${idx}`}>
-                <line x1={x} y1={y0} x2={x} y2={y1} stroke="#a78bfa" strokeWidth={1.6} />
-                {[y0, y1].map((yy, k) => (
-                  <g key={k}>
-                    <line x1={x - 5} y1={yy - 5} x2={x + 5} y2={yy + 5} stroke="#a78bfa" strokeWidth={1.8} />
-                    <line x1={x - 5} y1={yy + 5} x2={x + 5} y2={yy - 5} stroke="#a78bfa" strokeWidth={1.8} />
-                  </g>
-                ))}
-              </g>
-            )
-          }
-          if (g.op === "rzz") {
-            const y0 = yOf(g.qubits[0])
-            const y1 = yOf(g.qubits[1])
-            const ym = (y0 + y1) / 2
-            return (
-              <g key={`g-${idx}`}>
-                <line x1={x} y1={y0} x2={x} y2={y1} stroke="#22d3ee" strokeWidth={1.6} strokeDasharray="3 2" />
-                <circle cx={x} cy={y0} r={4} fill="#22d3ee" />
-                <circle cx={x} cy={y1} r={4} fill="#22d3ee" />
-                <rect x={x - 20} y={ym - 10} width={40} height={20} rx={4} fill="#0e2938" stroke="#22d3ee" strokeWidth={1.2} />
-                <text x={x} y={ym + 3.5} textAnchor="middle" fill="#a5f3fc" fontSize={8.5} fontWeight={600}>
-                  {`ZZ(${formatAngleShort(g.params[0])})`}
-                </text>
-              </g>
-            )
-          }
-
-          const y = yOf(g.qubits[0])
-          const palette = GATE_COLORS[g.op] ?? GATE_COLORS.h
-          if (g.op === "measure") {
-            return (
-              <g key={`g-${idx}`}>
-                <line x1={x - 1.5} y1={y + 13} x2={x - 1.5} y2={busY - 2} stroke="#b45309" strokeWidth={1} />
-                <line x1={x + 1.5} y1={y + 13} x2={x + 1.5} y2={busY - 2} stroke="#b45309" strokeWidth={1} />
-                <rect x={x - 14} y={y - 13} width={28} height={26} rx={4} fill={palette.fill} stroke={palette.stroke} strokeWidth={1.4} />
-                <path d={`M ${x - 8} ${y + 5} A 8 8 0 0 1 ${x + 8} ${y + 5}`} fill="none" stroke={palette.text} strokeWidth={1.3} />
-                <line x1={x} y1={y + 5} x2={x + 5} y2={y - 5} stroke={palette.text} strokeWidth={1.3} />
-              </g>
-            )
-          }
-
-          const hasAngle = g.params.length > 0
-          const boxW = hasAngle ? 42 : 30
-          const boxH = hasAngle ? 28 : 26
-          const label = g.op.toUpperCase()
-          return (
-            <g key={`g-${idx}`} {...clickProps}>
-              <title>{`Line ${g.line}: ${g.op}`}</title>
-              <rect
-                x={x - boxW / 2}
-                y={y - boxH / 2}
-                width={boxW}
-                height={boxH}
-                rx={4}
-                fill={palette.fill}
-                stroke={isPinned ? "#67e8f9" : palette.stroke}
-                strokeWidth={isPinned ? 2.2 : 1.4}
-              />
-              <text
-                x={x}
-                y={hasAngle ? y - 1.5 : y + 4}
-                textAnchor="middle"
-                fill={palette.text}
-                fontSize={hasAngle ? 9.5 : 11}
-                fontWeight={700}
-              >
-                {label}
-              </text>
-              {hasAngle && (
-                <text x={x} y={y + 9} textAnchor="middle" fill="#cbd5e1" fontSize={8}>
-                  {formatAngleShort(g.params[0])}
-                </text>
-              )}
-            </g>
-          )
-        })}
-      </svg>
-    </div>
-  )
+export function CircuitDiagram(props: CircuitDiagramProps) {
+  const { gates, numQubits, inspection, onSelectSourceLine } = props
+  const viewport = useRef<HTMLDivElement>(null)
+  const [viewportWidth, setWidth] = useState(0)
+  const { columns, centers, width } = useMemo(() => layout(gates, viewportWidth), [gates, viewportWidth])
+  const count = busWidth(gates, numQubits)
+  const busY = yOf(numQubits) - 3
+  const height = count ? busY + 28 : yOf(numQubits - 1) + 30
+  const highlighted = gates.map((g, i) => matchesGate(g, i, props))
+  const activeColumns = new Set(gates.filter((_, i) => highlighted[i]).map(g => g.column))
+  // Reveal calls and genes selected in the source, without moving the
+  // diagram out from under a pointer hovering a wire or gate.
+  const first = inspection?.active?.kind === "qubit" || inspection?.active?.kind === "gate"
+    ? undefined : centers[highlighted.indexOf(true)]
+  useEffect(() => {
+    const element = viewport.current
+    if (!element) return
+    const observer = new ResizeObserver(() => setWidth(element.clientWidth))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  useEffect(() => {
+    const el = viewport.current
+    if (el && first !== undefined && (first < el.scrollLeft + 36 || first > el.scrollLeft + el.clientWidth - 36)) {
+      el.scrollLeft = first - el.clientWidth / 2
+    }
+  }, [first])
+  if (numQubits < 1) return null
+  return <div ref={viewport} className={ui.viewport} data-testid="circuit-wires">
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className={ui.diagram}
+      role={inspection || onSelectSourceLine ? "group" : "img"}
+      aria-label={`Quantum circuit diagram with ${numQubits} qubits and ${gates.length} operations`}>
+      {columns.map((col, i) => <g key={i} data-column={i} data-highlighted={activeColumns.has(i)}>
+        {activeColumns.has(i) && <rect x={col.x + 2} y={3} width={col.w - 4} height={height - 6} rx={7} className={ui.column} />}
+        <text x={col.x + col.w / 2} y={17} fontSize={10.5} fill={activeColumns.has(i) ? "var(--primary)" : "var(--muted-foreground)"}
+          textAnchor="middle">{String(i + 1).padStart(2, "0")}</text>
+      </g>)}
+      {Array.from({ length: numQubits }, (_, q) => <g key={q} transform={"translate(0 " + yOf(q) + ")"}
+        className={ui.wire} {...qubitButton(inspection, q, "Wire")}>
+        <title>{inspection?.qubitLabel(q) ?? "q[" + q + "]"}</title>
+        <rect x={4} y={-18} height={36} width={width - 8} rx={6} className={ui.hit} />
+        <text x={11} y={4} fill="currentColor" fontSize={12}>q[{q}]</text>
+        <text x={54} y={4} fontSize={11} fill="var(--muted-foreground)">|0⟩</text>
+        <line x1={labelWidth} x2={width - 13} stroke="currentColor" strokeWidth={1.5} />
+      </g>)}
+      {!!count && <g fill="var(--accent)" stroke="var(--accent)">
+        <text x={11} y={busY + 4} fontSize={12} stroke="none">c[{count}]</text>
+        {[-2, 2].map(d => <line key={d} x1={labelWidth} x2={width - 13} y1={busY + d} y2={busY + d} strokeWidth={1.5} />)}
+      </g>}
+      {gates.map((g, i) => {
+        const ids = g.origins ?? [i]
+        const origin = ids.find(id => inspection?.gateIndices.includes(id)) ?? ids[0]
+        const ys = g.qubits.map(yOf)
+        const top = Math.min(...ys), bottom = Math.max(...ys)
+        const hitWidth = g.params.length || g.op === "reset" ? 60 : 40
+        const label = gateLabel(g)
+        const select = () => {
+          if (inspection) inspection.selectGate(origin)
+          else onSelectSourceLine?.(highlighted[i] ? null : g.line)
+        }
+        const hover = () => inspection?.hoverGate(origin), leave = () => inspection?.hoverGate(null)
+        return <g key={i} transform={"translate(" + centers[i] + " 0)"}
+          data-gate={g.op} data-source-indices={ids.join(",")} data-source-line={g.line} data-highlighted={highlighted[i]}
+          className={ui.gate} {...(inspection || onSelectSourceLine ? {
+            role: "button", tabIndex: 0, "aria-label": label, onClick: select,
+            onMouseEnter: hover, onMouseLeave: leave, onFocus: hover, onBlur: leave,
+            onKeyDown: (event: KeyboardEvent) => activate(event, select),
+          } : {})}>
+          <title>{label}</title>
+          <rect x={-hitWidth / 2} y={top - 19} width={hitWidth} height={bottom - top + 38} rx={7} className={ui.hit} />
+          <GateMark g={g} busY={busY} />
+          {g.condition && <g transform={"translate(22 " + (top - 10) + ")"}>
+            <circle r={8.5} fill="var(--accent)" />
+            <text y={3} textAnchor="middle" fill="var(--accent-foreground)" fontSize={9}>if</text>
+          </g>}
+        </g>
+      })}
+    </svg>
+  </div>
 }

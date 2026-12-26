@@ -54,8 +54,8 @@ test.describe("Quantum Agent Lab — Production Workbench & Verify E2E", () => {
       fullPage: false,
     })
 
-    // Toggle pass-ordering search hardware topologies (its own inspection tab since the overhaul)
-    await page.getByTestId("tab-pass-search").click()
+    // Toggle pass-ordering search hardware topologies
+    await page.getByTestId("tab-pass").click()
     const topoSelector = page.getByTestId("pass-search-topology-selector")
     await expect(topoSelector).toBeVisible()
 

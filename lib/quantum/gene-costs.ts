@@ -4,7 +4,7 @@
  *
  * Erasable TypeScript, relative `.ts` imports only, so `node --test` loads it directly.
  */
-import type { CompileResult } from "./engine.ts"
+import { stripCommentsPreserveLines, type CompileResult } from "./engine.ts"
 
 export interface GeneCostSummary {
   name: string
@@ -21,7 +21,8 @@ export interface GeneCostSummary {
 const GENE_HEADER_RE = /^\s*gene\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/
 
 export function extractGeneCostSummaries(source: string, compiled: CompileResult): GeneCostSummary[] {
-  const lines = source.split("\n")
+  // Match the compiler's line numbers. Braces and calls inside comments do not count.
+  const lines = stripCommentsPreserveLines(source).split("\n")
   const rawBlocks: Array<{ name: string; startLine: number; endLine: number }> = []
 
   for (let i = 0; i < lines.length; i++) {
@@ -60,8 +61,7 @@ export function extractGeneCostSummaries(source: string, compiled: CompileResult
     for (let lnIdx = 0; lnIdx < lines.length; lnIdx++) {
       const lnNo = lnIdx + 1
       if (lnNo >= blk.startLine && lnNo <= blk.endLine) continue
-      const stripped = lines[lnIdx].replace(/\/\/.*$/, "")
-      const matches = stripped.match(callRe)
+      const matches = lines[lnIdx].match(callRe)
       if (matches) invocations += matches.length
     }
 

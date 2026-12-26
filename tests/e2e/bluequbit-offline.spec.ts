@@ -15,7 +15,7 @@ for (const width of [390, 880, 1440]) {
     })
     await page.goto("/")
     await expect(page.getByRole("status").filter({hasText:"Last simulation"}).first()).toBeVisible()
-    await page.getByTestId("workbench-target-backend-select").selectOption("bluequbit:cpu")
+    await page.getByTestId("workbench-target-backend-select").selectOption("bluequbit")
     const panel = page.getByRole("dialog", {name: "BlueQubit Cloud"})
     await expect(panel).toBeVisible()
     await expect(panel.getByRole("link", {name:"Sign in"})).toBeVisible()

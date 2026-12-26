@@ -87,9 +87,29 @@ test("Tailwind's default slate-500 is the measured failure (the override is not 
 test("light muted text stays legible on the page, editor, toolbar and selected row", () => {
   const root = css.match(/:root\s*\{([^}]+)\}/)[1]
   const fg = hex(root.match(/--muted-foreground:\s*(#[0-9a-f]{6});/)[1])
-  for (const surface of ["#f3f6fa", "#ffffff", "#edf2f7", "#d9f3fa"]) {
+  for (const surface of ["#eef2f6", "#ffffff", "#e2e8f0", "#d9f3fa"]) {
     assert.ok(contrast(fg, hex(surface)) >= 4.5, surface)
   }
   const palette = readFileSync(new URL("../app/light-palette.css", import.meta.url), "utf8")
   assert.match(palette, /--color-slate-500: var\(--muted-foreground\)/)
 })
+
+// Read the actual token values in both modes. Decorative separators are distinct
+// from the input token used to identify controls (SC 1.4.11).
+for (const [name, rule] of [["light", /:root\s*\{([^}]+)\}/], ["dark", /\.dark\s*\{([^}]+)\}/]]) {
+  test(name + " Workbench ink, semantic fills, control borders and focus rings meet AA", () => {
+    const tokens = new Map(Array.from(css.match(rule)[1].matchAll(/--([\w-]+):\s*(#[0-9a-f]{6});/g),
+      ([, token, color]) => [token, hex(color)]))
+    const check = (fg, bg, minimum = 4.5) => {
+      assert.ok(tokens.has(fg) && tokens.has(bg), fg + " on " + bg)
+      const ratio = contrast(tokens.get(fg), tokens.get(bg))
+      assert.ok(ratio >= minimum, fg + " on " + bg + " is " + ratio.toFixed(2))
+    }
+    const semantic = ["primary", "secondary", "accent", "destructive"]
+    for (const surface of ["background", "card", "muted", "well"]) {
+      for (const ink of ["foreground", "muted-foreground", "code-ink", ...semantic]) check(ink, surface)
+      for (const boundary of ["input", "ring"]) check(boundary, surface, 3)
+    }
+    for (const fill of semantic) check(fill + "-foreground", fill)
+  })
+}
