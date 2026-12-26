@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto"
 import { NextResponse, type NextRequest } from "next/server"
 import { sharedCookieDomain } from "@/lib/osiris-hosted-workspace/config"
-import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
+import { StorageError } from "@/lib/neon/database"
+import { vaultStore, type VaultStore } from "@/lib/osiris/vault-store"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
 import {
   OAUTH_PROVIDERS,
@@ -34,21 +35,19 @@ export async function GET(
     return NextResponse.json({ error: "Unsupported OAuth provider" }, { status: 400, headers: NO_STORE })
   }
 
-  const supabase = await workspaceClient({ writable: false })
-  if (!supabase) {
+  let store: VaultStore
+  try {
+    store = await vaultStore(request)
+  } catch (error) {
+    if (error instanceof StorageError && error.status === 401) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: NO_STORE })
+    }
     return NextResponse.json(
       { error: "OSIRIS workspace store is not configured on this deployment." },
       { status: 503, headers: NO_STORE },
     )
   }
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
-  if (authError || !user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: NO_STORE })
-  }
+  const user = { id: store.userId }
 
   const url = new URL(request.url)
   const orgId = url.searchParams.get("orgId") ?? ""
@@ -57,14 +56,8 @@ export async function GET(
   }
 
   // Only org owners or admins may bind OAuth accounts for the organization.
-  const { data: membership } = await supabase
-    .from("organization_members")
-    .select("role")
-    .eq("org_id", orgId)
-    .eq("user_id", user.id)
-    .single()
-
-  if (!membership || !["owner", "admin"].includes(membership.role)) {
+  const role = await store.role(orgId).catch(() => null)
+  if (!role || !["owner", "admin"].includes(role)) {
     return NextResponse.json(
       { error: "Forbidden: organization owner or admin role is required" },
       { status: 403, headers: NO_STORE },

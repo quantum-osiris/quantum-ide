@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
-import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
+import { vaultFailure, vaultStore, type VaultStore } from "@/lib/osiris/vault-store"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
 import { isRetiredTarget } from "@/lib/quantum/research-backends"
 import {
@@ -10,7 +10,6 @@ import {
   decryptTenantSecret,
   encryptTenantSecret,
 } from "@/lib/osiris/oauth-providers"
-import { enforceOrgSsoSession } from "@/lib/osiris/sso-enforcement"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -148,45 +147,51 @@ function jsonNoStore(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: NO_STORE })
 }
 
-export async function GET(request: NextRequest) {
-  const supabase = await workspaceClient({ writable: false })
-  if (!supabase) {
-    return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
+async function openStore(request: NextRequest, writable: boolean): Promise<VaultStore | Response> {
+  try {
+    return await vaultStore(request, writable)
+  } catch (error) {
+    return vaultFailure(error)
   }
+}
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
-  if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
+async function requireAdmin(store: VaultStore, orgId: string): Promise<Response | null> {
+  const role = await store.role(orgId)
+  if (!role || !["owner", "admin"].includes(role)) {
+    return jsonNoStore({ error: "Forbidden: owner or admin role required" }, 403)
+  }
+  const ssoBlocked = await store.ssoBlocked(orgId)
+  return ssoBlocked ? jsonNoStore(ssoBlocked, 403) : null
+}
+
+export async function GET(request: NextRequest) {
+  const store = await openStore(request, false)
+  if (store instanceof Response) return store
 
   const orgId = new URL(request.url).searchParams.get("orgId") ?? ""
   if (!UUID_RE.test(orgId)) {
     return jsonNoStore({ error: "Valid orgId query parameter is required" }, 400)
   }
 
-  const { data: org } = await supabase.from("organizations").select("id").eq("id", orgId).single()
-  if (!org) return jsonNoStore({ error: "Organization access denied" }, 403)
-
   // Strictly project non-secret metadata only — NEVER select or return ciphertext or plaintext.
-  const { data, error } = await supabase
-    .from("tenant_provider_secrets")
-    .select("id, provider, auth_kind, label, key_fingerprint, scopes, config, expires_at, updated_at, revoked_at")
-    .eq("org_id", orgId)
-    .is("revoked_at", null)
-
-  if (error) return jsonNoStore({ error: error.message }, 500)
+  let data: Record<string, unknown>[]
+  try {
+    data = await store.list(orgId)
+  } catch (error) {
+    return vaultFailure(error)
+  }
 
   const integrations = []
   let retiredProvider = null
-  for (const row of data ?? []) {
+  for (const row of data) {
     if (row.provider === RETIRED_VAULT_PROVIDER) retiredProvider = RETIRED_VAULT_PROVIDER
-    if (!isVaultProvider(row.provider)) continue
+    if (typeof row.provider !== "string" || !isVaultProvider(row.provider)) continue
     // Do not present an obsolete target or budget as usable on an active key.
-    const config = row.config ? { ...row.config } : row.config
-    if (config) {
-      delete config.maxHqc
-      if (isRetiredTarget(config.defaultTarget)) delete config.defaultTarget
+    const config = row.config ? { ...(row.config as Record<string, unknown>) } : row.config
+    if (config && typeof config === "object") {
+      const c = config as Record<string, unknown>
+      delete c.maxHqc
+      if (isRetiredTarget(c.defaultTarget as string | undefined)) delete c.defaultTarget
     }
     integrations.push({ ...row, config })
   }
@@ -199,16 +204,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const supabase = await workspaceClient({ writable: true })
-  if (!supabase) {
-    return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
-  }
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
-  if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
+  const store = await openStore(request, true)
+  if (store instanceof Response) return store
 
   const rawText = await request.text().catch(() => "")
   if (Buffer.byteLength(rawText, "utf8") > MAX_INTEGRATION_BODY_BYTES) {
@@ -237,151 +234,120 @@ export async function POST(request: NextRequest) {
     }, 409)
   }
 
-  const { data: membership } = await supabase
-    .from("organization_members")
-    .select("role")
-    .eq("org_id", orgId)
-    .eq("user_id", user.id)
-    .single()
+  try {
+    const denied = await requireAdmin(store, orgId)
+    if (denied) return denied
 
-  if (!membership || !["owner", "admin"].includes(membership.role)) {
-    return jsonNoStore({ error: "Forbidden: owner or admin role required" }, 403)
-  }
-
-  const ssoBlocked = await enforceOrgSsoSession(supabase, orgId)
-  if (ssoBlocked) return jsonNoStore(ssoBlocked, 403)
-
-  if (action === "test") {
-    const { data: row, error: fetchErr } = await supabase
-      .from("tenant_provider_secrets")
-      .select("encrypted_access_token, key_fingerprint, expires_at, auth_kind")
-      .eq("org_id", orgId)
-      .eq("provider", provider)
-      .is("revoked_at", null)
-      .maybeSingle()
-
-    if (fetchErr || !row?.encrypted_access_token) {
-      return jsonNoStore({ ok: false, error: "No active credential stored for this provider." }, 404)
+    if (action === "test") {
+      const row = await store.secret(orgId, provider)
+      if (!row?.encrypted_access_token) {
+        return jsonNoStore({ ok: false, error: "No active credential stored for this provider." }, 404)
+      }
+      return await testCredential(provider, row, live, zenodoEnvironment)
     }
 
+    if (!apiKey) {
+      return jsonNoStore({ error: "apiKey is required when saving a provider secret" }, 400)
+    }
+
+    let sealed: { ciphertext: string; fingerprint: string }
     try {
-      const decrypted = decryptTenantSecret(row.encrypted_access_token)
-      const expired =
-        typeof row.expires_at === "string" && Number.isFinite(Date.parse(row.expires_at))
-          ? Date.parse(row.expires_at) <= Date.now()
-          : false
-      const vaultValid = decrypted.length >= 8 && !expired
-      if (!vaultValid) {
-        return jsonNoStore({
-          ok: false,
-          provider,
-          authKind: row.auth_kind,
-          keyFingerprint: row.key_fingerprint,
-          expired,
-          error: expired ? "Stored token has expired; rotate or reconnect OAuth." : "Stored secret is malformed.",
-          checkedAt: new Date().toISOString(),
-        })
-      }
+      sealed = encryptTenantSecret(apiKey)
+    } catch (err) {
+      return jsonNoStore({ error: err instanceof Error ? err.message : "Vault encryption unavailable" }, 503)
+    }
 
-      if (live && (provider === "github" || provider === "zenodo")) {
-        const probe = await runLiveProviderProbe(provider, decrypted, zenodoEnvironment)
-        if (probe.attempted && !probe.liveOk) {
-          return jsonNoStore(
-            {
-              ok: false,
-              provider,
-              authKind: row.auth_kind,
-              keyFingerprint: row.key_fingerprint,
-              expired,
-              liveVerified: false,
-              upstreamStatus: probe.upstreamStatus ?? null,
-              error: probe.error ?? `${provider} live upstream verification failed.`,
-              checkedAt: new Date().toISOString(),
-            },
-            502,
-          )
-        }
-        return jsonNoStore({
-          ok: true,
-          provider,
-          authKind: row.auth_kind,
-          keyFingerprint: row.key_fingerprint,
-          expired: false,
-          liveVerified: probe.attempted && probe.liveOk,
-          accountLabel: probe.accountLabel ?? null,
-          environment: probe.environment ?? null,
-          scopesHeader: probe.scopesHeader ?? null,
-          checkedAt: new Date().toISOString(),
-        })
-      }
+    const saved = await store.upsert(orgId, {
+      provider,
+      auth_kind: "api_key",
+      label: label ?? `${provider} key`,
+      encrypted_access_token: sealed.ciphertext,
+      encrypted_refresh_token: null,
+      key_fingerprint: sealed.fingerprint,
+      scopes: "byok",
+      ...(config ? { config } : {}),
+      expires_at: null,
+    })
+    return jsonNoStore({ ok: true, integration: saved }, 200)
+  } catch (error) {
+    return vaultFailure(error)
+  }
+}
 
+async function testCredential(
+  provider: string,
+  row: { encrypted_access_token: string; key_fingerprint: string; expires_at: string | null; auth_kind: string },
+  live: boolean | undefined,
+  zenodoEnvironment: Parameters<typeof runLiveProviderProbe>[2],
+) {
+  try {
+    const decrypted = decryptTenantSecret(row.encrypted_access_token)
+    const expired =
+      typeof row.expires_at === "string" && Number.isFinite(Date.parse(row.expires_at))
+        ? Date.parse(row.expires_at) <= Date.now()
+        : false
+    const vaultValid = decrypted.length >= 8 && !expired
+    if (!vaultValid) {
+      return jsonNoStore({
+        ok: false,
+        provider,
+        authKind: row.auth_kind,
+        keyFingerprint: row.key_fingerprint,
+        expired,
+        error: expired ? "Stored token has expired; rotate or reconnect OAuth." : "Stored secret is malformed.",
+        checkedAt: new Date().toISOString(),
+      })
+    }
+
+    if (live && (provider === "github" || provider === "zenodo")) {
+      const probe = await runLiveProviderProbe(provider, decrypted, zenodoEnvironment)
+      if (probe.attempted && !probe.liveOk) {
+        return jsonNoStore(
+          {
+            ok: false,
+            provider,
+            authKind: row.auth_kind,
+            keyFingerprint: row.key_fingerprint,
+            expired,
+            liveVerified: false,
+            upstreamStatus: probe.upstreamStatus ?? null,
+            error: probe.error ?? `${provider} live upstream verification failed.`,
+            checkedAt: new Date().toISOString(),
+          },
+          502,
+        )
+      }
       return jsonNoStore({
         ok: true,
         provider,
         authKind: row.auth_kind,
         keyFingerprint: row.key_fingerprint,
-        expired,
-        liveVerified: false,
+        expired: false,
+        liveVerified: probe.attempted && probe.liveOk,
+        accountLabel: probe.accountLabel ?? null,
+        environment: probe.environment ?? null,
+        scopesHeader: probe.scopesHeader ?? null,
         checkedAt: new Date().toISOString(),
       })
-    } catch {
-      return jsonNoStore({ ok: false, error: "Vault decryption failed (check OSIRIS_VAULT_MASTER_KEY)." }, 500)
     }
+
+    return jsonNoStore({
+      ok: true,
+      provider,
+      authKind: row.auth_kind,
+      keyFingerprint: row.key_fingerprint,
+      expired,
+      liveVerified: false,
+      checkedAt: new Date().toISOString(),
+    })
+  } catch {
+    return jsonNoStore({ ok: false, error: "Vault decryption failed (check OSIRIS_VAULT_MASTER_KEY)." }, 500)
   }
-
-  if (!apiKey) {
-    return jsonNoStore({ error: "apiKey is required when saving a provider secret" }, 400)
-  }
-
-  let sealed: { ciphertext: string; fingerprint: string }
-  try {
-    sealed = encryptTenantSecret(apiKey)
-  } catch (err) {
-    return jsonNoStore(
-      { error: err instanceof Error ? err.message : "Vault encryption unavailable" },
-      503,
-    )
-  }
-
-  const { data: saved, error: upsertErr } = await supabase
-    .from("tenant_provider_secrets")
-    .upsert(
-      {
-        org_id: orgId,
-        provider,
-        auth_kind: "api_key",
-        label: label ?? `${provider} key`,
-        encrypted_access_token: sealed.ciphertext,
-        encrypted_refresh_token: null,
-        key_fingerprint: sealed.fingerprint,
-        scopes: "byok",
-        ...(config ? { config } : {}),
-        expires_at: null,
-        connected_by: user.id,
-        updated_at: new Date().toISOString(),
-        revoked_at: null,
-      },
-      { onConflict: "org_id,provider" },
-    )
-    .select("id, provider, auth_kind, label, key_fingerprint, config, updated_at")
-    .single()
-
-  if (upsertErr) return jsonNoStore({ error: upsertErr.message }, 500)
-
-  return jsonNoStore({ ok: true, integration: saved }, 200)
 }
 
 export async function DELETE(request: NextRequest) {
-  const supabase = await workspaceClient({ writable: true })
-  if (!supabase) {
-    return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
-  }
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
-  if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
+  const store = await openStore(request, true)
+  if (store instanceof Response) return store
 
   const parsed = RevokeSchema.safeParse(await request.json().catch(() => null))
   if (!parsed.success) {
@@ -389,41 +355,19 @@ export async function DELETE(request: NextRequest) {
   }
 
   const { orgId, provider } = parsed.data
-  const { data: membership } = await supabase
-    .from("organization_members")
-    .select("role")
-    .eq("org_id", orgId)
-    .eq("user_id", user.id)
-    .single()
-
-  if (!membership || !["owner", "admin"].includes(membership.role)) {
-    return jsonNoStore({ error: "Forbidden: owner or admin role required" }, 403)
+  try {
+    const denied = await requireAdmin(store, orgId)
+    if (denied) return denied
+    await store.remove(orgId, provider)
+    return jsonNoStore({ ok: true, revoked: provider })
+  } catch (error) {
+    return vaultFailure(error)
   }
-
-  const ssoBlocked = await enforceOrgSsoSession(supabase, orgId)
-  if (ssoBlocked) return jsonNoStore(ssoBlocked, 403)
-
-  const { error } = await supabase
-    .from("tenant_provider_secrets")
-    .delete()
-    .eq("org_id", orgId)
-    .eq("provider", provider)
-
-  if (error) return jsonNoStore({ error: error.message }, 500)
-  return jsonNoStore({ ok: true, revoked: provider })
 }
 
 export async function PATCH(request: NextRequest) {
-  const supabase = await workspaceClient({ writable: true })
-  if (!supabase) {
-    return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
-  }
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
-  if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
+  const store = await openStore(request, true)
+  if (store instanceof Response) return store
 
   const rawText = await request.text().catch(() => "")
   if (Buffer.byteLength(rawText, "utf8") > MAX_INTEGRATION_BODY_BYTES) {
@@ -443,37 +387,13 @@ export async function PATCH(request: NextRequest) {
   }
 
   const { orgId, provider, label, config } = parsed.data
-  const { data: membership } = await supabase
-    .from("organization_members")
-    .select("role")
-    .eq("org_id", orgId)
-    .eq("user_id", user.id)
-    .single()
-
-  if (!membership || !["owner", "admin"].includes(membership.role)) {
-    return jsonNoStore({ error: "Forbidden: owner or admin role required" }, 403)
+  try {
+    const denied = await requireAdmin(store, orgId)
+    if (denied) return denied
+    const updated = await store.patch(orgId, provider, { label, config })
+    if (!updated) return jsonNoStore({ error: "No active credential found for this provider" }, 404)
+    return jsonNoStore({ ok: true, integration: updated })
+  } catch (error) {
+    return vaultFailure(error)
   }
-
-  const ssoBlocked = await enforceOrgSsoSession(supabase, orgId)
-  if (ssoBlocked) return jsonNoStore(ssoBlocked, 403)
-
-  const updates: Record<string, unknown> = {
-    updated_at: new Date().toISOString(),
-  }
-  if (label !== undefined) updates.label = label
-  if (config !== undefined) updates.config = config
-
-  const { data: updated, error: patchErr } = await supabase
-    .from("tenant_provider_secrets")
-    .update(updates)
-    .eq("org_id", orgId)
-    .eq("provider", provider)
-    .is("revoked_at", null)
-    .select("id, provider, auth_kind, label, key_fingerprint, config, updated_at")
-    .maybeSingle()
-
-  if (patchErr) return jsonNoStore({ error: patchErr.message }, 500)
-  if (!updated) return jsonNoStore({ error: "No active credential found for this provider" }, 404)
-
-  return jsonNoStore({ ok: true, integration: updated })
 }

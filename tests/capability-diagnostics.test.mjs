@@ -257,8 +257,12 @@ test("cross-tenant: non-UUID or traversal tenant ids are refused before any requ
 
 test("capabilities route requires a signed-in user and reads secrets by provider name only", () => {
   const route = read("app/api/osiris/capabilities/route.ts")
-  assert.match(route, /if \(!user\) return NextResponse\.json\(\{ error: "Unauthorized" \}, \{ status: 401/)
-  assert.match(route, /\.select\("provider"\)/)
+  assert.match(route, /error\.status === 401\) \{\s+return NextResponse\.json\(\{ error: "Unauthorized" \}, \{ status: 401/)
+  assert.match(route, /store\.providers\(orgId, \["anthropic", "openai", "mistral", "google"\]\)/)
+  // Both vault backends answer provider presence from the provider column alone.
+  const store = readFileSync(new URL("../lib/osiris/vault-store.ts", import.meta.url), "utf8")
+  assert.match(store, /\.select\("provider"\)/)
+  assert.match(store, /select provider from qal\.tenant_provider_secrets|vaultProviders/)
   assert.doesNotMatch(route, /encrypted_access_token|resolveTenantProviderToken/)
 })
 
