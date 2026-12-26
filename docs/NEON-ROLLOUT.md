@@ -1,6 +1,22 @@
 # Quantum Agent Lab Neon rollout
 
-Neon stores editor projects, immutable revisions, server-simulated research runs and receipt ledgers. See [HORUS workspace access](HORUS_WORKSPACES.md) for the separate managed Neon login and signed-in history. The existing Supabase session, organization, workspace, onboarding, provider vault, quota, publication and realtime services remain in place. No provider or signing credentials belong in the editor, database payloads, receipts or logs. Project source remains confidential user content.
+Neon stores editor projects, immutable revisions, server-simulated research runs and receipt ledgers. See [HORUS workspace access](HORUS_WORKSPACES.md) for managed login and signed-in history. Project source is confidential. Keep plaintext credentials out of editor state, database payloads, receipts and logs.
+
+## Native Workbench cutover
+
+With `QAL_IDENTITY_BACKEND=neon`, the Workbench, Settings and Integrations use the same managed login. Enter through `/?account=neon`. Email codes require `HORUS_NEON_OTP=1`, a trusted origin and a pre-approved subject. Passwords and sessions do not transfer. Workspace membership and organization administration are separate database grants. Test both independently with the restricted runtime role.
+
+1. Rehearse on an isolated deployment with a dedicated database, Auth URL, runtime role and exact trusted preview origins. Disable public signup. Verify the complete set of mappings, including revoked accounts and SSO restrictions. Never use a production credential in a preview.
+2. Back up the target. Pause writes to the migrating records. Compare canonical row counts and digests against the restricted transition snapshot for every in-scope table. Investigate missing tables, newly populated legacy tables and live queue entries before proceeding. Keep shared and unrelated data untouched.
+3. On a prepared 001–004 database with matching projects and subjects, rehearse 005–008 and `scripts/promote-neon-snapshots.sql` together inside one owner transaction with a deliberate rollback. Check actor mapping, typed parity and membership joins. Apply once only after successful rehearsal. Rehearse and apply 009–010 for the restricted sync and session writers. Do not rerun the promotion on populated native tables.
+4. Verify the runtime role cannot read transition snapshots, and confirm owner, viewer, revoked, cross-tenant and SSO cases. Enable `FF_NEON_WRITE`, `FF_NEON_HORUS_WORKSPACES`, `FF_NEON_RESEARCH` and `FF_NEON_RECEIPTS` with value `1` alongside native identity. Use a fresh build because the layout also selects the identity provider. Test the signed-out challenge and protected routes on each deployed origin.
+5. Reconcile native writes before any rollback. Preserve receipts and revision history, and restore backups into isolation for inspection. Never restore over later edits or assume the old store has new native writes.
+
+Keep legacy access for previous-account history, personal BlueQubit, Mission Control, Council, queued CLI, publishing, marketplace, plugins, webhooks, realtime and billing reconciliation. Native checkout is unavailable while billing reconciliation is legacy. Native audit exports declare omitted legacy sources. Do not revoke shared Supabase access based on Workbench parity alone.
+
+## Earlier dual-store rollout
+
+The remaining projection and shadow instructions describe the Supabase-identity compatibility path. Native project writes do not require this projection.
 
 ## Configuration
 

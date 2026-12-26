@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr"
 import { NextResponse, type NextRequest } from "next/server"
-import { authPath, isProtectedWorkspacePath, workspaceConfig } from "./config"
+import { authPath, isProtectedWorkspacePath, workspaceAuthRoute, workspaceConfig } from "./config"
 
 function signInRedirect(
   request: NextRequest,
@@ -31,6 +31,21 @@ export async function refreshWorkspaceSession(request: NextRequest) {
   }
 
   let response = NextResponse.next({ request })
+  const route = workspaceAuthRoute(request.nextUrl.pathname, process.env.QAL_IDENTITY_BACKEND)
+  if (route !== "legacy") {
+    // Only the page shell is gated here. Every native API independently
+    // authenticates the request and enforces its own scope, role and SSO.
+    if (route === "neon-page") {
+      try {
+        const { neonSessionUser } = await import("../neon/horus-identity")
+        await neonSessionUser(request, true)
+      } catch {
+        response = NextResponse.redirect(new URL("/?account=neon", request.url))
+      }
+    }
+    response.headers.set("Cache-Control", "private, no-store")
+    return response
+  }
   const protectedPage = isProtectedWorkspacePath(request.nextUrl.pathname)
   const config = workspaceConfig(cleanHost)
   if (!config) {

@@ -3,6 +3,7 @@
 import { useEffect, useState, Suspense } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
+import { useTheme } from "next-themes"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { GlassCard } from "@/components/ui/glass-card"
@@ -12,6 +13,7 @@ import { Slider } from "@/components/ui/slider"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { OsirisWebhooksAndPlugins } from "@/components/workbench/osiris-webhooks-and-plugins"
+import { useNativeNeon } from "@/components/neon-mode"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import {
   ChevronRight,
@@ -44,6 +46,8 @@ interface UsageSummary {
 }
 
 function SettingsContent() {
+  const native = useNativeNeon()
+  const { theme, setTheme } = useTheme()
   const router = useRouter()
   const [authStatus, setAuthStatus] = useState<"checking" | "guest" | "authenticated">("checking")
   const [displayName, setDisplayName] = useState("")
@@ -244,72 +248,73 @@ function SettingsContent() {
       /* ignore */
     }
 
-    const client = getOsirisRealtimeClient()
-    if (!client) {
-      queueMicrotask(() => {
-        if (active) setAuthStatus("guest")
-      })
-      return () => {
-        active = false
-      }
-    }
-
-    void client.auth
-      .getUser()
-      .then(async ({ data }) => {
+    const controller = new AbortController()
+    async function loadAccount() {
+      if (!native) {
+        const client = getOsirisRealtimeClient()
+        const user = (await client?.auth.getUser())?.data.user
         if (!active) return
-        if (!data.user) {
+        if (!user) {
+          setAuthStatus("guest")
+          return
+        }
+        const email = user.email ?? ""
+        setAuthStatus("authenticated")
+        setUserEmail(email)
+        setDisplayName((prev) => prev || email.split("@")[0] || "Researcher")
+      }
+
+      const options = { cache: "no-store", redirect: "error", signal: controller.signal } as const
+      const res = await fetch("/api/osiris/onboarding", options)
+      const ob = res.ok ? await res.json() : null
+      if (!active) return
+      if (native) {
+        if (!ob?.ok || !ob.owner || !ob.orgId || !ob.workspaceId) {
           setAuthStatus("guest")
           return
         }
         setAuthStatus("authenticated")
-        const email = data.user.email ?? ""
-        setUserEmail(email)
-        setDisplayName((prev) => prev || email.split("@")[0] || "Researcher")
+        setUserEmail(ob.email ?? "")
+      }
+      const resolvedOrg = ob?.orgId
+      if (!resolvedOrg) return
+      setOrgId(resolvedOrg)
 
-        try {
-          const res = await fetch("/api/osiris/onboarding", { cache: "no-store" })
-          const ob = (await res.json().catch(() => null)) as { orgId?: string | null } | null
-          const resolvedOrg = ob?.orgId ? String(ob.orgId) : ""
-          if (!active || !resolvedOrg) return
-          setOrgId(resolvedOrg)
-
-          const [usageRes, govRes] = await Promise.all([
-            fetch(`/api/osiris/usage?orgId=${encodeURIComponent(resolvedOrg)}`, { cache: "no-store" }),
-            fetch(`/api/osiris/org/governance?orgId=${encodeURIComponent(resolvedOrg)}`, { cache: "no-store" }),
-          ])
-          const usageData = (await usageRes.json().catch(() => null)) as UsageSummary | null
-          if (active && usageRes.ok && usageData?.orgName) {
-            setUsage(usageData)
-            setOrgName(usageData.orgName)
-          }
-          const govData = (await govRes.json().catch(() => null)) as {
-            ok?: boolean
-            governance?: {
-              ssoEnforced: boolean
-              ssoProviderDomain: string | null
-              ssoIdpMetadataUrl: string | null
-              retentionDays: number
-            }
-          } | null
-          if (active && govRes.ok && govData?.ok && govData.governance) {
-            setSsoEnforced(govData.governance.ssoEnforced)
-            setSsoDomain(govData.governance.ssoProviderDomain ?? "")
-            setSsoMetadataUrl(govData.governance.ssoIdpMetadataUrl ?? "")
-            setRetentionDays(govData.governance.retentionDays)
-          }
-        } catch {
-          /* non-fatal */
+      const [usageRes, govRes] = await Promise.all([
+        fetch(`/api/osiris/usage?orgId=${encodeURIComponent(resolvedOrg)}`, options),
+        fetch(`/api/osiris/org/governance?orgId=${encodeURIComponent(resolvedOrg)}`, options),
+      ])
+      const usageData = (await usageRes.json().catch(() => null)) as UsageSummary | null
+      if (active && usageRes.ok && usageData?.orgName) {
+        setUsage(usageData)
+        setOrgName(usageData.orgName)
+      }
+      const govData = (await govRes.json().catch(() => null)) as {
+        ok?: boolean
+        governance?: {
+          ssoEnforced: boolean
+          ssoProviderDomain: string | null
+          ssoIdpMetadataUrl: string | null
+          retentionDays: number
         }
-      })
-      .catch(() => {
-        if (active) setAuthStatus("guest")
-      })
-
+      } | null
+      if (active && govRes.ok && govData?.ok && govData.governance) {
+        setSsoEnforced(govData.governance.ssoEnforced)
+        setSsoDomain(govData.governance.ssoProviderDomain ?? "")
+        setSsoMetadataUrl(govData.governance.ssoIdpMetadataUrl ?? "")
+        setRetentionDays(govData.governance.retentionDays)
+      }
+    }
+    void loadAccount().catch(() => {
+      if (!active) return
+      setAuthStatus(status => status === "checking" ? "guest" : status)
+      setUsageError("Unable to load organization settings. Please refresh and try again.")
+    })
     return () => {
       active = false
+      controller.abort()
     }
-  }, [])
+  }, [native])
 
   const handleSaveAll = () => {
     try {
@@ -326,10 +331,10 @@ function SettingsContent() {
     } catch {
       /* ignore */
     }
-    if (authStatus === "authenticated" && orgId.trim()) {
+    if (!native && authStatus === "authenticated" && orgId.trim()) {
       void saveGovernance()
     }
-    setSavedNotice("Settings saved")
+    setSavedNotice(native ? "Preferences saved" : "Settings saved")
     window.setTimeout(() => setSavedNotice(null), 2200)
   }
 
@@ -348,7 +353,7 @@ function SettingsContent() {
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-card">
         <div className="flex items-center gap-2">
-          <Link href="/ide-platform">
+          <Link href={native ? "/" : "/ide-platform"} aria-label="Back to workspace">
             <Button variant="ghost" size="sm">
               <ChevronRight className="h-4 w-4 rotate-180" />
             </Button>
@@ -357,7 +362,9 @@ function SettingsContent() {
           <span className="font-semibold">Settings</span>
         </div>
         <div className="flex items-center gap-2">
-          {authStatus === "authenticated" && (
+          {native ? (
+            <Link href="/?account=neon" className="text-sm font-medium underline">Workspace account</Link>
+          ) : authStatus === "authenticated" && (
             <Button variant="outline" size="sm" onClick={() => void handleSignOut()} className="gap-1.5 bg-transparent">
               <LogOut className="h-3.5 w-3.5" />
               Sign out
@@ -365,7 +372,7 @@ function SettingsContent() {
           )}
           <QuantumButton variant="compliance" size="sm" onClick={handleSaveAll}>
             {savedNotice ? <Check className="h-4 w-4 mr-1" /> : <Save className="h-4 w-4 mr-1" />}
-            {savedNotice ?? "Save All Changes"}
+            {savedNotice ?? (native ? "Save preferences" : "Save All Changes")}
           </QuantumButton>
         </div>
       </div>
@@ -409,7 +416,7 @@ function SettingsContent() {
                     View live monthly shot &amp; Copilot token quotas, configure SAML SSO, and connect BYOK credentials.
                   </p>
                 </div>
-                <Link href="/auth?next=%2Fide-platform%2Fsettings">
+                <Link href={native ? "/?account=neon" : "/auth?next=%2Fide-platform%2Fsettings"}>
                   <Button size="sm" className="gap-1.5">
                     <LogIn className="h-3.5 w-3.5" />
                     Sign In
@@ -434,7 +441,7 @@ function SettingsContent() {
                   <label htmlFor="settings-email" className="text-sm text-muted-foreground">Account Email</label>
                   <Input
                     id="settings-email"
-                    value={userEmail || "Not signed in"}
+                    value={userEmail || (authStatus === "authenticated" ? "Workspace account" : "Not signed in")}
                     readOnly
                     className="mt-1 opacity-80"
                   />
@@ -443,7 +450,7 @@ function SettingsContent() {
                   <label htmlFor="settings-org-name" className="text-sm text-muted-foreground">Organization</label>
                   <Input
                     id="settings-org-name"
-                    value={orgName || (authStatus === "authenticated" ? "Default Quantum Workspace" : "Not signed in")}
+                    value={orgName || (authStatus === "authenticated" ? "Organization name unavailable" : "Not signed in")}
                     readOnly
                     className="mt-1 opacity-80"
                   />
@@ -455,10 +462,12 @@ function SettingsContent() {
               <h3 className="font-semibold mb-4">Appearance</h3>
               <div className="space-y-4">
                 <div>
-                  <p className="text-sm text-muted-foreground mb-2">Theme</p>
-                  <p className="text-sm leading-relaxed text-foreground">
-                    Dark. The workbench uses a single high-contrast dark theme for telemetry and circuit readability.
-                  </p>
+                  <label htmlFor="settings-theme" className="text-sm text-muted-foreground mb-2 block">Theme</label>
+                  <select id="settings-theme" className="w-full px-3 py-2 rounded-md border border-border bg-background"
+                    value={theme === "dark" ? "dark" : "light"} onChange={event => setTheme(event.target.value)}>
+                    <option value="light">Light</option>
+                    <option value="dark">Dark</option>
+                  </select>
                 </div>
                 <div>
                   <label htmlFor="settings-language" className="text-sm text-muted-foreground mb-2 block">Language</label>
@@ -598,6 +607,7 @@ function SettingsContent() {
 
           {/* Security */}
           <TabsContent value="security" className="space-y-6">
+            {!native && <>
             <GlassCard depth={2}>
               <h3 className="font-semibold mb-4">API Keys</h3>
               <div className="space-y-4">
@@ -631,6 +641,7 @@ function SettingsContent() {
               </div>
             </GlassCard>
 
+            </>}
             <GlassCard depth={2}>
               <h3 className="font-semibold mb-4">Sessions</h3>
               <div className="space-y-2">
@@ -639,10 +650,10 @@ function SettingsContent() {
                     <Globe className="h-4 w-4 text-secondary" />
                     <div>
                       <div className="text-sm">Current Session</div>
-                      <div className="text-xs text-muted-foreground">Chrome on macOS • Active now</div>
+                      <div className="text-xs text-muted-foreground">{native ? "Neon Auth" : "Previous account"}</div>
                     </div>
                   </div>
-                  <Badge className="bg-secondary/20 text-secondary">Active</Badge>
+                  <Badge className="bg-secondary/20 text-secondary">{authStatus === "authenticated" ? "Active" : authStatus === "checking" ? "Checking" : "Signed out"}</Badge>
                 </div>
               </div>
             </GlassCard>
@@ -662,6 +673,7 @@ function SettingsContent() {
                   </label>
                   <Input
                     id="settings-org-id"
+                    readOnly={native}
                     value={orgId}
                     onChange={(e) => setOrgId(e.target.value)}
                     placeholder="00000000-0000-4000-8000-000000000000"
@@ -766,7 +778,9 @@ function SettingsContent() {
                 </p>
               )}
 
-              <div className="mt-4 border-t border-border pt-4 space-y-3">
+              {native ? (
+                <p className="mt-4 text-xs text-muted-foreground">Plan changes are unavailable for Neon workspaces.</p>
+              ) : <div className="mt-4 border-t border-border pt-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-sm font-medium">Plan Upgrades (Stripe Billing)</div>
@@ -798,7 +812,7 @@ function SettingsContent() {
                   </div>
                 </div>
                 {billingMsg && <p className="text-xs text-amber-400">{billingMsg}</p>}
-              </div>
+              </div>}
             </GlassCard>
 
             <GlassCard depth={2}>
@@ -826,7 +840,8 @@ function SettingsContent() {
                   <div>
                     <div className="text-sm">Enforce SSO for Organization Members</div>
                     <div className="text-xs text-muted-foreground">
-                      Require corporate IdP authentication before accessing workspace sessions
+                      Require corporate IdP authentication before accessing workspace sessions.
+                      {native && " Enabling SSO blocks email-code access. Verify your identity provider before saving."}
                     </div>
                   </div>
                   <Switch checked={ssoEnforced} onCheckedChange={setSsoEnforced} />
@@ -887,12 +902,15 @@ function SettingsContent() {
             </GlassCard>
 
             <GlassCard depth={2}>
-              <h3 className="font-semibold mb-2">Signed Organization Audit Log Export (CSV / JSON)</h3>
-              <p className="text-xs text-muted-foreground mb-3">
+              <h3 className="font-semibold mb-2">Organization Audit Log Export (CSV / JSON)</h3>
+              {native ? <p className="text-xs text-muted-foreground mb-3">
+                Export CLI runs, vault metadata and audit events with a SHA-256 digest and an HMAC signature when configured.
+                Legacy dispositions, verification records and Zenodo deposits are excluded.
+              </p> : <p className="text-xs text-muted-foreground mb-3">
                 Export tamper-evident RLS-scoped CLI runs, governance dispositions, independent verifier records, Zenodo
                 depositions, and vault metadata (never secret ciphertexts) signed with{" "}
                 <code>X-OSIRIS-Export-SHA256</code> and <code>X-OSIRIS-Export-Signature</code>.
-              </p>
+              </p>}
               <div className="grid sm:grid-cols-2 gap-3 mb-3">
                 <div>
                   <label className="text-xs text-muted-foreground" htmlFor="audit-from">
@@ -926,7 +944,7 @@ function SettingsContent() {
                 >
                   <Button variant="outline" size="sm" className="gap-1.5 bg-transparent">
                     <Download className="h-3.5 w-3.5" />
-                    Export Signed CSV
+                    Export CSV
                   </Button>
                 </a>
                 <a
@@ -935,17 +953,36 @@ function SettingsContent() {
                 >
                   <Button variant="outline" size="sm" className="gap-1.5 bg-transparent">
                     <Download className="h-3.5 w-3.5" />
-                    Export Signed JSON
+                    Export JSON
                   </Button>
                 </a>
               </div>
             </GlassCard>
 
-            <OsirisWebhooksAndPlugins orgId={orgId} />
+            {native ? (
+              <details className="space-y-4">
+                <summary className="cursor-pointer">Previous account webhooks and plugins</summary>
+                <p className="text-sm text-muted-foreground">
+                  These tools use your previous account and its organization permissions.{" "}
+                  <Link href="/auth?next=%2Fide-platform%2Fsettings" prefetch={false} className="underline">
+                    Sign in to your previous account
+                  </Link>
+                </p>
+                <OsirisWebhooksAndPlugins orgId={orgId} />
+              </details>
+            ) : <OsirisWebhooksAndPlugins orgId={orgId} />}
           </TabsContent>
 
           {/* Data */}
           <TabsContent value="data" className="space-y-6">
+            {native ? <GlassCard depth={2} className="space-y-3">
+              <h3 className="font-semibold">Workspace data</h3>
+              <p className="text-sm text-muted-foreground">
+                Open a saved circuit in the Workbench and use View / Export to download a replication capsule.
+                Organization administrators can export audit records from Accounts &amp; Quotas.
+              </p>
+              <Link href="/" className="inline-block text-sm font-medium text-primary underline">Open Workbench</Link>
+            </GlassCard> : <>
             <GlassCard depth={2}>
               <h3 className="font-semibold mb-4">Storage Usage</h3>
               <div className="space-y-4">
@@ -1010,6 +1047,7 @@ function SettingsContent() {
                 </div>
               </div>
             </GlassCard>
+            </>}
           </TabsContent>
         </Tabs>
       </div>

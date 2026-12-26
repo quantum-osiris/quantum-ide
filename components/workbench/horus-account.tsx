@@ -6,6 +6,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { createPortal } from "react-dom"
 import { LogOut, RefreshCw, ShieldCheck, UserRound, X } from "lucide-react"
 import type { HorusIdentity } from "@/lib/neon/horus-access"
+import { useNativeNeon } from "@/components/neon-mode"
+import { neonAccountPages } from "@/lib/osiris-hosted-workspace/config"
 
 type Identity = Omit<HorusIdentity, "actor">
 type Status = "checking" | "signed-out" | "active" | "unassigned" | "unavailable"
@@ -231,6 +233,7 @@ function SignInForm({ busy, emailOtp, onSubmit, clearNotice }: Pick<DialogProps,
 
 function AccountDialog({ identity, status, unconfigured, emailOtp, busy, notice, onClose, onSubmit, onRefresh, clearNotice }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const native = useNativeNeon()
   useEffect(() => {
     const el = dialog.current!
     el.showModal()
@@ -263,6 +266,11 @@ function AccountDialog({ identity, status, unconfigured, emailOtp, busy, notice,
                 <dd className="break-all font-mono text-xs">{id}</dd></div>)}
           </dl>
           {identity.role === "viewer" && <p className="text-muted-foreground">Your role provides read-only access.</p>}
+          {native && <nav aria-label="Workspace management" className="flex flex-wrap gap-2">
+            {neonAccountPages.map(page =>
+              <Link key={page.href} href={page.href} prefetch={false} target="_blank" rel="noopener noreferrer"
+                className={button}>{page.label}<span className="sr-only"> (opens a new tab)</span></Link>)}
+          </nav>}
         </>}
         {notice && <p role="alert" className="text-destructive">{notice}</p>}
         {(identity || status === "unassigned") &&

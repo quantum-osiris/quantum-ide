@@ -3,6 +3,28 @@ export const signInPath = `${workspacePath}/sign-in`
 export const developerPath = "/mission-control/developer"
 export const authPath = "/auth"
 
+// Exact routes only. Legacy pages, capture history and queue endpoints
+// still require the previous account and must never inherit a Neon session.
+export const neonAccountPages = [
+  { href: "/ide-platform/settings", label: "Workspace settings" },
+  { href: "/ide-platform/integrations", label: "Integrations" },
+] as const
+
+const nativeApis = new Set([
+  "approvals", "audit/export", "audit-export", "auth/sso-lookup", "benchmarks",
+  "capabilities", "cli", "copilot", "copilot/sessions", "execution-receipts",
+  "integrations", "models", "onboarding", "org/governance", "projects",
+  "providers/test", "research-projects", "research-radar", "sync", "usage",
+].map(path => "/api/osiris/" + path))
+
+export function workspaceAuthRoute(path: string, backend: string | undefined) {
+  if (backend === "neon") {
+    if (neonAccountPages.some(page => page.href === path)) return "neon-page"
+    if (nativeApis.has(path)) return "neon-api"
+  }
+  return "legacy"
+}
+
 /**
  * Public read-only guest workspace view: Multi-QPU Decision/Benchmark Matrix (/ide-platform/terminal).
  * Mutating or compute-spending actions remain gated behind /api/** auth and inline sign-in CTAs.
