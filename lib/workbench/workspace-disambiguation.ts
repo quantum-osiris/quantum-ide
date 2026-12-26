@@ -211,3 +211,22 @@ export function projectGroups<T extends CloudWorkspaceLike>(projects: readonly T
     return { key, parent, others: rows.filter(r => r !== parent) }
   })
 }
+
+// Cloud rail groups exact source bytes, independent of save name and the four-character display badge.
+// Treat byte-identical empty drafts as separate work until the user has entered source.
+export function revisionGroups<T extends CloudWorkspaceLike>(projects: readonly T[], activeId:string|null) {
+  const {items} = disambiguateCloudProjects(projects,{collapseIdentical:false})
+  const groups = new Map<string,typeof items>()
+  for (const item of items) {
+    const bytes = item.project.sourceCode
+    const key = bytes ? sha256Hex(bytes) : "draft:"+item.project.id
+    const list = groups.get(key) ?? []
+    list.push(item)
+    groups.set(key,list)
+  }
+  return Array.from(groups,([key,rows])=>{
+    rows.sort((a,b)=>timestampScore(b.project.updatedAt)-timestampScore(a.project.updatedAt))
+    const parent = rows.find(r=>r.project.id===activeId) ?? rows[0]
+    return {key, parent, others:rows.filter(r=>r!==parent)}
+  })
+}

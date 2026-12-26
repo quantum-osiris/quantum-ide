@@ -3,7 +3,7 @@ import type { CloudProjectItem } from "./workbench-catalog"
 type Circuit = Pick<CloudProjectItem, "language" | "sourceCode">
 type Change =
   | { method: "POST"; body: Circuit & { orgId?: string; workspaceId?: string; name: string; description: string } }
-  | { method: "PATCH"; body: Circuit & { projectId: string; expectedRevision?: number } }
+  | { method: "PATCH"; body: Circuit & { orgId?: string; workspaceId?: string; projectId: string; expectedRevision?: number } }
 
 type WriteResult =
   | { ok: true; project: CloudProjectItem; compatibilitySync?: "pending" | "complete" }

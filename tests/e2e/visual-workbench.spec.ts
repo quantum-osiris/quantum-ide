@@ -33,10 +33,14 @@ for (const theme of ["light", "dark"]) {
         const overflows = [...document.querySelectorAll<HTMLElement>("aside, .wb-rail *, .wb-primary, .wb-primary button, .wb-telemetry, .wb-stats, .horus-tools, aside [class*=truncate]")]
           .filter(e => e.clientWidth && e.scrollWidth > e.clientWidth + 1)
           .map(e => e.tagName + " " + e.textContent?.slice(0, 40))
-        const tabs = [...document.querySelectorAll<HTMLElement>(".wb-tabs button")]
+        const bar = document.querySelector<HTMLElement>("[data-testid=inspection-tab-bar]")!
+        const dock = bar.getBoundingClientRect()
+        const dockFits = dock.top >= 0 && dock.bottom <= Math.min(frame.bottom, innerHeight)
+          && bar.scrollWidth <= bar.clientWidth + 1
+        const tabs = [...bar.querySelectorAll<HTMLElement>("button")]
         const rows = (selector: string) => new Set([...document.querySelectorAll<HTMLElement>(selector)]
           .filter(e => e.clientWidth).map(e => Math.round((e.getBoundingClientRect().top + e.offsetHeight / 2) * 2))).size
-        return {lines, sameMetrics, overflows, width:document.documentElement.scrollWidth, tabRows: new Set(tabs.map(e => e.offsetTop)).size,
+        return {lines, dockFits, sameMetrics, overflows, width:document.documentElement.scrollWidth, tabRows: new Set(tabs.map(e => e.offsetTop)).size,
           primaryRows:rows(".wb-primary > div,.wb-primary > button,.wb-primary > select"),
           telemetryRows:rows(".wb-telemetry > label,.wb-stats")}
       })
@@ -44,7 +48,11 @@ for (const theme of ["light", "dark"]) {
       expect(result.overflows, "overflow at " + width).toEqual([])
       expect(result.sameMetrics, "caret alignment at " + width).toBe(true)
       expect(result.tabRows).toBe(1)
-      if (width >= 1024) expect(result.lines).toBeGreaterThanOrEqual(30)
+      if (width >= 1024) {
+        expect(result.lines, "visible source lines at " + width).toBeGreaterThanOrEqual(30)
+        expect(result.dockFits, "inspection tabs visible at " + width).toBe(true)
+        await expect(page.getByTestId("editor-height-splitter")).toContainText(result.lines + " visible lines")
+      }
       if (width === 1920) {
         expect(result.primaryRows).toBe(1)
         expect(result.telemetryRows).toBe(1)

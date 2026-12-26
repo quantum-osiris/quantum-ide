@@ -1,5 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
+import { limitedJson } from "@/lib/horus/limited-json"
+import { identityBackend, neonActor, storageFailure } from "@/lib/neon/identity"
+import { transact, type Principal } from "@/lib/neon/database"
+import { readBenchmarkRuns, saveBenchmarkRun } from "@/lib/neon/execution"
 import { workspaceClientForRequest } from "@/lib/osiris-hosted-workspace/session"
 import {
   BenchmarkRequestSchema,
@@ -24,6 +28,20 @@ const BenchmarkRouteSchema = BenchmarkRequestSchema.extend({
 })
 
 export async function GET(request: NextRequest) {
+  if (identityBackend() === "neon") {
+    const params = new URL(request.url).searchParams
+    const orgId = params.get("orgId") ?? ""
+    if (params.getAll("orgId").length !== 1 || !UUID_RE.test(orgId)) {
+      return jsonNoStore({ error: "Valid orgId query parameter is required" }, 400)
+    }
+    if (process.env.FF_NEON_WRITE !== "1") return jsonNoStore({ error: "NEON_BENCHMARKS_DISABLED" }, 503)
+    try {
+      const { actor } = await neonActor(request, orgId)
+      const runs = await transact(actor, tx => readBenchmarkRuns(tx, orgId))
+      return jsonNoStore({ ok: true, runs })
+    } catch (error) { return storageFailure(error) }
+  }
+
   const clientCtx = await workspaceClientForRequest(request, { writable: false })
   if (!clientCtx) {
     return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
@@ -57,15 +75,11 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const rawText = await request.text()
-  if (Buffer.byteLength(rawText, "utf8") > MAX_BODY_BYTES) {
-    return jsonNoStore({ error: "Payload too large" }, 413)
-  }
-
   let body: unknown
   try {
-    body = JSON.parse(rawText)
-  } catch {
+    body = await limitedJson(request, MAX_BODY_BYTES)
+  } catch (error) {
+    if (error instanceof RangeError) return jsonNoStore({ error: "Payload too large" }, 413)
     return jsonNoStore({ error: "Invalid JSON body" }, 400)
   }
 
@@ -77,13 +91,27 @@ export async function POST(request: NextRequest) {
   const url = new URL(request.url)
   const format = url.searchParams.get("format") === "csv" ? "csv" : parsed.data.format
 
+  // Anonymous runs remain local, with no persistence or external job dispatch.
+  let actor: Principal | undefined
+  if (parsed.data.persist && identityBackend() === "neon") {
+    if (!parsed.data.orgId) return jsonNoStore({ error: "orgId is required when persist=true" }, 400)
+    if (process.env.FF_NEON_WRITE !== "1") return jsonNoStore({ error: "NEON_BENCHMARKS_DISABLED" }, 503)
+    try {
+      actor = (await neonActor(request, parsed.data.orgId, true)).actor
+    } catch (error) { return storageFailure(error) }
+  }
+
   const bench = runMultiBackendBenchmark(parsed.data)
   if (!bench.ok) {
     return jsonNoStore({ ok: false, error: bench.error ?? "Benchmark compilation failed" }, 422)
   }
 
   let savedRunId: string | null = null
-  if (parsed.data.persist) {
+  if (actor) {
+    try {
+      savedRunId = await transact(actor, tx => saveBenchmarkRun(tx, parsed.data, bench))
+    } catch (error) { return storageFailure(error) }
+  } else if (parsed.data.persist) {
     const clientCtx = await workspaceClientForRequest(request, { writable: false })
     if (!clientCtx) {
       return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)

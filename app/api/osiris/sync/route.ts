@@ -2,6 +2,11 @@ import { createHash } from "node:crypto"
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
+import { identityBackend, signedIn, storageFailure } from "@/lib/neon/identity"
+import { copilotScope } from "@/lib/neon/copilot-scope"
+import { transact, StorageError } from "@/lib/neon/database"
+import { readSync, SyncConflict, writeSync } from "@/lib/neon/sync"
+import { horusBody } from "@/lib/neon/horus-access"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
 
 export const runtime = "nodejs"
@@ -54,7 +59,43 @@ const SyncPushSchema = z.object({
   files: z.array(SyncFileSchema).min(1).max(50),
 })
 
+// Native sessions are bound to both memberships. A rejected identity or a
+// disabled Neon store never grants access through an older Supabase cookie.
+async function nativeSync(request: NextRequest) {
+  try {
+    const auth = await signedIn(request)
+    if (auth.via !== "neon" || process.env.FF_NEON_WRITE !== "1") throw new StorageError("NEON_SYNC_DISABLED")
+    const query = new URL(request.url).searchParams
+    if (request.method === "GET") {
+      const orgId = query.get("orgId") ?? ""
+      const workspaceId = query.get("workspaceId") ?? ""
+      const branch = query.get("branch")?.trim() ?? ""
+      if (!UUID_RE.test(orgId) || !UUID_RE.test(workspaceId) || query.getAll("orgId").length !== 1 ||
+          query.getAll("workspaceId").length !== 1 || query.getAll("branch").length > 1 || branch.length > 100) {
+        throw new StorageError("INVALID_SCOPE", 400)
+      }
+      const scope = await copilotScope(auth.user.id, { orgId, workspaceId })
+      const blobs = await transact(scope.actor, tx => readSync(tx, scope, branch))
+      return jsonNoStore({ ok: true, orgId: scope.orgId, workspaceId: scope.workspaceId, branch: branch || null, blobs })
+    }
+    const parsed = SyncPushSchema.strict().safeParse(await horusBody(request, MAX_BODY_BYTES))
+    if (!parsed.success || query.size) return jsonNoStore({ error: "Invalid workspace sync payload" }, 400)
+    const { orgId, workspaceId } = parsed.data
+    const scope = await copilotScope(auth.user.id, { orgId, workspaceId, write: true })
+    const blobs = await transact(scope.actor, tx => writeSync(tx, scope, parsed.data))
+    return jsonNoStore({ ok: true, syncedCount: blobs.length, blobs })
+  } catch (error) {
+    if (error instanceof SyncConflict) return jsonNoStore({
+      error: "Sync conflict: remote workspace file changed since last pull",
+      error_code: error.message,
+      conflicts: error.conflicts,
+    }, 409)
+    return storageFailure(error)
+  }
+}
+
 export async function GET(request: NextRequest) {
+  if (identityBackend() === "neon") return nativeSync(request)
   const supabase = await workspaceClient({ writable: false })
   if (!supabase) {
     return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
@@ -102,6 +143,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (identityBackend() === "neon") return nativeSync(request)
   const supabase = await workspaceClient({ writable: false })
   if (!supabase) {
     return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)

@@ -1,10 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 import { ensureUserWorkspaceProvisioned } from "@/lib/osiris/onboarding-server"
-import { transact } from "@/lib/neon/database"
-import { legacySignedIn as signedIn, principal, storageFailure, workspace } from "@/lib/neon/identity"
-import { compareShadow, importStarter, listProjects, saveProject, syncProject, type Project } from "@/lib/neon/projects"
-import { compileSource } from "@/lib/quantum/engine"
+import { StorageError, transact } from "@/lib/neon/database"
+import { signedIn, principal, storageFailure, workspace } from "@/lib/neon/identity"
+import { compareShadow, importStarter, listProjects, saveProject, syncProject, type Fields, type Project } from "@/lib/neon/projects"
+import { horusBody, horusMembership } from "@/lib/neon/horus-access"
+import { neonPrincipal } from "@/lib/neon/orgs"
+import { compileLocalSource, compileSource } from "@/lib/quantum/engine"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -44,9 +46,92 @@ const UpdateProjectSchema = z.object({
   expectedRevision: z.number().int().positive().safe().optional(),
 })
 
+const NativeScope = z.object({ orgId: z.string().uuid(), workspaceId: z.string().uuid() })
+const NativeUpdate = UpdateProjectSchema.extend({
+  ...NativeScope.partial().shape,
+  expectedRevision: z.number().int().positive().safe(),
+}).strict()
+
+// A project belongs to exactly one authorized workspace. Native sessions never
+// provision a legacy tenant or mirror data to a second identity provider.
+async function nativeProjects(request: NextRequest, owner: string) {
+  if (process.env.FF_NEON_WRITE !== "1") throw new StorageError("NEON_PROJECTS_DISABLED")
+  const read = request.method === "GET"
+  const query = new URL(request.url).searchParams
+  if (read && (query.getAll("orgId").length !== 1 || query.getAll("workspaceId").length !== 1)) {
+    throw new StorageError("INVALID_SCOPE", 400)
+  }
+  const input = read ? Object.fromEntries(query) : await horusBody(request, MAX_BODY_BYTES)
+  const parsed = read ? NativeScope.strict().safeParse(input)
+    : request.method === "POST" ? CreateProjectSchema.strict().safeParse(input) : NativeUpdate.safeParse(input)
+  if (!parsed.success) throw new StorageError("INVALID_PROJECT", 400)
+  const body = parsed.data
+  if ((body.orgId === undefined) !== (body.workspaceId === undefined)) throw new StorageError("INVALID_SCOPE", 400)
+
+  // Older save clients may omit both IDs. Only the verified session's first
+  // workspace can be used as the default, never a role or owner from the body.
+  const { orgId, workspaceId, role } = await transact({ userId: owner, memberships: {} }, tx =>
+    horusMembership(tx, owner, { orgId: body.orgId?.toLowerCase(), workspaceId: body.workspaceId?.toLowerCase(), write: !read }))
+  const actor = await neonPrincipal(owner, orgId, !read)
+  const ws = await workspace(actor, orgId, workspaceId)
+  if (ws !== workspaceId) throw new StorageError("WORKSPACE_NOT_FOUND", 404)
+  return transact(actor, async tx => {
+    // Check both memberships again in the actual storage transaction. The
+    // verified Neon email session carries no enterprise SSO assertion.
+    const policy = await tx.query(
+      `select o.sso_enforced from qal.organizations o
+       join qal.organization_members m on m.org_id=o.id and m.user_id=qal.actor()
+       join qal.horus_memberships h on h.org_id=o.id and h.user_id=m.user_id
+       where o.id=$1 and h.workspace_id=$2 and m.role=$3 and h.role=$4`,
+      [orgId, ws, actor.memberships[orgId], role],
+    )
+    if (policy.rows.length !== 1) throw new StorageError("FORBIDDEN", 403)
+    if (policy.rows[0].sso_enforced !== false) throw new StorageError("SSO_REQUIRED", 403)
+
+    if (read) {
+      const rows = await tx.query<{ project: Project }>(
+        `select to_jsonb(p) as project from qal.projects p
+         where org_id=$1 and workspace_id=$2 and not archived order by updated_at desc,id limit 50`,
+        [orgId, ws],
+      )
+      return jsonNoStore({ ok: true, owner, orgId, workspaceId: ws, projects: rows.rows.map(r => neonResponse(r.project)) })
+    }
+    const fields: Fields = {}
+    if ("name" in body && body.name !== undefined) fields.name = body.name
+    if ("description" in body && body.description !== undefined) fields.description = body.description
+    if ("language" in body && body.language !== undefined) fields.language = body.language
+    if ("archived" in body && body.archived !== undefined) fields.archived = body.archived
+    if ("sourceCode" in body && body.sourceCode !== undefined) {
+      const compiled = compileLocalSource(body.sourceCode)
+      fields.source_code = body.sourceCode
+      fields.compiled_qasm = compiled.ok ? compiled.openqasm3 : null
+    }
+    const key = request.headers.get("Idempotency-Key")
+    let project: Project
+    if ("projectId" in body) {
+      if (!Object.keys(fields).length) throw new StorageError("NO_CHANGES", 400)
+      // saveProject checks revisions and idempotency under this same row lock.
+      const current = await tx.query(
+        "select id from qal.projects where id=$1 and org_id=$2 and workspace_id=$3 for update",
+        [body.projectId, orgId, ws],
+      )
+      if (!current.rows.length) throw new StorageError("PROJECT_NOT_FOUND", 404)
+      project = await saveProject(tx, actor, {
+        action: "update", id: body.projectId, expectedRevision: body.expectedRevision, fields,
+      }, key)
+    } else {
+      project = await saveProject(tx, actor, { action: "create", orgId, workspaceId: ws, fields }, key)
+    }
+    // An idempotency replay returns an immutable snapshot. Scope it too.
+    if (project.org_id !== orgId || project.workspace_id !== ws) throw new StorageError("PROJECT_NOT_FOUND", 404)
+    return jsonNoStore({ ok: true, project: neonResponse(project) })
+  })
+}
+
 export async function GET(request: NextRequest) {
   const auth = await signedIn(request, true).catch(storageFailure)
   if (auth instanceof Response) return auth
+  if (auth.via === "neon") return nativeProjects(request, auth.user.id).catch(storageFailure)
   const { supabase, user } = auth
 
   const url = new URL(request.url)
@@ -120,6 +205,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await signedIn(request, true).catch(storageFailure)
   if (auth instanceof Response) return auth
+  if (auth.via === "neon") return nativeProjects(request, auth.user.id).catch(storageFailure)
   const { supabase, user } = auth
 
   const rawText = await request.text().catch(() => "")
@@ -205,6 +291,7 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const auth = await signedIn(request, true).catch(storageFailure)
   if (auth instanceof Response) return auth
+  if (auth.via === "neon") return nativeProjects(request, auth.user.id).catch(storageFailure)
   const { supabase, user } = auth
 
   const rawText = await request.text().catch(() => "")

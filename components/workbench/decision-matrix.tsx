@@ -25,6 +25,7 @@ import type { RoutingPlacementMode } from "@/lib/quantum/routing"
 import { runSimulationJob } from "@/lib/quantum/sim-client"
 import { formatComputeMs } from "@/lib/workbench/format-duration"
 import { EvidenceBadge } from "./evidence-badge"
+import { NativeGateCounts } from "./native-gate-counts"
 import { HeavyHexMiniMap } from "./heavy-hex-minimap"
 
 /**
@@ -91,14 +92,12 @@ export function DecisionMatrixPanel({
     [isCustomCalibration, heronP1, heronP2, heronPm, heronUsd1k, qccdP2, qccdUsdHqc, scDistance, routingMode],
   )
 
-  const currentCompiledSha = useMemo(() => {
-    const c = compileSource(source)
-    return c.ok ? c.sourceSha256 : null
-  }, [source])
+  const active = useMemo(() => compileSource(source), [source])
+  const currentCompiledSha = active.ok ? active.sourceSha256 : null
 
-  const lastComputedSig = useRef<string>("")
+  const [lastComputedSig, setLastComputedSig] = useState("")
   const currentSig = `${currentCompiledSha ?? source}::${shots}::${seed}::${JSON.stringify(activeOverrides ?? null)}`
-  const isMatrixStale = Boolean(result && lastComputedSig.current && lastComputedSig.current !== currentSig)
+  const isMatrixStale = Boolean(result && lastComputedSig && lastComputedSig !== currentSig)
 
   const requestId = useRef(0)
 
@@ -118,7 +117,7 @@ export function DecisionMatrixPanel({
         setError(run.result.error)
         return
       }
-      lastComputedSig.current = sigAtStart
+      setLastComputedSig(sigAtStart)
       setResult(run.result)
     },
     [],
@@ -262,6 +261,7 @@ export function DecisionMatrixPanel({
       </div>
 
       {/* Interactive Calibration Override & Surface-Code p2 Threshold Scrubber */}
+      {active.ok && <NativeGateCounts gates={active.gates} numQubits={active.numQubits} mode={routingMode} />}
       {showCalibration && (
         <div
           data-testid="calibration-scrubber-panel"

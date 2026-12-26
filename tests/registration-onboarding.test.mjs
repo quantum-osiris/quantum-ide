@@ -28,7 +28,7 @@ test("REG-01: /auth page renders hydration-safe OAuth, Magic Link/OTP, and Enter
   // Home uses global auth navigation; the dedicated editor retains guided onboarding.
   const nav = read("components/layout/osiris-top-nav.tsx")
   assert.match(read("app/layout.tsx"), /<TopNav \/>/)
-  assert.match(nav, /const authHref = userLabel \? "\/mission-control\/workspace" : "\/auth"/)
+  assert.match(nav, /const authHref = routeToWorkbench \? "\/\?account=neon" : userLabel \? "\/mission-control\/workspace" : "\/auth"/)
   assert.equal(nav.match(/href=\{authHref\}/g)?.length, 2, "Desktop and mobile auth links must share the auth destination")
   assert.match(nav, /Sign In or Create Account/)
   assert.match(nav, /Sign In \/ Get Started/)

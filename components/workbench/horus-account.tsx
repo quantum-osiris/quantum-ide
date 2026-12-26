@@ -9,7 +9,7 @@ import type { HorusIdentity } from "@/lib/neon/horus-access"
 
 type Identity = Omit<HorusIdentity, "actor">
 type Status = "checking" | "signed-out" | "active" | "unassigned" | "unavailable"
-type Account = { status: Status, identity: Identity | null, emailOtp?: boolean }
+type Account = { status: Status, identity: Identity | null, emailOtp?: boolean, unconfigured?: boolean }
 type Action =
   | { action: "sign-in", email: string, password: string }
   | { action: "sign-out" }
@@ -33,7 +33,7 @@ async function readAccount(signal: AbortSignal): Promise<Account> {
   }
   if (!response.ok) throw Error()
   const data = await response.json()
-  if (data.configured === false) return { status: "unavailable", identity: null }
+  if (data.configured === false) return { status: "unavailable", identity: null, unconfigured: true }
   const { owner, orgId, workspaceId, role } = data
   if (![owner, orgId, workspaceId].every(id => typeof id === "string" && uuid.test(id))
       || typeof role !== "string" || !Object.hasOwn(roles, role)) throw Error()
@@ -229,7 +229,7 @@ function SignInForm({ busy, emailOtp, onSubmit, clearNotice }: Pick<DialogProps,
   </form>
 }
 
-function AccountDialog({ identity, status, emailOtp, busy, notice, onClose, onSubmit, onRefresh, clearNotice }: DialogProps) {
+function AccountDialog({ identity, status, unconfigured, emailOtp, busy, notice, onClose, onSubmit, onRefresh, clearNotice }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const el = dialog.current!
@@ -249,7 +249,7 @@ function AccountDialog({ identity, status, emailOtp, busy, notice, onClose, onSu
       </header>
       <div className="space-y-4 p-5 text-sm leading-5" aria-busy={busy}>
         {status === "checking" && <p role="status">Checking workspace access…</p>}
-        {status === "unavailable" && <p role="status">Account access is unavailable. {local}</p>}
+        {status === "unavailable" && <p role="status">{unconfigured ? "Neon sign-in is not configured for this deployment." : "Account access is unavailable. Try refreshing."} {local}</p>}
         {status === "unassigned" && <p role="status">Signed in. Ask your administrator to assign a workspace. {local}</p>}
         {status === "signed-out" && <SignInForm busy={busy} emailOtp={emailOtp} onSubmit={onSubmit} clearNotice={clearNotice} />}
         {identity && <>
@@ -265,7 +265,7 @@ function AccountDialog({ identity, status, emailOtp, busy, notice, onClose, onSu
           {identity.role === "viewer" && <p className="text-muted-foreground">Your role provides read-only access.</p>}
         </>}
         {notice && <p role="alert" className="text-destructive">{notice}</p>}
-        {(identity || status === "unassigned" || status === "unavailable") &&
+        {(identity || status === "unassigned") &&
           <button type="button" className={button} disabled={busy} onClick={() => onSubmit({ action: "sign-out" })}>
             <LogOut size={16} aria-hidden /> Sign out
           </button>}

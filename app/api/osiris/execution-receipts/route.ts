@@ -1,8 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server"
-import { legacySignedIn as signedIn, principal,storageFailure,workspace } from "@/lib/neon/identity"
+import { signedIn, principal, storageFailure, workspace } from "@/lib/neon/identity"
 import { transact } from "@/lib/neon/database"
-import { readReceipts,recordReceipt } from "@/lib/neon/receipts"
-import { parseJsonStrict } from "@/lib/osiris/jcs"
+import { readReceipts, recordReceipt } from "@/lib/neon/receipts"
+import { readExecutionSummary, saveExecutionReceipt } from "@/lib/neon/execution"
+import { limitedJson } from "@/lib/horus/limited-json"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
 import {
   ExecutionReceiptV2SubmissionSchema,
@@ -27,7 +28,7 @@ function jsonNoStore(body: unknown, status = 200) {
 export async function GET(request: NextRequest) {
   const auth = await signedIn(request, false).catch(storageFailure)
   if (auth instanceof Response) return auth
-  const { supabase, user } = auth
+  const { user } = auth
 
   const url = new URL(request.url)
   const orgId = url.searchParams.get("orgId") ?? ""
@@ -36,11 +37,21 @@ export async function GET(request: NextRequest) {
   }
 
   const useNeon = process.env.FF_NEON_RECEIPTS === "1"
+  if (auth.via === "neon") {
+    if (url.searchParams.getAll("orgId").length !== 1) return jsonNoStore({ error: "Ambiguous organization" }, 400)
+    if (!useNeon) return jsonNoStore({ error: "NEON_RECEIPTS_DISABLED" }, 503)
+    try {
+      const actor = await principal(null, user.id, orgId)
+      const summary = await transact(actor, tx => readExecutionSummary(tx, orgId))
+      return jsonNoStore({ ok: true, summary })
+    } catch (error) { return storageFailure(error) }
+  }
+  const { supabase } = auth
   let neonRows: ExecutionReceiptV2Row[] | undefined
   if (useNeon) {
     try {
-      const actor = await principal(supabase,user.id,orgId)
-      neonRows = await transact(actor,tx => readReceipts(tx,orgId))
+      const actor = await principal(supabase, user.id, orgId)
+      neonRows = await transact(actor, tx => readReceipts(tx, orgId))
     } catch (error) { return storageFailure(error) }
   }
   const [receiptsRes, benchmarksRes, nodesRes] = await Promise.all([
@@ -91,15 +102,11 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const rawText = await request.text()
-  if (Buffer.byteLength(rawText, "utf8") > MAX_BODY_BYTES) {
-    return jsonNoStore({ error: "Payload too large" }, 413)
-  }
-
   let body: unknown
   try {
-    body = parseJsonStrict(rawText, { maxBytes: MAX_BODY_BYTES })
-  } catch {
+    body = await limitedJson(request, MAX_BODY_BYTES)
+  } catch (error) {
+    if (error instanceof RangeError) return jsonNoStore({ error: "Payload too large" }, 413)
     return jsonNoStore({ error: "Invalid JSON body" }, 400)
   }
 
@@ -121,19 +128,23 @@ export async function POST(request: NextRequest) {
 
   const auth = await signedIn(request, false).catch(storageFailure)
   if (auth instanceof Response) return auth
-  const { supabase, user } = auth
+  const { user } = auth
 
-  if (process.env.FF_NEON_RECEIPTS === "1") {
+  const useNeon = process.env.FF_NEON_RECEIPTS === "1"
+  if (useNeon) {
     try {
       const r = parsed.data
-      const actor = await principal(supabase,user.id,r.orgId,true)
-      if (r.workspaceId) await workspace(supabase,r.orgId,r.workspaceId)
-      const disposition = await transact(actor,tx => recordReceipt(tx,r))
-      return jsonNoStore({ok:true,disposition,receiptId:r.receiptId,receiptSha256:r.receiptSha256},
+      const actor = await principal(auth.supabase, user.id, r.orgId, true)
+      if (auth.via === "supabase" && r.workspaceId) await workspace(auth.supabase, r.orgId, r.workspaceId)
+      const disposition = await transact(actor, tx => auth.via === "neon"
+        ? saveExecutionReceipt(tx, r) : recordReceipt(tx, r))
+      return jsonNoStore({ ok: true, disposition, receiptId: r.receiptId, receiptSha256: r.receiptSha256 },
         disposition === "INSERTED" ? 201 : 200)
     } catch (error) { return storageFailure(error) }
   }
+  if (auth.via === "neon") return jsonNoStore({ error: "NEON_RECEIPTS_DISABLED" }, 503)
 
+  const { supabase } = auth
   const { data: existing, error: lookupError } = await supabase
     .from("execution_receipts_v2")
     .select(

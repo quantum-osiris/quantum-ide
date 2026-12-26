@@ -1,15 +1,16 @@
 "use client"
 
 import { useMemo } from "react"
-import { projectGroups, type CloudWorkspaceLike, type DisambiguatedCloudProject } from "@/lib/workbench/workspace-disambiguation"
+import { projectGroups, revisionGroups, type CloudWorkspaceLike, type DisambiguatedCloudProject } from "@/lib/workbench/workspace-disambiguation"
 
-export function ProjectTree<T extends CloudWorkspaceLike>({ projects, activeId, busy, open }: {
+export function ProjectTree<T extends CloudWorkspaceLike>({ projects, activeId, busy, open, cloud=false }: {
   projects: T[]
   activeId: string | null
   busy: boolean
+  cloud?: boolean
   open: (project: T) => void
 }) {
-  const groups = useMemo(() => projectGroups(projects, activeId), [projects, activeId])
+  const groups = useMemo(() => (cloud ? revisionGroups : projectGroups)(projects, activeId), [projects, activeId, cloud])
   function row(item: DisambiguatedCloudProject<T>) {
     const { project } = item
     return <button type="button" className="wb-project" disabled={busy}
@@ -26,10 +27,15 @@ export function ProjectTree<T extends CloudWorkspaceLike>({ projects, activeId, 
     {groups.map(({key, parent, others}) => <li key={key}>
       {row(parent)}
       {others.length > 0 && <details>
-        <summary aria-label={others.length + " related to " + parent.cleanTitle}>
-          {others.length} related {others.length === 1 ? "save" : "saves"}
+        <summary aria-label={(cloud ? (others.length+1)+" identical revisions of " : others.length+" related to ")+parent.cleanTitle}>
+          {cloud ? (others.length+1)+" revisions" : others.length+" related "+(others.length===1?"save":"saves")}
         </summary>
-        <ul>{others.map(item => <li key={item.project.id}>{row(item)}</li>)}</ul>
+        <ul>{(cloud?[parent,...others]:others).map(item => <li key={item.project.id}>
+          {row(item)}
+          {cloud && <time className="block px-2 pb-2 text-[11px] text-muted-foreground" dateTime={item.project.updatedAt}>
+            {item.project.updatedAt.replace("T"," ").replace(/\.\d+Z$/, " UTC")}
+          </time>}
+        </li>)}</ul>
       </details>}
     </li>)}
   </ul>

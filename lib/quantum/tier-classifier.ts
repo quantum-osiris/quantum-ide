@@ -11,13 +11,13 @@
  * - Circuits `<= MAX_QUBITS` (including dynamic CPTP `if`/`when`/`reset` circuits!) execute natively
  *   in the browser trajectory engine (`tier: "tier1_browser_worker"`), while dynamic CPTP circuits
  *   surface a live `DYNAMIC CPTP` badge and 1-click `osiris-cli` Tier-2 capsule handoff.
- * - Circuits `> MAX_QUBITS` (`>12Q`), or runs with `deepQecRequested` / `hardwareRequested`,
+ * - Above 12Q, the local tableau profile can run Clifford circuits. Other wide circuits and runs with `deepQecRequested` / `hardwareRequested`,
  *   auto-route directly to `osiris-cli` Tier 2 (`tier: "tier2_osiris_cli"`).
  *
  * Pure erasable TypeScript, relative `.ts` imports only, so `node --test` loads it directly.
  */
 
-import { compileSource, MAX_QUBITS } from "./engine.ts"
+import { compileSource, compileLocalSource, MAX_QUBITS, usesTableau, type SimulationMode } from "./engine.ts"
 
 export type ExecutionTier = "tier1_browser_worker" | "tier2_osiris_cli"
 export type RuntimeExecutionPlane =
@@ -51,6 +51,7 @@ export interface TierRoutingDecision {
 export function classifyExecutionTier(
   rawSource: string,
   options: {
+    mode?: SimulationMode
     filename?: string
     shots?: number
     seed?: number
@@ -90,7 +91,9 @@ export function classifyExecutionTier(
     lexicalQubits = headerMatch ? Math.max(Number(headerMatch[1]), maxWire) : maxWire
   }
 
-  const compiled = rawSource?.trim() ? compileSource(rawSource) : null
+  const compile = options.mode ? compileLocalSource : compileSource
+  const compiled = rawSource?.trim() ? compile(rawSource) : null
+  const tableau = compiled && usesTableau(compiled, options.mode)
   const estimatedQubits = compiled?.ok ? compiled.numQubits : Math.max(1, lexicalQubits)
 
   const hasClassicalFeedForward =
@@ -123,7 +126,7 @@ export function classifyExecutionTier(
   const tier2Reasons: string[] = []
   if (options.hardwareTrueChecked) tier2Reasons.push("hardware=true (CLI) flag enabled")
   if (options.deepQecCliChecked) tier2Reasons.push("Deep QEC (CLI) flag enabled")
-  if (estimatedQubits > MAX_QUBITS) {
+  if (estimatedQubits > MAX_QUBITS && !tableau) {
     tier2Reasons.push(`Qubit count (${estimatedQubits}Q) exceeds ${MAX_QUBITS}Q browser statevector limit`)
   }
 
@@ -143,7 +146,7 @@ export function classifyExecutionTier(
     tier: requiresTier2 ? "tier2_osiris_cli" : "tier1_browser_worker",
     plane,
     isDynamicCptp,
-    browserRunnable: Boolean(compiled?.ok) && estimatedQubits <= MAX_QUBITS && !requiresTier2,
+    browserRunnable: Boolean(compiled?.ok) && !requiresTier2,
     autoToggleDeepQecCli: requiresTier2 && (hasClassicalFeedForward || hasControlFlowLoops),
     reasons,
     dynamicReasons,

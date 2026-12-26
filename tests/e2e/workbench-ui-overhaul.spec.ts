@@ -26,17 +26,26 @@ async function toolbarHeight(page: Page) {
 
 for (const theme of ["light", "dark"] as const) {
   for (const [width, height] of [[1920, 1080], [1280, 800]] as const) {
-    test(`toolbar ≤2 rows, ≥30 editor lines, no rail overflow · ${theme} ${width}x${height}`, async ({ page }) => {
+    test(`toolbar ≤2 rows, measured editor, visible inspector and no rail overflow · ${theme} ${width}x${height}`, async ({ page }) => {
       await page.setViewportSize({ width, height })
       await open(page, theme)
       expect(await toolbarHeight(page)).toBeLessThan(96)
-      await expect(page.getByText(/^(3\d|[4-9]\d) visible lines$/)).toBeVisible()
+      const lines = await page.getByTestId("dna-code-editor").locator("textarea").evaluate(input => {
+        const style = getComputedStyle(input)
+        return Math.floor((input.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) / parseFloat(style.lineHeight))
+      })
+      expect(lines).toBeGreaterThanOrEqual(height >= 1080 ? 30 : 14)
+      const divider = page.getByTestId("editor-height-splitter")
+      await expect(divider).toBeInViewport({ ratio: 1 })
+      await expect(divider).toContainText(lines + " visible lines")
       const rail = page.getByRole("complementary", { name: "Starter templates and workspace files" }).first()
       expect(await rail.evaluate((n) => n.scrollWidth <= n.clientWidth + 1)).toBe(true)
       const tabs = page.getByTestId("inspection-tab-bar")
       const tabTops = await tabs.getByRole("tab").evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().top))).size)
       expect(tabTops).toBe(1)
-      if (width >= 1920) expect(await tabs.evaluate((n) => n.scrollWidth <= n.clientWidth + 1)).toBe(true)
+      await expect(tabs).toBeInViewport({ ratio: 1 })
+      expect(await tabs.evaluate((n) => n.scrollWidth <= n.clientWidth + 1)).toBe(true)
+      await expect(tabs.getByRole("tab", { name: "RFC 8785 Receipt" })).toBeInViewport({ ratio: 1 })
       const tiers = ["Browser Sim", "ISA Dry-Run", "Hardware QPU"]
       if (width >= 1920) {
         for (const label of tiers) {
@@ -101,4 +110,29 @@ test("mobile 390x844 has no horizontal page overflow", async ({ page }) => {
   await open(page, "light")
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
   await page.screenshot({ path: "/tmp/workbench-ui-review/mobile-390-light.png" })
+})
+
+test("inspector expansion and resizing keep the divider aligned with the visible editor", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await open(page, "light")
+  const viewport = page.getByTestId("dna-code-editor-viewport")
+  const divider = page.getByTestId("editor-height-splitter")
+  const tabs = page.getByTestId("inspection-tab-bar")
+  await tabs.getByRole("tab", { name: "State & QEC" }).click()
+  await expect(page.getByRole("button", { name: "Restore editor" })).toBeVisible()
+  const start = await viewport.evaluate(el => el.clientHeight)
+  await expect(divider).toHaveAttribute("aria-valuenow", String(start))
+  await divider.press("ArrowUp")
+  await expect.poll(() => viewport.evaluate(el => el.clientHeight)).toBe(start - 20)
+  await expect(divider).toHaveAttribute("aria-valuenow", String(start - 20))
+  await page.getByRole("button", { name: "Side-by-Side Split" }).click()
+  await expect(divider).toBeHidden()
+  await expect(tabs).toBeInViewport({ ratio: 1 })
+  await expect(tabs.getByRole("tab", { name: "Frontier Discovery" })).toBeInViewport({ ratio: 1 })
+  const editorBox = await viewport.boundingBox()
+  const tabBox = await tabs.boundingBox()
+  expect(editorBox!.x + editorBox!.width).toBeLessThan(tabBox!.x)
+  await page.getByRole("button", { name: "Stacked" }).click()
+  await expect(divider).toBeInViewport({ ratio: 1 })
+  await expect.poll(() => viewport.evaluate(el => el.clientHeight)).toBe(start - 20)
 })

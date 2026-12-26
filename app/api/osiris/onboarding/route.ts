@@ -1,5 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
+import { createHash } from "node:crypto"
+import { identityBackend, signedIn, storageFailure } from "@/lib/neon/identity"
+import { horusBody } from "@/lib/neon/horus-access"
+import { StorageError, transact } from "@/lib/neon/database"
+import { copilotQuery, copilotScope } from "@/lib/neon/copilot-scope"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { ensureUserWorkspaceProvisioned } from "@/lib/osiris/onboarding-server"
 import type { OnboardingSteps } from "@/lib/osiris/onboarding"
@@ -42,7 +47,51 @@ function readStoredMeta(userMetadata: unknown): StoredOnboardingMeta {
   }
 }
 
-export async function GET() {
+// Managed login does not grant membership. POST discovers an existing workspace
+// without creating a user, organization, project or legacy account.
+async function nativeOnboarding(request: NextRequest) {
+  const { user } = await signedIn(request)
+  const { owner, orgId, workspaceId, actor, canChat } = await copilotScope(user.id, copilotQuery(request))
+  // These four checklist preferences are browser-local hints, never identity or evidence.
+  const key = "__Host-horus-guide-" + createHash("sha256").update([owner, orgId, workspaceId].join("/")).digest("hex").slice(0, 24)
+  const bits = request.cookies.get(key)?.value ?? ""
+  const steps: StoredOnboardingMeta = {
+    ranSimulation: bits[0] === "1", usedCopilot: bits[1] === "1",
+    connectedProvider: bits[2] === "1", dismissed: bits[3] === "1",
+  }
+  if (request.method === "PATCH") {
+    const patch = PatchOnboardingSchema.strict().safeParse(await horusBody(request, MAX_BODY_BYTES))
+    if (!patch.success || !Object.keys(patch.data).length) throw new StorageError("INVALID_ONBOARDING_UPDATE", 400)
+    Object.assign(steps, patch.data)
+  }
+  const progress = await transact(actor, async tx => (await tx.query(
+    `select
+      (select id from qal.projects where org_id=$1 and workspace_id=$2 and not archived
+        order by created_at,id limit 1) as project,
+      exists(select 1 from qal.cli_runs where org_id=$1 and workspace_id=$2 and actor_id=qal.actor()
+        and command='sim' and exit_code=0 and evidence_class='SIMULATED') as ran,
+      exists(select 1 from qal.tenant_provider_secrets where org_id=$1 and revoked_at is null
+        and provider=any($3::text[]) and (expires_at is null or expires_at>now())) as connected`,
+    [orgId, workspaceId, VAULT_PROVIDER_IDS],
+  )).rows[0])
+  const response = jsonNoStore({
+    ok: true, onboarded: true, created: false, owner, orgId, workspaceId, canChat,
+    email: user.email, projectId: progress.project ?? null, dismissed: steps.dismissed,
+    steps: {
+      ranSimulation: Boolean(steps.ranSimulation || progress.ran),
+      usedCopilot: Boolean(steps.usedCopilot),
+      connectedProvider: Boolean(steps.connectedProvider || progress.connected),
+    } satisfies OnboardingSteps,
+  })
+  if (request.method === "PATCH") {
+    const value = [steps.ranSimulation, steps.usedCopilot, steps.connectedProvider, steps.dismissed].map(v => v ? 1 : 0).join("")
+    response.cookies.set(key, value, { secure: true, httpOnly: true, sameSite: "lax", path: "/", maxAge: 31536000 })
+  }
+  return response
+}
+
+export async function GET(request: NextRequest) {
+  if (identityBackend() === "neon") return nativeOnboarding(request).catch(storageFailure)
   const supabase = await workspaceClient({ writable: true })
   if (!supabase) {
     return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
@@ -153,7 +202,8 @@ export async function GET() {
   })
 }
 
-export async function POST() {
+export async function POST(request: NextRequest) {
+  if (identityBackend() === "neon") return nativeOnboarding(request).catch(storageFailure)
   const supabase = await workspaceClient({ writable: true })
   if (!supabase) {
     return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
@@ -195,6 +245,7 @@ export async function POST() {
 }
 
 export async function PATCH(request: NextRequest) {
+  if (identityBackend() === "neon") return nativeOnboarding(request).catch(storageFailure)
   const supabase = await workspaceClient({ writable: true })
   if (!supabase) {
     return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)

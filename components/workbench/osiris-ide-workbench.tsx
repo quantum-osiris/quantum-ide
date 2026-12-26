@@ -1,5 +1,7 @@
 "use client"
 
+import { useNativeNeon } from "@/components/neon-mode"
+
 import { projectFilename } from "@/lib/osiris/language-files"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import dynamic from "next/dynamic"
@@ -8,7 +10,7 @@ import { takeStudioCircuit } from "@/lib/horus/studio-transfer"
 import { useRouter } from "next/navigation"
 import {
   AlertTriangle,
-  ArrowLeftRight,
+  ArrowLeftRight, Columns2, Rows2, ChevronsUpDown,
   BarChart3,
   BookOpen,
   Check,
@@ -52,8 +54,11 @@ import { tauEditorFile } from "@/lib/quantum/tau-family"
 import { fitnessOf, searchPassOrderings } from "@/lib/quantum/optimizer"
 import { classifyExecutionTier } from "@/lib/quantum/tier-classifier"
 import {
-  compileSource,
+  compileLocalSource as compileSource,
   MAX_QUBITS,
+  MAX_TABLEAU_QUBITS,
+  usesTableau,
+  type SimulationMode,
   sha256Hex,
   type SimulationResult,
 } from "@/lib/quantum/engine"
@@ -96,6 +101,7 @@ import {
 } from "@/lib/workbench/preflight-readiness"
 import { clearPrepaintHints } from "@/lib/workbench/prepaint-hints"
 import { allowResearchImport, findRelatedExample } from "@/lib/workbench/research-import"
+import { PublicationTools } from "./publication-tools"
 import { ProjectTree } from "./project-tree"
 import type { LiveChunk } from "@/hooks/use-osiris-cli-stream"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
@@ -159,12 +165,15 @@ function preferenceStorage(): Storage | null {
 
 export function IdeWorkbench() {
   // Hydration-safe defaults; localStorage & auth state read inside useEffect only
+  const nativeNeon = useNativeNeon()
   const { identity, openAccount, dialog: accountDialog } = useHorusAccount()
   const [connection, setConnection] = useState<"backends" | "drive" | "vercel" | null>(null)
   const [captureIssue, setCaptureIssue] = useState<string | null>(null)
   const [drawerState, setDrawerState] = useState<DrawerState>("collapsed")
   const [drawerHydrated, setDrawerHydrated] = useState(false)
   const [autoCollapsed, setAutoCollapsed] = useState(false)
+  const [split, setSplit] = useState(false)
+  const [inspectLarge, setInspectLarge] = useState(false)
   const [diffViewOpen, setDiffViewOpen] = useState(false)
   const [simExecutor, setSimExecutor] = useState<SimExecutor>(EXECUTOR_UI_THREAD)
   const [simComputeMs, setSimComputeMs] = useState<number>(0)
@@ -191,6 +200,11 @@ export function IdeWorkbench() {
   const untouchedInitialBuffer = useRef(true)
   const linkedProjectOpened = useRef(false)
   const pendingFork = useRef<{ file: StarterCircuitFile; scope: string } | null>(null)
+  // Guest hydration updates cloud readiness without changing identity. Remount
+  // the private conversation only when its verified account or scope changes.
+  const conversationKey = nativeNeon
+    ? JSON.stringify([identity?.owner, identity?.orgId, identity?.workspaceId, identity?.role])
+    : "legacy"
   const accountScope = JSON.stringify([isSignedIn, ownerId, orgId, workspaceId, identity?.owner, identity?.workspaceId])
   useLayoutEffect(() => {
     const pending = pendingFork.current
@@ -200,6 +214,10 @@ export function IdeWorkbench() {
   }, [activeCircuit, accountScope, activeCloudProjectId])
   const [shots, setShots] = useState<number>(1024)
   const [seed, setSeed] = useState<number>(42)
+  // Keep runSimulation stable. Re-running the hydration effect on a mode change
+  // would replace unsaved source with the initial circuit.
+  const [simulationMode, setSimulationMode] = useState<SimulationMode>("auto")
+  const modeRef = useRef<SimulationMode>("auto")
   const [noiseKey, setNoiseKey] = useState<"ideal" | "heron" | "qccd">("ideal")
   const [cliModalOpen, setCliModalOpen] = useState(false)
   const [hardwareStagingOpen, setHardwareStagingOpen] = useState(false)
@@ -265,6 +283,7 @@ export function IdeWorkbench() {
     filename: string
     shots: number
     seed: number
+    mode: SimulationMode
     noiseKey: "ideal" | "heron" | "qccd"
   } | null>(null)
   const [sessionLedger] = useState(() => new EvidenceLedger("osiris-browser-session-ledger-v1"))
@@ -316,8 +335,9 @@ export function IdeWorkbench() {
         return
       }
 
-      // Circuits > 12 qubits automatically route to the osiris-cli Execution Capsule modal
-      if (compiled.numQubits > MAX_QUBITS) {
+      const mode = modeRef.current
+      const tableau = usesTableau(compiled, mode)
+      if (compiled.numQubits > MAX_QUBITS && !tableau) {
         setCliModalOpen(true)
         setTerminalLabel(`osiris capsule ${filename}`)
         setTerminalChunks([
@@ -332,14 +352,14 @@ export function IdeWorkbench() {
 
       const ledger = sessionLedger
       const reqKey = `browser-run-${reqId}-${compiled.sourceSha256.slice(0, 12)}-${shotCount}-${seedToRun}-${preset}`
-      const reqSha = sha256Hex(`${compiled.sourceSha256}:${compiled.qasmSha256}:${shotCount}:${seedToRun}:${preset}`)
+      const reqSha = sha256Hex(`${compiled.sourceSha256}:${compiled.qasmSha256}:${shotCount}:${seedToRun}:${preset}:${mode}`)
       ledger.recordExecutionIntent({
         requestId: reqKey,
         idempotencyKey: reqKey,
         requestSha256: reqSha,
         sourceSha256: compiled.sourceSha256,
         qasmSha256: compiled.qasmSha256,
-        target: "browser-statevector-ts",
+        target: tableau ? "browser-stabilizer-tableau" : "browser-statevector-ts",
         hardware: false,
       })
       ledger.recordAuthDisposition({
@@ -348,16 +368,16 @@ export function IdeWorkbench() {
         allowed: true,
         scope: "local:sim-only",
         signerStatus: "UNSIGNED",
-        reason: `Browser statevector simulation (${compiled.numQubits}Q <= ${MAX_QUBITS}Q limit).`,
+        reason: tableau ? `[SIM] STABILIZER_TABLEAU (${compiled.numQubits}Q).` : `Browser statevector simulation (${compiled.numQubits}Q <= ${MAX_QUBITS}Q limit).`,
       })
 
       void runSimulationJob({
-        kind: "simulate",
+        kind: "simulate", mode,
         source: codeToRun,
         shots: shotCount,
         seed: seedToRun,
         noise: NOISE_OPTIONS[preset].config,
-      }).then((run) => {
+      }, { allowUiThreadFallback: compiled.numQubits <= MAX_QUBITS }).then((run) => {
         if (reqId !== simReqIdRef.current) return
         const sim = run.result
         const durationMs = Math.max(1, Math.round(run.wallMs))
@@ -365,12 +385,12 @@ export function IdeWorkbench() {
         ledger.recordExecutionStart({
           requestId: reqKey,
           idempotencyKey: reqKey,
-          executor: "dna-lang-ts-statevector",
+          executor: tableau ? "STABILIZER_TABLEAU" : "dna-lang-ts-statevector",
           executionMode: execMode,
         })
 
         const passProof =
-          sim.ok && compiled.gates.length <= 400 ? searchPassOrderings(codeToRun) : null
+          sim.ok && compiled.numQubits <= MAX_QUBITS && compiled.gates.length <= 400 ? searchPassOrderings(codeToRun) : null
         const buildReceipt = process.env.NEXT_PUBLIC_FF_EVIDENCE_V3 === "1" ? buildEvidenceReceiptV3 : buildEvidenceReceiptV2
         const simulationBundle = sim.ok
           ? buildReceipt(sim, {
@@ -402,7 +422,7 @@ export function IdeWorkbench() {
           source: codeToRun,
           shots: shotCount,
           seed: seedToRun,
-          noiseKey: preset,
+          noiseKey: preset, mode,
         })
         setSimExecutor(run.executor)
         setSimComputeMs(run.computeMs)
@@ -414,7 +434,9 @@ export function IdeWorkbench() {
           .join("\n")
 
         const stdout = [
-          `\x1b[36m${BROWSER_ENGINE_LABEL} · ${run.executor} · sim ${filename} --shots ${shotCount} --seed ${seedToRun} --noise ${preset}\x1b[0m`,
+          `\x1b[36m${tableau ? "[SIM] STABILIZER_TABLEAU" : BROWSER_ENGINE_LABEL} · ${run.executor} · sim ${filename} --shots ${shotCount} --seed ${seedToRun} --noise ${preset}\x1b[0m`,
+          !sim.ok ? sim.scientificNote : mode === "tableau" && !tableau
+            ? "Non-Clifford operation detected. Used the statevector simulator." : null,
           note ? `\x1b[33m[patch] ${note}\x1b[0m` : null,
           `\x1b[32m[compile]\x1b[0m ${compiled.numQubits} qubits · depth=${compiled.metrics.depth} · 2Q=${compiled.metrics.twoQubitGates} · gates=${compiled.gates.length}`,
           `\x1b[32m[evidence]\x1b[0m SIMULATED (hardware=false, PREVIEW_COMPLETE — not a hardware QPU run)`,
@@ -437,6 +459,11 @@ export function IdeWorkbench() {
         if (sim.ok && typeof window !== "undefined") {
           window.dispatchEvent(new CustomEvent("osiris:onboarding-step", { detail: { step: "ranSimulation" } }))
         }
+      }).catch(() => {
+        if (reqId !== simReqIdRef.current) return
+        setSimResult(null)
+        setReceiptBundle(null)
+        setSaveBanner("Local simulation stopped. Check worker availability or reduce the circuit size.")
       })
     },
     [sessionLedger],
@@ -544,17 +571,20 @@ export function IdeWorkbench() {
   }
 
   const loadCloudWorkspace = useCallback(
-    async (wantedProjectId?: string | null) => {
+    async (wantedProjectId?: string | null, scope?: NonNullable<typeof identity>, signal?: AbortSignal) => {
       try {
-        const res = await fetch("/api/osiris/projects", { cache: "no-store" })
+        const query = scope ? "?" + new URLSearchParams({ orgId: scope.orgId, workspaceId: scope.workspaceId }) : ""
+        const res = await fetch("/api/osiris/projects" + query, { cache: "no-store", signal })
         if (!res.ok) return
         const data = (await res.json().catch(() => null)) as {
           ok?: boolean
           orgId?: string
           workspaceId?: string | null
           projects?: CloudProjectItem[]
+          owner?: string
         } | null
-        if (!data?.ok) return
+        if (signal?.aborted || !data?.ok) return
+        if (scope && (data.owner !== scope.owner || data.orgId !== scope.orgId || data.workspaceId !== scope.workspaceId)) return
         if (data.orgId) setOrgId(data.orgId)
         if (data.workspaceId) setWorkspaceId(data.workspaceId)
         const list = Array.isArray(data.projects) ? data.projects : []
@@ -614,7 +644,7 @@ export function IdeWorkbench() {
       if (activeCloudProjectId && !saveAsCopy) {
         const data = await writeCloudProject({
           method: "PATCH",
-          body: { projectId: activeCloudProjectId, expectedRevision: activeCloudRevision, language, sourceCode: source },
+          body: { ...(nativeNeon ? { orgId, workspaceId } : {}), projectId: activeCloudProjectId, expectedRevision: activeCloudRevision, language, sourceCode: source },
         })
         if (!data.ok) {
           setCloudWriteIssue({ file: activeCircuit, error: data.error, conflict: data.conflict })
@@ -655,7 +685,7 @@ export function IdeWorkbench() {
     } finally {
       setSavingCloud(false)
     }
-  }, [isSignedIn, savingCloud, source, activeCloudProjectId, activeCloudRevision, cloudProjects, orgId, workspaceId, activeCircuit, syncCircuitToProject])
+  }, [nativeNeon, isSignedIn, savingCloud, source, activeCloudProjectId, activeCloudRevision, cloudProjects, orgId, workspaceId, activeCircuit, syncCircuitToProject])
 
   // A Studio transfer is a one-time copy. Give edited files the same protection
   // when changing starters or projects as when opening a research record.
@@ -671,6 +701,7 @@ export function IdeWorkbench() {
     lastRunSnapshot.source !== source ||
     lastRunSnapshot.shots !== shots ||
     lastRunSnapshot.seed !== seed ||
+    lastRunSnapshot.mode !== simulationMode ||
     lastRunSnapshot.noiseKey !== noiseKey
 
   const studio = useStudioProject({
@@ -955,6 +986,7 @@ export function IdeWorkbench() {
       runSimulation(STARTER_CIRCUITS[0].source, STARTER_CIRCUITS[0].filename, 1024, "ideal")
     })
 
+    if (nativeNeon) return () => { cancelled = true }
     const client = getOsirisRealtimeClient()
     if (!client) {
       queueMicrotask(() => {
@@ -1002,7 +1034,37 @@ export function IdeWorkbench() {
       cancelled = true
       sub.subscription.unsubscribe()
     }
-  }, [runSimulation, loadCloudWorkspace, loadResearch, loadLocalCircuit, openCapture])
+  }, [runSimulation, loadCloudWorkspace, loadResearch, loadLocalCircuit, openCapture, nativeNeon])
+
+  // A change of account must not replay a one-time capture or replace the editor.
+  // Invalidate pending cloud loads before exposing a different tenant's rail.
+  const scopeOwner = identity?.owner
+  const scopeOrg = identity?.orgId
+  const scopeWorkspace = identity?.workspaceId
+  const scopeRole = identity?.role
+  useEffect(() => {
+    if (!nativeNeon) return
+    const controller = new AbortController()
+    queueMicrotask(() => {
+      if (controller.signal.aborted) return
+      setOwnerId(scopeOwner ?? null)
+      setIsSignedIn(Boolean(scopeOwner))
+      setOrgId(scopeOrg ?? "")
+      setWorkspaceId(scopeWorkspace ?? "")
+      setCloudProjects([])
+      setActiveCloudProjectId(null)
+      setActiveCloudRevision(undefined)
+      setCloudWriteIssue(null)
+      setSavedSource(null)
+      if (!(scopeOwner && scopeOrg && scopeWorkspace && scopeRole)) return
+      const params = new URLSearchParams(window.location.search)
+      const wanted = params.has("capture") ? null : params.get("project")
+      void loadCloudWorkspace(wanted, {
+        owner: scopeOwner, orgId: scopeOrg, workspaceId: scopeWorkspace, role: scopeRole,
+      }, controller.signal)
+    })
+    return () => controller.abort()
+  }, [nativeNeon, scopeOwner, scopeOrg, scopeWorkspace, scopeRole, loadCloudWorkspace])
 
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 1024px)")
@@ -1032,7 +1094,7 @@ export function IdeWorkbench() {
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
         e.preventDefault()
-        if (studio.active || !isSignedIn || identity) studio.save()
+        if (studio.active || !isSignedIn || (identity && !activeCloudProjectId)) studio.save()
         else void handleSaveToWorkspace()
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
         e.preventDefault()
@@ -1043,7 +1105,7 @@ export function IdeWorkbench() {
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [isSignedIn, handleSaveToWorkspace, isDesktopLg, isFoldableMd, studio, identity])
+  }, [isSignedIn, handleSaveToWorkspace, isDesktopLg, isFoldableMd, studio, identity, activeCloudProjectId])
 
   const applyLayoutPreset = useCallback((preset: WorkbenchLayoutPreset) => {
     if (preset === "full_3pane") {
@@ -1105,11 +1167,12 @@ export function IdeWorkbench() {
         filename: activeCircuit.filename,
         shots,
         seed,
+        mode: simulationMode,
         noiseProfile: WORKER_NOISE[noiseKey],
         deepQecCliChecked: deepQecRequested,
         hardwareTrueChecked: hardwareRequested,
       }),
-    [source, activeCircuit.filename, shots, seed, noiseKey, deepQecRequested, hardwareRequested],
+    [source, activeCircuit.filename, shots, seed, noiseKey, simulationMode, deepQecRequested, hardwareRequested],
   )
 
   const workbenchContext = useMemo(
@@ -1250,16 +1313,37 @@ export function IdeWorkbench() {
     }
   }, [cliMenuOpen])
 
-  const effectiveEditorHeight = useMemo(() => {
+  const requestedEditorHeight = useMemo(() => {
     const base = editorHeight ?? EDITOR_DEFAULT_HEIGHT
     if (!editorMaximized) return base
     const expandedTarget = EDITOR_PADDING_PX + EDITOR_LINE_PX * 30
     return base >= expandedTarget ? EDITOR_MAX_HEIGHT : expandedTarget
   }, [editorHeight, editorMaximized])
 
+  // The grid can shrink the editor to keep the inspector accessible. Preserve
+  // the saved height across viewport changes and drag from the actual divider.
+  const [measuredEditor, setMeasuredEditor] = useState<{ height: number; lines: number } | null>(null)
+  const observeSource = useCallback((node: HTMLDivElement | null) => {
+    const frame = node?.querySelector<HTMLElement>("[data-testid=dna-code-editor-viewport]")
+    const input = frame?.querySelector("textarea")
+    if (!frame || !input || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(() => {
+      const height = frame.clientHeight
+      if (!height || !input.clientHeight) return
+      // clientHeight excludes the platform's horizontal scrollbar.
+      const lines = visibleEditorLines(input.clientHeight)
+      setMeasuredEditor(old => old?.height === height && old.lines === lines ? old : { height, lines })
+    })
+    observer.observe(frame)
+    observer.observe(input)
+    return () => observer.disconnect()
+  }, [])
+  const effectiveEditorHeight = measuredEditor?.height ?? requestedEditorHeight
+
   const commitEditorHeight = useCallback((nextPx: number) => {
     const clamped = clampEditorHeight(nextPx)
     setEditorMaximized(false)
+    setInspectLarge(false)
     setEditorHeight(clamped)
     writeEditorHeight(preferenceStorage(), clamped)
   }, [])
@@ -1282,20 +1366,23 @@ export function IdeWorkbench() {
       collapseOnFirstInteraction()
       const startY = e.clientY
       const startHeight = effectiveEditorHeight
-      let latest = startHeight
+      let latest: number | null = null
 
       const onMove = (ev: PointerEvent) => {
         latest = clampEditorHeight(startHeight + (ev.clientY - startY))
         setEditorMaximized(false)
+        setInspectLarge(false)
         setEditorHeight(latest)
       }
       const onUp = () => {
         window.removeEventListener("pointermove", onMove)
         window.removeEventListener("pointerup", onUp)
-        writeEditorHeight(preferenceStorage(), latest)
+        window.removeEventListener("pointercancel", onUp)
+        if (latest !== null) writeEditorHeight(preferenceStorage(), latest)
       }
       window.addEventListener("pointermove", onMove)
       window.addEventListener("pointerup", onUp)
+      window.addEventListener("pointercancel", onUp)
     },
     [collapseOnFirstInteraction, effectiveEditorHeight],
   )
@@ -1357,6 +1444,7 @@ export function IdeWorkbench() {
         depthAfter: payload.depthAfter,
       })
       setDiffViewOpen(true)
+      setInspectLarge(false)
     },
     [collapseOnFirstInteraction],
   )
@@ -1462,7 +1550,7 @@ export function IdeWorkbench() {
         <section className="space-y-1.5 border-b border-border pb-2.5" data-testid="cloud-workspace-section">
           <h3 className="wb-group-title">Cloud workspace</h3>
           {!cloudProjects.length ? <p className="text-xs text-muted-foreground">Save a circuit to see it here.</p> :
-            <ProjectTree projects={cloudProjects} activeId={activeCloudProjectId} busy={researchImportBusy}
+            <ProjectTree cloud projects={cloudProjects} activeId={activeCloudProjectId} busy={researchImportBusy}
               open={project => { if (canOpenResearch(project.name)) selectCloudProject(project) }} />}
         </section>
       )}
@@ -1534,37 +1622,21 @@ export function IdeWorkbench() {
   )
 
   const inspections = [
-    ["visualizer", "tab-visualizer", "Circuit & Topology", "Parallel gates and routing from the current source"],
-    ["state", "tab-state", "State & QEC", "Reduced states and fault recovery"],
-    ["pass", "tab-pass", "Pass Search & Proof", "Seeded optimization and equivalence checks"],
-    ["benchmarks", "tab-decision-matrix", "Backend Matrix", "Backend comparison (simulated + cost estimates)"],
-    ["terminal", "tab-terminal", terminalLabel.startsWith("worker ") ? "Run Log" : "Simulation Log", terminalLabel.startsWith("worker ") ? "HORUS worker output" : "Browser simulation output"],
-    ["receipt", "tab-evidence-receipt", "RFC 8785 Receipt", "Canonical simulation evidence and verification"],
-    ["frontier", "tab-frontier-discovery", "Frontier Discovery", "Candidate circuits and local Pareto search"],
+    ["visualizer", "tab-visualizer", "Circuit & Topology", "Parallel gates and routing from the current source", "Circuit"],
+    ["state", "tab-state", "State & QEC", "Reduced states and fault recovery", "QEC"],
+    ["pass", "tab-pass", "Pass Search & Proof", "Seeded optimization and equivalence checks", "Proof"],
+    ["benchmarks", "tab-decision-matrix", "Backend Matrix", "Backend comparison (simulated + cost estimates)", "Matrix"],
+    ["terminal", "tab-terminal", terminalLabel.startsWith("worker ") ? "Run Log" : "Simulation Log", terminalLabel.startsWith("worker ") ? "HORUS worker output" : "Browser simulation output", "Log"],
+    ["receipt", "tab-evidence-receipt", "RFC 8785 Receipt", "Canonical simulation evidence and verification", "Receipt"],
+    ["frontier", "tab-frontier-discovery", "Frontier Discovery", "Candidate circuits and local Pareto search", "Frontier"],
   ] as const
   const inspector = useRef<HTMLDivElement>(null)
   const focusInspection = () => requestAnimationFrame(() => {
     const dock = inspector.current
     if (!dock) return
-    const frame = dock.parentElement!
-    if (!isDesktopLg) {
-      dock.scrollIntoView({ block: "start" })
-      return
-    }
-    const top = frame.getBoundingClientRect().top
-    frame.scrollTop += dock.getBoundingClientRect().top - top - Math.round(frame.clientHeight * 0.19)
-    // Keep a pinned call in the exposed part of the source when opening the inspector.
-    const editor = frame.querySelector<HTMLTextAreaElement>("[data-testid=dna-code-editor] textarea")
-    const highlights = Array.from(frame.querySelectorAll<HTMLElement>("[data-highlight-line]"))
-    if (!editor || !highlights.length) return
-    const bottom = editor.getBoundingClientRect().bottom
-    if (bottom <= top || highlights.some(el => {
-      const rect = el.getBoundingClientRect()
-      return rect.top >= top && rect.bottom <= bottom
-    })) return
-    const sourceLines = editor.value.split("\n")
-    const call = highlights.find(el => sourceLines[Number(el.dataset.highlightLine)-1]?.includes("@"))
-    editor.scrollTop += (call ?? highlights[0]).getBoundingClientRect().top - top - (bottom - top) / 3
+    dock.scrollTop = 0
+    if (isDesktopLg) setInspectLarge(true)
+    else dock.scrollIntoView({ block: "start" })
   })
   const centerWorkbenchContent = (
     <InspectionProvider model={inspectionModel}
@@ -1572,12 +1644,11 @@ export function IdeWorkbench() {
       expectations={!isResultStale && simResult?.ok ? simResult.qubitExpectations ?? [] : []}>
     <section
       aria-label="Quantum code editor and simulation workbench"
-      className="wb-center h-full min-w-0 overflow-x-hidden overflow-y-auto space-y-2 pr-0.5"
+      className="wb-center h-full min-w-0 overflow-x-hidden overflow-y-auto space-y-2 pr-0.5" data-circuit={studio.isCircuit}
     >
       <StudioFileBar studio={studio} compiled={compiledPreview} />
       {!studio.isCircuit ? <StudioTextEditor studio={studio} onChange={setSource} /> : <>
-      {/* Editor Card */}
-      <div className="rounded-xl border border-border bg-card">
+      <div className="wb-controls rounded-xl border border-border bg-card">
         <div className="wb-primary" data-testid="workbench-primary-toolbar">
           <div className="wb-document">
             <FileCode2 size={16} aria-hidden />
@@ -1632,7 +1703,7 @@ export function IdeWorkbench() {
                 data-testid="run-in-browser-btn"
                 onClick={() => {
                   collapseOnFirstInteraction()
-                  if (deepQecRequested || (compiledPreview.ok && compiledPreview.numQubits > MAX_QUBITS)) {
+                  if (deepQecRequested || (compiledPreview.ok && compiledPreview.numQubits > MAX_QUBITS && !usesTableau(compiledPreview, simulationMode))) {
                     setCliModalOpen(true)
                     return
                   }
@@ -1672,7 +1743,7 @@ export function IdeWorkbench() {
 
           </div>
           <button type="button" aria-label="Save" title="Save a project revision" className="wb-save"
-            onClick={() => isSignedIn && !studio.active && !identity ? void handleSaveToWorkspace() : studio.save()}
+            onClick={() => isSignedIn && !studio.active && (!identity || activeCloudProjectId) ? void handleSaveToWorkspace() : studio.save()}
             disabled={savingCloud || studio.busy || !source.trim() && (!isSignedIn || studio.active || !!identity)}>
             {saveBanner ? <Check size={15} aria-hidden /> : <Save size={15} aria-hidden />}
             <span>{savingCloud ? "Saving…" : "Save"}</span>
@@ -1708,26 +1779,6 @@ export function IdeWorkbench() {
                 <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              aria-label="Toggle 3-Way Lens"
-              aria-pressed={diffViewOpen}
-              data-testid="toggle-diff-view"
-              onClick={() => {
-                collapseOnFirstInteraction()
-                setCliMenuOpen(false)
-                setDiffViewOpen((prev) => !prev)
-              }}
-              className={`inline-flex items-center gap-1 rounded-md border px-1 py-1 text-xs font-medium transition sm:px-2 ${
-                diffViewOpen
-                  ? "border-cyan-500/50 bg-cyan-500/20 text-cyan-100"
-                  : "border-[#24324c] bg-[#101828] text-slate-200 hover:border-cyan-500/40"
-              }`}
-            >
-              <ArrowLeftRight className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-              <span className="inline">3-Way Lens</span>
-            </button>
-
-            <button
-              type="button"
               aria-pressed={editorMaximized}
               data-testid="toggle-maximize-editor"
               onClick={() => { setCliMenuOpen(false); handleToggleMaximizeEditor() }}
@@ -1753,10 +1804,9 @@ export function IdeWorkbench() {
                 <div className="flex items-start gap-2 rounded-md border border-slate-800 bg-slate-950/90 p-2 text-[11px] text-slate-300">
                   <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyan-400" aria-hidden="true" />
                   <span>
-                    In-browser runs always execute the deterministic TypeScript simulator (≤{MAX_QUBITS}Q,{" "}
+                    Local limits are {MAX_QUBITS} statevector qubits and {MAX_TABLEAU_QUBITS} Clifford tableau qubits ({" "}
                     <code className="text-emerald-300">SIMULATED · hardware=false</code>). The flags below configure
-                    content-addressed <code className="text-cyan-300">osiris-cli</code> capsules rather than in-browser
-                    statevector execution.
+                    content-addressed <code className="text-cyan-300">osiris-cli</code> capsules rather than in-browser execution.
                   </span>
                 </div>
 
@@ -1888,6 +1938,18 @@ export function IdeWorkbench() {
             )}
 
         <div data-testid="live-proof-telemetry" className="wb-telemetry">
+          <label title="Clifford circuits support up to 256 qubits. Non-Clifford gates need the 12-qubit statevector engine.">Engine
+            <select aria-label="Simulation engine" data-testid="simulation-engine" value={simulationMode}
+              onChange={event => {
+                const value = event.target.value as SimulationMode
+                modeRef.current = value
+                setSimulationMode(value)
+              }}>
+              <option value="auto">Auto</option>
+              <option value="statevector">Statevector</option>
+              <option value="tableau">Stabilizer</option>
+            </select>
+          </label>
           <label>Noise:<select value={noiseKey} onChange={e => setNoiseKey(e.target.value as typeof noiseKey)}>
             <option value="ideal">Ideal</option><option value="heron">Heron r2</option><option value="qccd">QCCD</option>
           </select></label>
@@ -1916,7 +1978,9 @@ export function IdeWorkbench() {
           </div>
         </div>
         {compiledPreview.schedule && <p className="px-3 text-xs">Ideal idle · QASM retains timing</p>}
-        {compiledPreview.ok && compiledPreview.numQubits > MAX_QUBITS &&
+        {compiledPreview.ok && simulationMode === "tableau" && !usesTableau(compiledPreview, simulationMode) &&
+          <p className="px-3 text-xs text-muted-foreground">Non-Clifford gates require statevector simulation.</p>}
+        {compiledPreview.ok && compiledPreview.numQubits > MAX_QUBITS && !usesTableau(compiledPreview, simulationMode) &&
           <p className="px-3 text-xs text-amber-300" data-testid="exceeds-browser-limit-badge">&gt;{MAX_QUBITS}Q · Requires osiris-cli</p>}
         {/* Tier 2 & Tier 3 Persistent Pre-Flight Readiness Strip (ISA + SWAP Inflation + Modeled HQC/Cost + BYOK Vault) */}
         {(executionTier === "tier2_preflight" || executionTier === "tier3_hardware") && (
@@ -2048,18 +2112,37 @@ export function IdeWorkbench() {
           <p role="status" data-testid="studio-transfer-status" className="border-b border-border bg-muted px-3 py-1.5 text-xs text-foreground">
             HORUS · Local copy of a legacy transfer. Save to keep this revision.
             {compiledPreview.ok && compiledPreview.numQubits > MAX_QUBITS &&
-              ` Editor only. ${compiledPreview.numQubits} qubits exceed the ${MAX_QUBITS}-qubit browser simulation limit.`}
+              ` ${compiledPreview.numQubits} qubits exceed the ${MAX_QUBITS}-qubit statevector limit. ${usesTableau(compiledPreview, simulationMode) ? "Run locally with Stabilizer." : "Editor only."}`}
           </p>
         )}
         {selectedResearch && (
           <p role="status" data-testid="research-status" className="border-b border-slate-800 bg-slate-950 px-3 py-1.5 text-xs text-cyan-200">
             {source !== activeCircuit.source
               ? "Edited copy. The library verification no longer applies. Compile edited 0.5 DNA with dnalang-core."
-              : selectedResearch.qubits > MAX_QUBITS
+              : selectedResearch.qubits > MAX_QUBITS && !usesTableau(compiledPreview, simulationMode)
                 ? `Offline ideal reference · ${selectedResearch.qubits} qubits exceed the ${MAX_QUBITS}-qubit simulator limit. Edit or export only.`
                 : "Exact catalog pair · local ideal reference · idle time has no physical evolution."}
           </p>
         )}
+        <div className="wb-views">
+          <div role="group" aria-label="Editor view">
+            <button type="button" aria-pressed={!diffViewOpen} onClick={()=>{setDiffViewOpen(false);setInspectLarge(false)}}><Code2 size={14}/> Source</button>
+            <button type="button" data-testid="toggle-diff-view" aria-pressed={diffViewOpen}
+              onClick={()=>{collapseOnFirstInteraction();setDiffViewOpen(true)}}><ArrowLeftRight size={14}/> 3-Way Lens</button>
+          </div>
+          <PublicationTools mode={simulationMode} source={source} filename={activeCircuit.filename} result={isResultStale ? null : simResult}
+            shots={shots} seed={seed} noiseKey={noiseKey} scope={identity} projects={isSignedIn ? cloudProjects : []} />
+          <div role="group" aria-label="Viewport layout" className="wb-layout">
+            <button type="button" aria-pressed={!split} aria-label="Stacked" title="Stacked"
+              onClick={()=>{setSplit(false);setInspectLarge(false)}}><Rows2 size={14}/><span>Stacked</span></button>
+            <button type="button" aria-pressed={split} aria-label="Side-by-Side Split" title="Side-by-Side Split"
+              onClick={()=>setSplit(true)}><Columns2 size={14}/><span>Split</span></button>
+          </div>
+        </div>
+      </div>
+      <div className="wb-stage" data-split={split} data-expand={inspectLarge && !editorMaximized}>
+      <div className="wb-editor-card rounded-xl border border-border bg-card" data-lens={diffViewOpen}>
+        <div ref={observeSource} className="wb-source" hidden={diffViewOpen}>
         {/* Line-Numbered, Syntax-Colored Code Editor with Per-Gene Gate-Cost Pills */}
         <DnaCodeEditor
           source={source}
@@ -2074,6 +2157,7 @@ export function IdeWorkbench() {
           onSelectSourceLine={setActiveSourceLine}
           activeLineRange={activeLineRange}
           onSelectLineRange={setActiveLineRange}
+          showAsk={!copilotOpen || rightTab !== "copilot"}
           onAskCopilot={(start, end) => {
             const gates = compiledPreview.gates.filter((g) => g.line >= start && g.line <= end)
             const ops = [...new Set(gates.map((g) => g.op))].join(", ")
@@ -2086,7 +2170,7 @@ export function IdeWorkbench() {
             setRightTab("copilot")
             setMobilePane("copilot")
           }}
-          editorHeightPx={editorMaximized ? effectiveEditorHeight : editorHeight}
+          editorHeightPx={editorMaximized ? requestedEditorHeight : editorHeight}
         />
 
         {/* Accessible Draggable Horizontal Splitter (WAI-ARIA Window Splitter Pattern) */}
@@ -2094,8 +2178,8 @@ export function IdeWorkbench() {
           role="separator"
           aria-orientation="horizontal"
           aria-label="Resize code editor height"
-          aria-valuemin={EDITOR_MIN_HEIGHT}
-          aria-valuemax={EDITOR_MAX_HEIGHT}
+          aria-valuemin={Math.min(EDITOR_MIN_HEIGHT, effectiveEditorHeight)}
+          aria-valuemax={Math.max(EDITOR_MAX_HEIGHT, effectiveEditorHeight)}
           aria-valuenow={effectiveEditorHeight}
           tabIndex={0}
           data-testid="editor-height-splitter"
@@ -2111,11 +2195,12 @@ export function IdeWorkbench() {
           title="Drag vertically, press Up/Down Arrow keys, or double-click to reset editor height"
           className="group flex cursor-row-resize select-none items-center justify-between border-t border-[#162033] bg-[#0a0f1a] px-3 py-0.5 font-mono text-[10px] text-slate-500 transition hover:bg-cyan-500/15 hover:text-cyan-200 focus-visible:bg-cyan-500/20 focus-visible:text-cyan-100"
         >
-          <span>{visibleEditorLines(effectiveEditorHeight)} visible lines</span>
+          <span>{measuredEditor?.lines ?? visibleEditorLines(requestedEditorHeight)} visible lines</span>
           <GripHorizontal className="h-3.5 w-3.5 text-slate-500 group-hover:text-cyan-300" aria-hidden="true" />
           <span className="hidden sm:inline">Drag or ↑/↓ to resize</span>
         </div>
 
+        </div>
         {diffViewOpen && (
           <DnaQasmDiffView
             source={source}
@@ -2140,8 +2225,9 @@ export function IdeWorkbench() {
       </div>
 
       <div ref={inspector} className="wb-inspection scroll-mt-16 rounded-xl border border-border bg-card">
+        <div className="wb-dock">
         <div className="wb-tabs" role="tablist" aria-label="Inspection panels" data-testid="inspection-tab-bar">
-          {inspections.map(([id, testId, title, description], index) => (
+          {inspections.map(([id, testId, title, description, compact], index) => (
             <button key={id} type="button" role="tab" id={`inspection-${id}`} aria-controls="active-inspection"
               aria-selected={centerTab === id} tabIndex={centerTab === id ? 0 : -1} data-testid={testId}
               onKeyDown={e => {
@@ -2155,12 +2241,18 @@ export function IdeWorkbench() {
                 tab?.focus({ preventScroll: true })
                 tab?.click()
               }}
-              title={description} onClick={e => {
+              aria-label={title} title={title + " · " + description} onClick={e => {
                 setCenterTab(id)
                 e.currentTarget.scrollIntoView({block:"nearest", inline:"nearest"})
                 focusInspection()
-              }}>{title}</button>
+              }}>
+              <span className="wb-title">{title}</span><span className="wb-short">{compact}</span>
+            </button>
           ))}
+        </div>
+        <button type="button" className="wb-expand" title={inspectLarge?"Restore editor":"Expand inspector"}
+          aria-label={inspectLarge?"Restore editor":"Expand inspector"} aria-pressed={inspectLarge}
+          onClick={()=>{setEditorMaximized(false);setInspectLarge(!inspectLarge)}}><ChevronsUpDown size={15} /></button>
         </div>
         <div role="tabpanel" id="active-inspection" aria-labelledby={`inspection-${centerTab}`} tabIndex={0}>
         <div className="wb-inspection-summary">
@@ -2199,7 +2291,7 @@ export function IdeWorkbench() {
                     <span className="flex flex-wrap items-center gap-1.5">
                       <span>
                         Measurement Histogram ({simResult.shots.toLocaleString()} shots · CLASSICAL_SIMULATOR ·{" "}
-                        SIMULATED · hardware=false · {simExecutor} · {formatComputeMs(simComputeMs)} · bitstrings q[n-1]…q[0])
+                        {simResult.receipt?.engine === "STABILIZER_TABLEAU" ? "[SIM] STABILIZER_TABLEAU" : "[SIM] Statevector"} · SIMULATED · hardware=false · {simExecutor} · {formatComputeMs(simComputeMs)} · bitstrings q[n-1]…q[0])
                       </span>
                       <EvidenceBadge label="MEASURED" />
                     </span>
@@ -2210,7 +2302,7 @@ export function IdeWorkbench() {
                   <div className="space-y-1.5">
                     {simResult.topOutcomes.slice(0, 6).map((row) => (
                       <div key={row.bitstring} className="flex items-center gap-2 font-mono text-xs">
-                        <span className="w-16 shrink-0 text-cyan-300">|{row.bitstring}⟩</span>
+                        <span title={row.bitstring} className="max-w-[35%] min-w-16 overflow-x-auto whitespace-nowrap text-cyan-300">|{row.bitstring}⟩</span>
                         <div className="h-2.5 flex-1 rounded-full bg-slate-800 overflow-hidden">
                           <div
                             className="h-full bg-cyan-400"
@@ -2310,6 +2402,7 @@ export function IdeWorkbench() {
           </div>
         )}
         </div>
+      </div>
       </div>
       </>}
     </section>
@@ -2411,6 +2504,9 @@ export function IdeWorkbench() {
       <div className="flex-1 min-h-0 overflow-hidden p-3">
         <div className="h-full" hidden={rightTab !== "copilot"}>
           <OsirisCopilotPanel
+            key={conversationKey}
+            expectedOwner={identity?.owner ?? null}
+            onOpenAccount={openAccount}
             commands={commands}
             documentMode={!studio.isCircuit}
             bufferId={activeCircuit.id}
@@ -2433,6 +2529,10 @@ export function IdeWorkbench() {
         </div>
         <div className="h-full overflow-y-auto" hidden={rightTab !== "radar"}>
           {visitedTools.radar && <OsirisResearchRadarPanel
+            key={conversationKey}
+            expectedOwner={identity?.owner ?? null}
+            initialWorkspaceId={workspaceId}
+            onOpenAccount={openAccount}
             visible={rightTab === "radar" && (isDesktopLg || isFoldableMd || mobilePane === "copilot")}
             activeFile={activeCircuit.filename}
             activeSource={source}

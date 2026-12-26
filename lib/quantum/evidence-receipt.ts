@@ -21,6 +21,8 @@ import {
   type NoiseConfig,
   type SimulationResult,
   compileSource,
+  compileLocalSource,
+  canUseTableau,
   sha256Hex,
 } from "./engine.ts"
 import {
@@ -370,7 +372,7 @@ function buildSimulationReceipt(sim: SimulationResult, options: BuildReceiptV2Op
     scientific_validity: "NOT_ESTABLISHED_BY_RECEIPT",
     created_at: createdAt,
     executor: {
-      engine: "dna-lang-ts-statevector",
+      engine: engineId === "STABILIZER_TABLEAU" ? engineId : "dna-lang-ts-statevector",
       version: "1.0.0",
       execution_mode: options.executionMode ?? "web-worker-ts",
       hardware: false,
@@ -899,7 +901,9 @@ export function verifyEvidenceReceiptBundle(
   }
 
   if (bundleSource !== null && typedReceipt.compiler_passes.length === 1 && typedReceipt.compiler_passes[0].name === "lower-to-openqasm3") {
-    const recompiled = compileSource(bundleSource)
+    const tableau = typedReceipt.executor.engine === "STABILIZER_TABLEAU"
+    const recompiled = tableau ? compileLocalSource(bundleSource) : compileSource(bundleSource)
+    if (tableau && !canUseTableau(recompiled)) errors.push("STABILIZER_TABLEAU requires Clifford input.")
     if (recompiled.ok) {
       const loweredMatch = recompiled.qasmSha256 === typedReceipt.qasm_sha256
       checks.push({

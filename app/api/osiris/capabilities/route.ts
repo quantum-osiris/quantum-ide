@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server"
+import { identityBackend, storageFailure } from "@/lib/neon/identity"
+import { copilotQuery, copilotScope } from "@/lib/neon/copilot-scope"
 import { StorageError } from "@/lib/neon/database"
 import { vaultStore, type VaultStore } from "@/lib/osiris/vault-store"
 import { cloudModelsDisabled, describeCapabilities, isLocalOllamaUrl, probeOsirisIdeApi, probeWorker } from "@/lib/osiris/capabilities"
@@ -44,7 +46,13 @@ export async function GET(request: Request) {
   }
 
   // Both reads are limited to organizations the caller belongs to.
-  const orgId = await store.defaultOrg().catch(() => null)
+  let scope: Awaited<ReturnType<typeof copilotScope>> | undefined
+  if (identityBackend() === "neon") {
+    try {
+      scope = await copilotScope(store.userId, copilotQuery(request))
+    } catch (error) { return storageFailure(error) }
+  }
+  const orgId = scope?.orgId ?? await store.defaultOrg().catch(() => null)
   let tenantByok: { anthropic: boolean; openai: boolean; mistral?: boolean; google?: boolean } | null = null
   const noCloud = cloudModelsDisabled(process.env)
   if (orgId && !noCloud) {
@@ -230,12 +238,14 @@ export async function GET(request: Request) {
   return NextResponse.json(
     {
       orgId: orgId ?? null,
+      ...(scope && { owner: scope.owner, workspaceId: scope.workspaceId, canChat: scope.canChat }),
       ...report,
       copilot: {
         ...report.copilot,
         configured: report.copilot.configured || availableModels.length > 0,
-        verified: availableModels.length > 0,
-        availableModels,
+        // Provider discovery checks presence only. A live response verifies the credential.
+        verified: !scope && availableModels.length > 0,
+        availableModels: scope ? availableModels.map(model => ({ ...model, verified: false })) : availableModels,
       },
       ollama,
       osirisCli: {
