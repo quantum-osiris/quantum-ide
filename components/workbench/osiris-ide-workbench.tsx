@@ -200,6 +200,11 @@ export function IdeWorkbench() {
   const untouchedInitialBuffer = useRef(true)
   const linkedProjectOpened = useRef(false)
   const pendingFork = useRef<{ file: StarterCircuitFile; scope: string } | null>(null)
+  // Guest hydration updates cloud readiness without changing identity. Remount
+  // the private conversation only when its verified account or scope changes.
+  const conversationKey = nativeNeon
+    ? JSON.stringify([identity?.owner, identity?.orgId, identity?.workspaceId, identity?.role])
+    : "legacy"
   const accountScope = JSON.stringify([isSignedIn, ownerId, orgId, workspaceId, identity?.owner, identity?.workspaceId])
   useLayoutEffect(() => {
     const pending = pendingFork.current
@@ -2499,7 +2504,7 @@ export function IdeWorkbench() {
       <div className="flex-1 min-h-0 overflow-hidden p-3">
         <div className="h-full" hidden={rightTab !== "copilot"}>
           <OsirisCopilotPanel
-            key={nativeNeon ? accountScope : "legacy"}
+            key={conversationKey}
             expectedOwner={identity?.owner ?? null}
             onOpenAccount={openAccount}
             commands={commands}
@@ -2524,7 +2529,7 @@ export function IdeWorkbench() {
         </div>
         <div className="h-full overflow-y-auto" hidden={rightTab !== "radar"}>
           {visitedTools.radar && <OsirisResearchRadarPanel
-            key={nativeNeon ? accountScope : "legacy"}
+            key={conversationKey}
             expectedOwner={identity?.owner ?? null}
             initialWorkspaceId={workspaceId}
             onOpenAccount={openAccount}
