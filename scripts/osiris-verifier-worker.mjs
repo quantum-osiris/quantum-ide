@@ -11,35 +11,11 @@
  *   node scripts/osiris-verifier-worker.mjs --once
  *   node scripts/osiris-verifier-worker.mjs
  */
-import { createHash, createHmac } from "node:crypto"
+import { computeInputSha256, computeOutputSha256, signVerificationRecord, verifyNeonBatch } from "./osiris-verification.mjs"
+export { computeInputSha256, computeOutputSha256, signVerificationRecord, verifyNeonBatch }
 import { hostname } from "node:os"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-
-export function computeInputSha256(command, args) {
-  return createHash("sha256")
-    .update(JSON.stringify({ command, args: Array.isArray(args) ? args : [] }), "utf8")
-    .digest("hex")
-}
-
-export function computeOutputSha256(args, stdoutExcerpt, stderrExcerpt) {
-  return createHash("sha256")
-    .update(
-      JSON.stringify({
-        argv: Array.isArray(args) ? args : [],
-        stdout: stdoutExcerpt ?? "",
-        stderr: stderrExcerpt ?? "",
-      }),
-      "utf8",
-    )
-    .digest("hex")
-}
-
-export function signVerificationRecord({ orgId, cliRunId, verifiedStatus, inputSha256, outputSha256, verifierId }, secret) {
-  return createHmac("sha256", secret)
-    .update(`${orgId}:${cliRunId}:${verifiedStatus}:${inputSha256}:${outputSha256}:${verifierId}`, "utf8")
-    .digest("hex")
-}
 
 export async function verifyPendingRuns({
   supabaseUrl,
@@ -124,38 +100,6 @@ export async function verifyPendingRuns({
   return summary
 }
 
-/** Native verifier runs on a dedicated connection. The caller owns the transaction. */
-export async function verifyNeonBatch(db, verifierSecret, verifierId = `osiris-verifier@${hostname()}`) {
-  if (!verifierSecret || verifierSecret.length < 24) throw new Error("Missing verifier HMAC secret")
-  const { rows } = await db.query(
-    `select r.id,r.org_id,r.command,r.args,r.exit_code,r.stdout_excerpt,r.stderr_excerpt,r.artifact_sha256
-      from qal.cli_runs r where not r.hardware and r.evidence_class='SIMULATED' and r.exit_code is not null
-      and not exists(select 1 from qal.verified_dispositions v where v.cli_run_id=r.id)
-      order by r.created_at,r.id limit 50`,
-  )
-  const stats = { inspected: rows.length, verified: 0, failedParity: 0, skipped: 0 }
-  for (const run of rows) {
-    const inputSha256 = computeInputSha256(run.command, run.args)
-    const outputSha256 = computeOutputSha256(run.args, run.stdout_excerpt, run.stderr_excerpt)
-    const parity = run.exit_code === 0 && outputSha256 === run.artifact_sha256
-    const verifiedStatus = parity ? "VERIFIED" : "FAILED_PARITY"
-    const signature = signVerificationRecord(
-      { orgId: run.org_id, cliRunId: run.id, verifiedStatus, inputSha256, outputSha256, verifierId },
-      verifierSecret,
-    )
-    const result = await db.query(
-      `insert into qal.verified_dispositions
-        (org_id,cli_run_id,verified_status,input_sha256,output_sha256,verifier_signature,verifier_id)
-        values ($1,$2,$3,$4,$5,$6,$7) on conflict(cli_run_id) do nothing`,
-      [run.org_id, run.id, verifiedStatus, inputSha256, outputSha256, signature, verifierId],
-    )
-    if (!result.rowCount) stats.skipped++
-    else if (parity) stats.verified++
-    else stats.failedParity++
-  }
-  return stats
-}
-
 async function neonTick() {
   const { pgConfig } = await import("../lib/neon/database.ts")
   const { Client } = await import("pg")
@@ -174,7 +118,7 @@ async function neonTick() {
     if (rows[0]?.safe !== true) throw new Error("Unsafe verifier credentials")
     await db.query("set local role qal_verifier")
     await db.query("set local statement_timeout='10s'")
-    const stats = await verifyNeonBatch(db, process.env.OSIRIS_VERIFIER_HMAC_SECRET)
+    const stats = await verifyNeonBatch(db, process.env.OSIRIS_VERIFIER_HMAC_SECRET, undefined, process.env.OSIRIS_VERIFIER_NOT_BEFORE)
     await db.query("commit")
     return stats
   } catch {

@@ -13,7 +13,15 @@ RUN addgroup -g 10001 -S osiris \
 
 WORKDIR /app
 
-COPY --chown=osiris:osiris package.json pnpm-lock.yaml ./
+# Standalone rollback image. Install only the locked Postgres client.
+COPY --chmod=0644 infra/workers/standalone/package.json infra/workers/standalone/package-lock.json ./
+RUN --mount=type=secret,id=npm_ca \
+    if [ -s /run/secrets/npm_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/npm_ca; fi; \
+    npm ci --omit=dev --ignore-scripts --no-fund --no-audit && npm cache clean --force
+COPY --chown=osiris:osiris lib/neon/database.ts lib/neon/worker.ts ./lib/neon/
+COPY --chown=osiris:osiris lib/osiris/vault-crypto.ts lib/osiris/oauth-providers.ts lib/osiris/oauth-display.ts ./lib/osiris/
+COPY --chown=osiris:osiris infra/workers/neon/oauth.mjs ./infra/workers/neon/
+COPY --chown=osiris:osiris scripts/osiris-simulation-guard.mjs scripts/osiris-verification.mjs ./scripts/
 COPY --chown=osiris:osiris scripts/osiris-cli-worker.mjs scripts/osiris-queue-worker.mjs scripts/osiris-verifier-worker.mjs scripts/osiris-oauth-refresh-worker.mjs ./scripts/
 
 ENV NODE_ENV=production \

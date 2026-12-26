@@ -1,6 +1,8 @@
 /** CPU count receipts. The digest protects integrity, never provider identity. */
 import { jcsCanonicalize, jcsSha256Hex, parseJsonStrict } from "../osiris/jcs.ts"
 import { prepareCircuit, type Frozen, type IR } from "./circuit.ts"
+import { sha256Hex } from "../quantum/engine.ts"
+import { cpuOq2 } from "./oq2.ts"
 
 export type ProviderResult = {
   providerJobId: string
@@ -139,15 +141,20 @@ function construct(snapshot: Frozen, job: Job, r: ProviderResult, exportedAt: st
   const result = { ...r, counts:{...r.counts} }
   const check = compare(frozen.ir, result)
   const countsSha256 = jcsSha256Hex(result.counts)
+  // The versioned OQ2 representation carries a fixed profile marker. Rebuild
+  // it to identify the Neon worker without changing historical Qiskit records.
+  const neon = sha256Hex(cpuOq2(frozen.ir)) === r.submittedSha256
   const preimage = {
     schema_version:version, canonicalization:"RFC-8785-JCS", evidence_class:"SIMULATED", hardware:false,
     provider:"bluequbit", providerVerified:false, status:"COMPLETED_REPORTED", exportedAt,
     verification:"OFFLINE_INTEGRITY_ONLY", scientific_validity:"NOT_ESTABLISHED_BY_RECEIPT",
     compiler:"quantum-ide/engine.ts@9db25899e139e70faa9a77d548a070963b9fc3ea",
-    workerProfile:{bluequbit:"0.20.0b1",qiskit:"2.6.3",device:"cpu",maxShots:4096,maxQubits:12,maxOps:2000},
-    submittedFormat:"qiskit-qasm2-utf8", measurementMode:"BITSTRING_COUNTS", bitOrder:"c[n-1]..c[0]",
+    workerProfile:neon
+      ? {adapter:"qal-neon-oq2-v1",device:"cpu",maxShots:4096,maxQubits:12,maxOps:2000}
+      : {bluequbit:"0.20.0b1",qiskit:"2.6.3",device:"cpu",maxShots:4096,maxQubits:12,maxOps:2000},
+    submittedFormat:neon ? "cirq-oq2-utf8" : "qiskit-qasm2-utf8", measurementMode:"BITSTRING_COUNTS", bitOrder:"c[n-1]..c[0]",
     frozen, job, result, observedShots,
-    // Input is the complete SDK count map. No pooling, renormalization, top-K selection or bit reversal.
+    // Input is the complete provider count map. No pooling, renormalization, top-K selection or bit reversal.
     rawCountsSha256:countsSha256, normalizedCountsSha256:countsSha256, resultSha256:jcsSha256Hex(result),
     check, agreement:check.agreement,
   }

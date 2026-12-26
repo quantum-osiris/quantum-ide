@@ -145,9 +145,9 @@ test("Verifier processes simulated records only and reports parity failures sepa
     async query(sql, params) {
       if (sql.includes("from qal.cli_runs")) {
         assert.match(sql, /not r.hardware and r.evidence_class='SIMULATED'/)
-        const base = { command: "sim", args: [], org_id: orgId, stdout_excerpt: "", stderr_excerpt: "", exit_code: 0 }
+        const base = { command: "sim", args: ["sim","demo.qasm"], org_id: orgId, stdout_excerpt: "", stderr_excerpt: "", exit_code: 0 }
         return { rows: [
-          { ...base, id: crypto.randomUUID(), artifact_sha256: computeOutputSha256([], "", "") },
+          { ...base, id: crypto.randomUUID(), artifact_sha256: computeOutputSha256(base.args, "", "") },
           { ...base, id: crypto.randomUUID(), artifact_sha256: "a".repeat(64) },
         ] }
       }
@@ -156,7 +156,7 @@ test("Verifier processes simulated records only and reports parity failures sepa
       return { rowCount: 1 }
     },
   }
-  const result = await verifyNeonBatch(verifier, "fixture".repeat(6))
+  const result = await verifyNeonBatch(verifier, "fixture".repeat(6), "fixture", new Date().toISOString())
   assert.deepEqual(result, { inspected: 2, verified: 1, failedParity: 1, skipped: 0 })
   assert.deepEqual(records.map(row => row[2]), ["VERIFIED", "FAILED_PARITY"])
   assert.ok(records.every(row => /^[a-f0-9]{64}$/.test(row[5])))

@@ -11,6 +11,8 @@ import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Client } from "pg"
+import { checkNeonFunctionOAuth } from "./check-neon-function-oauth.mjs"
+import { checkNeonFunctionCli } from "./check-neon-function-cli.mjs"
 import { neonAuditRows } from "../lib/neon/audit-export.ts"
 import { captureStore } from "../lib/neon/capture-store.ts"
 
@@ -136,6 +138,7 @@ async function verifyPrivateStorage() {
     [action, JSON.stringify({ userId: owner, orgId: org, workspaceId: workspace, ...fields })])).rows[0].data
   await deny("select * from qal_bq.jobs")
   await deny("select qal.bluequbit_worker('claim','{}')")
+  await deny("select qal.bluequbit_worker('health','{}')")
   await assert.rejects(personal("status", { userId: other }), /FORBIDDEN/)
   await assert.rejects(personal("status", { workspaceId: unrelated }), /FORBIDDEN/)
   await assert.rejects(personal("claim"), /FORBIDDEN/)
@@ -150,7 +153,10 @@ async function verifyPrivateStorage() {
   await deny("select qal.bluequbit_personal('status','{}')")
   await deny("select * from qal_bq.credentials")
   await assert.rejects(query("select qal.bluequbit_worker('status','{}')"), /FORBIDDEN/)
+  const heartbeat = async () => (await query("select qal.bluequbit_worker('health','{}') as data")).rows[0].data.online
+  assert.equal(await heartbeat(), false)
   assert.equal((await query("select qal.bluequbit_worker('claim','{}') as data")).rows[0].data.task, null)
+  assert.equal(await heartbeat(), true)
   console.log("PASS BlueQubit private worker roles and ciphertext suppression")
 }
 
@@ -248,6 +254,8 @@ try {
   await verifyPrivateStorage()
   await verifyLeases()
   await verifySimulation()
+  await checkNeonFunctionCli({ db, port, password, role, enqueue, org })
+  await checkNeonFunctionOAuth({ db, port, org, owner })
 } finally {
   sandbox?.kill()
   await db.end()

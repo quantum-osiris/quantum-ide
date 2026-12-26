@@ -234,6 +234,12 @@ export async function workerRequest(req:Request,g:Gateway) {
     if(req.headers.has("origin") || req.headers.has("cookie") || req.headers.has("sec-fetch-site") ||
        !constantTimeEqualString(req.headers.get("authorization")??"", "Bearer "+g.workerSecret)) refuse("UNAUTHORIZED")
     const d=await read(req)
+    if(d.action==="health") {
+      exact(d,"action")
+      const {online}=record(await g.rpc("health",{}))
+      if(typeof online!=="boolean") refuse("UNAVAILABLE")
+      return reply({online})
+    }
     if(d.action==="claim") {
       exact(d,"action")
       const {task}=record(await g.rpc("claim",{}))

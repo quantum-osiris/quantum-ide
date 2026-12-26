@@ -65,6 +65,25 @@ def circuit(snapshot):
     return n
 
 
+def oq2_digest(ir):
+    n = ir["qubits"]
+    lines = ["// Quantum Agent Lab CPU v1", "OPENQASM 2.0;", 'include "qelib1.inc";',
+             f"qreg q[{n}];", f"creg c[{n}];"]
+    for gate in ir["ops"]:
+        op, qs, params = gate["op"], gate["qubits"], gate["params"]
+        targets = ",".join(f"q[{q}]" for q in qs)
+        angle = f"({jcs_format_number(params[0])})" if params else ""
+        if op == "rzz":
+            lines.extend([f"cx {targets};", f"rz{angle} q[{qs[1]}];", f"cx {targets};"])
+        elif op == "sx":
+            lines.append(f"rx(pi/2) {targets};")
+        else:
+            name = "rz" if op == "p" else op
+            lines.append(f"{name}{angle} {targets};")
+    lines.extend(f"measure q[{q}] -> c[{q}];" for q in range(n))
+    return sha256_hex("\n".join(lines))
+
+
 def check(data):
     shape(data, """schema_version canonicalization evidence_class hardware provider providerVerified
         status exportedAt verification scientific_validity compiler workerProfile submittedFormat
@@ -77,12 +96,9 @@ def check(data):
     require(data["hardware"] is False and data["evidence_class"] == "SIMULATED")
     require(data["measurementMode"] == "BITSTRING_COUNTS" and data["bitOrder"] == "c[n-1]..c[0]")
     require(data["scientific_validity"] == "NOT_ESTABLISHED_BY_RECEIPT")
-    require(data["submittedFormat"] == "qiskit-qasm2-utf8")
     require(data["agreement"] == data["check"]["agreement"] in {"PASS", "FAIL", "INCONCLUSIVE"})
     require(data["receipt_sha256"] == jcs_sha256_hex({k: v for k, v in data.items() if k != "receipt_sha256"}))
     require(data["compiler"] == "quantum-ide/engine.ts@9db25899e139e70faa9a77d548a070963b9fc3ea")
-    require(data["workerProfile"] == dict(bluequbit="0.20.0b1", qiskit="2.6.3",
-            device="cpu", maxShots=4096, maxQubits=12, maxOps=2000))
     for stamp in (data["job"]["createdAt"], data["exportedAt"]):
         require(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})", stamp))
         require(datetime.fromisoformat(stamp).tzinfo is not None)
@@ -95,6 +111,13 @@ def check(data):
     require(re.fullmatch(r"[A-Za-z0-9._:-]{1,160}", job["providerJobId"]))
     require(job["providerJobId"] == result["providerJobId"])
     require(re.fullmatch(r"[a-f0-9]{64}", result["submittedSha256"]))
+    common = dict(device="cpu", maxShots=4096, maxQubits=12, maxOps=2000)
+    if oq2_digest(data["frozen"]["ir"]) == result["submittedSha256"]:
+        require(data["submittedFormat"] == "cirq-oq2-utf8")
+        require(data["workerProfile"] == dict(adapter="qal-neon-oq2-v1", **common))
+    else:
+        require(data["submittedFormat"] == "qiskit-qasm2-utf8")
+        require(data["workerProfile"] == dict(bluequbit="0.20.0b1", qiskit="2.6.3", **common))
     require(result["device"] == "cpu" and numeric(result["costUsd"]) and result["costUsd"] == 0)
     require(numeric(job["estimatedCostUsd"]) and job["estimatedCostUsd"] == 0)
     duration = result["runtimeSeconds"]
