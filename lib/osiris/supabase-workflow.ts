@@ -1,5 +1,5 @@
 /**
- * Client-side adapter and strict validators for OSIRIS's Supabase-backed WorkspaceStore
+ * Client-side adapter and strict validators for OSIRIS's hosted WorkspaceStore
  * (`/api/osiris/workbench/store` -> OSIRIS IDE API v1.2.0 `/api/v1/store/*`).
  *
  * Implements the persisted workflow:
@@ -87,6 +87,7 @@ export interface StoreDispositionRow {
 
 export interface StoreProjectDetail extends StoreProjectSummary {
   tasks: StoreTaskRow[]
+  proposals?: Record<string, "queued" | "processing">
   dispositions: StoreDispositionRow[]
 }
 
@@ -182,7 +183,14 @@ export function parseStoreProjectDetail(value: unknown): StoreProjectDetail | nu
   }
   dispositions.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))
 
-  return { ...summary, tasks, dispositions }
+  const proposals: Record<string, "queued" | "processing"> = {}
+  if (Array.isArray(raw.osiris_proposal_requests)) {
+    for (const row of raw.osiris_proposal_requests) {
+      if (!isStr(row?.task_id) || (row.status !== "queued" && row.status !== "processing")) return null
+      proposals[row.task_id] = row.status
+    }
+  }
+  return { ...summary, tasks, dispositions, proposals }
 }
 
 type FetchLike = (url: string, init?: Record<string, unknown>) => Promise<{ ok: boolean; json: () => Promise<unknown> }>
@@ -241,12 +249,12 @@ export async function fetchStoreProjectDetail(
     })
     const body = (await resp.json().catch(() => null)) as { ok?: unknown; result?: unknown; error?: unknown } | null
     if (!resp.ok || body?.ok !== true) {
-      return { ok: false, error: isStr(body?.error) && body.error ? body.error : "Could not load Supabase project." }
+      return { ok: false, error: isStr(body?.error) && body.error ? body.error : "Could not load the workspace project." }
     }
     const detail = parseStoreProjectDetail(body.result)
-    return detail ? { ok: true, detail } : { ok: false, error: "Supabase project response had an invalid shape." }
+    return detail ? { ok: true, detail } : { ok: false, error: "Workspace project response had an invalid shape." }
   } catch {
-    return { ok: false, error: "Cannot reach the local Next.js server." }
+    return { ok: false, error: "Cannot reach the workspace service." }
   }
 }
 
@@ -263,10 +271,10 @@ export async function postStoreMutation(
     })
     const body = (await resp.json().catch(() => null)) as { ok?: unknown; result?: unknown; error?: unknown } | null
     if (!resp.ok || body?.ok !== true) {
-      return { ok: false, error: isStr(body?.error) && body.error ? body.error : "Supabase mutation failed." }
+      return { ok: false, error: isStr(body?.error) && body.error ? body.error : "Workspace update failed." }
     }
     return { ok: true, result: body.result }
   } catch {
-    return { ok: false, error: "Cannot reach the local Next.js server." }
+    return { ok: false, error: "Cannot reach the workspace service." }
   }
 }

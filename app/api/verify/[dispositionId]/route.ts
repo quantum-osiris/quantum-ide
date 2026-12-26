@@ -3,7 +3,8 @@ import { decidePublicProofEvidence } from "@/lib/quantum/evidence-taxonomy"
 import { createClient } from "@supabase/supabase-js"
 import { z } from "zod"
 import { workspaceConfig } from "@/lib/osiris-hosted-workspace/config"
-import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
+import { identityBackend, neonRouteFailure, signedIn, type SignedIn } from "@/lib/neon/identity"
+import { publicationActor, publicProof, publishProof, verification } from "@/lib/neon/publication"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
 import {
   computeProofRecordDigest,
@@ -51,7 +52,16 @@ export async function GET(
   }
 
   let proof: PublicProofRecord | null = null
-  const client = publicProofClient()
+  const native = identityBackend() === "neon"
+  const client = native ? null : publicProofClient()
+  if (native) {
+    try {
+      proof = await publicProof(dispositionId)
+    } catch (error) {
+      proof = getReferencePublicProof(dispositionId)
+      if (!proof) return neonRouteFailure(error)
+    }
+  }
   if (client) {
     const { data } = await client
       .from("public_verification_proofs")
@@ -69,7 +79,7 @@ export async function GET(
   }
 
   if (!proof) {
-    if (!client) {
+    if (!native && !client) {
       return jsonNoStore(
         { ok: false, error: "Verification proof ledger is not configured", error_code: "LEDGER_UNCONFIGURED" },
         503,
@@ -113,16 +123,13 @@ export async function POST(
     return jsonNoStore({ ok: false, error: "Invalid dispositionId UUID" }, 400)
   }
 
-  const supabase = await workspaceClient({ writable: false })
-  if (!supabase) {
-    return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
+  let auth: SignedIn
+  try {
+    auth = await signedIn(request, true)
+  } catch (error) {
+    return neonRouteFailure(error)
   }
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
-  if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
+  const { user, supabase } = auth
 
   const rawText = await request.text()
   if (Buffer.byteLength(rawText, "utf8") > MAX_BODY_BYTES) {
@@ -142,6 +149,27 @@ export async function POST(
   }
 
   const { orgId, projectId, title, compilerVersion, zenodoDoi } = parsed.data
+
+  if (!supabase) {
+    try {
+      const actor = await publicationActor(user.id, orgId, true)
+      if (!["owner", "admin", "operator"].includes(actor.memberships[orgId.toLowerCase()])) {
+        return jsonNoStore({ error: "Forbidden: owner, admin, or operator role required" }, 403)
+      }
+      const record = await verification(actor, orgId, dispositionId, false)
+      if (!record) return jsonNoStore({ error: "Disposition not found" }, 404)
+      const decision = decidePublicProofEvidence({ hardware: record.hardware !== false })
+      if (!decision.ok) return jsonNoStore({ error: decision.message, code: decision.code }, decision.status)
+      const proof = await publishProof(actor, dispositionId, parsed.data)
+      if (!proof) return jsonNoStore({ error: "Proof already published" }, 409)
+      return jsonNoStore({
+        ok: true, proof, proofDigest: computeProofRecordDigest(proof),
+        verifyUrl: `/verify/${dispositionId}`, badgeUrl: `/api/verify/${dispositionId}?format=svg`,
+      }, 201)
+    } catch (error) {
+      return neonRouteFailure(error)
+    }
+  }
 
   const { data: membership } = await supabase
     .from("organization_members")

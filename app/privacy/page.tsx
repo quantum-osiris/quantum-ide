@@ -30,8 +30,7 @@ export default function PrivacyPage() {
           <h2 className="text-lg font-semibold text-slate-100">1. Account &amp; Workspace Data</h2>
           <p>
             You may use Tier 1 circuit editing, compilation, and browser statevector simulation without creating an
-            account. When you sign in via GitHub OAuth, Google OAuth, Email OTP/Magic Link, or Enterprise SAML 2.0 SSO
-            (powered by Supabase Auth), we store your email address, user UUID, organization memberships, workspaces,
+            account. When you sign in through Neon Auth, we store your email address, user UUID, organization memberships, workspaces,
             projects, and execution metadata under Postgres Row-Level Security (RLS).
           </p>
         </section>
@@ -80,7 +79,8 @@ export default function PrivacyPage() {
           <h2 className="text-lg font-semibold text-slate-100">3. Third-Party Processors &amp; QPU Providers</h2>
           <p>
             The service runs on <strong>Vercel</strong> serverless hosting. Account and workspace data is stored in{" "}
-            <strong>Supabase</strong>, an encrypted <strong>PostgreSQL</strong> database with Row-Level Security.
+            <strong>Neon</strong>, an encrypted <strong>PostgreSQL</strong> database with Row-Level Security.
+            Earlier records remain on Supabase for migration verification and recovery. New workspace activity uses Neon.
           </p>
           <p>
             When you submit a job to a third-party QPU or model provider using your own credentials, your circuit source

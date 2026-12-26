@@ -214,6 +214,7 @@ function IntegrationsContent() {
           setAuthStatus("guest")
           return
         }
+        setPersonal(scope.canChat ? { ownerId: scope.owner, orgId: scope.orgId, workspaceId: scope.workspaceId } : null)
         setOrgId(scope.orgId)
         setAuthStatus("authenticated")
       }).catch(() => {
@@ -537,13 +538,10 @@ function IntegrationsContent() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="max-w-xl space-y-1">
                 <h2 className="font-semibold text-cyan-200">BlueQubit · Cloud CPU simulator</h2>
-                <p className="text-sm text-slate-300">{native
-                  ? "Personal simulator keys are managed separately through your previous account."
-                  : "Manage your private CPU simulator key here. Hardware pricing uses a separate one-time key."}
+                <p className="text-sm text-slate-300">Manage your private CPU simulator key here. Hardware pricing uses a separate one-time key.
                   {" "}<Link href="/horus/studies#cost" className="text-cyan-300 underline">Review HORUS studies and QPU costs</Link></p>
               </div>
-              {native ? <Link href="/auth?next=/" prefetch={false} className="text-sm text-cyan-300 underline">Previous account</Link>
-                : personal && personal.orgId === orgId.trim() ? <BlueQubitPanel {...personal} />
+              {personal && personal.orgId === orgId.trim() ? <BlueQubitPanel {...personal} />
                 : <Link href="/" className="text-sm text-cyan-300 underline">Open your personal workspace</Link>}
             </div>
             {legacyBlueQubit && (

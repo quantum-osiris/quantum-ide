@@ -104,14 +104,22 @@ async function readEnvelope(request: Request) {
   }
 }
 
-export async function handleCaptureRequest(request: Request, clientFor: typeof workspaceClientForRequest) {
-  const unavailable = () => fail("Workspace unavailable", 503)
-  const conflict = () => fail("Project changed or removed. Reload before saving.", 409)
-  const unauthorized = () => fail("Sign in to use account memory", 401)
-  try {
-    if (!["GET", "POST", "DELETE"].includes(request.method)) return fail("Unknown method", 405)
-    if (!permitsOrigin(request)) return fail("Origin denied", 403)
+type CaptureRow = { owner_id: string; id: string; revision: number; title: string; updated_at: string; project: unknown }
+type Result<T> = { data: T | null; error?: { code?: string } | null }
+export interface CaptureStore {
+  owner: string
+  get(id: string): Promise<Result<Pick<CaptureRow, "owner_id" | "project" | "revision">>>
+  list(offset: number, limit: number): Promise<Result<Omit<CaptureRow, "project">[]>>
+  remove(id: string, revision: number): Promise<Result<Pick<CaptureRow, "owner_id" | "id">>>
+  save(project: Record<string, unknown> & { id: string }, revision: number): Promise<Result<Pick<CaptureRow, "owner_id" | "id" | "revision">>>
+}
 
+const unavailable = () => fail("Workspace unavailable", 503)
+const unauthorized = () => fail("Sign in to use account memory", 401)
+
+// Explicit rollback path. A rejected Neon session never reaches this adapter.
+export function handleCaptureRequest(request: Request, clientFor: typeof workspaceClientForRequest) {
+  return handleCaptureStore(request, async () => {
     const session = await clientFor(request, { writable: true })
     if (!session) return unavailable()
     const { supabase, bearerToken } = session
@@ -124,6 +132,38 @@ export async function handleCaptureRequest(request: Request, clientFor: typeof w
     }
     const owner = user.id
     const table = () => supabase.from(TABLE)
+    return {
+      owner,
+      async get(id) {
+        return table().select("owner_id,project,revision").eq("owner_id", owner).eq("id", id).maybeSingle()
+      },
+      async list(offset, limit) {
+        return table().select("owner_id,id,title,revision,updated_at")
+          .eq("owner_id", owner).order("updated_at", { ascending: false }).order("id")
+          .range(offset, offset + limit - 1)
+      },
+      async remove(id, revision) {
+        return table().delete().eq("owner_id", owner).eq("id", id).eq("revision", revision).select("owner_id,id").maybeSingle()
+      },
+      async save(project, revision) {
+        const write = revision === 0
+          ? table().insert({ id: project.id, project })
+          : table().update({ project }).eq("owner_id", owner).eq("id", project.id).eq("revision", revision)
+        return write.select("owner_id,id,revision").maybeSingle()
+      },
+    }
+  })
+}
+
+export async function handleCaptureStore(request: Request, open: () => Promise<CaptureStore | Response>) {
+  const conflict = () => fail("Project changed or removed. Reload before saving.", 409)
+  try {
+    if (!["GET", "POST", "DELETE"].includes(request.method)) return fail("Unknown method", 405)
+    if (!permitsOrigin(request)) return fail("Origin denied", 403)
+    const store = await open()
+    if (store instanceof Response) return store
+    const { owner } = store
+    if (!UUID.test(owner)) return unauthorized()
     const query = new URL(request.url).searchParams
     if (request.method === "GET") {
       if (query.size > 1 || (query.size === 1 && !query.has("id") && !query.has("offset"))) {
@@ -132,8 +172,7 @@ export async function handleCaptureRequest(request: Request, clientFor: typeof w
       const id = query.get("id")
       if (id !== null) {
         if (!UUID.test(id)) return fail("Invalid project id", 400)
-        const { data, error } = await table().select("owner_id,project,revision")
-          .eq("owner_id", owner).eq("id", id).maybeSingle()
+        const { data, error } = await store.get(id)
         if (error) return unavailable()
         if (!data || data.owner_id !== owner) return fail("Project unavailable", 404)
         if (!isStudioProject(data.project) || data.project.id !== id || !validRevision(data.revision)) {
@@ -144,9 +183,7 @@ export async function handleCaptureRequest(request: Request, clientFor: typeof w
       const start = query.get("offset") ?? "0"
       if (!/^\d{1,8}$/.test(start)) return fail("Invalid offset", 400)
       const offset = Number(start)
-      const { data, error } = await table().select("owner_id,id,title,revision,updated_at")
-        .eq("owner_id", owner).order("updated_at", { ascending: false }).order("id")
-        .range(offset, offset + PAGE)
+      const { data, error } = await store.list(offset, PAGE + 1)
       if (error || !Array.isArray(data) || data.some((row) => row.owner_id !== owner
           || typeof row.id !== "string" || !UUID.test(row.id) || !validRevision(row.revision)
           || typeof row.title !== "string" || !row.title.trim() || row.title.length > 240
@@ -169,8 +206,7 @@ export async function handleCaptureRequest(request: Request, clientFor: typeof w
     if (revision !== 0 && !validRevision(revision)) return fail("Invalid revision", 400)
     if (request.method === "DELETE") {
       if (!revision || typeof id !== "string" || !UUID.test(id)) return fail("Invalid deletion", 400)
-      const { data, error } = await table().delete()
-        .eq("owner_id", owner).eq("id", id).eq("revision", revision).select("owner_id,id").maybeSingle()
+      const { data, error } = await store.remove(id, revision)
       if (error) return unavailable()
       if (!data) return conflict()
       if (data.owner_id !== owner || data.id !== id) return unavailable()
@@ -179,11 +215,8 @@ export async function handleCaptureRequest(request: Request, clientFor: typeof w
     if (revision === MAX_REVISION) return fail("Revision limit reached. Save a new copy.", 409)
     if (!isStudioProject(project)) return fail("Invalid project or project exceeds limits", 422)
     // A single conditional mutation prevents a stale tab from overwriting a newer revision.
-    // PostgreSQL assigns the owner from the user JWT and advances revision in a trigger.
-    const write = revision === 0
-      ? table().insert({ id: project.id, project })
-      : table().update({ project }).eq("owner_id", owner).eq("id", project.id).eq("revision", revision)
-    const { data, error } = await write.select("owner_id,id,revision").maybeSingle()
+    // PostgreSQL assigns the owner from the session and advances revision in a trigger.
+    const { data, error } = await store.save(project, revision)
     if (error) return error.code === "23505" ? conflict() : unavailable()
     if (!data) return conflict()
     if (data.owner_id !== owner || data.id !== project.id || data.revision !== revision + 1) return unavailable()

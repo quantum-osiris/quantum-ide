@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server"
-import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
+import { neonRouteFailure, signedIn } from "@/lib/neon/identity"
+import { publicationActor, councilEvidence, depositionProject, saveDeposition, verification } from "@/lib/neon/publication"
+import { spendApprovalToken, vaultSecret } from "@/lib/neon/runs"
 import { verifyApprovalToken } from "@/lib/osiris/approval-token"
 import { resolveTenantProviderToken } from "@/lib/osiris/oauth-providers"
 import {
@@ -24,19 +26,15 @@ function jsonNoStore(body: unknown, status = 200) {
 }
 
 export async function POST(request: NextRequest) {
-  const supabase = await workspaceClient({ writable: true })
-  if (!supabase) {
-    return jsonNoStore(
-      { error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" },
-      503,
-    )
+  try {
+    return await deposit(request)
+  } catch (error) {
+    return neonRouteFailure(error)
   }
+}
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
-  if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
+async function deposit(request: NextRequest) {
+  const { user, supabase } = await signedIn(request, true)
 
   const rawText = await request.text().catch(() => "")
   if (Buffer.byteLength(rawText, "utf8") > MAX_DEPOSIT_BODY_BYTES) {
@@ -71,7 +69,8 @@ export async function POST(request: NextRequest) {
   } = parsed.data
 
   // Verify tenant membership under RLS
-  const { data: membership } = await supabase
+  const actor = supabase ? null : await publicationActor(user.id, orgId, true)
+  const { data: membership } = actor ? { data: { role: actor.memberships[orgId.toLowerCase()] } } : await supabase!
     .from("organization_members")
     .select("role")
     .eq("org_id", orgId)
@@ -146,15 +145,20 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Single-use replay guard: record jti in public.approval_tokens_used
-    const { error: replayErr } = await supabase.from("approval_tokens_used").insert({
+    // Single-use replay guard: record jti in approval_tokens_used
+    const token = {
       jti: verified.claims.jti,
       org_id: orgId,
       user_id: user.id,
       command: ZENODO_PUBLISH_COMMAND,
       args_hash: argsHash,
       expires_at: new Date(verified.claims.exp * 1000).toISOString(),
-    })
+    }
+    const { error: replayErr } = supabase
+      ? await supabase.from("approval_tokens_used").insert(token)
+      : await spendApprovalToken(actor!, orgId, {
+          jti: token.jti, command: token.command, argsHash, expiresAt: token.expires_at,
+        }).then(spent => ({ error: !spent })).catch(() => ({ error: true }))
     if (replayErr) {
       return jsonNoStore(
         {
@@ -168,12 +172,14 @@ export async function POST(request: NextRequest) {
   }
 
   // 1. Fetch project under RLS
-  const { data: project, error: projError } = await supabase
-    .from("projects")
-    .select("id, name, language, source_code, compiled_qasm")
-    .eq("id", projectId)
-    .eq("org_id", orgId)
-    .single()
+  const { data: project, error: projError } = actor
+    ? { data: await depositionProject(actor, orgId, projectId), error: null }
+    : await supabase!
+      .from("projects")
+      .select("id, name, language, source_code, compiled_qasm")
+      .eq("id", projectId)
+      .eq("org_id", orgId)
+      .single()
 
   if (projError || !project) {
     return jsonNoStore({ error: "Project not found or access denied" }, 404)
@@ -184,19 +190,27 @@ export async function POST(request: NextRequest) {
   let verifiedDispositionId: string | null = null
 
   if (dispositionId) {
-    const { data: verifiedRow } = await supabase
-      .from("verified_dispositions")
-      .select("id, verified_status, input_sha256, output_sha256, verifier_signature, verifier_id, verified_at")
-      .eq("org_id", orgId)
-      .or(`id.eq.${dispositionId},disposition_id.eq.${dispositionId},cli_run_id.eq.${dispositionId}`)
-      .maybeSingle()
+    const { data: verifiedRow } = actor
+      ? { data: await verification(actor, orgId, dispositionId, true) }
+      : await supabase!
+        .from("verified_dispositions")
+        .select("id, verified_status, input_sha256, output_sha256, verifier_signature, verifier_id, verified_at")
+        .eq("org_id", orgId)
+        .or(`id.eq.${dispositionId},disposition_id.eq.${dispositionId},cli_run_id.eq.${dispositionId}`)
+        .maybeSingle()
 
-    const { data: legacyDisp } = await supabase
-      .from("osiris_dispositions")
-      .select("id, objective_sha256, receipt_hash, created_at")
-      .eq("id", dispositionId)
-      .eq("org_id", orgId)
-      .maybeSingle()
+    if (actor && verifiedRow && verifiedRow.hardware !== false) {
+      return jsonNoStore({ error: "Hardware provenance cannot be deposited as simulation." }, 422)
+    }
+
+    const { data: legacyDisp } = actor
+      ? { data: await councilEvidence(actor, orgId, dispositionId) }
+      : await supabase!
+        .from("osiris_dispositions")
+        .select("id, objective_sha256, receipt_hash, created_at")
+        .eq("id", dispositionId)
+        .eq("org_id", orgId)
+        .maybeSingle()
 
     if (!verifiedRow && !legacyDisp) {
       return jsonNoStore({ error: "Disposition not found in this organization" }, 404)
@@ -238,7 +252,10 @@ export async function POST(request: NextRequest) {
   // 3. Resolve org's decrypted Zenodo token (sandbox allows optional dev sandbox env fallback)
   const fallbackToken =
     environment === "sandbox" ? process.env.ZENODO_SANDBOX_TOKEN : undefined
-  const zenodoToken = await resolveTenantProviderToken(supabase, orgId, "zenodo", fallbackToken)
+  const credentials = supabase ?? {
+    secret: (org: string, provider: string) => vaultSecret(actor!, org, provider),
+  }
+  const zenodoToken = await resolveTenantProviderToken(credentials, orgId, "zenodo", fallbackToken)
 
   if (!zenodoToken) {
     return jsonNoStore(
@@ -287,7 +304,7 @@ export async function POST(request: NextRequest) {
   }
 
   // 6. Record immutable deposition ledger entry & update project DOI metadata
-  await supabase.from("zenodo_depositions").insert({
+  const deposition = {
     org_id: orgId,
     project_id: project.id,
     disposition_id: dispositionId && !verifiedDispositionId ? dispositionId : null,
@@ -300,20 +317,8 @@ export async function POST(request: NextRequest) {
     manifest_sha256: manifest.manifest_sha256,
     uploaded_files: pipeline.uploadedFiles,
     created_by: user.id,
-  })
-
-  await supabase
-    .from("projects")
-    .update({
-      zenodo_deposition_id: String(pipeline.depositionId),
-      zenodo_doi: pipeline.doi,
-      zenodo_environment: pipeline.environment,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", project.id)
-    .eq("org_id", orgId)
-
-  await supabase.from("org_audit_logs").insert({
+  }
+  const event = {
     org_id: orgId,
     actor_id: user.id,
     event_type: pipeline.status === "published" ? "zenodo.doi_minted" : "zenodo.draft_created",
@@ -326,7 +331,32 @@ export async function POST(request: NextRequest) {
       doi: pipeline.doi,
       manifestSha256: manifest.manifest_sha256,
     },
-  })
+  } as const
+
+  if (supabase) {
+    await supabase.from("zenodo_depositions").insert(deposition)
+    await supabase
+      .from("projects")
+      .update({
+        zenodo_deposition_id: String(pipeline.depositionId),
+        zenodo_doi: pipeline.doi,
+        zenodo_environment: pipeline.environment,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", project.id)
+      .eq("org_id", orgId)
+    await supabase.from("org_audit_logs").insert(event)
+  } else {
+    try {
+      await saveDeposition(actor!, deposition, event, project.revision)
+    } catch {
+      return jsonNoStore({
+        error: "Zenodo accepted the deposit but the workspace ledger write failed. Reconcile before retrying.",
+        error_code: "DEPOSIT_RECONCILIATION_REQUIRED",
+        depositionId: pipeline.depositionId, doi: pipeline.doi, url: pipeline.url,
+      }, 502)
+    }
+  }
 
   return jsonNoStore({
     depositionId: pipeline.depositionId,

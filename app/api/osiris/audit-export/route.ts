@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { identityBackend, neonActor, neonRouteFailure } from "@/lib/neon/identity"
-import { neonAuditRows, omittedLegacySources } from "@/lib/neon/audit-export"
+import { neonAuditRows } from "@/lib/neon/audit-export"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { rowsToCsv } from "@/lib/osiris/billing"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
@@ -94,7 +94,6 @@ export async function GET(request: NextRequest) {
   const result = await readAudit(request, orgId)
   if (result instanceof Response) return result
   const { runsRes, verRes, zenRes, auditRes } = result
-  const omitted = identityBackend() === "neon" ? omittedLegacySources.slice(1) : null
   const exportedAt = new Date().toISOString()
 
   if (format === "csv") {
@@ -145,7 +144,6 @@ export async function GET(request: NextRequest) {
       status: 200,
       headers: {
         ...NO_STORE,
-        ...(omitted ? { "X-OSIRIS-Export-Omitted": omitted.join(",") } : {}),
         "Content-Type": "text/csv; charset=utf-8",
         "Content-Disposition": `attachment; filename="osiris-audit-${orgId.slice(0, 8)}.csv"`,
       },
@@ -153,7 +151,6 @@ export async function GET(request: NextRequest) {
   }
 
   return jsonNoStore({
-    ...(omitted ? { omittedSources: omitted } : {}),
     orgId,
     exportedAt,
     counts: {

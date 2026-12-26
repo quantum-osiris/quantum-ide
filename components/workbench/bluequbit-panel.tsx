@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import Link from "next/link"
+import { useNativeNeon } from "@/components/neon-mode"
+import { verifiedNeonScope } from "./verified-neon-scope"
 import { Check, ChevronRight, Cloud, Copy, Download, ExternalLink, RefreshCw, ShieldCheck } from "lucide-react"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
@@ -41,6 +43,7 @@ type PanelProps = {
 /** Only mount the private UI while open. A change of signed-in user clears all state. */
 export function BlueQubitPanel(props: PanelProps) {
   const { orgId, workspaceId, ownerId } = props
+  const native = useNativeNeon()
   const editor = "source" in props ? props : null
   const [localOpen, setOpen] = useState(false)
   const open = props.controller?.open ?? localOpen
@@ -53,6 +56,25 @@ export function BlueQubitPanel(props: PanelProps) {
   }
   useEffect(() => {
     if (!open || !ownerId) return
+    if (native) {
+      if (!orgId || !workspaceId) return
+      const controller = new AbortController()
+      const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("horus-session") : null
+      const verify = async () => {
+        const scope = await verifiedNeonScope(ownerId, orgId, workspaceId, controller.signal).catch(() => null)
+        if (controller.signal.aborted) return
+        if (!scope?.canChat) setChanged(true)
+        else setConfirmedOwner(ownerId)
+      }
+      void verify()
+      channel?.addEventListener("message", verify)
+      window.addEventListener("focus", verify)
+      return () => {
+        controller.abort()
+        channel?.close()
+        window.removeEventListener("focus", verify)
+      }
+    }
     const auth = getOsirisRealtimeClient()?.auth
     if (!auth) {
       const timer = window.setTimeout(() => setChanged(true), 0)
@@ -63,7 +85,7 @@ export function BlueQubitPanel(props: PanelProps) {
       else setConfirmedOwner(ownerId)
     })
     return () => listener?.data.subscription.unsubscribe()
-  }, [open, ownerId])
+  }, [native, open, ownerId, orgId, workspaceId])
   return (
     <Sheet open={open} onOpenChange={changeOpen}>
       {!props.controller && <SheetTrigger asChild>
@@ -87,10 +109,10 @@ export function BlueQubitPanel(props: PanelProps) {
             HORUS studies and QPU cost preview <ChevronRight size={15} aria-hidden />
           </Link>
           {changed ? <p role="alert">The signed-in account changed. Reload to reconnect.</p>
-            : !ownerId ? <p><Link className="text-cyan-300 underline" href="/auth?next=/" target="_blank" rel="noopener noreferrer">Sign in</Link> to manage a personal key. Your editor stays open here.</p>
+            : !ownerId ? <p><Link className="text-cyan-300 underline" href={native ? "/?account=neon" : "/auth?next=/"} target="_blank" rel="noopener noreferrer">Sign in</Link> to manage a personal key. Your editor stays open here.</p>
             : !orgId || !workspaceId ? <p role="status">Waiting for your workspace. Refresh the page if it stays unavailable.</p>
             : confirmedOwner !== ownerId ? <p role="status">Checking the signed-in account…</p>
-            : open && <CloudWorkspace key={[ownerId, orgId, workspaceId].join("/")} orgId={orgId} workspaceId={workspaceId}
+            : open && <CloudWorkspace ownerId={ownerId} key={[ownerId, orgId, workspaceId].join("/")} orgId={orgId} workspaceId={workspaceId}
                 editor={editor ? { ...editor, onLoadExample: () => { changeOpen(false); editor.onLoadExample() } } : undefined} />}
         </div>
       </SheetContent>
@@ -100,7 +122,7 @@ export function BlueQubitPanel(props: PanelProps) {
 
 type Send = (command: CloudCommand) => Promise<void>
 
-function CloudWorkspace({ orgId, workspaceId, editor }: WorkspaceScope & { editor?: Editor }) {
+function CloudWorkspace({ orgId, workspaceId, ownerId, editor }: WorkspaceScope & { ownerId: string; editor?: Editor }) {
   const [state, setState] = useState<CloudSnapshot | null>(null)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
@@ -121,7 +143,7 @@ function CloudWorkspace({ orgId, workspaceId, editor }: WorkspaceScope & { edito
     if (writing) setBusy(true)
     setError("")
     try {
-      const data = await cloudRequest({ orgId, workspaceId }, command, controller.signal)
+      const data = await cloudRequest({ orgId, workspaceId, ownerId }, command, controller.signal)
       if (controller !== active.current) return
       setState(data)
       if ("jobId" in command) setSelected(command.jobId)
@@ -139,7 +161,7 @@ function CloudWorkspace({ orgId, workspaceId, editor }: WorkspaceScope & { edito
         setBusy(false)
       }
     }
-  }, [orgId, workspaceId])
+  }, [orgId, workspaceId, ownerId])
 
   useEffect(() => {
     const timer = window.setTimeout(() => void send({ action: "status" }), 0)

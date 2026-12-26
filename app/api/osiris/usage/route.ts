@@ -49,7 +49,12 @@ export async function GET(request: NextRequest) {
     try {
       const { actor } = await neonActor(request, orgId)
       const { org, usage } = await usageThisMonth(actor, orgId)
-      return jsonNoStore(usageView(org, usage, currentPeriod()))
+      return jsonNoStore({
+        ...usageView(org, usage, currentPeriod()),
+        billingAvailable: Boolean(["admin","owner"].includes(actor.memberships[orgId.toLowerCase()])
+          && process.env.STRIPE_SECRET_KEY?.trim() && process.env.STRIPE_WEBHOOK_SECRET?.trim()
+          && process.env.STRIPE_PRICE_PRO?.trim() && process.env.STRIPE_PRICE_ENTERPRISE?.trim()),
+      })
     } catch (error) {
       return neonRouteFailure(error)
     }

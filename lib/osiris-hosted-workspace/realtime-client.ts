@@ -14,7 +14,7 @@ let authListenerAttached = false
  * Returns `null` safely during SSR or when public Supabase env vars are unconfigured.
  */
 export function getOsirisRealtimeClient(): SupabaseClient | null {
-  if (typeof window === "undefined") return null
+  if (process.env.OSIRIS_NATIVE_NEON === "1" || typeof window === "undefined") return null
 
   const config = resolveBrowserSupabaseConfig({
     workspaceUrl: process.env.OSIRIS_PUBLIC_WORKSPACE_SUPABASE_URL,

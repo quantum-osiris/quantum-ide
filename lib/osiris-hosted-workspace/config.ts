@@ -3,26 +3,17 @@ export const signInPath = `${workspacePath}/sign-in`
 export const developerPath = "/mission-control/developer"
 export const authPath = "/auth"
 
-// Exact routes only. Legacy pages, capture history and queue endpoints
-// still require the previous account and must never inherit a Neon session.
+// Navigation links are independent of the authentication boundary.
 export const neonAccountPages = [
   { href: "/ide-platform/settings", label: "Workspace settings" },
   { href: "/ide-platform/integrations", label: "Integrations" },
 ] as const
 
-const nativeApis = new Set([
-  "approvals", "audit/export", "audit-export", "auth/sso-lookup", "benchmarks",
-  "capabilities", "cli", "copilot", "copilot/sessions", "execution-receipts",
-  "integrations", "models", "onboarding", "org/governance", "projects",
-  "providers/test", "research-projects", "research-radar", "sync", "usage",
-].map(path => "/api/osiris/" + path))
-
 export function workspaceAuthRoute(path: string, backend: string | undefined) {
-  if (backend === "neon") {
-    if (neonAccountPages.some(page => page.href === path)) return "neon-page"
-    if (nativeApis.has(path)) return "neon-api"
-  }
-  return "legacy"
+  if (backend !== "neon") return "legacy"
+  if (path === authPath || path.startsWith(authPath + "/") || path === signInPath || path.startsWith(signInPath + "/")) return "neon-sign-in"
+  if (isProtectedWorkspacePath(path)) return "neon-page"
+  return path.startsWith("/api/osiris/") ? "neon-api" : "neon-public"
 }
 
 /**
@@ -70,6 +61,7 @@ export function sharedCookieDomain(hostname?: string | null): string | undefined
 }
 
 export function workspaceConfig(hostname?: string | null) {
+  if (process.env.QAL_IDENTITY_BACKEND === "neon") return null
   const url = (
     process.env.OSIRIS_WORKSPACE_SUPABASE_URL ??
     process.env.NEXT_PUBLIC_SUPABASE_URL ??

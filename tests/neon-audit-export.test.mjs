@@ -25,20 +25,23 @@ test("Neon audit export rechecks live membership, SSO and eligibility in the sam
     assert.match(sql, /m\.user_id = qal\.actor\(\) and m\.role in \('owner', 'admin'\)/)
     assert.match(sql, /o\.sso_enforced = false and qal\.horus_eligible\(\)/)
     assert.match(sql, /where o\.id = \$1/)
-    assert.equal(sql.match(/org_id = o\.id/g)?.length, 4)
+    assert.equal(sql.match(/org_id = o\.id/g)?.length, 7)
     assert.doesNotMatch(sql, /encrypted_|metadata|config|args|stdout|stderr|select \*/i)
   })
   await assert.rejects(neonAuditRows(as("owner"), org, window, exec), /FORBIDDEN/)
 })
 
 test("Neon audit exposes bounded metadata with explicit range and retains legacy limits", async () => {
-  const rows = [{ runs: [{ id: "cli" }], events: [{ id: "event" }], vault: [{ id: "metadata" }] }]
+  const rows = [{ runs: [{ id: "cli" }], events: [{ id: "event" }], vault: [{ id: "metadata" }], verified: [{id:"verified"}], deposits: [{id:"deposit"}], dispositions: [{id:"disposition"}] }]
   const exported = await neonAuditRows(as("admin"), org.toUpperCase(), window, mock(rows, (actor, sql, values) => {
     assert.deepEqual(actor, as("admin"))
     assert.deepEqual(values, [org, window.from, window.to, 500, 100])
-    assert.equal(sql.match(/>= \$2/g)?.length, 3)
-    assert.equal(sql.match(/<= \$3/g)?.length, 3)
+    assert.equal(sql.match(/>= \$2/g)?.length, 6)
+    assert.equal(sql.match(/<= \$3/g)?.length, 6)
   }))
+  assert.deepEqual(exported.verRes.data, rows[0].verified)
+  assert.deepEqual(exported.zenRes.data, rows[0].deposits)
+  assert.deepEqual(exported.dispRes.data, rows[0].dispositions)
   assert.deepEqual(exported.runsRes.data, rows[0].runs)
   assert.deepEqual(exported.auditRes.data, rows[0].events)
   assert.deepEqual(exported.vaultRes.data, rows[0].vault)

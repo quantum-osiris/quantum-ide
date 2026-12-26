@@ -1,7 +1,7 @@
 import { createHash, createHmac } from "node:crypto"
 import { NextResponse, type NextRequest } from "next/server"
 import { identityBackend, neonActor, neonRouteFailure } from "@/lib/neon/identity"
-import { neonAuditRows, omittedLegacySources } from "@/lib/neon/audit-export"
+import { neonAuditRows } from "@/lib/neon/audit-export"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { rowsToCsv } from "@/lib/osiris/billing"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
@@ -167,7 +167,6 @@ export async function GET(request: NextRequest) {
   const result = await readAudit(request, orgId, fromParsed, toParsed)
   if (result instanceof Response) return result
   const { runsRes, dispRes, verRes, zenRes, vaultRes, auditRes } = result
-  const omitted = identityBackend() === "neon" ? omittedLegacySources : null
   const exportedAt = new Date().toISOString()
 
   if (format === "csv") {
@@ -238,7 +237,6 @@ export async function GET(request: NextRequest) {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="osiris-signed-audit-${orgId.slice(0, 8)}.csv"`,
       "X-OSIRIS-Export-SHA256": sha256,
-      ...(omitted ? { "X-OSIRIS-Export-Omitted": omitted.join(",") } : {}),
     }
     if (signature) headers["X-OSIRIS-Export-Signature"] = `hmac-sha256=${signature}`
 
@@ -247,7 +245,6 @@ export async function GET(request: NextRequest) {
 
   const envelope = {
     schema: "osiris-audit-export/v2",
-    ...(omitted ? { omittedSources: omitted } : {}),
     orgId,
     exportedAt,
     window: { from: fromParsed.iso, to: toParsed.iso },

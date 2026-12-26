@@ -1,3 +1,5 @@
+import { identityBackend } from "@/lib/neon/identity"
+import { missionApi } from "@/lib/neon/mission-session"
 import { clientError, readClientJSON, requestWorkbench, verifyLocalRequest } from "@/lib/osiris/workbench"
 
 export const runtime = "nodejs"
@@ -11,6 +13,7 @@ const NO_STORE = { "Cache-Control": "no-store" }
  * Next.js holds zero Supabase keys; credentials stay inside the governed OSIRIS backend.
  */
 export async function GET(req: Request) {
+  if (identityBackend() === "neon") return missionApi(req)
   try {
     verifyLocalRequest(req)
     const status = (await requestWorkbench("storeStatus")) as { configured?: unknown } | null
@@ -27,6 +30,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  if (identityBackend() === "neon") return missionApi(req)
   try {
     const body = await readClientJSON(req)
     const action = typeof body.action === "string" ? body.action : ""

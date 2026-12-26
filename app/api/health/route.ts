@@ -1,3 +1,4 @@
+import { transact } from "@/lib/neon/database"
 import { NextResponse } from "next/server"
 import { workspaceConfig } from "@/lib/osiris-hosted-workspace/config"
 
@@ -13,7 +14,26 @@ export async function GET() {
   const ws = workspaceConfig()
   let reachable = true
 
-  if (ws) {
+  if (process.env.QAL_IDENTITY_BACKEND === "neon") {
+    try {
+      reachable =
+        Boolean(process.env.NEON_AUTH_BASE_URL) &&
+        (await transact(
+          { userId: "", memberships: {} },
+          async (tx) =>
+            (
+              await tx.query(`select current_user='qal_app' and qal.actor() is null and
+          has_table_privilege('qal.tenant_plugins','select') and
+          has_table_privilege('qal.osiris_dispositions','select') and
+          has_table_privilege('qal.verified_dispositions','select') and
+          has_table_privilege('qal.horus_studio_projects','select') and
+          not has_schema_privilege('qal_transition','usage') as ok`)
+            ).rows[0]?.ok === true,
+        ))
+    } catch {
+      reachable = false
+    }
+  } else if (ws) {
     try {
       const res = await fetch(`${ws.url.replace(/\/$/, "")}/auth/v1/health`, {
         headers: { apikey: ws.key },

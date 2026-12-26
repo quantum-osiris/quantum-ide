@@ -2,6 +2,8 @@
 
 import { Suspense, useCallback, useEffect, useState } from "react"
 import Link from "next/link"
+import { useNativeNeon } from "@/components/neon-mode"
+import { verifiedNeonScope } from "@/components/workbench/verified-neon-scope"
 import {
   Activity,
   BookOpen,
@@ -41,6 +43,7 @@ const CATEGORY_META = [
 ] as const
 
 function MarketplaceContent() {
+  const native = useNativeNeon()
   const [packages, setPackages] = useState<MarketplacePackageView[]>(BUILTIN_MARKETPLACE_PACKAGES)
   const [searchQuery, setSearchQuery] = useState("")
   const [activeCategory, setActiveCategory] = useState("all")
@@ -83,6 +86,20 @@ function MarketplaceContent() {
 
   useEffect(() => {
     let active = true
+    if (native) {
+      const controller = new AbortController()
+      void verifiedNeonScope(undefined, "", "", controller.signal)
+        .then(scope => {
+          if (controller.signal.aborted) return
+          setOrgId(scope?.orgId ?? "")
+          setWorkspaceId(scope?.workspaceId ?? "")
+          setAuthStatus(scope ? "authenticated" : "guest")
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setAuthStatus("guest")
+        })
+      return () => controller.abort()
+    }
     const client = getOsirisRealtimeClient()
     if (!client) {
       queueMicrotask(() => {
@@ -120,7 +137,7 @@ function MarketplaceContent() {
     return () => {
       active = false
     }
-  }, [])
+  }, [native])
 
   useEffect(() => {
     let cancelled = false
@@ -134,7 +151,7 @@ function MarketplaceContent() {
 
   const handleFork = async (pkg: MarketplacePackageView) => {
     if (!orgId.trim() || !workspaceId.trim()) {
-      setStatusMsg("Enter Organization UUID and Workspace UUID above to fork directly into Supabase projects.")
+      setStatusMsg("Sign in to an active workspace to fork this package.")
       return
     }
     setForkingId(pkg.id)
@@ -171,7 +188,7 @@ function MarketplaceContent() {
 
   const handlePublish = async () => {
     if (!orgId.trim()) {
-      setStatusMsg("Enter your Organization UUID before publishing to the registry.")
+      setStatusMsg("Sign in to an active workspace before publishing to the registry.")
       return
     }
     setPublishing(true)
@@ -240,7 +257,7 @@ function MarketplaceContent() {
           </div>
 
           <p className="text-sm text-muted-foreground">
-            Built-in DNA-Lang &amp; OpenQASM 3.0 starter templates plus an opt-in org registry backed by Supabase RLS.
+            Built-in DNA-Lang &amp; OpenQASM 3.0 starter templates plus a registry of public and organization packages.
             The <code className="font-mono text-xs">VERIFIED</code> badge means the template compiles and simulates
             deterministically in the local TypeScript engine (it is not a hardware result).
           </p>
@@ -262,7 +279,7 @@ function MarketplaceContent() {
               </span>
             ) : authStatus === "guest" ? (
               <Link
-                href="/auth?next=%2Fide-platform%2Fmarketplace"
+                href={native ? "/?account=neon" : "/auth?next=%2Fide-platform%2Fmarketplace"}
                 className="inline-flex items-center gap-1.5 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-3 py-2 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25"
               >
                 <LogIn className="h-3.5 w-3.5" />

@@ -28,6 +28,7 @@ const roleLabel = (role: string) => (role === "OSIRIS" ? "Quantum Agent Lab" : r
 export function OsirisAgentTask({
   context = null,
   projectId = null,
+  queueProposal,
   tasks = [],
   selectedTaskId: controlledTaskId,
   onSelectTask,
@@ -35,7 +36,7 @@ export function OsirisAgentTask({
   onTask,
 }: {
   context?: string | null
-  /** Passed only when OSIRIS's Supabase WorkspaceStore is configured, so OSIRIS persists `osiris_dispositions`. */
+  queueProposal?: (taskId: string, objective: string) => Promise<string | null>
   projectId?: string | null
   tasks?: { id: string; title: string }[]
   selectedTaskId?: string | null
@@ -44,6 +45,7 @@ export function OsirisAgentTask({
   onTask?: (task: AgentTask, taskId: string | null) => void
 }) {
   const [objective, setObjective] = useState("")
+  const [queued, setQueued] = useState(false)
   const [internalTaskId, setInternalTaskId] = useState<string>("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -64,6 +66,14 @@ export function OsirisAgentTask({
     if (!text || busy) return
     setBusy(true)
     setError(null)
+    if (queueProposal) {
+      setQueued(false)
+      const message = validTaskId ? await queueProposal(validTaskId, text) : "Select a saved task."
+      if (message) setError(message)
+      else { setQueued(true); setObjective("") }
+      setBusy(false)
+      return
+    }
     const linkedTask = validTaskId || null
     const scope = projectId ? { projectId, taskId: linkedTask } : undefined
     const reply = await runAgentTask(text, context, undefined, allowCloud, scope)
@@ -84,7 +94,7 @@ export function OsirisAgentTask({
         {tasks.length > 0 && (
           <div>
             <label className="block text-[10px] font-mono uppercase tracking-wider text-muted-foreground mb-1" htmlFor="osiris-linked-task">
-              Target project task (optional)
+              Target project task {queueProposal ? "(required)" : "(optional)"}
             </label>
             <select
               id="osiris-linked-task"
@@ -93,7 +103,7 @@ export function OsirisAgentTask({
               onChange={(e) => changeTask(e.target.value)}
               className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
             >
-              <option value="">Project-level proposal (no specific task)</option>
+              <option value="">{queueProposal ? "Choose a task" : "Project-level proposal (no specific task)"}</option>
               {tasks.map((t) => (
                 <option key={t.id} value={t.id}>{t.title}</option>
               ))}
@@ -110,15 +120,18 @@ export function OsirisAgentTask({
           className="text-sm"
           aria-label="Objective"
         />
-        <label className="flex items-start gap-2 text-[11px] text-muted-foreground">
+        {queueProposal ? (
+          <p className="text-xs text-muted-foreground">{tasks.length ? "Choose a task to queue a proposal for a local worker. No cloud calls or execution." : "Create a project and task to queue a proposal."}</p>
+        ) : <label className="flex items-start gap-2 text-[11px] text-muted-foreground">
           <input type="checkbox" className="mt-0.5" checked={allowCloud} disabled={busy} onChange={(e) => setAllowCloud(e.target.checked)} />
           <span>Allow Google Gemini if a local model is unavailable. Off: restricts execution to local self-hosted models when a local Quantum Agent Lab service is connected.</span>
-        </label>
-        <Button type="submit" size="sm" className="w-full" disabled={busy || !objective.trim()}>
-          {busy ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Quantum Agent Lab is running the task…</> : <><Play className="h-4 w-4 mr-2" /> Run through Quantum Agent Lab</>}
+        </label>}
+        <Button type="submit" size="sm" className="w-full" disabled={busy || !objective.trim() || Boolean(queueProposal && !validTaskId)}>
+          {queueProposal ? (busy ? "Queuing…" : "Queue local proposal") : busy ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Quantum Agent Lab is running the task…</> : <><Play className="h-4 w-4 mr-2" /> Run through Quantum Agent Lab</>}
         </Button>
       </form>
-      {busy && <p className="mt-2 text-[11px] text-muted-foreground">Three model calls in sequence on local models; the first run loads them and can take a few minutes.</p>}
+      {queued && <p role="status" className="mt-2 text-xs">Proposal queued for a local worker.</p>}
+      {busy && !queueProposal && <p className="mt-2 text-[11px] text-muted-foreground">Three model calls in sequence on local models; the first run loads them and can take a few minutes.</p>}
       {error && <p className="mt-3 text-xs text-red-400" role="alert">Not run. {error}</p>}
 
       {task && (
@@ -180,7 +193,7 @@ export function OsirisAgentTask({
           </p>
           {task.savedDisposition && (
             <p className="text-[11px] font-mono text-emerald-400 break-all" data-saved-disposition={task.savedDisposition.id}>
-              Saved to Supabase osiris_dispositions ({task.savedDisposition.id.slice(0, 8)}…) · executed: false
+              Saved to the workspace disposition ledger ({task.savedDisposition.id.slice(0, 8)}…) · executed: false
             </p>
           )}
         </div>

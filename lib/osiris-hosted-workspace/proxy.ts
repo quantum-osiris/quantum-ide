@@ -35,7 +35,9 @@ export async function refreshWorkspaceSession(request: NextRequest) {
   if (route !== "legacy") {
     // Only the page shell is gated here. Every native API independently
     // authenticates the request and enforces its own scope, role and SSO.
-    if (route === "neon-page") {
+    if (route === "neon-sign-in") {
+      response = NextResponse.redirect(new URL("/?account=neon", request.url), 303)
+    } else if (route === "neon-page") {
       try {
         const { neonSessionUser } = await import("../neon/horus-identity")
         await neonSessionUser(request, true)

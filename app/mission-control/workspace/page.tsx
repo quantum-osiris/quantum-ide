@@ -1,3 +1,6 @@
+import { identityBackend } from "@/lib/neon/identity"
+import { transact } from "@/lib/neon/database"
+import { missionSession } from "@/lib/neon/mission-session"
 import Link from "next/link"
 import { recordedInputHashes } from "@/lib/osiris/run-identity"
 import { redirect } from "next/navigation"
@@ -23,7 +26,7 @@ export const metadata = {
   description: "Manage your Quantum Agent Lab cloud circuits, CLI audit runs, quotas, and integrations.",
 }
 
-export default async function WorkspacePage() {
+async function legacyWorkspace() {
   const client = await workspaceClient({ writable: true })
   if (!client) redirect("/auth?error=workspace_unconfigured")
 
@@ -92,6 +95,41 @@ export default async function WorkspacePage() {
   const runs = runsRes?.data ?? []
   const dispositions = dispRes?.data ?? []
   const secrets = secretsRes?.data ?? []
+  return { user, workspaceId, org, projects, runs, dispositions, secrets }
+}
+
+async function neonWorkspace() {
+  const { user, actor, orgId, workspaceId } = await missionSession().catch(() => redirect("/?account=neon"))
+  return transact(actor, async tx => {
+    const [org] = (await tx.query(
+      "select id, name, slug, plan_tier, monthly_shot_quota, monthly_token_quota from qal.organizations where id=$1",
+      [orgId],
+    )).rows
+    const projects = (await tx.query(
+      `select id, name, description, language, to_char(updated_at at time zone 'UTC','YYYY-MM-DD HH24:MI') as updated_at
+         from qal.projects where org_id=$1 and workspace_id=$2 and not archived
+         order by qal.projects.updated_at desc limit 20`, [orgId, workspaceId],
+    )).rows
+    const runs = (await tx.query(
+      `select id, command, args, exit_code, evidence_class, stdout_excerpt from qal.cli_runs
+         where org_id=$1 and workspace_id=$2 and actor_id=qal.actor() order by created_at desc limit 10`, [orgId, workspaceId],
+    )).rows
+    const dispositions = (await tx.query(
+      `select id, decision, reason, receipt_hash from qal.osiris_dispositions
+         where org_id=$1 order by created_at desc limit 8`, [orgId],
+    )).rows
+    const secrets = (await tx.query(
+      `select provider, label from qal.tenant_provider_secrets
+         where org_id=$1 and provider=any($2::text[]) and revoked_at is null`, [orgId, VAULT_PROVIDER_IDS],
+    )).rows
+    return { user, workspaceId, org, projects, runs, dispositions, secrets }
+  })
+}
+
+export default async function WorkspacePage() {
+  const native = identityBackend() === "neon"
+  const { user, workspaceId, org, projects, runs, dispositions, secrets } =
+    native ? await neonWorkspace() : await legacyWorkspace()
 
   return (
     <div className="mx-auto max-w-[1280px] px-4 py-8 space-y-6">
@@ -134,7 +172,7 @@ export default async function WorkspacePage() {
               className="inline-flex items-center gap-1.5 rounded-md border border-[#223049] bg-[#0e1420] px-3 py-2 text-xs font-medium text-slate-300 hover:border-rose-500/40 hover:text-rose-300"
             >
               <LogOut className="h-3.5 w-3.5" />
-              Sign out
+              {native ? "Workspace account" : "Sign out"}
             </button>
           </form>
         </div>

@@ -59,7 +59,7 @@ const ENGAGEMENT_OPTIONS = [
     duration: "4–6 Weeks",
     title: "Multi-Tenant QPU Governance Reference App",
     summary:
-      "Deliver an open-source or white-labeled multi-tenant QPU governance starter with Supabase RLS, SAML/SSO enforcement, AES-256-GCM credential vault, shot caps, and HMAC-signed audit exports.",
+      "Deliver an open-source or white-labeled multi-tenant QPU governance starter with PostgreSQL RLS, SAML/SSO enforcement, AES-256-GCM credential vault, shot caps, and HMAC-signed audit exports.",
     deliverables: [
       "Multi-tenant RBAC + org-isolated BYOK QPU vault architecture",
       "Local compile & simulation pre-flight with per-job shot guardrails",
@@ -417,7 +417,7 @@ export default function ConsultingPage() {
             </div>
             <p className="text-xs text-slate-300 leading-relaxed">
               Combines an authenticated AI Copilot, bounded multi-agent verification workflows, GitHub PR quantum check
-              bots, and Supabase Row-Level Security so R&amp;D teams can standardize circuit review and provenance.
+              bots, and PostgreSQL Row-Level Security so R&amp;D teams can standardize circuit review and provenance.
             </p>
           </GlassCard>
         </section>

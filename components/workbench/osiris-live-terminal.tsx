@@ -181,7 +181,7 @@ export function OsirisLiveTerminal({
             {status === "live" || status === "connecting"
               ? "Awaiting sandboxed osiris-cli output..."
               : status === "unconfigured"
-                ? "Realtime broadcast channel unconfigured (NEXT_PUBLIC_SUPABASE_URL not set). Final CLI output will appear here on completion."
+                ? "Live updates are unavailable. Final CLI output will appear here on completion."
                 : "Select or execute an Quantum Agent Lab CLI command to stream live ANSI output."}
           </span>
         ) : (

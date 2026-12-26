@@ -5,5 +5,5 @@ export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
 export function POST(request: Request) {
-  return webRequest(request, gateway())
+  return webRequest(request, gateway(request))
 }

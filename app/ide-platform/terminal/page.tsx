@@ -6,6 +6,7 @@ import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { GlassCard } from "@/components/ui/glass-card"
 import { Terminal, ChevronRight, Cloud, BarChart3, LogIn } from "lucide-react"
+import { useNativeNeon } from "@/components/neon-mode"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import { governedOutput, isTerminalVerb } from "@/lib/osiris/terminal-client"
 import { OsirisLiveTerminal } from "@/components/workbench/osiris-live-terminal"
@@ -155,8 +156,21 @@ export default function TerminalPage() {
     )
   }
 
+  const native = useNativeNeon()
   useEffect(() => {
     let active = true
+    if (native) {
+      const abort = new AbortController()
+      void fetch("/api/horus/identity",{cache:"no-store",signal:abort.signal}).then(async res => {
+        const session = res.ok ? await res.json() : null
+        if (!active) return
+        if (!session?.orgId || !session?.workspaceId) return setAuthStatus("guest")
+        setAuthStatus("authenticated")
+        setCloudOrgId(session.orgId)
+        setCloudWorkspaceId(session.workspaceId)
+      }).catch(() => { if (active) setAuthStatus("guest") })
+      return () => { active=false; abort.abort() }
+    }
     const client = getOsirisRealtimeClient()
     if (!client) {
       queueMicrotask(() => {
@@ -194,7 +208,7 @@ export default function TerminalPage() {
     return () => {
       active = false
     }
-  }, [])
+  }, [native])
 
   useEffect(() => {
     if (terminalRef.current) {

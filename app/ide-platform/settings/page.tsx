@@ -38,6 +38,7 @@ import {
 } from "lucide-react"
 
 interface UsageSummary {
+  billingAvailable?: boolean
   orgName: string
   planTier: string
   periodMonth: string
@@ -778,8 +779,8 @@ function SettingsContent() {
                 </p>
               )}
 
-              {native ? (
-                <p className="mt-4 text-xs text-muted-foreground">Plan changes are unavailable for Neon workspaces.</p>
+              {native && !usage?.billingAvailable ? (
+                <p className="mt-4 text-xs text-muted-foreground">Plan changes are unavailable for this account.</p>
               ) : <div className="mt-4 border-t border-border pt-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -904,8 +905,7 @@ function SettingsContent() {
             <GlassCard depth={2}>
               <h3 className="font-semibold mb-2">Organization Audit Log Export (CSV / JSON)</h3>
               {native ? <p className="text-xs text-muted-foreground mb-3">
-                Export CLI runs, vault metadata and audit events with a SHA-256 digest and an HMAC signature when configured.
-                Legacy dispositions, verification records and Zenodo deposits are excluded.
+                Export CLI runs, dispositions, verification records, Zenodo deposits, vault metadata and audit events with a SHA-256 digest and an HMAC signature when configured.
               </p> : <p className="text-xs text-muted-foreground mb-3">
                 Export tamper-evident RLS-scoped CLI runs, governance dispositions, independent verifier records, Zenodo
                 depositions, and vault metadata (never secret ciphertexts) signed with{" "}
@@ -959,18 +959,7 @@ function SettingsContent() {
               </div>
             </GlassCard>
 
-            {native ? (
-              <details className="space-y-4">
-                <summary className="cursor-pointer">Previous account webhooks and plugins</summary>
-                <p className="text-sm text-muted-foreground">
-                  These tools use your previous account and its organization permissions.{" "}
-                  <Link href="/auth?next=%2Fide-platform%2Fsettings" prefetch={false} className="underline">
-                    Sign in to your previous account
-                  </Link>
-                </p>
-                <OsirisWebhooksAndPlugins orgId={orgId} />
-              </details>
-            ) : <OsirisWebhooksAndPlugins orgId={orgId} />}
+            <OsirisWebhooksAndPlugins orgId={orgId} />
           </TabsContent>
 
           {/* Data */}

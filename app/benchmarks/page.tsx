@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { GlassCard } from "@/components/ui/glass-card"
 import { BenchmarkMatrix } from "@/components/workbench/benchmark-matrix"
+import { useNativeNeon } from "@/components/neon-mode"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 
 export default function BenchmarksPage() {
@@ -14,8 +15,21 @@ export default function BenchmarksPage() {
   const [orgId, setOrgId] = useState("")
   const [workspaceId, setWorkspaceId] = useState("")
 
+  const native = useNativeNeon()
   useEffect(() => {
     let active = true
+    if (native) {
+      const abort = new AbortController()
+      void fetch("/api/horus/identity",{cache:"no-store",signal:abort.signal}).then(async res => {
+        const session = res.ok ? await res.json() : null
+        if (!active) return
+        if (!session?.orgId || !session?.workspaceId) return setAuthStatus("guest")
+        setAuthStatus("authenticated")
+        setOrgId(session.orgId)
+        setWorkspaceId(session.workspaceId)
+      }).catch(() => { if (active) setAuthStatus("guest") })
+      return () => { active=false; abort.abort() }
+    }
     const client = getOsirisRealtimeClient()
     if (!client) {
       queueMicrotask(() => {
@@ -55,7 +69,7 @@ export default function BenchmarksPage() {
     return () => {
       active = false
     }
-  }, [])
+  }, [native])
 
   return (
     <div className="min-h-screen bg-background py-8 px-4 sm:px-6">

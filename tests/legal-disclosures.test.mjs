@@ -45,6 +45,7 @@ test("LEGAL-03: /privacy names the controller, hosting, and every third-party co
     "{COMPANY.legalName} is the data controller",
     "decrypted ephemerally in isolated server memory",
     "Vercel",
+    "Neon Auth",
     "Supabase",
     "PostgreSQL",
     "Row-Level Security",

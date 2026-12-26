@@ -1,5 +1,10 @@
 "use server"
 
+import { identityBackend } from "@/lib/neon/identity"
+import { transact } from "@/lib/neon/database"
+import { missionSession } from "@/lib/neon/mission-session"
+import { missionCommand } from "@/lib/neon/mission"
+
 import { redirect } from "next/navigation"
 import { isInvalidApiKeyError } from "@/lib/osiris-hosted-workspace/auth-errors"
 import { signInPath, workspacePath } from "@/lib/osiris-hosted-workspace/config"
@@ -18,6 +23,17 @@ function showWorkspace(project?: string, error?: string): never {
   redirect(query.size ? `${workspacePath}?${query}` : workspacePath)
 }
 
+async function saveMission(input: Record<string, unknown>, project: string): Promise<never> {
+  const { actor } = await missionSession(true).catch(() => redirect("/?account=neon"))
+  try {
+    await transact(actor, tx => missionCommand(tx, input))
+  } catch (error) {
+    const active = input.action === "proposal.request" && (error as { code?: string })?.code === "23505"
+    showWorkspace(project, active ? "active" : "save")
+  }
+  showWorkspace(project)
+}
+
 async function signedInClient() {
   const client = await workspaceClient({ writable: true })
   if (!client) redirect(`${signInPath}?error=unavailable`)
@@ -27,6 +43,7 @@ async function signedInClient() {
 }
 
 export async function signIn(form: FormData) {
+  if (identityBackend() === "neon") redirect("/?account=neon")
   const client = await workspaceClient({ writable: true })
   if (!client) redirect(`${signInPath}?error=unavailable`)
   const email = textField(form, "email")
@@ -40,6 +57,7 @@ export async function signIn(form: FormData) {
 }
 
 export async function signOut() {
+  if (identityBackend() === "neon") redirect("/?account=neon")
   const client = await workspaceClient({ writable: true })
   if (client) {
     const { error } = await client.auth.signOut({ scope: "local" })
@@ -49,25 +67,27 @@ export async function signOut() {
 }
 
 export async function createProject(form: FormData) {
-  const client = await signedInClient()
   const id = form.get("id")
   const name = textField(form, "name")
   const description = textField(form, "description")
   if (!isUuid(id) || !name || name.length > 200 || description.length > 4000) showWorkspace(undefined, "project")
 
+  if (identityBackend() === "neon") return saveMission({ action: "project.create", id, name, description }, id)
+  const client = await signedInClient()
   const { error } = await client.from("osiris_projects").upsert({ id, name, description }, { ignoreDuplicates: true })
   if (error) showWorkspace(undefined, "save")
   showWorkspace(id)
 }
 
 export async function createTask(form: FormData) {
-  const client = await signedInClient()
   const id = form.get("id")
   const project = form.get("project")
   const title = textField(form, "title")
   if (!isUuid(project)) showWorkspace(undefined, "task")
   if (!isUuid(id) || !title || title.length > 400) showWorkspace(project, "task")
 
+  if (identityBackend() === "neon") return saveMission({ action: "task.create", id, project_id: project, title }, project)
+  const client = await signedInClient()
   const { error } = await client.from("osiris_tasks")
     .upsert({ id, project_id: project, title }, { ignoreDuplicates: true })
   if (error) showWorkspace(project, "save")
@@ -75,12 +95,13 @@ export async function createTask(form: FormData) {
 }
 
 export async function updateTaskStatus(form: FormData) {
-  const client = await signedInClient()
   const project = form.get("project")
   const task = form.get("task")
   const status = form.get("status")
   if (!isUuid(project) || !isUuid(task) || !isTaskStatus(status)) showWorkspace(undefined, "task")
 
+  if (identityBackend() === "neon") return saveMission({ action: "task.update", project_id: project, task_id: task, status }, project)
+  const client = await signedInClient()
   const { data, error } = await client.from("osiris_tasks")
     .update({ status }).eq("id", task).eq("project_id", project).select("id").maybeSingle()
   if (error || !data) showWorkspace(project, "save")
@@ -88,7 +109,6 @@ export async function updateTaskStatus(form: FormData) {
 }
 
 export async function requestProposal(form: FormData) {
-  const client = await signedInClient()
   const id = form.get("id")
   const project = form.get("project")
   const task = form.get("task")
@@ -96,6 +116,8 @@ export async function requestProposal(form: FormData) {
   if (!isUuid(project)) showWorkspace(undefined, "proposal")
   if (!isUuid(id) || !isUuid(task) || !objective || objective.length > 4000) showWorkspace(project, "proposal")
 
+  if (identityBackend() === "neon") return saveMission({ action: "proposal.request", id, project_id: project, task_id: task, objective }, project)
+  const client = await signedInClient()
   const { error } = await client.from("osiris_proposal_requests")
     .upsert({ id, project_id: project, task_id: task, objective }, { ignoreDuplicates: true })
   if (error) showWorkspace(project, error.code === "23505" ? "active" : "save")
