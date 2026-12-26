@@ -1,5 +1,6 @@
 "use client"
 
+import { useNativeNeon } from "@/components/neon-mode"
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
   activeText, appendNote, checkedProject, checkpoint, circuitFile, copyProject, currentTrace,
@@ -47,6 +48,7 @@ function editorFile(project: StudioProject): StarterCircuitFile {
 }
 
 export function useStudioProject({ source, activeCircuit, busy, canReplace, openFile, identity, trace }: Options) {
+  const native = useNativeNeon()
   const [session, setSession] = useState<Session | null>(null)
   const [panel, setPanel] = useState<Panel | null>(null)
   const [history, setHistory] = useState<HistoryPage | null>(null)
@@ -172,8 +174,14 @@ export function useStudioProject({ source, activeCircuit, busy, canReplace, open
     const previous = more ? history : undefined
     show("history")
     return read(async () => {
+      if (native && kind !== "device" && !identity) {
+        throw Error("Sign in to view saved revisions and captures. Choose This browser for local projects.")
+      }
       if (kind === "workspace" && !identity) throw Error("Sign in to view saved revisions. Use Previous account or This browser to import older projects.")
       const page = await listHistory(kind, identity, id, previous ?? undefined)
+      if (native && kind === "legacy" && page.scope?.owner !== identity?.owner) {
+        throw Error("Account changed. Reopen history.")
+      }
       return () => setHistory(page)
     })
   }
@@ -252,8 +260,9 @@ export function useStudioProject({ source, activeCircuit, busy, canReplace, open
     signedIn: !!identity, canSave: !!identity && identity.role !== "viewer",
     show, close, openCapture, openImport: () => show("import"), openConvert, openProject, importSource,
     importFile, openHistory, openRevision, save, commit, markSaved,
-    history: history?.source === "workspace" && (!identity || !history.scope || !sameScope(identity, history.scope))
-      ? null : history,
+    captureLabel: native ? "Captures" : "Previous account",
+    history: (history?.source === "workspace" && (!identity || !history.scope || !sameScope(identity, history.scope))) ||
+      (native && history?.source === "legacy" && history.scope?.owner !== identity?.owner) ? null : history,
     openNotes: () => show("notes"), exportProject, exportFile, converted,
     switchFile: (name: string) => attempt(() => { if (project) change(selectFile(project, name)) }),
     nameFile: (name: string) => attempt(() => { if (project) change(nameFile(project, name, panel === "file")) }),

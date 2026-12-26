@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server"
-import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
+import { neonRouteFailure, signedIn, type SignedIn } from "@/lib/neon/identity"
+import { publicationActor } from "@/lib/neon/publication"
+import { spendApprovalToken, vaultSecret } from "@/lib/neon/runs"
 import { verifyApprovalToken } from "@/lib/osiris/approval-token"
 import {
   GITHUB_PR_EXPORT_COMMAND,
@@ -21,19 +23,13 @@ function jsonNoStore(body: unknown, status = 200) {
 }
 
 export async function POST(request: NextRequest) {
-  const supabase = await workspaceClient({ writable: true })
-  if (!supabase) {
-    return jsonNoStore(
-      { error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" },
-      503,
-    )
+  let auth: SignedIn
+  try {
+    auth = await signedIn(request, true)
+  } catch (error) {
+    return neonRouteFailure(error)
   }
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
-  if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
+  const { user, supabase } = auth
 
   const rawText = await request.text().catch(() => "")
   if (Buffer.byteLength(rawText, "utf8") > MAX_PR_EXPORT_BODY_BYTES) {
@@ -66,7 +62,13 @@ export async function POST(request: NextRequest) {
     approvalToken,
   } = parsed.data
 
-  const { data: membership } = await supabase
+  let actor
+  try {
+    actor = supabase ? null : await publicationActor(user.id, orgId, true)
+  } catch (error) {
+    return neonRouteFailure(error)
+  }
+  const { data: membership } = actor ? { data: { role: actor.memberships[orgId.toLowerCase()] } } : await supabase!
     .from("organization_members")
     .select("role")
     .eq("org_id", orgId)
@@ -83,7 +85,7 @@ export async function POST(request: NextRequest) {
     )
   }
 
-  const ssoBlocked = await enforceOrgSsoSession(supabase, orgId)
+  const ssoBlocked = supabase && await enforceOrgSsoSession(supabase, orgId)
   if (ssoBlocked) return jsonNoStore(ssoBlocked, 403)
 
   const receiptObj = (receiptBundle as { receipt?: { receipt_sha256?: string } }).receipt
@@ -134,15 +136,20 @@ export async function POST(request: NextRequest) {
     return jsonNoStore({ error: verified.reason, governanceTier: 3 }, 403)
   }
 
-  // Single-use replay guard: record jti in public.approval_tokens_used (fail-closed on any DB/duplicate error)
-  const { error: replayErr } = await supabase.from("approval_tokens_used").insert({
+  // Single-use replay guard: record jti in approval_tokens_used (fail-closed on any DB/duplicate error)
+  const token = {
     jti: verified.claims.jti,
     org_id: orgId,
     user_id: user.id,
     command: GITHUB_PR_EXPORT_COMMAND,
     args_hash: argsHash,
     expires_at: new Date(verified.claims.exp * 1000).toISOString(),
-  })
+  }
+  const { error: replayErr } = supabase
+    ? await supabase.from("approval_tokens_used").insert(token)
+    : await spendApprovalToken(actor!, orgId, {
+        jti: token.jti, command: token.command, argsHash, expiresAt: token.expires_at,
+      }).then(spent => ({ error: !spent })).catch(() => ({ error: true }))
   if (replayErr) {
     return jsonNoStore(
       {
@@ -154,7 +161,10 @@ export async function POST(request: NextRequest) {
     )
   }
 
-  const ghToken = await resolveTenantProviderToken(supabase, orgId, "github")
+  const credentials = supabase ?? {
+    secret: (org: string, provider: string) => vaultSecret(actor!, org, provider),
+  }
+  const ghToken = await resolveTenantProviderToken(credentials, orgId, "github")
   if (!ghToken) {
     return jsonNoStore(
       { error: "No active GitHub credential found in Vault for this organization.", error_code: "MISSING_GITHUB_TOKEN" },

@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto"
 import { NextResponse, type NextRequest } from "next/server"
+import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { createClient } from "@supabase/supabase-js"
 import { workspaceConfig } from "@/lib/osiris-hosted-workspace/config"
-import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
+import { identityBackend, neonRouteFailure, signedIn, type SignedIn } from "@/lib/neon/identity"
+import { publicationActor, catalog, forkPackage, publishPackage } from "@/lib/neon/publication"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
 import {
   BUILTIN_MARKETPLACE_PACKAGES,
@@ -73,8 +75,19 @@ export async function GET(request: NextRequest) {
 
   const registryPackages: MarketplacePackageView[] = []
 
-  const sessionClient = await workspaceClient({ writable: false })
-  const reader = sessionClient ?? publicReadClient()
+  const native = identityBackend() === "neon"
+  const sessionClient = native ? null : await workspaceClient({ writable: false })
+  const reader = native ? null : sessionClient ?? publicReadClient()
+
+  if (native) {
+    try {
+      const org = orgId && UUID_RE.test(orgId) ? orgId : undefined
+      const actor = org ? await publicationActor((await signedIn(request)).user.id, org) : undefined
+      registryPackages.push(...(await catalog(actor, org)).map(mapRegistryRow))
+    } catch (error) {
+      return neonRouteFailure(error)
+    }
+  }
 
   if (reader) {
     const query = reader
@@ -122,16 +135,13 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const supabase = await workspaceClient({ writable: false })
-  if (!supabase) {
-    return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
+  let auth: SignedIn
+  try {
+    auth = await signedIn(request, true)
+  } catch (error) {
+    return neonRouteFailure(error)
   }
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
-  if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
+  const { user, supabase } = auth
 
   const rawText = await request.text()
   if (Buffer.byteLength(rawText, "utf8") > MAX_BODY_BYTES) {
@@ -156,6 +166,16 @@ export async function POST(request: NextRequest) {
     }
 
     const { orgId, workspaceId, packageId, newName } = parsedFork.data
+    if (!supabase) {
+      try {
+        const actor = await publicationActor(user.id, orgId, true)
+        const builtin = BUILTIN_MARKETPLACE_PACKAGES.find(p => p.id === packageId)
+        if (!builtin && !UUID_RE.test(packageId)) return jsonNoStore({ error: "Package not found" }, 404)
+        return jsonNoStore(await forkPackage(actor, parsedFork.data, builtin), 201)
+      } catch (error) {
+        return neonRouteFailure(error)
+      }
+    }
     let target: MarketplacePackageView | null = null
     let isRegistry = false
 
@@ -239,6 +259,16 @@ export async function POST(request: NextRequest) {
   }
 
   const input = parsedPublish.data
+  if (!supabase) {
+    try {
+      const actor = await publicationActor(user.id, input.orgId, true)
+      const row = await publishPackage(actor, input)
+      if (!row) return jsonNoStore({ error: "Package slug already exists" }, 409)
+      return jsonNoStore({ ok: true, package: mapRegistryRow(row) }, 201)
+    } catch (error) {
+      return neonRouteFailure(error)
+    }
+  }
   let isVerified = false
   let verifiedDispositionId: string | null = null
 

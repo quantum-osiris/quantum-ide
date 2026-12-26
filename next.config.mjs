@@ -55,10 +55,11 @@ const securityHeaders = [
 // forwarded, so a misplaced secret key can never be inlined into the client bundle.
 const workspaceSupabaseKey = process.env.OSIRIS_WORKSPACE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? ""
 const workspaceSupabaseUrl = process.env.OSIRIS_WORKSPACE_SUPABASE_URL?.trim() ?? ""
-const exposeWorkspaceSupabase = Boolean(workspaceSupabaseUrl) && workspaceSupabaseKey.startsWith("sb_publishable_")
+const exposeWorkspaceSupabase = process.env.QAL_IDENTITY_BACKEND !== "neon" && Boolean(workspaceSupabaseUrl) && workspaceSupabaseKey.startsWith("sb_publishable_")
 
 const nextConfig = {
   env: {
+    OSIRIS_NATIVE_NEON: process.env.QAL_IDENTITY_BACKEND === "neon" ? "1" : "0",
     OSIRIS_PUBLIC_WORKSPACE_SUPABASE_URL: exposeWorkspaceSupabase ? workspaceSupabaseUrl : "",
     OSIRIS_PUBLIC_WORKSPACE_SUPABASE_PUBLISHABLE_KEY: exposeWorkspaceSupabase ? workspaceSupabaseKey : "",
   },

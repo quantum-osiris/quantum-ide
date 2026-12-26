@@ -124,13 +124,13 @@ function HistoryPanel({ studio: s }: Props) {
   return (
     <>
       <div className="flex flex-wrap gap-1.5">
-        {([["workspace","Workspace"],["legacy","Previous account"],["device","This browser"]] as const).map(([source, label]) =>
+        {([["workspace","Workspace"],["legacy",s.captureLabel],["device","This browser"]] as const).map(([source, label]) =>
           <button key={source} type="button" className={button + " aria-pressed:border-primary aria-pressed:text-primary"}
             aria-pressed={history?.source === source} onClick={() => s.openHistory(source)}>{label}</button>)}
       </div>
       {history && <>
         <p className="text-sm text-muted-foreground">
-          {history.source !== "workspace" ? "Import a previous Studio project as a local copy. The original stays in its previous store."
+          {history.source !== "workspace" ? "Open a saved capture as a local copy. Your original stays unchanged."
             : history.id ? "Open a past revision as a new local copy. Saving it creates a separate project."
             : "Open the latest revision or inspect earlier versions."}
         </p>

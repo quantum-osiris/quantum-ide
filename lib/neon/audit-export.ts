@@ -1,10 +1,8 @@
 import { StorageError, transact, type Principal } from "./database.ts"
 
 type Rows = Record<string, unknown>[]
-type AuditRows = { runs: Rows; events: Rows; vault: Rows }
+type AuditRows = { runs: Rows; events: Rows; vault: Rows; dispositions: Rows; verified: Rows; deposits: Rows }
 type Window = { from: string | null; to: string | null }
-
-export const omittedLegacySources = ["dispositions", "verifiedDispositions", "zenodoDepositions"] as const
 
 /** One snapshot for the current administrator grant, SSO policy and exported rows.
  * The older endpoint never exports vault metadata. Neither endpoint reads credential
@@ -46,17 +44,37 @@ export async function neonAuditRows(
             and ($3::timestamptz is null or updated_at <= $3)
           order by updated_at desc, id limit $5
         ) v
-      ) as vault
+      ) as vault, array(
+        select to_jsonb(e) from (
+          select id,project_id,council_task_id,decision,aiden_verdict,receipt_hash,created_at from qal.osiris_dispositions where org_id = o.id
+            and ($2::timestamptz is null or created_at >= $2)
+            and ($3::timestamptz is null or created_at <= $3)
+          order by created_at desc,id limit $4
+        ) e
+      ) as dispositions, array(
+        select to_jsonb(e) from (
+          select id,cli_run_id,verified_status,input_sha256,output_sha256,verifier_id,verified_at from qal.verified_dispositions where org_id = o.id
+            and ($2::timestamptz is null or verified_at >= $2)
+            and ($3::timestamptz is null or verified_at <= $3)
+          order by verified_at desc,id limit $4
+        ) e
+      ) as verified, array(
+        select to_jsonb(e) from (
+          select id,project_id,deposition_id,doi,environment,status,manifest_sha256,created_at from qal.zenodo_depositions where org_id = o.id
+            and ($2::timestamptz is null or created_at >= $2)
+            and ($3::timestamptz is null or created_at <= $3)
+          order by created_at desc,id limit 200
+        ) e
+      ) as deposits
       from qal.organizations o join qal.organization_members m on m.org_id = o.id
       where o.id = $1 and m.user_id = qal.actor() and m.role in ('owner', 'admin')
         and o.sso_enforced = false and qal.horus_eligible()`,
     [org, window?.from ?? null, window?.to ?? null, window ? 500 : 200, window ? 100 : 0])
     if (rows.length !== 1) throw new StorageError("FORBIDDEN", 403)
-    const { runs, events, vault } = rows[0]
+    const { runs, events, vault, dispositions, verified, deposits } = rows[0]
     return {
       runsRes: { data: runs }, auditRes: { data: events }, vaultRes: { data: vault },
-      // Preserve the legacy response keys. The response declares these sources omitted.
-      dispRes: { data: [] as Rows }, zenRes: { data: [] as Rows }, verRes: { data: [] as Rows },
+      dispRes: { data: dispositions }, zenRes: { data: deposits }, verRes: { data: verified },
     }
   })
 }

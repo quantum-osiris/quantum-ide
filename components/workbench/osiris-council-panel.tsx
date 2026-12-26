@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import { useNativeNeon } from "@/components/neon-mode"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
 import type { CouncilRunStatus, CouncilTurnRecord } from "@/lib/osiris/council-runner"
 
@@ -111,8 +112,20 @@ export function OsirisCouncilPanel({ defaultOrgId = "" }: { defaultOrgId?: strin
     [orgId],
   )
 
+  const native = useNativeNeon()
   useEffect(() => {
     let active = true
+    if (native) {
+      const abort = new AbortController()
+      void fetch("/api/horus/identity",{cache:"no-store",signal:abort.signal}).then(async res => {
+        const session = res.ok ? await res.json() : null
+        if (!active) return
+        if (!session?.orgId || !session?.workspaceId) return setAuthStatus("guest")
+        setAuthStatus("authenticated")
+        setOrgId(session.orgId)
+      }).catch(() => { if (active) setAuthStatus("guest") })
+      return () => { active=false; abort.abort() }
+    }
     const client = getOsirisRealtimeClient()
     if (!client) {
       queueMicrotask(() => {
@@ -148,7 +161,7 @@ export function OsirisCouncilPanel({ defaultOrgId = "" }: { defaultOrgId?: strin
     return () => {
       active = false
     }
-  }, [])
+  }, [native])
 
   useEffect(() => {
     if (authStatus !== "authenticated" || orgId.trim().length !== 36) return
@@ -163,7 +176,7 @@ export function OsirisCouncilPanel({ defaultOrgId = "" }: { defaultOrgId?: strin
 
   useEffect(() => {
     const trimmed = orgId.trim()
-    if (!trimmed || !activeRunId) return
+    if (!trimmed || !activeRunId || native) return
     const client = getOsirisRealtimeClient()
     if (!client) return
 
@@ -185,7 +198,7 @@ export function OsirisCouncilPanel({ defaultOrgId = "" }: { defaultOrgId?: strin
     return () => {
       void client.removeChannel(channel)
     }
-  }, [orgId, activeRunId, loadRunHistory])
+  }, [orgId, activeRunId, loadRunHistory, native])
 
   const submitCouncil = async (approvalToken?: string) => {
     const trimmed = orgId.trim()

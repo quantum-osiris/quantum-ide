@@ -169,11 +169,12 @@ for (const source of ["Versions", "Previous account", "This browser"]) {
     if (source === "This browser") {
       await page.addInitScript(({ key, legacy }) => localStorage.setItem(key, JSON.stringify(legacy)), { key, legacy })
     }
+    let captureOwner = otherOwner
     await page.route("**/api/horus/captures*", route => {
       expect(route.request().method()).toEqual("GET")
       const single = new URL(route.request().url()).searchParams.has("id")
       const body = single ? { project, revision: 1 } : { projects: [row()], nextOffset: null }
-      return route.fulfill({ json: { owner: otherOwner, ...body } })
+      return route.fulfill({ json: { owner: captureOwner, ...body } })
     })
     const ids: string[] = []
     await start(page, (route, query) => {
@@ -185,7 +186,10 @@ for (const source of ["Versions", "Previous account", "This browser"]) {
       }
       if (source === "Versions" && query.has("id") && !query.has("history")) expect(query.get("revision")).toEqual("1")
     })
-    await dialog(page).getByRole("button", { name: source === "Versions" ? "Revisions of Alpha" : source }).click()
+    const native = await dialog(page).getByRole("button", { name: "Captures", exact: true }).isVisible()
+    if (native) captureOwner = scope.owner
+    const name = source === "Versions" ? "Revisions of Alpha" : source === "Previous account" && native ? "Captures" : source
+    await dialog(page).getByRole("button", { name }).click()
     await openAlpha(page)
     await expect(editor(page)).toHaveValue("first")
     await expect(state(page)).toHaveText("Unsaved")

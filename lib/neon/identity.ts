@@ -8,8 +8,7 @@ import { neonPrincipal, neonWorkspace } from "./orgs"
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**
- * Which service answers "who is signed in" and "which organizations are theirs".
- * Supabase until the phase 4 cutover copies the data; then QAL_IDENTITY_BACKEND=neon.
+ * The deployment selects exactly one session authority. No per-request fallback.
  */
 export function identityBackend(): "neon" | "supabase" {
   return process.env.QAL_IDENTITY_BACKEND === "neon" ? "neon" : "supabase"
@@ -44,8 +43,7 @@ async function supabaseSignedIn(request: Request, writable: boolean): Promise<Si
 }
 
 /**
- * For routes whose tables are still on Supabase (phases 2 and 3). They keep
- * Supabase sign-in until those tables move, whatever QAL_IDENTITY_BACKEND says.
+ * Rollback backend only. workspaceConfig disables this path on Neon deployments.
  */
 export async function legacySignedIn(request: Request, writable = false) {
   const context = await workspaceClientForRequest(request, { writable })

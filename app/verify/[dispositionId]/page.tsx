@@ -1,4 +1,6 @@
 import Link from "next/link"
+import { identityBackend } from "@/lib/neon/identity"
+import { publicProof } from "@/lib/neon/publication"
 import { createClient } from "@supabase/supabase-js"
 import { ArrowLeft, CheckCircle2, ExternalLink, ShieldAlert, ShieldCheck } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -51,8 +53,11 @@ export default async function PublicProofPage({
     )
   }
 
-  const client = getPublicClient()
-  let proof: PublicProofRecord | null = null
+  const native = identityBackend() === "neon"
+  const client = native ? null : getPublicClient()
+  let proof: PublicProofRecord | null = native
+    ? await publicProof(dispositionId).catch(() => null)
+    : null
 
   if (client) {
     const { data } = await client

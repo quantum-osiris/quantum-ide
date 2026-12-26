@@ -718,8 +718,15 @@ export async function POST(request: NextRequest) {
         }),
         execute: async ({ query, limit }) => {
           const safePattern = `%${query.replace(/[%_\\]/g, " ").trim().slice(0, 80)}%`
-          // Native workspaces have project metadata, no legacy embedding store.
           if (actor) {
+            // Search stored excerpts without sending the query to an embedding provider.
+            const memory = await transact(actor, async tx => (await tx.query(
+              `select id,source_kind,source_ref,content_excerpt,metadata from qal.workspace_embeddings
+                where org_id=$1 and (workspace_id=$2 or workspace_id is null) and content_excerpt ilike $3
+                order by updated_at desc,id limit $4`,
+              [resolvedOrgId, resolvedWorkspaceId, safePattern, limit],
+            )).rows)
+            if (memory.length) return { source: "workspace_embeddings", query, matches: memory }
             const matches = await transact(actor, async tx => (await tx.query(
               `select id, name, description from qal.projects where org_id=$1 and workspace_id=$2
                and not archived and (name ilike $3 or description ilike $3) order by updated_at desc,id limit $4`,

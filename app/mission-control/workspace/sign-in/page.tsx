@@ -1,3 +1,4 @@
+import { identityBackend } from "@/lib/neon/identity"
 import { redirect } from "next/navigation"
 import { MISCONFIGURED_KEY_MESSAGE } from "@/lib/osiris-hosted-workspace/auth-errors"
 import { workspacePath } from "@/lib/osiris-hosted-workspace/config"
@@ -11,6 +12,7 @@ export const metadata = { title: "Sign in to Mission Control" }
 export default async function SignInPage({ searchParams }: {
   searchParams: Promise<{ error?: string | string[] }>
 }) {
+  if (identityBackend() === "neon") redirect("/?account=neon")
   const client = await workspaceClient()
   const { error } = await searchParams
   if (client) {

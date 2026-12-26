@@ -96,11 +96,11 @@ export function failureMessage(code?: string | null) {
   }
 }
 
-export async function cloudRequest(scope: WorkspaceScope, command: CloudCommand, signal: AbortSignal, send: typeof fetch = fetch): Promise<CloudSnapshot> {
+export async function cloudRequest(scope: WorkspaceScope & { ownerId?: string }, command: CloudCommand, signal: AbortSignal, send: typeof fetch = fetch): Promise<CloudSnapshot> {
   const response = await Promise.resolve().then(() => send("/api/bluequbit", {
     method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error", signal,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...scope, ...command }),
+    headers: { "Content-Type": "application/json", ...(scope.ownerId ? { "X-QAL-Expected-Owner": scope.ownerId } : {}) },
+    body: JSON.stringify({ orgId: scope.orgId, workspaceId: scope.workspaceId, ...command }),
   })).catch(() => { throw new Error(failureMessage()) })
   const data = await response.json().catch(() => null)
   if (!response.ok || data?.ok !== true) throw new Error(failureMessage(data?.code))

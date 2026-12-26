@@ -109,7 +109,7 @@ async function main() {
   }
 
   // 3. Optional Supabase anon RLS check
-  const sbUrl = process.env.SUPABASE_URL?.trim()
+  const sbUrl = process.env.QAL_IDENTITY_BACKEND === "neon" ? undefined : process.env.SUPABASE_URL?.trim()
   const sbKey = process.env.SUPABASE_PUBLISHABLE_KEY?.trim()
   if (sbUrl && sbKey) {
     const privateTables = [

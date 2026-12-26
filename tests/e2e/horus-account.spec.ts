@@ -155,7 +155,7 @@ test("email sign-in requires an explicit request and a successful code before lo
   ])
 })
 
-test("Neon direct link opens once on mobile and keeps legacy login available", async ({ page }) => {
+test("Neon direct link opens once on mobile and uses the selected login backend", async ({ page }) => {
   const requests: string[] = []
   await page.setViewportSize({ width: 360, height: 780 })
   await page.route("**/api/horus/identity*", route => route.fulfill({
@@ -168,7 +168,9 @@ test("Neon direct link opens once on mobile and keeps legacy login available", a
   await page.goto("/?account=neon&keep=1#editor")
   const dialog = account(page)
   await expect(dialog.getByRole("button", { name: "Send code" })).toBeVisible()
-  await expect(dialog.getByRole("link", { name: "Sign in to your previous account" })).toHaveAttribute("href", "/auth")
+  const legacyLink = dialog.getByRole("link", { name: "Sign in to your previous account" })
+  if (process.env.QAL_IDENTITY_BACKEND === "neon") await expect(legacyLink).toHaveCount(0)
+  else await expect(legacyLink).toHaveAttribute("href", "/auth")
   await expect(page).toHaveURL(/\/?\?keep=1#editor$/)
   await dialog.getByRole("button", { name: "Close account" }).click()
   await expect(dialog).toHaveCount(0)

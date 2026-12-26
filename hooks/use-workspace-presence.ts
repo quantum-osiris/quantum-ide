@@ -1,8 +1,9 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useNativeNeon } from "@/components/neon-mode"
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
-import { UUID_RE } from "@/lib/osiris/cli-contracts"
+import { isUuid } from "@/lib/osiris-hosted-workspace/forms"
 
 export interface WorkspacePeer {
   key: string
@@ -33,6 +34,7 @@ export function useWorkspacePresence({
   cursorLine = 1,
   editingPatch = false,
 }: UseWorkspacePresenceOptions) {
+  const native = useNativeNeon()
   const [peers, setPeers] = useState<WorkspacePeer[]>([])
   const [status, setStatus] = useState<PresenceStatus>("local")
   const [joinedAt] = useState<string>(() => new Date().toISOString())
@@ -40,7 +42,7 @@ export function useWorkspacePresence({
     null,
   )
 
-  const validOrg = Boolean(orgId && UUID_RE.test(orgId.trim()))
+  const validOrg = Boolean(orgId && isUuid(orgId.trim().toLowerCase()))
   const roomProject = (projectId?.trim() || "default").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) || "default"
   const activePayload = useMemo(
     () => ({
@@ -53,6 +55,72 @@ export function useWorkspacePresence({
     [displayName, activeFile, cursorLine, editingPatch, joinedAt],
   )
 
+  // Keep the latest cursor without restarting a network request per keystroke.
+  const latest = useEffectEvent(() => activePayload)
+  const legacy = native ? null : activePayload
+  useEffect(() => {
+    if (!native || !validOrg || !orgId) return
+    const org = orgId.trim().toLowerCase()
+    const project = roomProject === "default" ? null : roomProject.toLowerCase()
+    if (project !== null && !isUuid(project)) {
+      queueMicrotask(() => { setPeers([]); setStatus("offline") })
+      return
+    }
+    const path = "/api/osiris/presence"
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let pending: AbortController | undefined
+    let leaseId: string | undefined
+    const heartbeat = async () => {
+      if (document.hidden || !leaseId) return
+      const { activeFile, cursorLine, editingPatch } = latest()
+      const controller = new AbortController()
+      pending = controller
+      try {
+        const response = await fetch(path, {
+          method: "POST", cache: "no-store", signal: controller.signal,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "heartbeat", orgId: org, leaseId, projectId: project,
+            activeFile: activeFile.split(/[\\/]/).pop(), cursorLine, editingPatch }),
+        })
+        if (!response.ok) throw new Error("Presence unavailable")
+        const { peers: next } = await response.json()
+        if (!Array.isArray(next)) throw new Error("Invalid peers")
+        if (!controller.signal.aborted) { setPeers(next); setStatus("live") }
+      } catch {
+        if (!controller.signal.aborted) { setPeers([]); setStatus("offline") }
+      }
+      if (!controller.signal.aborted) timer = setTimeout(heartbeat, 15000)
+    }
+    const leave = () => {
+      clearTimeout(timer)
+      pending?.abort()
+      if (!leaseId) return
+      void fetch(path, { method: "POST", cache: "no-store", keepalive: true,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "leave", orgId: org, leaseId }),
+      }).catch(() => {}) // A disconnected browser loses its lease after 45 seconds.
+      leaseId = undefined
+    }
+    const visibility = () => {
+      leave()
+      setPeers([])
+      setStatus(document.hidden ? "local" : "connecting")
+      if (!document.hidden) {
+        leaseId = crypto.randomUUID()
+        void heartbeat()
+      }
+    }
+    const start = setTimeout(visibility, 0)
+    document.addEventListener("visibilitychange", visibility)
+    window.addEventListener("pagehide", leave)
+    return () => {
+      clearTimeout(start)
+      document.removeEventListener("visibilitychange", visibility)
+      window.removeEventListener("pagehide", leave)
+      leave()
+    }
+  }, [native, validOrg, orgId, roomProject])
+
   useEffect(() => {
     if (!validOrg || !orgId) {
       queueMicrotask(() => {
@@ -62,6 +130,7 @@ export function useWorkspacePresence({
       return
     }
 
+    if (!legacy) return
     const client = getOsirisRealtimeClient()
     if (!client) {
       queueMicrotask(() => {
@@ -116,7 +185,7 @@ export function useWorkspacePresence({
           setStatus("live")
           void channel.track({
             userId: "member",
-            ...activePayload,
+            ...legacy,
           })
         } else if (state === "CHANNEL_ERROR" || state === "TIMED_OUT" || state === "CLOSED") {
           setStatus("offline")
@@ -128,7 +197,7 @@ export function useWorkspacePresence({
       channelRef.current = null
       void client.removeChannel(channel)
     }
-  }, [validOrg, orgId, roomProject, activePayload, joinedAt])
+  }, [validOrg, orgId, roomProject, legacy, joinedAt])
 
   const editingPeers = useMemo(() => peers.filter((p) => p.editingPatch), [peers])
 

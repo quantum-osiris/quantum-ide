@@ -8,7 +8,7 @@
  * - Fail closed: no OSIRIS_MCP_TOKEN configured => every request is refused (503).
  * - Tools are read-only or pure simulation. Nothing here mutates files, git, hardware,
  *   or the Supabase store. Simulated output is labelled SIMULATED with hardware=false.
- * - Workspace (Supabase) reads use a server-side secret key and are optionally restricted
+ * - Workspace reads require a server-configured owner and use Neon RLS in native mode. Legacy reads are restricted
  *   to one owner id; without the key the tools say "not configured" instead of guessing.
  *
  * Only erasable TypeScript and relative .ts imports so `node --test` can load it directly.
@@ -31,6 +31,7 @@ function supabaseProjectRef(url?: string): string | null {
 }
 
 export interface McpEnv {
+  neon?: boolean
   token?: string
   supabaseUrl?: string
   supabaseSecretKey?: string
@@ -39,6 +40,9 @@ export interface McpEnv {
 }
 
 export function mcpEnvFromProcess(): McpEnv {
+  if (process.env.QAL_IDENTITY_BACKEND === "neon") {
+    return { neon: true, token: process.env.OSIRIS_MCP_TOKEN, ownerId: process.env.OSIRIS_MCP_NEON_OWNER_ID }
+  }
   return {
     token: process.env.OSIRIS_MCP_TOKEN,
     supabaseUrl: process.env.OSIRIS_WORKSPACE_SUPABASE_URL,
@@ -83,12 +87,13 @@ const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: 
 const str = (v: unknown, fallback = "") => (typeof v === "string" ? v : fallback)
 
 function workspaceReady(env: McpEnv): string | null {
-  if (!env.supabaseUrl || !env.supabaseSecretKey) {
+  if (!env.neon && (!env.supabaseUrl || !env.supabaseSecretKey)) {
     return "The OSIRIS workspace store is not connected to the MCP server yet (OSIRIS_MCP_SUPABASE_SECRET_KEY is not set on this deployment)."
   }
   // The workspace tools read with a secret key, which bypasses row-level security. Without an owner to filter
   // on they would return every owner's projects, so they fail closed until OSIRIS_MCP_OWNER_ID names one.
   if (!env.ownerId || !UUID.test(env.ownerId)) {
+    if (env.neon) return "Neon workspace reads require OSIRIS_MCP_NEON_OWNER_ID."
     return "The OSIRIS workspace tools are disabled until OSIRIS_MCP_OWNER_ID is set to the owner's user id on this deployment."
   }
   return null
@@ -118,7 +123,7 @@ export const TOOLS: ToolDef[] = [
     run: (_a, env) => {
       const info = handleTaskRequest({ action: "info" }).body
       const ref = supabaseProjectRef(env.supabaseUrl)
-      return { ...info, mcp: SERVER_INFO, workspace_store: workspaceReady(env) ?? (ref ? `connected (Supabase ${ref})` : "connected"), evidence_policy: "All execution here is IDE preview simulation: PREVIEW, hardware=false, capped at PREVIEW_COMPLETE (never VERIFIED). Authoritative verified execution requires the loopback OSIRIS backend." }
+      return { ...info, mcp: SERVER_INFO, workspace_store: workspaceReady(env) ?? (env.neon ? "Neon (owner scoped)" : ref ? `connected (Supabase ${ref})` : "connected"), evidence_policy: "All execution here is IDE preview simulation: PREVIEW, hardware=false, capped at PREVIEW_COMPLETE (never VERIFIED). Authoritative verified execution requires the loopback OSIRIS backend." }
     },
   },
   {
@@ -200,12 +205,13 @@ export const TOOLS: ToolDef[] = [
   {
     name: "workspace_list_projects",
     title: "List OSIRIS workspace projects",
-    description: "List projects in the OSIRIS workspace store (Supabase) with task counts. Read-only.",
+    description: "List projects in the OSIRIS workspace store with task counts. Read-only.",
     inputSchema: { type: "object", properties: { include_archived: { type: "boolean", default: false } }, additionalProperties: false },
     annotations: { ...READ_ONLY, openWorldHint: true },
     run: async (a, env) => {
       const why = workspaceReady(env)
       if (why) return { configured: false, reason: why, projects: [] }
+      if (env.neon) return (await import("../neon/mission-session.ts")).missionMcp(env.ownerId!, undefined, a.include_archived === true)
       const arch = a.include_archived === true ? "" : "&archived=eq.false"
       const rows = await supabaseSelect(env, "osiris_projects", `select=id,name,description,archived,created_at,updated_at,osiris_tasks(count)&order=updated_at.desc&limit=100${arch}${ownerFilter(env)}`)
       return { configured: true, projects: rows }
@@ -222,6 +228,7 @@ export const TOOLS: ToolDef[] = [
       if (why) return { configured: false, reason: why }
       const id = str(a.project_id)
       if (!UUID.test(id)) throw new ToolInputError("project_id must be a UUID")
+      if (env.neon) return (await import("../neon/mission-session.ts")).missionMcp(env.ownerId!, id)
       const [project] = await supabaseSelect(env, "osiris_projects", `select=id,name,description,archived,created_at,updated_at&id=eq.${id}${ownerFilter(env)}`)
       if (!project) return { configured: true, found: false }
       const tasks = await supabaseSelect(env, "osiris_tasks", `select=id,title,status,created_at,updated_at&project_id=eq.${id}&order=updated_at.desc&limit=200`)
@@ -272,7 +279,7 @@ export async function handleRpc(msg: RpcMsg, env: McpEnv): Promise<Json | null> 
     case "ping":
       return rpcResult(msg.id, {})
     case "tools/list":
-      return rpcResult(msg.id, { tools: TOOLS.map(({ run: _run, ...t }) => t) })
+      return rpcResult(msg.id, { tools: TOOLS.map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, annotations })) })
     case "tools/call": {
       const tool = TOOLS.find((t) => t.name === params.name)
       if (!tool) return rpcError(msg.id, -32602, `Unknown tool: ${str(params.name)}`)

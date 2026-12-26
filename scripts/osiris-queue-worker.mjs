@@ -2,9 +2,9 @@
 /**
  * Distributed OSIRIS CLI Queue Consumer Worker (Sprint 5 / S5-04; Gate C hardening M3).
  *
- * Claims jobs atomically via `public.claim_next_cli_job(p_worker_id, p_max_org_concurrency)`
- * using Supabase service credentials, dispatches each command to the isolated sandbox
- * worker (`OSIRIS_CLI_WORKER_URL`), and records immutable audit rows in `public.cli_runs`.
+ * Neon mode uses only NEON_WORKER_DATABASE_URL, never a web/owner login. Lease
+ * and completion functions are restricted to qal_worker. The legacy transport is
+ * available for rollback only. There is no retry across storage backends.
  *
  * Gate C (crash-safe recovery) semantics:
  * - Leases: a claimed job's `started_at` is its lease. A live consumer refreshes
@@ -31,11 +31,14 @@ import crypto from "node:crypto"
 import os from "node:os"
 import { pathToFileURL } from "node:url"
 
-const SUPABASE_URL = (process.env.SUPABASE_URL ?? process.env.OSIRIS_WORKSPACE_SUPABASE_URL ?? "").trim().replace(/\/$/, "")
-const SERVICE_KEY = (process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? "").trim()
+const NEON = process.env.QAL_IDENTITY_BACKEND === "neon"
+const SUPABASE_URL = NEON ? "" : (process.env.SUPABASE_URL ?? process.env.OSIRIS_WORKSPACE_SUPABASE_URL ?? "").trim().replace(/\/$/, "")
+const SERVICE_KEY = NEON ? "" : (process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? "").trim()
 const CLI_WORKER_URL = (process.env.OSIRIS_CLI_WORKER_URL ?? "http://127.0.0.1:8790").trim().replace(/\/$/, "")
 const CLI_WORKER_TOKEN = (process.env.OSIRIS_CLI_WORKER_TOKEN ?? "").trim()
 const WORKER_ID = process.env.OSIRIS_QUEUE_WORKER_ID?.trim() || `queue-worker-${os.hostname()}-${process.pid}`
+// Fence completions from an earlier process even when its configured name was reused.
+const LEASE_OWNER = WORKER_ID.slice(0, 80) + ":" + crypto.randomUUID()
 const MAX_ORG_CONCURRENCY = Math.min(16, Math.max(1, Number(process.env.OSIRIS_MAX_ORG_CONCURRENCY ?? 4)))
 const POLL_MS = Math.max(1000, Number(process.env.OSIRIS_QUEUE_POLL_MS ?? 3000))
 const RUN_ONCE = process.argv.includes("--once")
@@ -63,7 +66,7 @@ export const NODE_BETA_ENGINE = "OSIRIS_NODE_BETA"
  * after server-side hashing. Legacy shape: a plain argv array (no input was freezeable at
  * enqueue time; file commands will be refused by the sandbox worker rather than guessed).
  */
-export function parseJobArgs(args, command) {
+export function parseJobArgs(args) {
   if (Array.isArray(args)) {
     if (!args.every((a) => typeof a === "string")) return null
     return { argv: args, input: null }
@@ -105,7 +108,28 @@ export function classifyFrames(frames) {
   return { kind: exitCode === 0 ? "completed" : "refused", exitCode }
 }
 
+async function neonRpc(statement, params) {
+  try {
+    const { workerQuery } = await import("../lib/neon/worker.ts")
+    const rows = await workerQuery("cli", statement, params)
+    return rows[0] ?? null
+  } catch {
+    // Never expose PG diagnostics, connection URLs, or frozen inputs in worker logs.
+    throw new Error("Neon queue request failed")
+  }
+}
+
+function leaseSimulation(staleSeconds) {
+  return neonRpc("select * from qal.lease_simulation($1,$2,$3)", [LEASE_OWNER, MAX_ORG_CONCURRENCY, staleSeconds])
+}
+
+function updateSimulation(jobId, change) {
+  return neonRpc("select * from qal.simulation_progress($1,$2,$3::jsonb)",
+    [jobId, LEASE_OWNER, change === null ? null : JSON.stringify(change)])
+}
+
 async function claimNextJob() {
+  if (NEON) return leaseSimulation(null)
   const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/claim_next_cli_job`, {
     method: "POST",
     headers: sbHeaders,
@@ -123,6 +147,7 @@ async function claimNextJob() {
 }
 
 async function updateJob(jobId, patch) {
+  if (NEON) return updateSimulation(jobId, patch)
   const res = await fetch(`${SUPABASE_URL}/rest/v1/cli_job_queue?id=eq.${encodeURIComponent(jobId)}`, {
     method: "PATCH",
     headers: { ...sbHeaders, Prefer: "return=minimal" },
@@ -135,6 +160,7 @@ async function updateJob(jobId, patch) {
 }
 
 async function readJob(jobId) {
+  if (NEON) return updateSimulation(jobId, null)
   const res = await fetch(
     `${SUPABASE_URL}/rest/v1/cli_job_queue?id=eq.${encodeURIComponent(jobId)}&select=*`,
     { headers: sbHeaders, signal: AbortSignal.timeout(10_000) },
@@ -145,6 +171,7 @@ async function readJob(jobId) {
 }
 
 async function recordCliRun(job, out) {
+  if (NEON) return // simulation_progress commits terminal state and evidence atomically.
   await fetch(`${SUPABASE_URL}/rest/v1/cli_runs`, {
     method: "POST",
     headers: { ...sbHeaders, Prefer: "return=minimal" },
@@ -191,14 +218,36 @@ async function markTerminal(job, status, extra) {
   })
 }
 
+/** Neon never dispatches a provider, agent, or physical hardware command. */
+export function verifiedSimulation(job, parsed) {
+  if (job.governance_tier !== 1 || !FILE_INPUT_COMMANDS.has(job.command) || !parsed?.input ||
+      crypto.createHash("sha256").update(parsed.input.content).digest("hex") !== parsed.input.sha256) return false
+  const { argv, input } = parsed
+  if (argv[0] !== job.command || argv[1] !== input.path || !/^[a-zA-Z0-9_][a-zA-Z0-9_./-]*$/.test(input.path)) return false
+  if (job.command === "inspect") return argv.length === 2
+  if (job.command === "compile") return argv.length === 4 && argv[2] === "--target" &&
+    ["openqasm3", "qiskit", "ir"].includes(argv[3])
+  return argv[2] === "--shots" && /^[1-9]\d*$/.test(argv[3]) && Number(argv[3]) <= 100000 &&
+    argv[4] === "--noise" && ["ideal", "depolarizing", "heron_r2", "qccd"].includes(argv[5]) &&
+    (argv.length === 6 || (argv.length === 8 && argv[6] === "--seed" &&
+      /^\d+$/.test(argv[7]) && Number(argv[7]) <= 2147483647))
+}
+
+function runEvidence(out) {
+  return NEON ? { result_sha256: out.resultSha256, duration_ms: out.durationMs } : {}
+}
+
 /** Dispatch the job's frozen request to the sandbox worker (identical bytes every time). */
 async function runJobOnSandbox(job) {
   if (!CLI_WORKER_TOKEN) {
     throw new Error("OSIRIS_CLI_WORKER_TOKEN is not configured")
   }
-  const parsed = parseJobArgs(job.args, job.command)
+  const parsed = parseJobArgs(job.args)
   if (!parsed) {
     throw new Error(`job ${job.id} has unparseable args (${typeof job.args}); refusing to execute guessed inputs`)
+  }
+  if (NEON && !verifiedSimulation(job, parsed)) {
+    throw new Error("Worker requires a matching frozen tier-1 simulation input")
   }
   const fileCommand = FILE_INPUT_COMMANDS.has(job.command)
   if (fileCommand && !parsed.input) {
@@ -338,8 +387,9 @@ async function reconcileJob(job) {
     return bumpReconcileAttempts(job, `no done frame from sandbox worker (protocol failure)`)
   }
   const decision = classifyFrames(frames)
-  if (decision.kind === "completed" || decision.kind === "replayed") {
+  if ((decision.kind === "completed" || decision.kind === "replayed") && out.exitCode === 0) {
     await markTerminal(job, "completed", {
+      ...runEvidence(out),
       exit_code: out.exitCode,
       stdout_excerpt: out.stdout.slice(0, 8192),
       stderr_excerpt: out.stderr.slice(0, 4096),
@@ -379,6 +429,11 @@ async function reconcileJob(job) {
 
 /** One reconciliation pass over jobs whose lease has expired. */
 async function reconcileStale() {
+  if (NEON) {
+    const job = await leaseSimulation(LEASE_SECONDS)
+    if (!job) return { candidates: 0, resolved: 0 }
+    return { candidates: 1, resolved: (await reconcileJob(job)) ? 1 : 0 }
+  }
   const cutoff = new Date(Date.now() - LEASE_SECONDS * 1000).toISOString()
   const res = await fetch(
     `${SUPABASE_URL}/rest/v1/cli_job_queue?status=eq.running&started_at=lt.${encodeURIComponent(cutoff)}&select=*&order=started_at.asc&limit=50`,
@@ -414,7 +469,13 @@ async function processOnce() {
   try {
     const out = await runJobOnSandbox(job)
     const ok = out.exitCode === 0
+    if (NEON && (!ok || out.doneFlags.type !== "done")) {
+      // The sandbox arbitrates failures and uncertain delivery under the same run ID.
+      await reconcileJob(job)
+      return true
+    }
     await updateJob(job.id, {
+      ...runEvidence(out),
       status: ok ? "completed" : job.attempt_count >= job.max_attempts ? "dead_letter" : "queued",
       exit_code: out.exitCode,
       stdout_excerpt: out.stdout.slice(0, 8192),
@@ -431,10 +492,19 @@ async function processOnce() {
     // A request that was never delivered could not have executed anything; a bounded requeue
     // is safe. Anything else (timeout, mid-response failure) leaves the outcome UNKNOWN:
     // reconcile through the worker's own arbitration instead of blindly re-running.
-    const undelivered = /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|fetch failed/.test(msg)
+    const undelivered = NEON
+      ? ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"].includes(err?.cause?.code)
+      : /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|fetch failed/.test(msg)
     if (undelivered) {
       await failUndelivered(job, msg)
     } else {
+      if (NEON) {
+        // Do not redispatch after a database failure. Reconciliation acquires
+        // the expired lease and asks the sandbox for the recorded result.
+        if (msg === "Neon queue request failed") throw err
+        await reconcileJob(await readJob(job.id))
+        return true
+      }
       const handled = await reconcileJob(await readJob(job.id) ?? job)
       if (!handled) {
         // Reconciliation could not close it out: bounded durable bookkeeping on the running job.
@@ -446,7 +516,10 @@ async function processOnce() {
 }
 
 async function main() {
-  if (!SUPABASE_URL || !SERVICE_KEY) {
+  if (NEON && (!process.env.NEON_WORKER_DATABASE_URL || !CLI_WORKER_TOKEN)) {
+    throw new Error("NEON_WORKER_DATABASE_URL and OSIRIS_CLI_WORKER_TOKEN are required")
+  }
+  if (!NEON && (!SUPABASE_URL || !SERVICE_KEY)) {
     console.error("[osiris-queue-worker] SUPABASE_URL and SUPABASE_SECRET_KEY are required.")
     process.exit(1)
   }

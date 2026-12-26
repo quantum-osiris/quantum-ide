@@ -61,18 +61,23 @@ test("read-only guest views (/ide-platform/terminal, /benchmarks) are public whi
   assert.equal(isProtectedWorkspacePath("/mission-control/developer"), true)
 })
 
-test("Neon settings, vault and audit share the active account without claiming previous-account routes", () => {
+test("Neon protects the entire workspace and all service routes with one identity", () => {
   for (const name of ["integrations", "settings"]) {
     const path = "/ide-platform/" + name
     assert.equal(workspaceAuthRoute(path, "neon"), "neon-page")
     assert.equal(workspaceAuthRoute(path, "supabase"), "legacy")
-    assert.equal(workspaceAuthRoute(path + "/other", "neon"), "legacy")
+    assert.equal(workspaceAuthRoute(path + "/other", "neon"), "neon-page")
   }
   for (const path of ["/api/osiris/integrations", "/api/osiris/audit-export", "/api/osiris/audit/export", "/api/osiris/cli"]) {
     assert.equal(workspaceAuthRoute(path, "neon"), "neon-api")
     assert.equal(workspaceAuthRoute(path, undefined), "legacy")
   }
-  for (const path of ["/auth", "/mission-control/workspace", "/api/osiris/cli/queue", "/api/osiris/plugins"]) {
-    assert.equal(workspaceAuthRoute(path, "neon"), "legacy")
+  for (const path of ["/auth","/auth/callback","/mission-control/workspace/sign-in"]) {
+    assert.equal(workspaceAuthRoute(path, "neon"), "neon-sign-in")
+  }
+  assert.equal(workspaceAuthRoute("/mission-control/workspace","neon"),"neon-page")
+  assert.equal(workspaceAuthRoute("/ide-platform/terminal","neon"),"neon-public")
+  for (const path of ["/api/osiris/cli/queue", "/api/osiris/plugins", "/api/osiris/webhooks", "/api/osiris/council"]) {
+    assert.equal(workspaceAuthRoute(path, "neon"), "neon-api")
   }
 })

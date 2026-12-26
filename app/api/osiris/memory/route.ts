@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
-import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
+import { neonRouteFailure, signedIn, type SignedIn } from "@/lib/neon/identity"
+import { publicationActor, listMemory, matchMemory, indexMemory } from "@/lib/neon/publication"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
 import { sha256Utf8 } from "@/lib/osiris/provenance-manifest"
 
@@ -37,21 +38,27 @@ function jsonNoStore(body: unknown, status = 200) {
 }
 
 export async function GET(request: NextRequest) {
-  const supabase = await workspaceClient({ writable: false })
-  if (!supabase) {
-    return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
+  let auth: SignedIn
+  try {
+    auth = await signedIn(request)
+  } catch (error) {
+    return neonRouteFailure(error)
   }
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
-  if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
+  const { user, supabase } = auth
 
   const url = new URL(request.url)
   const orgId = url.searchParams.get("orgId") ?? ""
   if (!UUID_RE.test(orgId)) {
     return jsonNoStore({ error: "Valid orgId query parameter is required" }, 400)
+  }
+
+  if (!supabase) {
+    try {
+      const actor = await publicationActor(user.id, orgId)
+      return jsonNoStore({ orgId, records: await listMemory(actor, orgId) })
+    } catch (error) {
+      return neonRouteFailure(error)
+    }
   }
 
   const { data, error } = await supabase
@@ -66,16 +73,13 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const supabase = await workspaceClient({ writable: true })
-  if (!supabase) {
-    return jsonNoStore({ error: "Workspace store not configured", error_code: "WORKSPACE_UNCONFIGURED" }, 503)
+  let auth: SignedIn
+  try {
+    auth = await signedIn(request, true)
+  } catch (error) {
+    return neonRouteFailure(error)
   }
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser()
-  if (authError || !user) return jsonNoStore({ error: "Unauthorized" }, 401)
+  const { user, supabase } = auth
 
   const rawText = await request.text().catch(() => "")
   if (Buffer.byteLength(rawText, "utf8") > MAX_MEMORY_BODY_BYTES) {
@@ -92,6 +96,19 @@ export async function POST(request: NextRequest) {
   const parsed = MemoryPostSchema.safeParse(body)
   if (!parsed.success) {
     return jsonNoStore({ error: "Invalid semantic memory request", details: parsed.error.flatten() }, 400)
+  }
+
+  if (!supabase) {
+    const input = parsed.data
+    try {
+      const actor = await publicationActor(user.id, input.orgId, input.action === "index")
+      if (input.action === "match") {
+        return jsonNoStore({ orgId: input.orgId, matches: await matchMemory(actor, input) })
+      }
+      return jsonNoStore({ ok: true, record: await indexMemory(actor, input) })
+    } catch (error) {
+      return neonRouteFailure(error)
+    }
   }
 
   if (parsed.data.action === "match") {

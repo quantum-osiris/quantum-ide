@@ -6,6 +6,7 @@ import {
   Archive, ArchiveRestore, ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Circle, Code2, Database, FlaskConical,
   FolderPlus, Flag, ListTodo, Plus, Terminal, Trash2, UserRound, Waypoints, Workflow,
 } from "lucide-react"
+import { useNativeNeon } from "@/components/neon-mode"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -66,7 +67,7 @@ const WORKSPACE_LINKS = [
 
 const when = (iso: string) => iso.replace("T", " ").slice(0, 16)
 
-/** Maps a Supabase project detail row into the Mission Control Project view model. */
+/** Maps a hosted project detail row into the Mission Control Project view model. */
 function detailToProject(detail: StoreProjectDetail): Project {
   const dispositions: SavedDisposition[] = detail.dispositions.map((d) => ({
     id: d.id,
@@ -152,7 +153,8 @@ export default function MissionControlPage() {
   const [editName, setEditName] = useState("")
   const [editDescription, setEditDescription] = useState("")
 
-  const supabaseActive = storeStatus?.configured === true
+  const native = useNativeNeon()
+  const storeActive = storeStatus?.configured === true
 
   const accept = useCallback((body: { ok?: boolean; state?: MissionState; error?: string } | null, fallback: string) => {
     if (body?.ok === true && body.state) { setState(body.state); setError(null); return true }
@@ -160,7 +162,7 @@ export default function MissionControlPage() {
     return false
   }, [])
 
-  const loadSupabaseProject = useCallback(async (projectId: string) => {
+  const loadStoreProject = useCallback(async (projectId: string) => {
     const res = await fetchStoreProjectDetail(projectId)
     if (res.ok) {
       setStoreDetails((prev) => ({ ...prev, [projectId]: res.detail }))
@@ -172,24 +174,30 @@ export default function MissionControlPage() {
 
   useEffect(() => {
     fetchStoreOverview().then((overview) => {
+      if (native && !overview.status.configured) {
+        setError(overview.error === "UNAUTHORIZED" ? "Sign in to open your workspace." : "The workspace is unavailable. Check your account access.")
+        return
+      }
       setStoreStatus(overview.status)
       setStoreProjects(overview.projects)
       if (overview.status.configured && overview.projects[0]) {
-        setSelected(overview.projects[0].id)
-        void loadSupabaseProject(overview.projects[0].id)
+        const first = overview.projects.find(p => !p.archived)
+        if (first) {
+          setSelected(first.id)
+          void loadStoreProject(first.id)
+        }
       }
     })
+    if (native) {
+      const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("horus-session") : null
+      if (channel) channel.onmessage = () => window.location.reload()
+      return () => channel?.close()
+    }
     fetch(ROUTE, { cache: "no-store" })
       .then((r) => r.json())
       .then((body) => accept(body, "Could not load projects."))
       .catch(() => setError("Cannot reach the local Next.js server."))
-  }, [accept, loadSupabaseProject])
-
-  useEffect(() => {
-    if (supabaseActive && selected && !storeDetails[selected]) {
-      void loadSupabaseProject(selected)
-    }
-  }, [supabaseActive, selected, storeDetails, loadSupabaseProject])
+  }, [accept, loadStoreProject, native])
 
   const send = useCallback(async (action: Record<string, unknown>) => {
     try {
@@ -202,24 +210,26 @@ export default function MissionControlPage() {
   }, [accept])
 
   const allProjects: Project[] = useMemo(() => {
-    if (supabaseActive) {
+    if (storeActive) {
       return storeProjects.map((s) => (storeDetails[s.id] ? detailToProject(storeDetails[s.id]) : summaryToPlaceholder(s)))
     }
     return state?.projects ?? []
-  }, [supabaseActive, storeProjects, storeDetails, state])
+  }, [storeActive, storeProjects, storeDetails, state])
 
   const projects = useMemo(() => allProjects.filter((p) => showArchived || !p.archived), [allProjects, showArchived])
-  const project = useMemo(() => allProjects.find((p) => p.id === selected) ?? null, [allProjects, selected])
+  const project = projects.find(p => p.id === selected) ?? projects[0] ?? null
   const archivedCount = allProjects.filter((p) => p.archived).length
 
-  useEffect(() => {
-    const ready = supabaseActive ? storeStatus !== null : state !== null
-    if (ready && !project) setSelected(projects[0]?.id ?? null)
-  }, [supabaseActive, storeStatus, state, project, projects])
+  function selectProject(id: string) {
+    setSelected(id)
+    setLinkedTaskId(null)
+    setEditing(false)
+    if (storeActive) void loadStoreProject(id)
+  }
 
   async function createProject() {
-    if (!newName.trim()) return
-    if (supabaseActive) {
+    if (!newName.trim() || (native && !storeActive)) return
+    if (storeActive) {
       const res = await postStoreMutation({ action: "project.create", name: newName, description: newDescription })
       if (!res.ok) { setError(res.error); return }
       const raw = (res.result as { project?: unknown } | null)?.project
@@ -227,7 +237,7 @@ export default function MissionControlPage() {
       if (created) {
         setStoreProjects((prev) => [created, ...prev])
         setSelected(created.id)
-        void loadSupabaseProject(created.id)
+        void loadStoreProject(created.id)
       }
       setNewName(""); setNewDescription(""); setTab("board"); setError(null)
       return
@@ -246,11 +256,11 @@ export default function MissionControlPage() {
 
   async function addTask() {
     if (!project || !taskTitle.trim()) return
-    if (supabaseActive) {
+    if (storeActive) {
       const res = await postStoreMutation({ action: "task.create", project_id: project.id, title: taskTitle, status: "todo" })
       if (!res.ok) { setError(res.error); return }
       setTaskTitle("")
-      await loadSupabaseProject(project.id)
+      await loadStoreProject(project.id)
       return
     }
     if (await send({ type: "task.add", projectId: project.id, title: taskTitle })) setTaskTitle("")
@@ -258,10 +268,10 @@ export default function MissionControlPage() {
 
   async function moveTask(taskId: string, column: TaskColumn) {
     if (!project) return
-    if (supabaseActive) {
+    if (storeActive) {
       const res = await postStoreMutation({ action: "task.update", task_id: taskId, status: column })
       if (!res.ok) { setError(res.error); return }
-      await loadSupabaseProject(project.id)
+      await loadStoreProject(project.id)
       return
     }
     await send({ type: "task.move", projectId: project.id, taskId, column })
@@ -269,8 +279,8 @@ export default function MissionControlPage() {
 
   const handleCouncilTask = useCallback(async (agentTask: AgentTask, taskId: string | null) => {
     if (!project) return
-    if (supabaseActive) {
-      await loadSupabaseProject(project.id)
+    if (storeActive) {
+      await loadStoreProject(project.id)
       return
     }
     await send({
@@ -284,22 +294,22 @@ export default function MissionControlPage() {
       aidenVerdict: agentTask.aidenVerdict,
       receiptHash: agentTask.receipt.hash,
     })
-  }, [project, supabaseActive, loadSupabaseProject, send])
+  }, [project, storeActive, loadStoreProject, send])
 
   const summary = project ? summarise(project) : null
   const dispositions = project?.dispositions ?? []
   const act = (action: Record<string, unknown>) => send({ ...action, projectId: project?.id })
 
   return (
-    <div className="min-h-screen bg-background" data-mission-control={state || supabaseActive ? "loaded" : "loading"}>
+    <div className="min-h-screen bg-background" data-mission-control={state || storeActive ? "loaded" : "loading"}>
       <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6">
         <header className="flex flex-wrap items-end gap-4 mb-6">
           <div>
             <p className="text-[10px] font-mono uppercase tracking-widest text-primary mb-1">DNA-Lang Quantum IDE</p>
             <h1 className="text-2xl sm:text-3xl font-bold">Mission Control</h1>
             <p className="text-sm text-muted-foreground mt-1">
-              {supabaseActive
-                ? `Persisted in Supabase (${storeStatus.projectRef}) via the governed Quantum Agent Lab service. Proposals remain non-executing.`
+              {storeActive
+                ? `Saved in ${native ? "Neon" : storeStatus.projectRef}. Proposals remain non-executing.`
                 : "Projects, tasks, council dispositions and research records. Evidence comes from the Quantum Agent Lab service."}
             </p>
           </div>
@@ -315,8 +325,8 @@ export default function MissionControlPage() {
         {error && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300" role="alert">
             <span>{error}</span>
-            <Link href="/mission-control/workspace">
-              <Button size="sm" variant="secondary" className="h-7">Open Hosted Mission Control Workspace</Button>
+            <Link href={native ? "/?account=neon" : "/mission-control/workspace"}>
+              <Button size="sm" variant="secondary" className="h-7">{native ? "Workspace account" : "Open Hosted Mission Control Workspace"}</Button>
             </Link>
           </div>
         )}
@@ -329,7 +339,7 @@ export default function MissionControlPage() {
               <form onSubmit={(e) => { e.preventDefault(); void createProject() }} className="space-y-2">
                 <Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Project name" maxLength={120} aria-label="Project name" />
                 <Textarea value={newDescription} onChange={(e) => setNewDescription(e.target.value)} placeholder="What is it for? (optional)" rows={2} className="text-sm resize-none" aria-label="Project description" />
-                <Button type="submit" size="sm" className="w-full" disabled={!newName.trim()}><Plus className="h-4 w-4 mr-1" /> Create project</Button>
+                <Button type="submit" size="sm" className="w-full" disabled={!newName.trim() || (native && !storeActive)}><Plus className="h-4 w-4 mr-1" /> Create project</Button>
               </form>
             </div>
 
@@ -337,13 +347,13 @@ export default function MissionControlPage() {
               <div className="flex items-center justify-between px-2 py-1">
                 <h2 className="text-xs font-mono uppercase tracking-wider text-muted-foreground">Projects</h2>
                 {archivedCount > 0 && (
-                  <button type="button" className="text-[11px] text-muted-foreground hover:text-foreground" onClick={() => setShowArchived((v) => !v)}>
+                  <button type="button" className="text-[11px] text-muted-foreground hover:text-foreground" onClick={() => { if (!showArchived && !project && allProjects[0]) selectProject(allProjects[0].id); setShowArchived(v => !v) }}>
                     {showArchived ? "Hide archived" : `Show archived (${archivedCount})`}
                   </button>
                 )}
               </div>
-              {state === null && !supabaseActive && !error && <p className="px-2 py-3 text-xs text-muted-foreground">Loading…</p>}
-              {(state !== null || supabaseActive) && projects.length === 0 && <p className="px-2 py-3 text-xs text-muted-foreground">No projects yet. Create the first one above.</p>}
+              {state === null && !storeActive && !error && <p className="px-2 py-3 text-xs text-muted-foreground">Loading…</p>}
+              {(state !== null || storeActive) && projects.length === 0 && <p className="px-2 py-3 text-xs text-muted-foreground">No projects yet. Create the first one above.</p>}
               <ul className="space-y-1">
                 {projects.map((p) => {
                   const s = summarise(p)
@@ -351,9 +361,9 @@ export default function MissionControlPage() {
                     <li key={p.id}>
                       <button
                         type="button"
-                        onClick={() => { setSelected(p.id); setLinkedTaskId(null); setEditing(false) }}
-                        aria-current={p.id === selected ? "true" : undefined}
-                        className={`w-full rounded-md px-2 py-2 text-left transition-colors ${p.id === selected ? "bg-primary/10 text-foreground" : "hover:bg-muted/60 text-muted-foreground"}`}
+                        onClick={() => selectProject(p.id)}
+                        aria-current={p.id === project?.id ? "true" : undefined}
+                        className={`w-full rounded-md px-2 py-2 text-left transition-colors ${p.id === project?.id ? "bg-primary/10 text-foreground" : "hover:bg-muted/60 text-muted-foreground"}`}
                       >
                         <span className="block text-sm font-medium truncate">{p.name}{p.archived && <span className="ml-2 text-[10px] font-mono uppercase">archived</span>}</span>
                         <span className="block text-[11px] font-mono opacity-80">{s.tasks.done}/{s.tasks.total} tasks · {s.dispositions} dispositions</span>
@@ -367,7 +377,7 @@ export default function MissionControlPage() {
 
           {/* Selected project */}
           <main className="min-w-0">
-            {!project && (state !== null || supabaseActive) && (
+            {!project && (state !== null || storeActive) && (
               <div className="rounded-lg border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
                 Create a project to start tracking tasks, council proposals, milestones and research.
               </div>
@@ -375,7 +385,7 @@ export default function MissionControlPage() {
             {project && summary && (
               <div className="space-y-4" data-project={project.id}>
                 <div className="rounded-lg border border-border bg-card/50 p-4">
-                  {editing && !supabaseActive ? (
+                  {editing && !storeActive ? (
                     <form className="space-y-2" onSubmit={async (e) => { e.preventDefault(); if (await act({ type: "project.update", name: editName, description: editDescription })) setEditing(false) }}>
                       <Input value={editName} onChange={(e) => setEditName(e.target.value)} maxLength={120} aria-label="Project name" />
                       <Textarea value={editDescription} onChange={(e) => setEditDescription(e.target.value)} rows={3} className="text-sm" aria-label="Project description" />
@@ -391,7 +401,7 @@ export default function MissionControlPage() {
                         {project.description && <p className="text-sm text-muted-foreground mt-1 whitespace-pre-wrap break-words">{project.description}</p>}
                         <p className="text-[11px] font-mono text-muted-foreground mt-2">created {when(project.createdAt)} · updated {when(project.updatedAt)} UTC</p>
                       </div>
-                      {!supabaseActive && (
+                      {!storeActive && (
                         <div className="flex gap-2">
                           <Button size="sm" variant="outline" className="bg-transparent" onClick={() => { setEditName(project.name); setEditDescription(project.description); setEditing(true) }}>Edit</Button>
                           {project.archived
@@ -413,7 +423,7 @@ export default function MissionControlPage() {
                   {([
                     ["board", "Task board", ListTodo],
                     ["dispositions", `Dispositions (${dispositions.length})`, Workflow],
-                    ...(!supabaseActive ? ([["milestones", "Milestones", Flag], ["research", "Research", FlaskConical]] as const) : []),
+                    ...(!storeActive ? ([["milestones", "Milestones", Flag], ["research", "Research", FlaskConical]] as const) : []),
                     ["activity", "Activity", Circle],
                   ] as const).map(([id, label, Icon]) => (
                     <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
@@ -439,6 +449,9 @@ export default function MissionControlPage() {
                               return (
                                 <li key={task.id} className={`rounded-md border bg-background/60 p-2 ${linkedTaskId === task.id ? "border-primary" : "border-border"}`}>
                                   <p className="text-sm break-words">{task.title}</p>
+                                  {storeDetails[project.id]?.proposals?.[task.id] && (
+                                    <p className="text-xs text-muted-foreground">Proposal {storeDetails[project.id].proposals?.[task.id]}</p>
+                                  )}
                                   {taskDisps.length > 0 && (
                                     <button
                                       type="button"
@@ -454,7 +467,7 @@ export default function MissionControlPage() {
                                     <Button size="sm" variant="ghost" className="h-7 px-2 text-[11px] font-mono text-primary" onClick={() => setLinkedTaskId(linkedTaskId === task.id ? null : task.id)}>
                                       {linkedTaskId === task.id ? "Targeted" : "Target"}
                                     </Button>
-                                    {!supabaseActive && (
+                                    {!storeActive && (
                                       <Button size="sm" variant="ghost" className="h-7 px-2 ml-auto text-muted-foreground" aria-label="Remove task" onClick={() => act({ type: "task.remove", taskId: task.id })}><Trash2 className="h-3.5 w-3.5" /></Button>
                                     )}
                                   </div>
@@ -471,7 +484,7 @@ export default function MissionControlPage() {
                 {tab === "dispositions" && (
                   <section aria-label="Council dispositions" className="space-y-3">
                     <p className="text-xs text-muted-foreground">
-                      Saved Quantum Agent Lab council proposals and receipt references ({supabaseActive ? `Supabase table osiris_dispositions in ${storeStatus.projectRef}` : "local Mission Control store, verified against Quantum Agent Lab's receipt chain"}). Every record has execution authority <code>NONE</code>.
+                      Saved Quantum Agent Lab council proposals and receipt references ({storeActive ? `${storeStatus.projectRef} workspace` : "local Mission Control store, verified against Quantum Agent Lab's receipt chain"}). Every record has execution authority <code>NONE</code>.
                     </p>
                     {dispositions.length === 0 && (
                       <p className="text-sm text-muted-foreground">No saved council dispositions yet. Run an objective through the Quantum Agent Lab task panel on the right.</p>
@@ -499,7 +512,7 @@ export default function MissionControlPage() {
                   </section>
                 )}
 
-                {tab === "milestones" && !supabaseActive && (
+                {tab === "milestones" && !storeActive && (
                   <section aria-label="Milestones" className="space-y-3">
                     <form className="flex flex-wrap gap-2" onSubmit={async (e) => { e.preventDefault(); if (milestoneTitle.trim() && await act({ type: "milestone.add", title: milestoneTitle, due: milestoneDue })) { setMilestoneTitle(""); setMilestoneDue("") } }}>
                       <Input value={milestoneTitle} onChange={(e) => setMilestoneTitle(e.target.value)} placeholder="Add a milestone" maxLength={200} className="flex-1 min-w-[200px]" aria-label="Milestone title" />
@@ -522,7 +535,7 @@ export default function MissionControlPage() {
                   </section>
                 )}
 
-                {tab === "research" && !supabaseActive && (
+                {tab === "research" && !storeActive && (
                   <section aria-label="Research" className="space-y-3">
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
                       {GOVERNANCE_STATES.map((s) => <span key={s}><Badge variant="outline" className={`mr-1 ${STATE_STYLE[s]}`}>{s}</Badge>{STATE_HELP[s]}</span>)}
@@ -584,23 +597,30 @@ export default function MissionControlPage() {
           {/* Governance and agents */}
           <aside className="space-y-4">
             <OsirisServiceState className="bg-card/50" />
-            <div className="rounded-lg border border-border bg-card/50 p-3 text-xs" data-supabase-store={supabaseActive ? "connected" : "local"}>
+            <div className="rounded-lg border border-border bg-card/50 p-3 text-xs" data-workspace-store={storeActive ? "connected" : native ? "unavailable" : "local"}>
               <div className="flex items-center gap-2 font-semibold">
                 <Database className="h-4 w-4 text-primary" />
                 <span>Persistence backend</span>
-                <Badge variant="outline" className={`ml-auto font-mono text-[10px] ${supabaseActive ? "border-emerald-500/60 text-emerald-400" : "border-amber-500/60 text-amber-400"}`}>
-                  {supabaseActive ? "SUPABASE" : "LOCAL"}
+                <Badge variant="outline" className={`ml-auto font-mono text-[10px] ${storeActive ? "border-emerald-500/60 text-emerald-400" : "border-amber-500/60 text-amber-400"}`}>
+                  {storeActive ? (native ? "NEON" : "HOSTED") : native ? "OFFLINE" : "LOCAL"}
                 </Badge>
               </div>
               <p className="mt-1.5 text-[11px] font-mono text-muted-foreground break-words">
-                {supabaseActive
+                {storeActive
                   ? `Hosted workspace store connected (osiris_projects, osiris_tasks, osiris_dispositions).`
-                  : `Hosted workspace store not connected in this browser session — edits remain in local browser storage.`}
+                  : native ? "Sign in to manage projects and queue local proposals." : `Hosted workspace store not connected in this browser session — edits remain in local browser storage.`}
               </p>
             </div>
             <OsirisAgentTask
+              queueProposal={native ? async (taskId, objective) => {
+                if (!project || !storeActive) return "Select a saved project."
+                const res = await postStoreMutation({ action: "proposal.request", project_id: project.id, task_id: taskId, objective })
+                if (!res.ok) return res.error
+                await loadStoreProject(project.id)
+                return null
+              } : undefined}
               context={project ? describe(project) : null}
-              projectId={supabaseActive && project ? project.id : null}
+              projectId={storeActive && project ? project.id : null}
               tasks={project ? project.tasks.map((t) => ({ id: t.id, title: t.title })) : []}
               selectedTaskId={linkedTaskId}
               onSelectTask={setLinkedTaskId}

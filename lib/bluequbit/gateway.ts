@@ -166,6 +166,9 @@ export async function webRequest(req:Request,g:Gateway) {
     const actor=await g.actor(orgId,workspaceId)
     if(!actor) refuse("UNAUTHORIZED")
     const userId=uuid(actor)
+    // Optional browser precondition. It can only reject a changed session, never select an actor.
+    const expected=req.headers.get("x-qal-expected-owner")
+    if(expected!==null && expected!==userId) refuse("FORBIDDEN")
     const scope={userId,orgId,workspaceId}
     const fields=(keys:string)=>exact(d,"action orgId workspaceId "+keys)
     let params:Data

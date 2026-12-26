@@ -1,9 +1,8 @@
+import { transact } from "@/lib/neon/database"
+import { identityBackend, neonRouteFailure } from "@/lib/neon/identity"
+import { callbackActor } from "@/lib/neon/services"
 import { NextResponse, type NextRequest } from "next/server"
-import {
-  normalizePlanTier,
-  quotasForPlan,
-  verifyStripeWebhookSignature,
-} from "@/lib/osiris/billing"
+import { normalizePlanTier, quotasForPlan, verifyStripeWebhookSignature } from "@/lib/osiris/billing"
 import { UUID_RE } from "@/lib/osiris/cli-contracts"
 
 export const runtime = "nodejs"
@@ -30,16 +29,13 @@ export async function POST(request: NextRequest) {
     return jsonNoStore({ error: "Webhook payload exceeds limit" }, 413)
   }
 
-  const sigCheck = verifyStripeWebhookSignature(
-    rawBody,
-    request.headers.get("stripe-signature"),
-    webhookSecret,
-  )
+  const sigCheck = verifyStripeWebhookSignature(rawBody, request.headers.get("stripe-signature"), webhookSecret)
   if (!sigCheck.ok) {
     return jsonNoStore({ error: sigCheck.reason }, 400)
   }
 
   let event: {
+    created?: number
     id?: string
     type?: string
     data?: { object?: Record<string, unknown> }
@@ -50,16 +46,8 @@ export async function POST(request: NextRequest) {
     return jsonNoStore({ error: "Invalid webhook JSON" }, 400)
   }
 
-  const supabaseUrl = (process.env.OSIRIS_SUPABASE_URL ?? process.env.OSIRIS_WORKSPACE_SUPABASE_URL)?.trim()
-  const serviceKey = process.env.OSIRIS_SUPABASE_SERVICE_KEY?.trim()
-  if (!supabaseUrl || !serviceKey) {
-    return jsonNoStore({ error: "Supabase service credentials not configured for billing sync" }, 503)
-  }
-
   const obj = event.data?.object ?? {}
-  const metadata = (obj.metadata && typeof obj.metadata === "object"
-    ? obj.metadata
-    : {}) as Record<string, unknown>
+  const metadata = (obj.metadata && typeof obj.metadata === "object" ? obj.metadata : {}) as Record<string, unknown>
 
   const orgId = typeof metadata.org_id === "string" ? metadata.org_id : ""
   if (!UUID_RE.test(orgId)) {
@@ -91,6 +79,50 @@ export async function POST(request: NextRequest) {
   if (typeof obj.subscription === "string") patchPayload.stripe_subscription_id = obj.subscription
   if (event.type?.startsWith("customer.subscription.") && typeof obj.id === "string") {
     patchPayload.stripe_subscription_id = obj.id
+  }
+
+  if (identityBackend() === "neon") {
+    if (
+      ![
+        "checkout.session.completed",
+        "customer.subscription.created",
+        "customer.subscription.updated",
+        "customer.subscription.deleted",
+        "invoice.payment_failed",
+      ].includes(event.type ?? "")
+    )
+      return jsonNoStore({ received: true, ignored: true })
+    if (
+      !event.id ||
+      !Number.isSafeInteger(event.created) ||
+      typeof obj.customer !== "string" ||
+      !obj.customer.startsWith("cus_")
+    ) {
+      return jsonNoStore({ error: "Invalid billing event" }, 400)
+    }
+    try {
+      const applied = await transact(
+        callbackActor,
+        async (tx) =>
+          (
+            await tx.query("select qal.apply_billing_event($1,$2,$3,$4) applied", [
+              orgId,
+              event.id,
+              event.created,
+              patchPayload,
+            ])
+          ).rows[0].applied,
+      )
+      return jsonNoStore({ received: true, orgId, applied })
+    } catch (error) {
+      return neonRouteFailure(error)
+    }
+  }
+
+  const supabaseUrl = (process.env.OSIRIS_SUPABASE_URL ?? process.env.OSIRIS_WORKSPACE_SUPABASE_URL)?.trim()
+  const serviceKey = process.env.OSIRIS_SUPABASE_SERVICE_KEY?.trim()
+  if (!supabaseUrl || !serviceKey) {
+    return jsonNoStore({ error: "Supabase service credentials not configured for billing sync" }, 503)
   }
 
   const patchRes = await fetch(

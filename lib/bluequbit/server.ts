@@ -1,4 +1,6 @@
 import "server-only"
+import { identityBackend } from "../neon/identity"
+import { neonGateway } from "./neon"
 import { createClient } from "@supabase/supabase-js"
 import { workspaceClient } from "@/lib/osiris-hosted-workspace/session"
 import { workspaceConfig } from "@/lib/osiris-hosted-workspace/config"
@@ -29,7 +31,8 @@ async function actor(orgId:string,workspaceId:string) {
 
 // Neither the browser session nor the worker receives the privileged DB key.
 // A service client with no cookie adapter is created per RPC.
-export function gateway():Gateway {
+export function gateway(request: Request, worker = false): Gateway {
+  if (identityBackend() === "neon") return neonGateway(request, worker)
   const config=workspaceConfig()
   const service=process.env.SUPABASE_SECRET_KEY?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
   const origin=process.env.QAL_BLUEQUBIT_ORIGIN ?? ""

@@ -1,16 +1,16 @@
 import { expect, test } from "@playwright/test"
 
-test("native account management uses Neon login and leaves the previous sign-in route separate", async ({ request, baseURL }) => {
+test("native account management uses Neon login for all protected surfaces", async ({ request, baseURL }) => {
   test.skip(process.env.QAL_IDENTITY_BACKEND !== "neon", "Requires the native Neon build")
-  for (const path of ["/ide-platform/settings", "/ide-platform/integrations"]) {
+  for (const path of ["/ide-platform/settings", "/ide-platform/integrations", "/mission-control/workspace", "/mission-control/developer", "/ide-platform/marketplace"]) {
     const response = await request.get(path, { maxRedirects: 0 })
     expect(response.status()).toBe(307)
     expect(new URL(response.headers().location, baseURL).pathname).toBe("/")
     expect(new URL(response.headers().location, baseURL).search).toBe("?account=neon")
     expect(response.headers()["cache-control"]).toContain("no-store")
   }
-  const previous = await request.get("/mission-control/workspace", { maxRedirects: 0 })
-  expect(new URL(previous.headers().location, baseURL).pathname).toBe("/auth")
+  const previous = await request.get("/auth", { maxRedirects: 0 })
+  expect(new URL(previous.headers().location, baseURL).search).toBe("?account=neon")
 })
 
 test("an administrator can reach settings and integrations without abandoning the current editor", async ({ page, baseURL }) => {

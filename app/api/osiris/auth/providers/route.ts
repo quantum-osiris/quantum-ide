@@ -6,6 +6,10 @@ export const dynamic = "force-dynamic"
 const NO_STORE = { "Cache-Control": "no-store" }
 
 export async function GET() {
+  if (process.env.QAL_IDENTITY_BACKEND === "neon") {
+    const email = Boolean(process.env.NEON_AUTH_BASE_URL && process.env.HORUS_NEON_OTP === "1")
+    return NextResponse.json({email,github:false,google:false,saml:false},{headers:NO_STORE})
+  }
   const sbUrl = (
     process.env.OSIRIS_WORKSPACE_SUPABASE_URL ??
     process.env.NEXT_PUBLIC_SUPABASE_URL ??

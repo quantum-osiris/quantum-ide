@@ -392,7 +392,7 @@ export function handleTaskRequest(body: unknown): { httpStatus: number; body: Re
           limits: { maxSourceChars: MAX_TASK_SOURCE_CHARS, maxShots: MAX_SHOTS_TRAJECTORY },
           persisted: false,
           verificationNote: "Public IDE simulations emit PREVIEW / PREVIEW_COMPLETE and never reach VERIFIED (REQ-Q-1). VERIFIED is reserved for loopback OSIRIS task-graph runs validated in a separate verifier process.",
-          persistenceNote: "Tasks are stateless in this endpoint; durable storage requires the configured workspace store (Supabase) or local loopback OSIRIS task-graph service.",
+          persistenceNote: "Tasks are stateless in this endpoint; durable storage requires the configured workspace store or local loopback OSIRIS task-graph service.",
         },
       }
     }

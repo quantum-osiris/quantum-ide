@@ -277,7 +277,7 @@ function AccountDialog({ identity, status, unconfigured, emailOtp, busy, notice,
           <button type="button" className={button} disabled={busy} onClick={() => onSubmit({ action: "sign-out" })}>
             <LogOut size={16} aria-hidden /> Sign out
           </button>}
-        {status !== "checking" &&
+        {!native && status !== "checking" &&
           <Link href="/auth" prefetch={false} target="_blank" rel="noopener noreferrer"
             className="block text-center text-primary underline underline-offset-4">Sign in to your previous account</Link>}
       </div>
