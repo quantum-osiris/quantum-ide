@@ -1,0 +1,158 @@
+.panel {
+  --state-mono: var(--font-ibm-plex-mono, ui-monospace), monospace;
+  container-type: inline-size;
+  min-width: 0;
+  background: var(--card);
+  color: var(--muted-foreground);
+  font-size: .8125rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .55rem;
+  padding: .8rem;
+}
+.section + .section { border-top: 1px solid var(--border); }
+.row, .panel h3, .action, .selector, .bits {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .375rem;
+}
+.row { justify-content: space-between; }
+.panel h3, .panel h4 {
+  font-weight: 650;
+  color: var(--foreground);
+}
+.panel h3 { font-size: .925rem; }
+.panel h3 svg { color: var(--primary); }
+.panel h4, .badge, .tag {
+  font: 600 .7rem/1.4 var(--state-mono);
+  text-transform: uppercase;
+  letter-spacing: .045em;
+}
+.badge { color: var(--primary); }
+.panel button, .panel summary { cursor: pointer; }
+.panel button:focus-visible, .panel summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.action, .selector button, .bit, .qubit {
+  border: 1px solid var(--input);
+  border-radius: .45rem;
+  color: var(--foreground);
+  background: var(--well);
+  font-size: .75rem;
+  font-weight: 550;
+}
+.action, .selector button, .bit {
+  padding: .375rem .625rem;
+  min-height: 2rem;
+}
+.action:hover, .selector button:hover, .qubit:hover, .bit:hover {
+  background: var(--muted);
+  border-color: var(--primary);
+}
+.selector button { border-radius: 1.25rem; }
+.selector button[aria-pressed="true"], .bit[aria-pressed="true"] {
+  color: var(--primary-foreground);
+  background: var(--primary);
+  border-color: var(--primary);
+}
+.array, .pair {
+  display: grid;
+  gap: .5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.85rem), 1fr));
+}
+.qubit {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: .5rem .4rem;
+  font: 500 .75rem/1.35 var(--state-mono);
+  font-variant-numeric: tabular-nums;
+}
+.qubit[aria-pressed="true"] {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+  background: color-mix(in srgb, var(--primary) 9%, var(--well));
+}
+.qubit strong { color: var(--primary); }
+.sphere { width: 100%; max-width: 7.75rem; margin-block: .125rem; }
+.sphere text {
+  text-anchor: middle;
+  fill: var(--foreground);
+  font: 600 10px var(--state-mono);
+}
+.arrow {
+  color: var(--secondary);
+  filter: drop-shadow(0 0 2px color-mix(in srgb, currentColor 50%, transparent));
+}
+.readout {
+  display: flex;
+  width: 100%;
+  max-width: 9.25rem;
+  justify-content: space-between;
+  gap: .25rem;
+  color: var(--muted-foreground);
+}
+.readout b { color: var(--foreground); }
+.readout:last-child {
+  font-size: .6875rem;
+  border-top: 1px solid var(--border);
+  margin-top: .25rem;
+  padding-top: .25rem;
+}
+.readout:last-child b { color: var(--secondary); }
+.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.arm {
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--secondary);
+  border-radius: .55rem;
+  padding: .7rem;
+  background: var(--well);
+  font-size: .75rem;
+  min-width: 0;
+}
+.arm:has([data-warning="true"]) { border-left-color: var(--accent); }
+.tag, .ket [data-warning] { color: var(--secondary); }
+.tag[data-warning="true"], .ket [data-warning="true"] { color: var(--accent); }
+.tag {
+  background: color-mix(in srgb, currentColor 7%, var(--well));
+  border: 1px solid color-mix(in srgb, currentColor 45%, var(--well));
+  border-radius: .3rem;
+  padding: .125rem .35rem;
+  letter-spacing: .015em;
+}
+.ket {
+  color: var(--foreground);
+  font: 600 clamp(1.35rem, 4cqi, 1.75rem)/1.2 var(--state-mono);
+  letter-spacing: .06em;
+}
+.ket :is(button, span) {
+  display: inline-block;
+  min-width: 24px;
+  min-height: 28px;
+  border-radius: 4px;
+  text-align: center;
+  font: inherit;
+}
+.ket button:is(:hover, [aria-pressed="true"]) {
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+.bits, .bit, .arm code { font-family: var(--state-mono); }
+.bit { padding-inline: .35rem; }
+.arm details { border-top: 1px solid var(--border); padding-top: .375rem; }
+.arm summary { color: var(--primary); font-weight: 600; }
+@container (max-width: 30rem) {
+  .pair { grid-template-columns: minmax(0, 1fr); }
+  .section { padding: .65rem; }
+  .action, .selector button, .bit { min-height: 2.5rem; }
+}

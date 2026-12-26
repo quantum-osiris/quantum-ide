@@ -4,6 +4,7 @@ test.describe("Quantum Agent Lab — merged workbench panels", () => {
   test("GitHub & Zenodo integration panel and PCID v2 hardware staging drawer render from the workbench", async ({ page }) => {
     await page.goto("/workbench")
     await expect(page.getByTestId("workbench-root-shell")).toBeVisible()
+    await expect(page.getByTestId("workbench-target-backend-select")).toBeEnabled()
 
     // Right-pane integrations tab (snapshot-merged ResearchIntegrationsPanel)
     await page.getByTestId("right-tab-integrations").click()
@@ -15,7 +16,9 @@ test.describe("Quantum Agent Lab — merged workbench panels", () => {
     await expect(page.getByRole("button", { name: "Search", exact: true })).toBeVisible()
 
     // Tier 3 pre-flight strip exposes the PCID v2 staging drawer
-    await page.getByTestId("exec-tier-hardware").click()
+    const tier = page.getByLabel("Execution tier", {exact:true})
+    if (await tier.isVisible()) await tier.selectOption("tier3_hardware")
+    else await page.getByTestId("exec-tier-hardware").click()
     const stagingTrigger = page.getByTestId("open-pcid-staging-btn")
     await expect(stagingTrigger).toBeVisible()
     await stagingTrigger.click()

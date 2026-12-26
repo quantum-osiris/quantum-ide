@@ -2,10 +2,21 @@ import { expect, test, type Page } from "@playwright/test"
 
 // Layout and visualization regressions for the Workbench overhaul. Offline: no provider calls, no QPU.
 
+test.beforeEach(async ({ page, baseURL }) => {
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url())
+    if (!baseURL || url.origin !== new URL(baseURL).origin || route.request().method() !== "GET") return route.abort()
+    if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 401, json: { error: "UNAUTHORIZED" } })
+    return route.continue()
+  })
+})
+
 async function open(page: Page, theme: "light" | "dark") {
   await page.addInitScript((t) => localStorage.setItem("qal-theme", t), theme)
   await page.goto("/")
   await expect(page.getByRole("status").filter({ hasText: "Last simulation" }).first()).toBeVisible()
+  await expect(page.locator("html")).toHaveCSS("color-scheme", theme)
+  await page.evaluate(() => document.fonts.ready)
 }
 
 /** Toolbar height: one row of controls is ~40px including padding, so two rows stay under 96px. */
@@ -26,9 +37,18 @@ for (const theme of ["light", "dark"] as const) {
       const tabTops = await tabs.getByRole("tab").evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().top))).size)
       expect(tabTops).toBe(1)
       if (width >= 1920) expect(await tabs.evaluate((n) => n.scrollWidth <= n.clientWidth + 1)).toBe(true)
-      for (const label of ["Browser Sim", "ISA Dry-Run", "Hardware QPU"]) {
-        const el = page.getByTestId("execution-target-switcher").getByText(label, { exact: true })
-        expect(await el.evaluate((n) => n.scrollWidth <= n.clientWidth + 1)).toBe(true)
+      const tiers = ["Browser Sim", "ISA Dry-Run", "Hardware QPU"]
+      if (width >= 1920) {
+        for (const label of tiers) {
+          const el = page.getByTestId("execution-target-switcher").getByRole("button", { name: label, exact: true })
+          await expect(el).toBeVisible()
+          expect(await el.evaluate((n) => n.scrollWidth <= n.clientWidth + 1)).toBe(true)
+        }
+      } else {
+        const select = page.getByRole("combobox", { name: "Execution tier" })
+        await expect(select).toBeVisible()
+        await expect(select.locator("option")).toHaveText(tiers)
+        expect(await select.evaluate((n) => n.scrollWidth <= n.clientWidth + 1)).toBe(true)
       }
       await page.screenshot({ path: `/tmp/workbench-ui-review/workbench-${theme}-${width}.png` })
     })
@@ -40,32 +60,40 @@ test("topology map, Bloch array, syndrome cards and qubit cross-highlighting", a
   await open(page, "dark")
   await page.getByTestId("run-in-browser-btn").click()
 
-  await page.getByTestId("circuit-view-topology").click()
-  await expect(page.getByTestId("topology-maps")).toBeVisible()
-  await expect(page.getByTestId("qccd-swaps")).toHaveText("0 routing SWAPs")
-  await page.getByRole("button", { name: "Ion q[1]" }).hover()
-  await expect(page.getByTestId("qubit-info-strip")).toContainText("q[1]")
+  const readout = page.getByTestId("inspection-highlight-label")
+  const maps = page.getByTestId("coupling-map")
+  await page.getByRole("tab", { name: "Heavy-Hex vs QCCD Map" }).click()
+  await expect(maps).toBeVisible()
+  await expect(maps.getByText("0 routing SWAPs", { exact: true })).toBeVisible()
+  await maps.getByRole("button", { name: "QCCD · q[1]" }).hover()
+  await expect(readout).toContainText("q[1]")
   await page.screenshot({ path: "/tmp/workbench-ui-review/topology-dark.png" })
 
-  await page.getByTestId("circuit-view-ir").click()
-  await expect(page.getByTestId("ir-rewrite-footer")).toContainText("merkle")
+  await page.getByRole("tab", { name: "Pass-Optimized IR" }).click()
+  await expect(page.getByTestId("circuit-stats")).toContainText(/Merkle · [a-f0-9]{12}/)
 
-  await page.getByTestId("tab-state-qec").click()
-  await expect(page.getByTestId("bloch-array")).toBeVisible()
+  await page.getByTestId("tab-state").click()
+  await expect(page.getByRole("region", { name: "Per-qubit Bloch spheres" })).toBeVisible()
   await page.getByTestId("bloch-q2").focus()
-  await expect(page.getByTestId("qubit-info-strip")).toContainText("q[2]")
-  await expect(page.getByTestId("syndrome-card-injected")).toBeVisible()
-  await expect(page.getByTestId("syndrome-card-control").getByTestId("recovery-badge")).toHaveText("RECOVERY 100%")
-  await page.getByTestId("fault-target-x_q0").click()
-  await expect(page.getByTestId("syndrome-card-injected")).toContainText("X on q0")
+  await expect(readout).toContainText("q[2]")
+  const injected = page.getByTestId("qec-injected")
+  await expect(injected).toBeVisible()
+  await expect(page.getByTestId("qec-control").getByText("Recovery 100%", { exact: true })).toBeVisible()
+  const fault = page.getByTestId("fault-target-x_q0")
+  await expect(fault).toHaveText("X on q0")
+  await fault.click()
+  await expect(fault).toHaveAttribute("aria-pressed", "true")
+  await expect(injected).toContainText("|01000⟩")
   await page.screenshot({ path: "/tmp/workbench-ui-review/state-qec-dark.png", fullPage: true })
 
   await page.getByTestId("tab-visualizer").click()
-  await page.getByTestId("circuit-view-wire").click()
-  await page.getByTestId("circuit-wire-q3").click()
-  await expect(page.getByTestId("circuit-wire-q3")).toHaveAttribute("aria-pressed", "true")
-  await page.getByTestId("tab-state-qec").click()
-  await expect(page.getByTestId("qubit-info-strip")).toContainText("q[3]")
+  await page.getByRole("tab", { name: "Parallel Wire Diagram" }).click()
+  const wire = page.getByTestId("circuit-wires").getByRole("button", { name: "Wire · q[3]" })
+  await wire.getByText("q[3]", { exact: true }).click()
+  await expect(wire).toHaveAttribute("data-highlighted", "true")
+  await page.getByTestId("tab-state").click()
+  await expect(readout).toContainText("q[3]")
+  await expect(page.getByTestId("bloch-q3")).toHaveAttribute("aria-pressed", "true")
 })
 
 test("mobile 390x844 has no horizontal page overflow", async ({ page }) => {

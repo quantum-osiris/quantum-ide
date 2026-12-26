@@ -131,7 +131,7 @@ export async function runSimulationJob<J extends SimJob>(
   options: RunSimJobOptions = {},
 ): Promise<SimRun<J>> {
   const started = performance.now()
-  for (const source of [job.source, job.kind === "verify_proposal" ? job.baseSource : undefined]) {
+  for (const source of ["source" in job ? job.source : undefined, job.kind === "verify_proposal" ? job.baseSource : undefined]) {
     if (typeof source === "string" && (source.length > MAX_JOB_SOURCE_BYTES ||
       new TextEncoder().encode(source).length > MAX_JOB_SOURCE_BYTES)) {
       throw new RangeError(`Circuit source exceeds ` + MAX_JOB_SOURCE_BYTES + " byte limit.")

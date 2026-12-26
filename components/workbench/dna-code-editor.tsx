@@ -1,7 +1,8 @@
 "use client"
 
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
-import { AlertCircle, Cpu, Sparkles } from "lucide-react"
+import { InspectionReadout, useInspection } from "./inspection-context"
+import { AlertCircle, ChevronDown, Cpu, Sparkles } from "lucide-react"
 import { highlightCell } from "@/lib/osiris/highlight"
 import type { CompileResult } from "@/lib/quantum/engine"
 import { extractGeneCostSummaries } from "@/lib/quantum/gene-costs"
@@ -50,6 +51,9 @@ export function DnaCodeEditor({
   editorHeightPx = null,
   ariaLabel = "DNA-Lang and OpenQASM 3.0 Editor",
 }: DnaCodeEditorProps) {
+  const inspection = useInspection()
+  const [outline, setOutline] = useState(false)
+  const charWidth = useRef<HTMLSpanElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const backdropRef = useRef<HTMLPreElement>(null)
   const rangeLayerRef = useRef<HTMLDivElement>(null)
@@ -94,7 +98,10 @@ export function DnaCodeEditor({
     const topPx = EDITOR_PADDING_PX / 2 + (startLine - 1) * EDITOR_LINE_PX
     const spanPx = Math.max(1, endLine - startLine + 1) * EDITOR_LINE_PX
     const viewH = ta.clientHeight || EDITOR_DEFAULT_HEIGHT
-    const desiredScrollTop = Math.max(0, Math.round(topPx - Math.max(EDITOR_LINE_PX, (viewH - spanPx) / 3)))
+    const frame = ta.closest(".wb-center")
+    const occluded = frame ? Math.max(0, Math.min(viewH - EDITOR_LINE_PX,
+      frame.getBoundingClientRect().top - ta.getBoundingClientRect().top)) : 0
+    const desiredScrollTop = Math.max(0, Math.round(topPx - occluded - Math.max(0, (viewH - occluded - spanPx) / 3)))
     ta.scrollTop = desiredScrollTop
     syncScroll()
   }
@@ -106,6 +113,31 @@ export function DnaCodeEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveRange?.startLine, effectiveRange?.endLine])
 
+  useEffect(() => {
+    const pin = inspection.pinned
+    if (!pin || (pin.kind !== "qubit" && pin.kind !== "gate")) return
+    const selected = [...inspection.lines].sort((a,b) => a-b)
+    const first = selected.find(n => lines[n-1]?.includes("@")) ?? selected[0]
+    if (first) scrollToLineSpan(first, first)
+    // Scroll only on explicit pinning. Hovering should never move the viewport.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inspection.pinned])
+
+  const pointAtSource = (e: React.MouseEvent<HTMLTextAreaElement>, pin = false) => {
+    const el = e.currentTarget
+    if (pin && el.selectionStart !== el.selectionEnd) return
+    const rect = el.getBoundingClientRect()
+    const y = e.clientY - rect.top + el.scrollTop - EDITOR_PADDING_PX / 2
+    const x = e.clientX - rect.left + el.scrollLeft - 14
+    const line = Math.floor(y / EDITOR_LINE_PX) + 1
+    const column = Math.floor(x / (charWidth.current?.getBoundingClientRect().width || 8)) + 1
+    if (pin) {
+      updateLineRange(null)
+      onSelectSourceLine?.(null)
+    }
+    inspection.inspectLine(line, column, pin)
+  }
+
   const askAboutSelection = () => {
     const el = textareaRef.current
     if (!onAskCopilot || !el) return
@@ -115,6 +147,7 @@ export function DnaCodeEditor({
   }
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Escape") { inspection.clear(); updateLineRange(null); onSelectSourceLine?.(null) }
     if (onAskCopilot && e.altKey && e.key === "Enter" && !e.nativeEvent.isComposing) {
       e.preventDefault()
       askAboutSelection()
@@ -172,14 +205,14 @@ export function DnaCodeEditor({
   }, [effectiveRange, activeSourceLine])
 
   return (
-    <div className="bg-[#070a10]" data-testid="dna-code-editor">
+    <div className="bg-well" data-testid="dna-code-editor">
       {/* Inline Per-Gene Gate-Cost Bar (wraps cleanly so no gene pill clips mid-badge) */}
       {(geneCosts.length > 0 || onAskCopilot) && (
         <div
           data-testid="gene-cost-bar"
           role="toolbar"
           aria-label="DNA-Lang gene navigation and gate costs"
-          className="flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto border-b border-[#141d2e] bg-[#090e18] px-3 py-1 font-mono text-[11px]"
+          className="flex max-w-full flex-wrap items-center gap-1.5 border-b border-border bg-card px-2.5 py-1 font-mono text-[11px]"
         >
           {onAskCopilot && (
             <button
@@ -194,26 +227,31 @@ export function DnaCodeEditor({
             </button>
           )}
 
-          {geneCosts.length > 0 && <span className="inline-flex shrink-0 items-center gap-1 text-slate-400">
-            <Cpu className="h-3 w-3 text-cyan-400" aria-hidden="true" />
-            <span>Genes:</span>
-          </span>}
+          {geneCosts.length > 0 && (
+            <button type="button" aria-expanded={outline} onClick={() => setOutline(o => !o)}
+              className="inline-flex min-h-7 items-center gap-1.5 rounded px-2 font-sans text-xs font-medium text-primary hover:bg-muted">
+              <Cpu size={14} aria-hidden /> Genes ({geneCosts.length})
+              <ChevronDown size={13} className={outline ? "rotate-180" : ""} aria-hidden />
+            </button>
+          )}
+          <InspectionReadout compact />
+          {outline && <div className="flex w-full flex-nowrap gap-1.5 overflow-x-auto py-1 sm:flex-wrap">
           {geneCosts.map((g) => {
-            const active =
-              (effectiveRange !== null &&
-                effectiveRange.startLine === g.startLine &&
-                effectiveRange.endLine === g.endLine) ||
-              (effectiveRange === null &&
-                activeSourceLine !== null &&
-                activeSourceLine >= g.startLine &&
-                activeSourceLine <= g.endLine)
+            const active = inspection.pinned?.kind === "gene" && inspection.pinned.name === g.name
+            const lit = inspection.active?.kind === "gene" ? inspection.active.name === g.name :
+              [...inspection.lines].some(line => line >= g.startLine && line <= g.endLine)
             return (
               <button
                 key={`${g.name}-${g.startLine}`}
                 type="button"
                 data-testid={`gene-pill-${g.name}`}
                 aria-pressed={active}
+                onMouseEnter={() => inspection.hoverGene(g.name)}
+                onMouseLeave={() => inspection.hoverGene(null)}
+                onFocus={() => inspection.hoverGene(g.name)}
+                onBlur={() => inspection.hoverGene(null)}
                 onClick={() => {
+                  inspection.selectGene(g.name)
                   if (active) {
                     updateLineRange(null)
                     onSelectSourceLine?.(null)
@@ -234,7 +272,7 @@ export function DnaCodeEditor({
                 }}
                 title={`Jump to gene ${g.name} (lines ${g.startLine}–${g.endLine}) and highlight across QASM 3.0 & circuit SVG`}
                 className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 transition ${
-                  active
+                  lit
                     ? "border-cyan-400/70 bg-cyan-500/20 text-cyan-100 shadow-[0_0_0_1px_rgba(34,211,238,0.25)]"
                     : "border-[#1e2b42] bg-[#0d1422] text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200"
                 }`}
@@ -244,6 +282,7 @@ export function DnaCodeEditor({
               </button>
             )
           })}
+          </div>}
         </div>
       )}
 
@@ -258,7 +297,7 @@ export function DnaCodeEditor({
           aria-hidden="true"
           tabIndex={-1}
           data-testid="dna-code-editor-gutter"
-          className="w-11 shrink-0 select-none overflow-hidden border-r border-[#162033] bg-[#090d16] py-2.5 text-right text-[11px] leading-[1.5rem] text-slate-500"
+          className="w-11 shrink-0 select-none overflow-hidden border-r border-[#162033] bg-[#090d16] py-2.5 text-right text-[11px] leading-[20px] text-slate-500"
         >
           {lines.map((_, idx) => {
             const lineNo = idx + 1
@@ -267,18 +306,19 @@ export function DnaCodeEditor({
               effectiveRange !== null &&
               lineNo >= effectiveRange.startLine &&
               lineNo <= effectiveRange.endLine
-            const isSelected = inRange || activeSourceLine === lineNo
+            const isSelected = inspection.active ? inspection.lines.has(lineNo) : inRange || activeSourceLine === lineNo
             return (
               <div
                 key={lineNo}
                 aria-hidden="true"
                 title={errMsg ?? `Pin line ${lineNo} in 3-Way Lens`}
                 onClick={() => {
+                  inspection.inspectLine(lineNo, undefined, true)
                   const togglingOff = activeSourceLine === lineNo && !effectiveRange
                   updateLineRange(null)
                   onSelectSourceLine?.(togglingOff ? null : lineNo)
                 }}
-                className={`flex h-6 w-full cursor-pointer items-center justify-end gap-0.5 pr-2 transition ${
+                className={`flex h-5 w-full cursor-pointer items-center justify-end gap-0.5 pr-2 transition ${
                   errMsg
                     ? "bg-red-950/60 font-bold text-red-300"
                     : isSelected
@@ -301,7 +341,11 @@ export function DnaCodeEditor({
             tabIndex={-1}
             className="pointer-events-none absolute inset-x-0 top-0 z-0"
           >
-            {highlightBand && (
+            {[...inspection.lines].map(n => (
+              <div key={n} data-highlight-line={n} className="absolute inset-x-0 border-l-[3px] border-primary bg-primary/15"
+                style={{top: EDITOR_PADDING_PX/2 + (n-1)*EDITOR_LINE_PX, height: EDITOR_LINE_PX}} />
+            ))}
+            {!inspection.active && highlightBand && (
               <div
                 data-testid="dna-editor-highlight-band"
                 style={{ top: `${highlightBand.top}px`, height: `${highlightBand.height}px` }}
@@ -316,15 +360,25 @@ export function DnaCodeEditor({
             aria-hidden="true"
             tabIndex={-1}
             data-testid="dna-code-editor-mirror"
-            className="pointer-events-none absolute inset-0 z-[1] m-0 overflow-hidden whitespace-pre py-2.5 pl-3.5 pr-3 font-mono text-xs leading-[1.5rem] text-slate-100"
+            className="pointer-events-none absolute inset-0 z-[1] m-0 overflow-hidden whitespace-pre py-2.5 pl-3.5 pr-3 font-mono text-xs leading-[20px] text-slate-100"
             dangerouslySetInnerHTML={{
               __html: `${highlightedHtml}${deferredSource.endsWith("\n") ? " " : ""}`,
             }}
           />
 
           {/* Single interactive accessible textarea (caret + selection + IME + screen readers remain 100% native) */}
+          <span aria-hidden ref={charWidth} className="invisible absolute w-[1ch] font-mono text-xs">0</span>
           <textarea
             ref={textareaRef}
+            onMouseMove={e => { if (!e.buttons) pointAtSource(e) }}
+            onMouseLeave={() => inspection.inspectLine(null)}
+            onClick={e => pointAtSource(e, true)}
+            onKeyUp={e => {
+              if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return
+              const before = source.slice(0, e.currentTarget.selectionStart).split("\n")
+              inspection.inspectLine(before.length, before[before.length-1].length+1)
+            }}
+            onBlur={() => inspection.inspectLine(null)}
             value={source}
             onChange={(e) => onChange(e.target.value)}
             onScroll={syncScroll}
@@ -332,7 +386,7 @@ export function DnaCodeEditor({
             spellCheck={false}
             wrap="off"
             aria-label={ariaLabel}
-            className="relative z-10 h-full w-full resize-none overflow-auto whitespace-pre bg-transparent py-2.5 pl-3.5 pr-3 font-mono text-xs leading-[1.5rem] text-transparent caret-cyan-300 selection:bg-cyan-500/30 focus:outline-none"
+            className="relative z-10 h-full w-full resize-none overflow-auto whitespace-pre bg-transparent py-2.5 pl-3.5 pr-3 font-mono text-xs leading-[20px] text-transparent caret-cyan-300 selection:bg-cyan-500/30 focus:outline-none"
           />
         </div>
       </div>

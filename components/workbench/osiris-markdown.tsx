@@ -77,7 +77,7 @@ function renderInlineSpans(
         return (
           <code
             key={key}
-            className="rounded border border-cyan-500/25 bg-[#0a1220] px-1 py-0.5 font-mono text-[11px] text-cyan-200"
+            className="rounded border border-cyan-500/25 bg-[#0a1220] px-1 py-0.5 font-mono text-xs text-cyan-200"
           >
             {sp.text}
           </code>
@@ -113,7 +113,7 @@ function renderInlineSpans(
               <span
                 data-testid="citation-provenance-badge"
                 data-provenance={provenance}
-                className={`inline-flex items-center rounded border px-1 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide ${provenancePillClass(provenance)}`}
+                className={`inline-flex items-center rounded border px-1 py-0.5 font-mono text-xs font-semibold uppercase tracking-wide ${provenancePillClass(provenance)}`}
               >
                 {provenanceBadgeLabel(provenance)}
               </span>
@@ -141,20 +141,20 @@ function CodeBlockCard({ language, code }: { language: string; code: string }) {
   }
 
   return (
-    <div className="max-w-full min-w-0 overflow-hidden rounded-md border border-[#1d2a40] bg-[#070a10]">
-      <div className="flex items-center justify-between border-b border-[#182234] bg-[#0c121e] px-2.5 py-1 font-mono text-[10px] text-slate-400">
+    <div className="max-w-full min-w-0 overflow-hidden rounded-md border border-border bg-well">
+      <div className="flex flex-wrap items-center justify-between gap-1 border-b border-[#182234] bg-[#0c121e] px-2.5 py-1 font-mono text-xs text-slate-400">
         <span className="uppercase tracking-wider text-cyan-300">{language}</span>
         <button
           type="button"
           onClick={copy}
           aria-label={`Copy ${language} code block`}
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-800 hover:text-cyan-200"
+          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-slate-300 hover:bg-slate-800 hover:text-cyan-200"
         >
           {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
           <span>{copied ? "Copied" : "Copy"}</span>
         </button>
       </div>
-      <pre className="max-h-56 overflow-auto p-2.5 font-mono text-[11px] leading-relaxed text-slate-200">
+      <pre className="max-h-56 overflow-auto p-2.5 font-mono text-xs leading-relaxed text-slate-200">
         <code>{code}</code>
       </pre>
     </div>
@@ -179,13 +179,23 @@ export function VerifiedCodeProposalCard({
   onOpenThreeWayDiff,
 }: VerifiedCodeProposalCardProps) {
   const [copied, setCopied] = useState(false)
-  const [verification, setVerification] = useState<CodeProposalVerification | null>(null)
+  const [checked, setChecked] = useState<{
+    code: string
+    baseSource: string
+    language: string
+    result: CodeProposalVerification
+  } | null>(null)
+  // A changed editor buffer immediately invalidates the previous Apply decision,
+  // including the render before the next worker request starts.
+  const verification = checked?.code === code && checked.baseSource === baseSource && checked.language === language
+    ? checked.result
+    : null
   const [inlineDiffOpen, setInlineDiffOpen] = useState(false)
   const [appliedSnapshot, setAppliedSnapshot] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
-    setVerification(null)
+    const setVerification = (result: CodeProposalVerification) => setChecked({ code, baseSource, language, result })
     void runSimulationJob({
       kind: "verify_proposal",
       source: code,
@@ -283,7 +293,7 @@ export function VerifiedCodeProposalCard({
       const showDecomposed =
         before.threeQubitGates > 0 || after.threeQubitGates > 0
       return (
-        <span className="font-mono text-[10px] opacity-95">
+        <span className="font-mono text-xs opacity-95">
           Depth {before.depth} → {after.depth} ({formatSignedDelta(depthDelta)}) ·{" "}
           {showDecomposed
             ? `Decomposed 2Q ${before.decomposedNative2Q} → ${after.decomposedNative2Q} (${formatSignedDelta(decomposedNative2QDelta)})`
@@ -293,7 +303,7 @@ export function VerifiedCodeProposalCard({
     }
     if (verification.after && verification.parseOk) {
       return (
-        <span className="font-mono text-[10px] opacity-95">
+        <span className="font-mono text-xs opacity-95">
           {verification.after.numQubits}Q · Depth {verification.after.depth} · 2Q{" "}
           {verification.after.twoQubitGates}
         </span>
@@ -306,11 +316,11 @@ export function VerifiedCodeProposalCard({
     <div
       data-testid="verified-code-proposal-card"
       data-verdict={verification?.kind ?? "VERIFYING"}
-      className="max-w-full min-w-0 overflow-hidden rounded-md border border-[#1d2a40] bg-[#070a10]"
+      className="max-w-full min-w-0 overflow-hidden rounded-md border border-border bg-well"
     >
       {/* Top Language & Copy Bar */}
-      <div className="flex items-center justify-between border-b border-[#182234] bg-[#0c121e] px-2.5 py-1 font-mono text-[10px] text-slate-400">
-        <span className="inline-flex items-center gap-1.5 uppercase tracking-wider text-cyan-300">
+      <div className="flex flex-wrap items-center justify-between gap-1 border-b border-[#182234] bg-[#0c121e] px-2.5 py-1 font-mono text-xs text-slate-400">
+        <span className="inline-flex flex-wrap items-center gap-1.5 uppercase tracking-wider text-cyan-300">
           <span>{language}</span>
           {verification?.proposalSha256 ? (
             <span className="normal-case text-slate-500">
@@ -322,7 +332,7 @@ export function VerifiedCodeProposalCard({
           type="button"
           onClick={copy}
           aria-label={`Copy ${language} code block`}
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-800 hover:text-cyan-200"
+          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-slate-300 hover:bg-slate-800 hover:text-cyan-200"
         >
           {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
           <span>{copied ? "Copied" : "Copy"}</span>
@@ -334,10 +344,10 @@ export function VerifiedCodeProposalCard({
         role="status"
         aria-live="polite"
         data-testid="verified-code-proposal-banner"
-        className={`flex flex-col gap-1.5 border-b px-2.5 py-2 text-[11px] ${bannerStyle}`}
+        className={`flex flex-col gap-1.5 border-b px-2.5 py-2 text-xs ${bannerStyle}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-semibold">
+          <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold">
             {isParseError ? (
               <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" aria-hidden="true" />
             ) : isSafeEquiv ? (
@@ -351,7 +361,7 @@ export function VerifiedCodeProposalCard({
         </div>
 
         {isParseError && verification && (
-          <div className="space-y-0.5 font-mono text-[10px] text-rose-200/95">
+          <div className="space-y-0.5 font-mono text-xs text-destructive">
             {verification.diagnostics.length > 0 ? (
               verification.diagnostics.map((d, dIdx) => (
                 <div key={dIdx}>
@@ -365,7 +375,7 @@ export function VerifiedCodeProposalCard({
         )}
 
         {!isParseError && verification && !isSafeEquiv && (
-          <p className="text-[10.5px] opacity-90">{verification.reason}</p>
+          <p className="text-xs opacity-90">{verification.reason}</p>
         )}
 
         {/* Deterministic Gate Actions */}
@@ -378,7 +388,7 @@ export function VerifiedCodeProposalCard({
               onClick={() => {
                 if (verification) onOpenThreeWayDiff(code, verification)
               }}
-              className="inline-flex items-center gap-1 rounded border border-slate-600/80 bg-slate-900/90 px-2 py-0.5 text-[10.5px] font-medium text-slate-100 transition hover:border-cyan-400/70 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded border border-slate-600/80 bg-slate-900/90 px-2 py-0.5 text-xs font-medium text-slate-100 transition hover:border-cyan-400/70 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
               Diff in 3-Way Lens
@@ -390,7 +400,7 @@ export function VerifiedCodeProposalCard({
             data-testid="proposal-inline-diff-btn"
             disabled={actionsDisabled}
             onClick={() => setInlineDiffOpen((prev) => !prev)}
-            className="inline-flex items-center gap-1 rounded border border-slate-600/80 bg-slate-900/80 px-2 py-0.5 text-[10.5px] font-medium text-slate-200 transition hover:border-cyan-400/70 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded border border-slate-600/80 bg-slate-900/80 px-2 py-0.5 text-xs font-medium text-slate-200 transition hover:border-cyan-400/70 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Columns2 className="h-3 w-3" aria-hidden="true" />
             {inlineDiffOpen
@@ -411,10 +421,10 @@ export function VerifiedCodeProposalCard({
                   setAppliedSnapshot(baseSource)
                   onApplyProposal(code, verification)
                 }}
-                className={`inline-flex items-center gap-1 rounded px-2.5 py-0.5 text-[10.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                className={`inline-flex items-center gap-1 rounded px-2.5 py-0.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${
                   isSafeEquiv
-                    ? "bg-emerald-600 text-white hover:bg-emerald-500"
-                    : "border border-amber-500/50 bg-amber-900/70 text-amber-100 hover:bg-amber-800/80"
+                    ? "bg-secondary text-secondary-foreground hover:brightness-110"
+                    : "border border-accent bg-card text-accent hover:bg-muted"
                 }`}
               >
                 <Check className="h-3 w-3" aria-hidden="true" />
@@ -436,7 +446,7 @@ export function VerifiedCodeProposalCard({
                     setAppliedSnapshot(null)
                     onApplyProposal(prev, verification)
                   }}
-                  className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10.5px] text-amber-200 hover:bg-amber-500/20"
+                  className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-200 hover:bg-amber-500/20"
                 >
                   <RotateCcw className="h-3 w-3" aria-hidden="true" />
                   Undo
@@ -451,16 +461,16 @@ export function VerifiedCodeProposalCard({
       {inlineDiffOpen && diffStats && (
         <div
           data-testid="proposal-inline-diff-panel"
-          className="max-h-48 overflow-auto border-b border-[#182234] bg-[#06090f] font-mono text-[10px]"
+          className="max-h-48 overflow-auto border-b border-[#182234] bg-[#06090f] font-mono text-xs"
         >
-          <div className="grid grid-cols-2 border-b border-[#182234] bg-[#0c121e] px-2 py-1 text-[9px] uppercase tracking-wider text-slate-400">
+          <div className="grid grid-cols-2 border-b border-[#182234] bg-[#0c121e] px-2 py-1 text-xs uppercase tracking-wider text-slate-400">
             <span>Current Buffer (-{diffStats.removedCount})</span>
             <span>Proposed Circuit (+{diffStats.addedCount})</span>
           </div>
           {splitRows.slice(0, 32).map((row, ri) => (
             <div key={ri} className="grid grid-cols-2 divide-x divide-[#182234]">
               <div
-                className={`truncate px-1.5 py-0.5 ${
+                className={`min-w-0 whitespace-pre-wrap px-1.5 py-0.5 ${
                   row.left?.kind === "remove" ? "bg-red-950/55 text-red-300" : "text-slate-500"
                 }`}
               >
@@ -469,7 +479,7 @@ export function VerifiedCodeProposalCard({
                   : ""}
               </div>
               <div
-                className={`truncate px-1.5 py-0.5 ${
+                className={`min-w-0 whitespace-pre-wrap px-1.5 py-0.5 ${
                   row.right?.kind === "add" ? "bg-emerald-950/55 text-emerald-300" : "text-slate-400"
                 }`}
               >
@@ -482,7 +492,7 @@ export function VerifiedCodeProposalCard({
         </div>
       )}
 
-      <pre className="max-h-56 overflow-auto p-2.5 font-mono text-[11px] leading-relaxed text-slate-200">
+      <pre className="max-h-56 overflow-auto p-2.5 font-mono text-xs leading-relaxed text-slate-200">
         <code>{code}</code>
       </pre>
     </div>
@@ -527,7 +537,7 @@ function BackendComparisonCards({
             }`}
           >
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
-              <div className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-slate-100">
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-100">
                 <Cpu
                   className={`h-3.5 w-3.5 shrink-0 ${isQccd ? "text-emerald-400" : "text-cyan-400"}`}
                   aria-hidden="true"
@@ -538,14 +548,14 @@ function BackendComparisonCards({
                 <button
                   type="button"
                   onClick={() => onStageBackend(titleText)}
-                  className="rounded border border-cyan-500/40 bg-cyan-950/50 px-2 py-0.5 font-mono text-[10px] text-cyan-200 hover:bg-cyan-900/60"
+                  className="rounded border border-cyan-500/40 bg-cyan-950/50 px-2 py-0.5 font-mono text-xs text-cyan-200 hover:bg-cyan-900/60"
                 >
                   Open CLI options
                 </button>
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5 font-mono text-[10.5px]">
+            <div className="grid grid-cols-2 gap-1.5 font-mono text-xs">
               {headers.slice(1).map((hdrSpans, mIdx) => {
                 const cellSpans = row[mIdx + 1] ?? []
                 return (
@@ -553,7 +563,7 @@ function BackendComparisonCards({
                     key={`${keyPrefix}-bmetric-${rIdx}-${mIdx}`}
                     className="flex flex-col justify-between rounded border border-[#1d2a40] bg-[#070b13]/90 px-2 py-1"
                   >
-                    <span className="text-[9.5px] text-slate-400">
+                    <span className="text-xs text-slate-400">
                       {renderInlineSpans(hdrSpans, `${keyPrefix}-bhdr-${rIdx}-${mIdx}`)}
                     </span>
                     <span className="font-semibold text-slate-100">
@@ -643,7 +653,7 @@ export function OsirisMarkdown({
             return (
               <blockquote
                 key={key}
-                className="border-l-2 border-cyan-400/60 bg-cyan-950/20 px-2.5 py-1.5 text-[11px] text-cyan-100"
+                className="border-l-2 border-cyan-400/60 bg-cyan-950/20 px-2.5 py-1.5 text-xs text-cyan-100"
               >
                 {renderInlineSpans(block.spans, key, inlineOpts)}
               </blockquote>
@@ -684,11 +694,11 @@ export function OsirisMarkdown({
                 data-testid="osiris-markdown-table-wrap"
                 className="max-w-full min-w-0 overflow-x-auto rounded border border-[#1d2a40]"
               >
-                <table className="min-w-max w-full border-collapse text-left font-mono text-[11px]">
+                <table className="w-full table-fixed border-collapse text-left font-mono text-xs">
                   <thead>
                     <tr className="border-b border-[#1d2a40] bg-[#0d1422] text-slate-300">
                       {block.headers.map((hdr, hIdx) => (
-                        <th key={`${key}-th-${hIdx}`} className="whitespace-nowrap px-2 py-1.5 font-semibold">
+                        <th key={`${key}-th-${hIdx}`} className="px-2 py-1.5 font-semibold">
                           {renderInlineSpans(hdr, `${key}-th-${hIdx}`, inlineOpts)}
                         </th>
                       ))}

@@ -25,7 +25,6 @@ import {
   Send,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
   Square,
   Terminal,
   Plus,
@@ -87,12 +86,17 @@ interface CopilotRouteTraceView {
 
 const CUSTOM_MODEL_OPTION_ID = "custom:slug"
 
+// The capability API may still supply the legacy label. Its model IDs stay unchanged.
+function modelLabel(model: DiscoveredCopilotModel) {
+  return model.id === "auto:router" ? "HORUS Auto-Router" : model.label
+}
+
 const DEFAULT_MODEL_CATALOG: DiscoveredCopilotModel[] = [
   {
     id: "auto:router",
     provider: "auto",
     modelId: "auto",
-    label: "HORUS Auto-Router (Task-Aware)",
+    label: "HORUS Auto-Router",
     family: "auto",
     supportsTools: true,
     source: "platform_env",
@@ -553,9 +557,14 @@ export function OsirisCopilotPanel({
   const activeModelOption = isCustomSlugSelected
     ? null
     : availableModels.find((m) => m.id === selectedModelId) ?? availableModels[0] ?? null
-  const cliConnected = Boolean(
-    osirisCliStatus?.ideApiReachable || osirisCliStatus?.workerReachable,
-  )
+  const engineLabel = osirisCliStatus?.ideApiReachable && osirisCliStatus.ideApiAuthenticated
+    ? (osirisCliStatus.ideApiVersion ? `HORUS CLI v${osirisCliStatus.ideApiVersion}` : "HORUS CLI")
+    : osirisCliStatus?.workerReachable && osirisCliStatus.workerAuthValid
+      ? "HORUS worker"
+      : "HORUS Tier 1"
+  const selectedModelLabel = isCustomSlugSelected
+    ? "Custom model"
+    : activeModelOption ? modelLabel(activeModelOption) : selectedModelId
 
   const handleModelChange = (newId: string) => {
     setSelectedModelId(newId)
@@ -908,111 +917,89 @@ export function OsirisCopilotPanel({
   )
 
   return (
-    <div className="flex h-full min-w-0 flex-col gap-3 overflow-hidden text-xs">
-      {/* Copilot Header & Auth State */}
-      <div className="max-h-[55%] min-w-0 shrink-0 space-y-2 overflow-y-auto px-0.5 pb-0.5" data-testid="copilot-header-region">
-        <div className="flex min-h-7 min-w-0 flex-wrap items-center justify-between gap-1 text-[11px] font-semibold text-foreground">
-          <span className="inline-flex min-w-0 items-center gap-1.5">
-            <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
-            <span className="truncate text-sm">HORUS <span className="text-xs font-normal text-muted-foreground">{localOnly ? "· Local Copilot" : "· Copilot"}</span></span>
-          </span>
-          <div className="flex shrink-0 items-center gap-1">
-            {hasThreadHistory && (
-              <button
-                type="button"
-                data-testid="copilot-copy-chat-hash-btn"
-                onClick={() => {
-                  void handleCopyTranscriptSha256()
-                }}
-                aria-label="Copy SHA-256 digest of Copilot transcript"
-                title="Copy canonical SHA-256 transcript digest for Evidence Receipt auditing"
-                className="inline-flex items-center gap-1 rounded border border-border bg-background/70 px-1.5 py-0.5 font-mono text-[10px] font-normal text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200"
-              >
-                <Hash className="h-2.5 w-2.5 text-cyan-400" aria-hidden="true" />
-                <span>{chatHashCopied ? `✓ ${chatHashCopied}…` : "Chat SHA-256"}</span>
-              </button>
-            )}
+    <div className="horus-copilot flex h-full min-w-0 flex-col gap-3 overflow-hidden text-xs">
+      <div className="horus-thread flex min-w-0 flex-wrap items-center justify-between gap-1 font-medium">
+        <span
+          data-testid="osiris-cli-connection-badge"
+          className="inline-flex min-w-0 items-center gap-1.5 font-semibold text-secondary"
+          title={engineLabel === "HORUS Tier 1" ? "Local compiler and browser simulator" : "Connected command-line service"}
+        >
+          <Terminal className="size-4 shrink-0" aria-hidden />
+          {engineLabel}
+        </span>
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
+          {hasThreadHistory && (
             <button
               type="button"
-              data-testid="copilot-new-thread-btn"
-              disabled={!hasThreadHistory && !isStreaming && !effectiveInput}
-              onClick={handleClearThread}
-              aria-label="New thread and clear Copilot chat"
-              title="Clear current thread and start a fresh Copilot session"
-              className="inline-flex items-center gap-1 rounded border border-border bg-background/70 px-1.5 py-0.5 font-mono text-[10px] font-normal text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200 disabled:cursor-not-allowed disabled:opacity-50 min-h-7"
+              data-testid="copilot-copy-chat-hash-btn"
+              onClick={() => {
+                void handleCopyTranscriptSha256()
+              }}
+              aria-label={chatHashCopied ? "Copied chat digest" : "Copy SHA-256 digest of Copilot transcript"}
+              title="Copy canonical SHA-256 transcript digest for Evidence Receipt auditing"
+              className="horus-copy inline-flex min-h-8 min-w-7 items-center justify-center gap-1 rounded px-1.5 text-primary hover:bg-muted"
             >
-              <Plus className="size-3.5" />
-              <span>New Thread</span>
+              {chatHashCopied ? <Check className="size-3.5" aria-hidden /> : <Hash className="size-3.5" aria-hidden />}
+              <span>{chatHashCopied ? `${chatHashCopied}…` : "Chat SHA-256"}</span>
             </button>
-            {!isAuthenticated && authStatus !== "checking" && (
-              <Link
-                href="/auth"
-                title="Sign in to use Quantum Agent Lab Copilot with cloud models"
-                className="inline-flex min-h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-primary hover:bg-muted"
-              >
-                <LogIn className="h-3 w-3" />
-                Sign in
-              </Link>
-            )}
-          </div>
+          )}
+          <button
+            type="button"
+            data-testid="copilot-new-thread-btn"
+            disabled={!hasThreadHistory && !isStreaming && !effectiveInput}
+            onClick={handleClearThread}
+            aria-label="New thread and clear Copilot chat"
+            title="Clear current thread and start a fresh Copilot session"
+            className="horus-new inline-flex min-h-8 items-center gap-1 rounded-md border border-input bg-card px-1.5 text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:border-border disabled:text-muted-foreground"
+          >
+            <Plus className="size-3.5" />
+            <span>New thread</span>
+          </button>
+          {!isAuthenticated && authStatus !== "checking" && (
+            <Link
+              href="/auth"
+              title="Sign in to use Quantum Agent Lab Copilot with cloud models"
+              className="inline-flex min-h-8 items-center gap-1 rounded-md px-1 text-xs font-medium text-primary hover:bg-muted"
+            >
+              <LogIn className="h-3 w-3" />
+              Sign in
+            </Link>
+          )}
         </div>
+      </div>
 
+      {/* Keep the native model picker accessible when a long thread scrolls to its latest message. */}
+      {isAuthenticated && (
+        <div data-testid="copilot-model-row" className="relative flex shrink-0 min-w-0 items-center gap-2 rounded-md border border-input bg-muted px-2.5 py-2 focus-within:outline-2 focus-within:outline-primary">
+          <Cpu className="size-4 shrink-0 text-primary" aria-hidden />
+          <span data-testid="copilot-model-label" aria-hidden className="min-w-0 flex-1 text-[13px] font-semibold">
+            {selectedModelLabel}
+          </span>
+          <ChevronDown className="size-4 shrink-0" aria-hidden />
+          <select
+            id="copilot-model-select"
+            aria-label="Select Copilot AI Model"
+            data-testid="copilot-model-selector"
+            title={selectedModelLabel}
+            value={selectedModelId}
+            onChange={(event) => handleModelChange(event.target.value)}
+            className="absolute inset-0 size-full min-w-0 cursor-pointer opacity-0"
+          >
+            {availableModels.map((model) => (
+              <option key={model.id} value={model.id}>{modelLabel(model)}</option>
+            ))}
+            <option value={CUSTOM_MODEL_OPTION_ID}>Custom model (BYOK / Ollama / Gateway)</option>
+          </select>
+        </div>
+      )}
+
+      <div ref={conversationRef} className="horus-stream min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-0.5 pb-1">
         {isAuthenticated ? (
           <div className="min-w-0 space-y-2">
-            {/* Row 1: Model Selector + Tier 1 badge. Sticky, so scrolling the header region never clips it. */}
-            <div data-testid="copilot-model-row" className="sticky top-0 z-10 flex min-w-0 items-center justify-between gap-2 bg-card py-1">
-              <div className="relative flex min-w-0 flex-1 items-center gap-1.5">
-                <Cpu className="h-3.5 w-3.5 shrink-0 text-cyan-400" aria-hidden="true" />
-                <label htmlFor="copilot-model-select" className="sr-only">
-                  Select Copilot AI Model
-                </label>
-                <select
-                  id="copilot-model-select"
-                  aria-label="Select Copilot AI Model"
-                  data-testid="copilot-model-selector"
-                  title={
-                    isCustomSlugSelected
-                      ? `Custom (${customProvider}/${customModelSlug || "custom"})`
-                      : (activeModelOption?.label ?? selectedModelId)
-                  }
-                  value={selectedModelId}
-                  onChange={(e) => handleModelChange(e.target.value)}
-                  className="w-full min-w-0 flex-1 truncate rounded border border-border bg-background py-1 pl-2 pr-7 text-[11px] font-medium text-foreground focus:border-cyan-400 focus:outline-none"
-                >
-                  {availableModels.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                  <option value={CUSTOM_MODEL_OPTION_ID}>
-                    Custom Model Slug (BYOK / Ollama / Gateway)…
-                  </option>
-                </select>
-              </div>
-              <span
-                data-testid="osiris-cli-connection-badge"
-                title="Deterministic Web Worker compiler & equivalence verifier active"
-                className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] ${
-                  cliConnected
-                    ? "border-emerald-500/40 bg-emerald-950/40 text-emerald-300"
-                    : "border-emerald-500/30 bg-emerald-950/30 text-emerald-300"
-                }`}
-              >
-                <Terminal className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-                <span>
-                  {osirisCliStatus?.ideApiReachable && osirisCliStatus.ideApiAuthenticated
-                    ? `HORUS CLI v${osirisCliStatus.ideApiVersion ?? "1.7.0"}`
-                    : osirisCliStatus?.workerReachable
-                      ? "HORUS worker"
-                      : "HORUS Tier 1"}
-                </span>
-              </span>
-            </div>
-
             {isCustomSlugSelected && (
               <div
                 data-testid="copilot-custom-model-controls"
-                className="flex min-w-0 items-center gap-1.5 rounded border border-border bg-background/70 p-1.5"
+                className="flex min-w-0 flex-wrap items-center gap-2"
               >
                 <label htmlFor="copilot-custom-provider" className="sr-only">
                   Custom Model Provider
@@ -1037,7 +1024,7 @@ export function OsirisCopilotPanel({
                       verified: false,
                     })
                   }}
-                  className="shrink-0 rounded border border-border bg-background px-1.5 py-1 font-mono text-[10px] text-foreground focus:border-cyan-400 focus:outline-none"
+                  className="min-w-0 flex-[1_1_7rem] rounded border border-input bg-muted p-1.5 text-foreground"
                 >
                   <option value="openai">openai</option>
                   <option value="anthropic">anthropic</option>
@@ -1054,15 +1041,15 @@ export function OsirisCopilotPanel({
                   type="text"
                   value={customModelSlug}
                   onChange={(e) => setCustomModelSlug(e.target.value)}
-                  placeholder="Model slug (e.g. o3-mini, gpt-4.1-mini, deepseek-r1:14b)"
+                  placeholder="Model slug"
                   aria-label="Custom Model Slug"
-                  className="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1 font-mono text-[10.5px] text-foreground focus:border-cyan-400 focus:outline-none"
+                  className="min-w-0 flex-[2_1_8rem] rounded border border-input bg-muted p-1.5 text-foreground"
                 />
               </div>
             )}
 
             {/* Row 2: Transparent Key-Storage Padlock Posture + Auto-Router Target Disclosure */}
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
               {modelStatus === null ? (
                 <span className="inline-flex items-center gap-1.5 text-slate-400">
                   <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
@@ -1075,34 +1062,34 @@ export function OsirisCopilotPanel({
                 </span>
               ) : (
                 <span
-                  className="inline-flex min-w-0 items-center gap-1.5 text-emerald-300"
+                  className="inline-flex min-w-0 flex-[1_1_12rem] items-center gap-1.5 text-secondary"
                   data-copilot-model="configured"
                   data-testid="copilot-key-storage-posture"
                   title={keyPosture.tooltip}
                 >
                   <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
                   <Lock className="h-3 w-3 shrink-0 text-emerald-400" aria-hidden="true" />
-                  <span className="truncate">
+                  <span className="min-w-0">
                     {modelStatus.verified && !copilot.error ? (
-                      <>Model active ({keyPosture.label} · live session)</>
+                      <>Model active · {keyPosture.label}</>
                     ) : (
-                      <>Model configured ({keyPosture.label}), not yet verified</>
+                      <>{keyPosture.label} · not yet verified</>
                     )}
                   </span>
                 </span>
               )}
               <Link
                 href="/ide-platform/integrations"
-                className="shrink-0 text-[10px] font-mono text-cyan-400 hover:underline"
+                className="shrink-0 font-medium text-primary hover:underline"
               >
                 BYOK Models
               </Link>
             </div>
 
-            {selectedModelId === "auto:router" && autoRouterPreview.target && (
+            {!localOnly && selectedModelId === "auto:router" && autoRouterPreview.target && (
               <div
                 data-testid="copilot-auto-router-preview"
-                className="flex flex-wrap items-center justify-between gap-1.5 rounded border border-cyan-500/25 bg-cyan-950/20 px-2 py-0.5 font-mono text-[10px] text-cyan-300"
+                className="flex flex-wrap items-center justify-between gap-x-2 rounded-md bg-primary/5 px-2 py-1.5 text-primary"
               >
                 <span>
                   Routing → {autoRouterPreview.target.provider}/{autoRouterPreview.target.modelId}
@@ -1114,7 +1101,7 @@ export function OsirisCopilotPanel({
             {routeTrace?.selectedProvider && (
               <div
                 data-testid="copilot-route-trace-badge"
-                className="flex flex-wrap items-center gap-1.5 rounded border border-cyan-500/30 bg-cyan-950/25 px-2 py-0.5 font-mono text-[10px] text-cyan-300"
+                className="flex flex-wrap items-center gap-1.5 rounded-md bg-primary/5 px-2 py-1.5 text-primary"
               >
                 <span>
                   {routeTrace.mode === "auto" ? "Dispatched (Auto)" : "Dispatched (Pinned)"} ·{" "}
@@ -1131,161 +1118,146 @@ export function OsirisCopilotPanel({
         ) : null}
 
         {documentMode ? (
-          <div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/40 p-2 text-xs">
-            <strong className="truncate font-mono">{activeFile}</strong>
-            <span className="shrink-0 text-muted-foreground">Local document · {activeSource.split("\n").length} lines</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/50 p-2 text-xs">
+            <strong className="font-mono">{activeFile}</strong>
+            <span className="text-muted-foreground">Local document · {activeSource.split("\n").length} lines</span>
           </div>
         ) : (
-        <div
-          data-testid="copilot-workbench-context-bar"
-          className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-border bg-muted/50 p-2 font-mono text-[10px]"
-        >
-          <div className="flex w-full min-w-0 items-center justify-between gap-2">
-            <span className="truncate text-xs font-semibold text-foreground" title={effectiveContext.fileName}>{effectiveContext.fileName}</span>
-            <span className="shrink-0 text-muted-foreground">{effectiveContext.simulation.shots} shots · seed {effectiveContext.simulation.seed}</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-            <span
-              className={`rounded px-1.5 py-0.5 font-semibold ${
-                effectiveContext.astSummary.parseSuccess
-                  ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                  : "bg-red-500/15 text-red-300 border border-red-500/35"
-              }`}
-            >
-              {effectiveContext.astSummary.parseSuccess
-                ? "PARSE OK"
-                : `AST ERR (${effectiveContext.diagnostics.length})`}
-            </span>
-            <span className="text-slate-300 truncate">
-              {effectiveContext.astSummary.qubitCount}Q · d={effectiveContext.astSummary.gateCounts.depth} · 2Q=
-              {effectiveContext.astSummary.gateCounts.n2q}
-              {effectiveContext.astSummary.gateCounts.n3q > 0
-                ? ` · 3Q=${effectiveContext.astSummary.gateCounts.n3q}`
-                : ""}
-            </span>
-            <span
-              className={`rounded px-1.5 py-0.5 ${
-                effectiveContext.tierRouting.plane === "tier2_osiris_cli"
-                  ? "bg-amber-500/15 text-amber-200 border border-amber-500/35"
-                  : effectiveContext.tierRouting.plane === "tier1_browser_dynamic_cptp"
-                    ? "bg-violet-500/15 text-violet-200 border border-violet-500/35"
-                    : "bg-cyan-500/10 text-cyan-200 border border-cyan-500/30"
-              }`}
-            >
-              {effectiveContext.tierRouting.plane === "tier2_osiris_cli"
-                ? "TIER-2 CLI"
-                : effectiveContext.tierRouting.plane === "tier1_browser_dynamic_cptp"
-                  ? "DYNAMIC CPTP"
-                  : "TIER-1 UNITARY"}
-            </span>
-          </div>
-          <div className="flex items-center gap-1">
-            {effectiveContext.simulation.isStale && onRefreshSimulation && (
-              <button
-                type="button"
-                data-testid="copilot-refresh-stale-run-btn"
-                onClick={onRefreshSimulation}
-                className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-200 hover:bg-amber-500/25"
-                title="Re-run browser simulation on the edited buffer"
-              >
-                <Play className="h-2.5 w-2.5" />
-                Refresh Run
-              </button>
+          <div data-testid="copilot-workbench-context-bar" className="grid gap-1.5 rounded-lg border border-border bg-muted/60 p-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <span className="font-mono text-[13px] font-semibold text-foreground">{effectiveContext.fileName}</span>
+              <span className={`inline-flex items-center gap-1 font-semibold ${
+                effectiveContext.astSummary.parseSuccess ? "text-secondary" : "text-destructive"
+              }`}>
+                {effectiveContext.astSummary.parseSuccess
+                  ? <><Check className="size-3.5" aria-hidden />PARSE OK</>
+                  : `AST ERR (${effectiveContext.diagnostics.length})`}
+              </span>
+            </div>
+            {effectiveContext.astSummary.parseSuccess && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono font-medium text-code-ink">
+                <span>{effectiveContext.astSummary.qubitCount}Q</span>
+                <span>Depth {effectiveContext.astSummary.gateCounts.depth}</span>
+                <span>2Q={effectiveContext.astSummary.gateCounts.n2q}</span>
+                {effectiveContext.astSummary.gateCounts.n3q > 0 && <span>3Q={effectiveContext.astSummary.gateCounts.n3q}</span>}
+              </div>
             )}
-            {(effectiveContext.tierRouting.isDynamicCptp ||
-              effectiveContext.tierRouting.tier === "tier2_osiris_cli") &&
-              onOpenCliModal && (
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-muted-foreground">
+              <span>{effectiveContext.simulation.shots} shots · seed {effectiveContext.simulation.seed}</span>
+              <span className="font-medium text-primary">
+                {effectiveContext.tierRouting.plane === "tier2_osiris_cli"
+                  ? "Tier 2 CLI"
+                  : effectiveContext.tierRouting.plane === "tier1_browser_dynamic_cptp"
+                    ? "Dynamic CPTP"
+                    : "Tier 1 unitary"}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1 empty:hidden">
+              {effectiveContext.simulation.isStale && onRefreshSimulation && hasThreadHistory && !promptsForcedOpen && (
                 <button
                   type="button"
-                  data-testid="copilot-stage-cli-btn"
-                  onClick={onOpenCliModal}
-                  className="inline-flex items-center gap-1 rounded border border-cyan-500/40 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] text-cyan-200 hover:bg-cyan-500/20"
-                  title={effectiveContext.tierRouting.suggestedCliCommand}
+                  data-testid="copilot-refresh-stale-run-btn"
+                  onClick={onRefreshSimulation}
+                  className="inline-flex min-h-8 items-center gap-1 rounded border border-accent bg-card px-2 text-xs font-medium text-accent hover:bg-muted"
+                  title="Re-run browser simulation on the edited buffer"
                 >
-                  <Terminal className="h-2.5 w-2.5" />
-                  osiris-cli
+                  <Play className="h-2.5 w-2.5" />
+                  Refresh Run
                 </button>
               )}
-          </div>
-        </div>)}
-      </div>
-
-      {/* Actionable error banner */}
-      {copilot.errorInfo && (
-        <div
-          role="alert"
-          className="flex flex-col gap-2 rounded-md border border-red-900/70 bg-red-950/30 p-3 text-xs"
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-1.5 font-semibold text-red-300">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-400" />
-              <span>{copilot.errorInfo.title}</span>
+              {(effectiveContext.tierRouting.isDynamicCptp ||
+                effectiveContext.tierRouting.tier === "tier2_osiris_cli") &&
+                onOpenCliModal && (
+                  <button
+                    type="button"
+                    data-testid="copilot-stage-cli-btn"
+                    onClick={onOpenCliModal}
+                    className="inline-flex min-h-8 items-center gap-1 rounded border border-primary bg-card px-2 text-xs font-medium text-primary hover:bg-muted"
+                    title={effectiveContext.tierRouting.suggestedCliCommand}
+                  >
+                    <Terminal className="h-2.5 w-2.5" />
+                    HORUS CLI
+                  </button>
+                )}
             </div>
-            <button
-              type="button"
-              onClick={copilot.dismissError}
-              aria-label="Dismiss error"
-              className="rounded p-0.5 text-red-400/70 hover:bg-red-900/40 hover:text-red-200"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
           </div>
+        )}
 
-          <p className="text-red-200/80">{copilot.errorInfo.detail}</p>
-
-          <div className="flex items-center gap-2">
-            {copilot.errorInfo.retryable && (
+        {/* Actionable error banner */}
+        {copilot.errorInfo && (
+          <div
+            role="alert"
+            className="flex flex-col gap-2 rounded-md border border-red-900/70 bg-red-950/30 p-3 text-xs"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-semibold text-red-300">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-400" />
+                <span>{copilot.errorInfo.title}</span>
+              </div>
               <button
                 type="button"
-                onClick={copilot.retryLastTurn}
-                className="inline-flex items-center gap-1 rounded bg-red-600/80 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-red-500"
+                onClick={copilot.dismissError}
+                aria-label="Dismiss error"
+                className="rounded p-0.5 text-destructive hover:bg-muted"
               >
-                <RotateCcw className="h-3 w-3" />
-                Retry turn
+                <X className="h-3.5 w-3.5" />
               </button>
-            )}
-            {copilot.errorInfo.code === "AUTH" && (
-              <Link
-                href="/auth"
-                className="rounded bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700"
-              >
-                Sign in
-              </Link>
-            )}
-            {copilot.errorInfo.code === "QUOTA" && (
-              <Link
-                href="/ide-platform/settings"
-                className="rounded bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700"
-              >
-                View quotas
-              </Link>
-            )}
-            {copilot.errorInfo.code === "UNCONFIGURED" && (
-              <>
-                <Link
-                  href="/ide-platform/integrations"
-                  className="rounded bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700"
-                >
-                  Manage BYOK keys
-                </Link>
+            </div>
+
+            <p className="text-destructive">{copilot.errorInfo.detail}</p>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {copilot.errorInfo.retryable && (
                 <button
                   type="button"
-                  onClick={() => {
-                    copilot.dismissError()
-                    runLocalDeterministicTurn("Explain this circuit and optimize its gate depth")
-                  }}
-                  className="rounded bg-cyan-600/80 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-cyan-500"
+                  onClick={copilot.retryLastTurn}
+                  className="inline-flex items-center gap-1 rounded bg-destructive px-2.5 py-1 text-xs font-medium text-destructive-foreground hover:brightness-110"
                 >
-                  Run with Local Engine
+                  <RotateCcw className="h-3 w-3" />
+                  Retry turn
                 </button>
-              </>
-            )}
+              )}
+              {copilot.errorInfo.code === "AUTH" && (
+                <Link
+                  href="/auth"
+                  className="rounded bg-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-100 hover:bg-zinc-700"
+                >
+                  Sign in
+                </Link>
+              )}
+              {copilot.errorInfo.code === "QUOTA" && (
+                <Link
+                  href="/ide-platform/settings"
+                  className="rounded bg-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-100 hover:bg-zinc-700"
+                >
+                  View quotas
+                </Link>
+              )}
+              {copilot.errorInfo.code === "UNCONFIGURED" && (
+                <>
+                  <Link
+                    href="/ide-platform/integrations"
+                    className="rounded bg-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-100 hover:bg-zinc-700"
+                  >
+                    Manage BYOK keys
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      copilot.dismissError()
+                      runLocalDeterministicTurn("Explain this circuit and optimize its gate depth")
+                    }}
+                    className="rounded bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground hover:brightness-110"
+                  >
+                    Run with Local Engine
+                  </button>
+                </>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Message stream */}
-      <div ref={conversationRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-0.5 pb-1">
+        {/* Message stream */}
         {hasThreadHistory && (
           <button
             type="button"
@@ -1313,12 +1285,12 @@ export function OsirisCopilotPanel({
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-1">
               <h2 className="text-sm font-semibold">Suggested for this circuit</h2>
-              {isAstStale && onRefreshSimulation && (
+              {isAstStale && onRefreshSimulation && !dynamicChips.some(chip => chip.id === "refresh-stale-simulation") && (
                 <button
                   type="button"
                   data-testid="copilot-ast-stale-recompile-btn"
                   onClick={onRefreshSimulation}
-                  className="rounded-md bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-500/20"
+                  className="rounded-md bg-amber-500/10 px-2 py-1 text-xs font-medium text-amber-200 hover:bg-amber-500/20"
                   title="AST STALE · Re-compile with the active editor settings"
                 >
                   Run out of date
@@ -1340,8 +1312,8 @@ export function OsirisCopilotPanel({
               }}
             />
             {localOnly && (
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
-                Local actions run in your browser. Review proposed changes before applying them.
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Review local changes before applying them.
               </p>
             )}
           </div>
@@ -1368,18 +1340,16 @@ export function OsirisCopilotPanel({
           return (
             <div key={id} className="space-y-2" data-testid="copilot-local-turn">
               <div className="rounded-md border border-primary/40 bg-primary/10 p-2.5">
-                <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   You
                 </div>
                 <div className="whitespace-pre-wrap break-words leading-relaxed">{turn.prompt}</div>
               </div>
 
               <div className="space-y-2.5 rounded-md border border-border bg-card/80 p-2.5">
-                <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  <span>HORUS · Local analysis {evidenceForTurn(turn.toolCalls)}</span>
-                  <span className="rounded bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300">
-                    LOCAL
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-1 text-xs font-semibold text-muted-foreground">
+                  <span>HORUS · Local analysis</span>
+                  <span className="font-mono text-primary">{evidenceForTurn(turn.toolCalls)}</span>
                 </div>
 
                 {turn.toolCalls.length > 0 && <div>
@@ -1388,17 +1358,16 @@ export function OsirisCopilotPanel({
                     aria-expanded={loopExpanded}
                     data-testid="copilot-tool-loop-pill"
                     onClick={() => setExpandedToolLoops((prev) => ({ ...prev, [id]: !prev[id] }))}
-                    className="flex w-full items-center justify-between gap-1.5 rounded border border-emerald-500/35 bg-emerald-950/25 px-2 py-1 font-mono text-[10px] text-emerald-200 hover:bg-emerald-950/40"
+                    className="flex min-h-8 w-full flex-wrap items-center justify-between gap-1.5 rounded border border-input bg-muted/50 px-2 py-1 text-xs font-medium text-primary hover:bg-muted"
                   >
-                    <span className="inline-flex items-center gap-1.5 truncate">
+                    <span className="inline-flex min-w-0 items-center gap-1.5 text-left">
                       {loopExpanded ? <ChevronDown className="h-3 w-3 shrink-0" /> : <ChevronRight className="h-3 w-3 shrink-0" />}
-                      <Wrench className="h-3 w-3 shrink-0 text-cyan-400" />
                       <span>
-                        ✓ DETERMINISTIC LOOP · {turn.toolCalls.length}/{turn.toolCalls.length} VERIFIED
+                        {turn.toolCalls.length} local {turn.toolCalls.length === 1 ? "step" : "steps"}
                         {patch ? ` · sha256:${patch.baseSourceSha256.slice(0, 8)}` : ""}
                       </span>
                     </span>
-                    <span className="text-[9px] uppercase text-slate-400">{loopExpanded ? "Hide trace" : "Inspect"}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground">{loopExpanded ? "Hide trace" : "Inspect trace"}</span>
                   </button>
 
                   {loopExpanded && (
@@ -1406,12 +1375,11 @@ export function OsirisCopilotPanel({
                       {turn.toolCalls.map((tc, tIdx) => (
                         <div
                           key={tIdx}
-                          className="flex items-center gap-1.5 rounded border border-border bg-muted/30 px-2 py-1 font-mono text-[11px] text-muted-foreground"
+                          className="flex flex-wrap items-center gap-1.5 rounded border border-border bg-muted/30 px-2 py-1 font-mono text-xs text-muted-foreground"
                         >
                           <Wrench className="h-3 w-3 text-cyan-400" />
                           <span className="text-slate-200">{tc.tool}</span>
-                          <span className="truncate text-[10px] text-slate-400">({tc.inputSummary})</span>
-                          <span className="ml-auto text-[10px] uppercase text-emerald-400">VERIFIED</span>
+                          <span className="min-w-0 text-muted-foreground">({tc.inputSummary})</span>
                         </div>
                       ))}
                     </div>
@@ -1441,14 +1409,14 @@ export function OsirisCopilotPanel({
                     className="space-y-2 rounded border border-cyan-800/60 bg-cyan-950/20 p-2.5"
                     data-testid="copilot-governed-patch"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-cyan-300">
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs text-cyan-300">
                       <span>Tier 2 Governed Patch · {patch.filePath}</span>
-                      <span className="rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                      <span className="rounded bg-slate-900 px-1.5 py-0.5 text-xs text-emerald-300">
                         {patch.equivalence.classification}
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-1.5 rounded bg-slate-950/70 p-2 font-mono text-[10px]">
+                    <div className="grid grid-cols-3 gap-1.5 rounded bg-slate-950/70 p-2 font-mono text-xs">
                       <div>
                         <span className="text-slate-400">Depth:</span>{" "}
                         <span className="text-slate-100">
@@ -1472,7 +1440,7 @@ export function OsirisCopilotPanel({
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-slate-400">
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs text-slate-400">
                       <span>
                         Bound base SHA-256: <code>{patch.baseSourceSha256.slice(0, 16)}…</code> ·{" "}
                         <span className="text-rose-300">-{diffStats.removedCount}</span> /{" "}
@@ -1482,7 +1450,7 @@ export function OsirisCopilotPanel({
                         <button
                           type="button"
                           onClick={() => setDiffModeByKey((p) => ({ ...p, [patchKey]: "unified" }))}
-                          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] ${
+                          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs ${
                             diffMode === "unified"
                               ? "bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
                               : "text-slate-400 hover:text-slate-200"
@@ -1494,7 +1462,7 @@ export function OsirisCopilotPanel({
                         <button
                           type="button"
                           onClick={() => setDiffModeByKey((p) => ({ ...p, [patchKey]: "split" }))}
-                          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] ${
+                          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs ${
                             diffMode === "split"
                               ? "bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
                               : "text-slate-400 hover:text-slate-200"
@@ -1507,7 +1475,7 @@ export function OsirisCopilotPanel({
                           <button
                             type="button"
                             onClick={onToggleDiffLens}
-                            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-slate-400 hover:text-cyan-200"
+                            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-slate-400 hover:text-cyan-200"
                             title="Toggle Workbench 3-Way .dna ↔ QASM Lens"
                           >
                             <ArrowLeftRight className="h-3 w-3" />
@@ -1521,14 +1489,14 @@ export function OsirisCopilotPanel({
                       <div
                         role="alert"
                         data-testid="copilot-patch-stale-warning"
-                        className="rounded border border-amber-500/50 bg-amber-950/40 p-2 text-[11px] text-amber-200"
+                        className="rounded border border-amber-500/50 bg-amber-950/40 p-2 text-xs text-amber-200"
                       >
                         <strong>STALE PATCH BLOCKED:</strong> {check?.reason}
                       </div>
                     )}
 
                     {patch.requiresNonUnitaryConfirmation && decision !== "applied" && (
-                      <label className="flex items-start gap-2 rounded border border-amber-600/40 bg-amber-950/20 p-2 text-[11px] text-amber-200">
+                      <label className="flex items-start gap-2 rounded border border-amber-600/40 bg-amber-950/20 p-2 text-xs text-amber-200">
                         <input
                           type="checkbox"
                           checked={confirmed}
@@ -1545,19 +1513,19 @@ export function OsirisCopilotPanel({
                     )}
 
                     {patchErrorByKey[patchKey] && (
-                      <div className="text-[11px] text-red-400">{patchErrorByKey[patchKey]}</div>
+                      <div className="text-xs text-red-400">{patchErrorByKey[patchKey]}</div>
                     )}
 
                     {diffMode === "split" ? (
-                      <div className="max-h-52 overflow-auto rounded border border-[#1a2436] bg-[#070a10] font-mono text-[10px]">
-                        <div className="grid grid-cols-2 border-b border-[#182234] bg-[#0c121e] px-2 py-1 text-[9px] uppercase tracking-wider text-slate-400">
+                      <div className="max-h-52 overflow-auto rounded border border-[#1a2436] bg-[#070a10] font-mono text-xs">
+                        <div className="grid grid-cols-2 border-b border-[#182234] bg-[#0c121e] px-2 py-1 text-xs uppercase tracking-wider text-slate-400">
                           <span>Current Buffer (-{diffStats.removedCount})</span>
                           <span>Optimized Circuit (+{diffStats.addedCount})</span>
                         </div>
                         {(diffExpanded ? splitRows : splitRows.slice(0, 22)).map((row, ri) => (
                           <div key={ri} className="grid grid-cols-2 divide-x divide-[#182234]">
                             <div
-                              className={`truncate px-1.5 py-0.5 ${
+                              className={`whitespace-pre-wrap px-1.5 py-0.5 ${
                                 row.left?.kind === "remove"
                                   ? "bg-red-950/55 text-red-300"
                                   : "text-slate-500"
@@ -1566,7 +1534,7 @@ export function OsirisCopilotPanel({
                               {row.left ? `${String(row.left.lineNo).padStart(2, " ")} ${row.left.kind === "remove" ? "-" : " "} ${row.left.text}` : ""}
                             </div>
                             <div
-                              className={`truncate px-1.5 py-0.5 ${
+                              className={`whitespace-pre-wrap px-1.5 py-0.5 ${
                                 row.right?.kind === "add"
                                   ? "bg-emerald-950/55 text-emerald-300"
                                   : "text-slate-400"
@@ -1578,7 +1546,7 @@ export function OsirisCopilotPanel({
                         ))}
                       </div>
                     ) : (
-                      <pre className="max-h-52 overflow-auto rounded border border-[#1a2436] bg-[#070a10] p-1.5 font-mono text-[10.5px]">
+                      <pre className="max-h-52 overflow-auto rounded border border-[#1a2436] bg-[#070a10] p-1.5 font-mono text-xs">
                         {diffExpanded
                           ? fullNumbered.map((line, li) => (
                               <div
@@ -1598,14 +1566,14 @@ export function OsirisCopilotPanel({
                           : (previewDiff?.lines ?? []).map((line, li) => {
                               if (line.kind === "hunk") {
                                 return (
-                                  <div key={li} className="bg-cyan-950/40 px-1 py-0.5 text-[10px] text-cyan-300">
+                                  <div key={li} className="bg-cyan-950/40 px-1 py-0.5 text-xs text-cyan-300">
                                     {line.text}
                                   </div>
                                 )
                               }
                               if (line.kind === "elided") {
                                 return (
-                                  <div key={li} className="bg-slate-900/80 px-1 py-0.5 text-[10px] italic text-slate-400">
+                                  <div key={li} className="bg-slate-900/80 px-1 py-0.5 text-xs italic text-slate-400">
                                     {line.text}
                                   </div>
                                 )
@@ -1633,7 +1601,7 @@ export function OsirisCopilotPanel({
                       <button
                         type="button"
                         onClick={() => setDiffExpandedByKey((p) => ({ ...p, [patchKey]: !p[patchKey] }))}
-                        className="text-[10px] font-mono text-cyan-300 hover:underline"
+                        className="text-xs font-mono text-cyan-300 hover:underline"
                       >
                         {diffExpanded ? "Collapse diff preview" : `Expand all ${fullNumbered.length} diff lines`}
                       </button>
@@ -1657,7 +1625,7 @@ export function OsirisCopilotPanel({
                               onApplyPatch?.(patch.updatedContent, patch.summary)
                               setAppliedKeys((prev) => ({ ...prev, [patchKey]: "applied" }))
                             }}
-                            className="inline-flex items-center gap-1 rounded bg-emerald-700 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40"
+                            className="inline-flex items-center gap-1 rounded bg-secondary px-2.5 py-1 text-xs font-medium text-secondary-foreground hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             <Check className="h-3 w-3" />
                             Apply Patch &amp; Mint Receipt
@@ -1665,14 +1633,14 @@ export function OsirisCopilotPanel({
                           <button
                             type="button"
                             onClick={() => setAppliedKeys((prev) => ({ ...prev, [patchKey]: "rejected" }))}
-                            className="rounded border border-border px-2 py-1 text-[11px] hover:bg-muted"
+                            className="rounded border border-border px-2 py-1 text-xs hover:bg-muted"
                           >
                             Reject
                           </button>
                         </>
                       ) : (
                         <>
-                          <span className="rounded bg-emerald-950/60 px-2 py-1 font-mono text-[10px] text-emerald-300">
+                          <span className="rounded bg-emerald-950/60 px-2 py-1 font-mono text-xs text-emerald-300">
                             APPLIED TO EDITOR
                           </span>
                           {undoSource !== undefined && (
@@ -1688,7 +1656,7 @@ export function OsirisCopilotPanel({
                                   return next
                                 })
                               }}
-                              className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-200 hover:bg-amber-500/20"
+                              className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-200 hover:bg-amber-500/20"
                             >
                               <RotateCcw className="h-3 w-3" />
                               Undo Patch
@@ -1740,27 +1708,27 @@ export function OsirisCopilotPanel({
                   : "border-border bg-card/80"
               }`}
             >
-              <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <span>{msg.role === "user" ? "You" : "HORUS [ASSERTED]"}</span>
                 {msg.role === "assistant" &&
                   (msgTrace?.selectedModel ? (
                     <span
                       data-testid="copilot-message-route-badge"
-                      className="rounded border border-cyan-500/30 bg-cyan-950/30 px-1.5 py-0.5 font-mono text-[9.5px] font-normal normal-case text-cyan-300"
+                      className="rounded border border-cyan-500/30 bg-cyan-950/30 px-1.5 py-0.5 font-mono text-xs font-normal normal-case text-cyan-300"
                     >
                       Routing → {msgTrace.selectedProvider}/{msgTrace.selectedModel}
                     </span>
                   ) : selectedModelId === "auto:router" && autoRouterPreview.target ? (
                     <span
                       data-testid="copilot-message-route-badge"
-                      className="rounded border border-cyan-500/30 bg-cyan-950/30 px-1.5 py-0.5 font-mono text-[9.5px] font-normal normal-case text-cyan-300"
+                      className="rounded border border-cyan-500/30 bg-cyan-950/30 px-1.5 py-0.5 font-mono text-xs font-normal normal-case text-cyan-300"
                     >
                       Routing → {autoRouterPreview.target.provider}/{autoRouterPreview.target.modelId}
                     </span>
                   ) : selectedModelInput ? (
                     <span
                       data-testid="copilot-message-route-badge"
-                      className="rounded border border-slate-700 bg-slate-900/70 px-1.5 py-0.5 font-mono text-[9.5px] font-normal normal-case text-slate-300"
+                      className="rounded border border-slate-700 bg-slate-900/70 px-1.5 py-0.5 font-mono text-xs font-normal normal-case text-slate-300"
                     >
                       Routing → {selectedModelInput.provider}/{selectedModelInput.modelId}
                     </span>
@@ -1832,22 +1800,22 @@ export function OsirisCopilotPanel({
                     )
                     return (
                       <div key={idx} className="space-y-2 rounded border border-cyan-800/60 bg-cyan-950/20 p-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-cyan-300">
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs text-cyan-300">
                           <span>Tier 2 Patch · {output.filePath}</span>
                           {compileFailed ? (
-                            <span className="rounded bg-red-950/80 px-1.5 py-0.5 text-[10px] uppercase text-red-300">
+                            <span className="rounded bg-red-950/80 px-1.5 py-0.5 text-xs uppercase text-red-300">
                               COMPILE_REFUSED
                             </span>
                           ) : (
                             decision && (
-                              <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] uppercase">
+                              <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-xs uppercase">
                                 {decision}
                               </span>
                             )
                           )}
                         </div>
-                        <p className="text-[11px] text-muted-foreground">{output.summary}</p>
-                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-slate-400">
+                        <p className="text-xs text-muted-foreground">{output.summary}</p>
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs text-slate-400">
                           <span>
                             {output.baseSourceSha256 ? (
                               <>
@@ -1861,7 +1829,7 @@ export function OsirisCopilotPanel({
                             <button
                               type="button"
                               onClick={() => setDiffModeByKey((p) => ({ ...p, [partKey]: "unified" }))}
-                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] ${
+                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs ${
                                 diffMode === "unified"
                                   ? "bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
                                   : "text-slate-400 hover:text-slate-200"
@@ -1873,7 +1841,7 @@ export function OsirisCopilotPanel({
                             <button
                               type="button"
                               onClick={() => setDiffModeByKey((p) => ({ ...p, [partKey]: "split" }))}
-                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] ${
+                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs ${
                                 diffMode === "split"
                                   ? "bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
                                   : "text-slate-400 hover:text-slate-200"
@@ -1886,7 +1854,7 @@ export function OsirisCopilotPanel({
                               <button
                                 type="button"
                                 onClick={onToggleDiffLens}
-                                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-slate-400 hover:text-cyan-200"
+                                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-slate-400 hover:text-cyan-200"
                               >
                                 <ArrowLeftRight className="h-3 w-3" />
                                 3-Way Lens
@@ -1898,7 +1866,7 @@ export function OsirisCopilotPanel({
                           <div
                             role="alert"
                             data-testid="copilot-patch-stale-warning"
-                            className="rounded border border-amber-500/50 bg-amber-950/40 p-2 text-[11px] text-amber-200"
+                            className="rounded border border-amber-500/50 bg-amber-950/40 p-2 text-xs text-amber-200"
                           >
                             <strong>STALE PATCH BLOCKED:</strong> Editor buffer changed since this patch was proposed (
                             <code>{output.baseSourceSha256?.slice(0, 12)}…</code> ≠{" "}
@@ -1906,16 +1874,16 @@ export function OsirisCopilotPanel({
                           </div>
                         )}
                         {compileFailed && compileInfo?.stderr && (
-                          <div className="rounded border border-red-800/50 bg-red-950/30 p-1.5 font-mono text-[10px] text-red-300">
+                          <div className="rounded border border-red-800/50 bg-red-950/30 p-1.5 font-mono text-xs text-red-300">
                             {compileInfo.stderr.trim()}
                           </div>
                         )}
                         {diffMode === "split" ? (
-                          <div className="max-h-44 overflow-auto rounded border border-[#1a2436] bg-[#070a10] font-mono text-[10px]">
+                          <div className="max-h-44 overflow-auto rounded border border-[#1a2436] bg-[#070a10] font-mono text-xs">
                             {splitRows.slice(0, 32).map((row, ri) => (
                               <div key={ri} className="grid grid-cols-2 divide-x divide-[#182234]">
                                 <div
-                                  className={`truncate px-1.5 py-0.5 ${
+                                  className={`whitespace-pre-wrap px-1.5 py-0.5 ${
                                     row.left?.kind === "remove" ? "bg-red-950/55 text-red-300" : "text-slate-500"
                                   }`}
                                 >
@@ -1924,7 +1892,7 @@ export function OsirisCopilotPanel({
                                     : ""}
                                 </div>
                                 <div
-                                  className={`truncate px-1.5 py-0.5 ${
+                                  className={`whitespace-pre-wrap px-1.5 py-0.5 ${
                                     row.right?.kind === "add" ? "bg-emerald-950/55 text-emerald-300" : "text-slate-400"
                                   }`}
                                 >
@@ -1936,7 +1904,7 @@ export function OsirisCopilotPanel({
                             ))}
                           </div>
                         ) : (
-                          <pre className="max-h-44 overflow-auto rounded bg-background/80 p-1.5 font-mono text-[11px]">
+                          <pre className="max-h-44 overflow-auto rounded bg-background/80 p-1.5 font-mono text-xs">
                             {diff.map((line, li) => (
                               <div
                                 key={li}
@@ -1969,7 +1937,7 @@ export function OsirisCopilotPanel({
                                   onApplyPatch?.(output.updatedContent, output.summary)
                                   setAppliedKeys((p) => ({ ...p, [partKey]: "applied" }))
                                 }}
-                                className="inline-flex items-center gap-1 rounded bg-emerald-700 px-2 py-1 text-[11px] font-medium text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40"
+                                className="inline-flex items-center gap-1 rounded bg-secondary px-2 py-1 text-xs font-medium text-secondary-foreground hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
                               >
                                 <Check className="h-3 w-3" />
                                 Apply Patch &amp; Simulate
@@ -1977,14 +1945,14 @@ export function OsirisCopilotPanel({
                               <button
                                 type="button"
                                 onClick={() => setAppliedKeys((p) => ({ ...p, [partKey]: "rejected" }))}
-                                className="rounded border border-border px-2 py-1 text-[11px] hover:bg-muted"
+                                className="rounded border border-border px-2 py-1 text-xs hover:bg-muted"
                               >
                                 Reject
                               </button>
                             </>
                           ) : (
                             <>
-                              <span className="rounded bg-emerald-950/60 px-2 py-1 font-mono text-[10px] text-emerald-300">
+                              <span className="rounded bg-emerald-950/60 px-2 py-1 font-mono text-xs text-emerald-300">
                                 APPLIED TO EDITOR
                               </span>
                               {undoSource !== undefined && (
@@ -1999,7 +1967,7 @@ export function OsirisCopilotPanel({
                                       return next
                                     })
                                   }}
-                                  className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-200 hover:bg-amber-500/20"
+                                  className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-200 hover:bg-amber-500/20"
                                 >
                                   <RotateCcw className="h-3 w-3" />
                                   Undo Patch
@@ -2015,11 +1983,11 @@ export function OsirisCopilotPanel({
                   if (isQpuGateOutput(output)) {
                     return (
                       <div key={idx} className="space-y-2 rounded border border-amber-700/60 bg-amber-950/20 p-2">
-                        <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-amber-300">
+                        <div className="flex items-center gap-1.5 font-mono text-xs font-semibold text-amber-300">
                           <ShieldAlert className="h-3.5 w-3.5" />
                           <span>Tier 3 QPU Submission Requires Signed Approval</span>
                         </div>
-                        <p className="font-mono text-[11px] text-amber-200/90">
+                        <p className="font-mono text-xs text-amber-200/90">
                           {output.file} → {output.backend} ({output.shots.toLocaleString()} shots)
                         </p>
                         <button
@@ -2033,7 +2001,7 @@ export function OsirisCopilotPanel({
                               estimateUsd: Number(((output.shots / 1000) * 0.35).toFixed(2)),
                             })
                           }
-                          className="inline-flex items-center gap-1 rounded bg-amber-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-amber-500"
+                          className="inline-flex items-center gap-1 rounded bg-accent px-2.5 py-1 text-xs font-medium text-accent-foreground hover:brightness-110"
                         >
                           <Cpu className="h-3 w-3" />
                           Review &amp; Sign Approval Token
@@ -2052,7 +2020,7 @@ export function OsirisCopilotPanel({
                         data-testid="copilot-prior-art-results"
                         className="space-y-1.5 rounded border border-cyan-500/30 bg-cyan-950/15 p-2"
                       >
-                        <div className="flex items-center justify-between font-mono text-[10px] text-cyan-300">
+                        <div className="flex items-center justify-between font-mono text-xs text-cyan-300">
                           <span className="inline-flex items-center gap-1">
                             {output.source === "zenodo" ? (
                               <BookOpen className="h-3 w-3 text-cyan-400" aria-hidden="true" />
@@ -2064,7 +2032,7 @@ export function OsirisCopilotPanel({
                               {visibleResearchItems.length})
                             </span>
                           </span>
-                          <span className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-950/55 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-200">
+                          <span className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-950/55 px-1.5 py-0.5 text-xs font-semibold text-emerald-200">
                             <ShieldCheck className="h-2.5 w-2.5" aria-hidden="true" />
                             {provenanceBadgeLabel(
                               output.source === "zenodo" ? "VERIFIED_ZENODO_API" : "VERIFIED_GITHUB_API",
@@ -2085,14 +2053,14 @@ export function OsirisCopilotPanel({
                               <div
                                 key={item.id}
                                 data-testid="copilot-prior-art-item"
-                                className="flex items-start justify-between gap-2 rounded border border-border/60 bg-background/60 px-2 py-1 text-[10.5px]"
+                                className="flex items-start justify-between gap-2 rounded border border-border/60 bg-background/60 px-2 py-1 text-xs"
                               >
                                 <div className="min-w-0 space-y-0.5">
                                   <a
                                     href={item.url}
                                     target="_blank"
                                     rel="noreferrer noopener"
-                                    className="block truncate font-medium text-slate-100 hover:text-cyan-200 hover:underline"
+                                    className="block break-words font-medium text-slate-100 hover:text-cyan-200 hover:underline"
                                   >
                                     {item.title}
                                   </a>
@@ -2100,12 +2068,12 @@ export function OsirisCopilotPanel({
                                     <p
                                       data-testid="copilot-prior-art-description"
                                       title="The record's own description, shown as published. Not a model summary."
-                                      className="line-clamp-3 text-[10px] leading-snug text-slate-300"
+                                      className="line-clamp-3 text-xs leading-snug text-slate-300"
                                     >
                                       {item.summary}
                                     </p>
                                   ) : null}
-                                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px] text-slate-400">
+                                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs text-slate-400">
                                     <span className="inline-flex items-center gap-0.5 text-emerald-300">
                                       {prov === "LOCAL_LEDGER" ? (
                                         <Database className="h-2.5 w-2.5" aria-hidden="true" />
@@ -2138,7 +2106,7 @@ export function OsirisCopilotPanel({
                   return (
                     <div
                       key={idx}
-                      className={`rounded border px-2 py-1 font-mono text-[11px] ${
+                      className={`rounded border px-2 py-1 font-mono text-xs ${
                         isToolError
                           ? "border-red-900/60 bg-red-950/25 text-red-300"
                           : "border-border bg-muted/30 text-muted-foreground"
@@ -2147,7 +2115,7 @@ export function OsirisCopilotPanel({
                       <div className="flex items-center gap-1.5">
                         <Wrench className="h-3 w-3" />
                         <span>{toolName}</span>
-                        <span className="ml-auto text-[10px] uppercase">{state}</span>
+                        <span className="ml-auto text-xs uppercase">{state}</span>
                       </div>
                     </div>
                   )
@@ -2165,7 +2133,7 @@ export function OsirisCopilotPanel({
         <div
           role="dialog"
           aria-modal="true"
-          className="space-y-2 rounded-md border border-amber-600/70 bg-zinc-950 p-3 font-mono text-xs"
+          className="min-h-24 max-h-[50%] overflow-y-auto space-y-2 rounded-md border border-amber-600/70 bg-zinc-950 p-3 font-mono text-xs"
         >
           <div className="flex items-center justify-between">
             <span className="font-semibold text-amber-300">Confirm Tier 3 QPU Execution</span>
@@ -2178,7 +2146,7 @@ export function OsirisCopilotPanel({
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
-          <div className="space-y-1 text-[11px] text-zinc-300">
+          <div className="space-y-1 text-xs text-zinc-300">
             <div>File: {approvalModal.gate.file}</div>
             <div>Backend: {approvalModal.gate.backend}</div>
             <div>Shots: {approvalModal.gate.shots.toLocaleString()}</div>
@@ -2186,21 +2154,21 @@ export function OsirisCopilotPanel({
           </div>
           {approvalModal.error && <p className="text-red-400">{approvalModal.error}</p>}
           {approvalModal.result && <p className="text-emerald-400">{approvalModal.result}</p>}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               disabled={approvalModal.loading || !orgId.trim() || !workspaceId.trim()}
               onClick={() => {
                 void handleApproveQpu()
               }}
-              className="rounded bg-amber-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-amber-500 disabled:opacity-40"
+              className="rounded bg-accent px-2.5 py-1 text-xs font-medium text-accent-foreground hover:brightness-110 disabled:opacity-40"
             >
               {approvalModal.loading ? "Signing & Dispatching..." : "Sign Token & Submit"}
             </button>
             <button
               type="button"
               onClick={() => setApprovalModal(null)}
-              className="rounded border border-zinc-700 px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800"
+              className="rounded border border-zinc-700 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800"
             >
               Cancel
             </button>
@@ -2218,14 +2186,14 @@ export function OsirisCopilotPanel({
             promptTextareaRef.current?.focus()
           }
         }}
-        className="relative min-w-0 shrink-0 space-y-2 p-0.5"
+        className="relative min-w-0 shrink-0 space-y-2 border-t border-divider px-0.5 pt-2.5"
       >
-        <div role="group" aria-label="HORUS tools" className="flex flex-wrap items-center gap-1">
+        <div role="group" aria-label="HORUS tools" className="horus-quick grid grid-cols-4 gap-1.5">
           {([["/compile", "Compile", Terminal], ["/run", "Run", Play], ["/drive", "Drive", Database],
             ["/vercel", "Vercel", Activity]] as const).map(([name, label, Icon]) => {
             const command = commands.find(c => c.name === name)
             return command && <button key={name} type="button" title={command.label + " (" + name + ")"}
-              onClick={command.action} className="inline-flex min-h-8 items-center gap-1 rounded-md border border-border px-2 text-xs font-medium text-foreground hover:border-primary/50 hover:bg-muted">
+              onClick={command.action} className="inline-flex min-h-9 items-center justify-center gap-1 rounded-md border border-input bg-card px-1 font-medium text-foreground hover:border-primary hover:bg-muted">
               <Icon className="size-3.5 text-primary" aria-hidden />{label}
             </button>
           })}
@@ -2236,8 +2204,8 @@ export function OsirisCopilotPanel({
         {externalPrompt && (
           <div className="flex items-start gap-2 rounded-lg border border-primary/25 bg-primary/5 p-2" data-testid="copilot-attached-context">
             <details className="min-w-0 flex-1">
-              <summary className="cursor-pointer truncate font-medium text-primary" title={externalPrompt}>
-                Context · {externalPrompt}
+              <summary className="cursor-pointer font-medium text-primary" title={externalPrompt}>
+                Attached context
               </summary>
               <p className="mt-2 max-h-24 overflow-y-auto whitespace-pre-wrap break-words">{externalPrompt}</p>
             </details>
@@ -2255,14 +2223,14 @@ export function OsirisCopilotPanel({
                 onClick={() => executeCommand(command)}
                 className="flex min-h-9 w-full items-center gap-3 rounded px-2 text-left hover:bg-muted focus:bg-muted"
               >
-                <code className="w-14 font-semibold text-primary">{command.name}</code>
+                <code className="min-w-[5.5rem] font-semibold text-primary">{command.name}</code>
                 {command.label}
               </button>
             ))}
             {!suggestions.length && <p role="status" className="p-2">Unknown shortcut. Press Escape to clear it.</p>}
           </div>
         )}
-        <div className="flex min-w-0 items-end gap-2 rounded-xl border border-input bg-card p-2 shadow-sm focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15">
+        <div className="flex min-w-0 items-end gap-1.5 rounded-lg border border-input bg-well p-1.5 shadow-sm focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15">
           {commands.length > 0 && (
             <button
               type="button"
@@ -2324,9 +2292,9 @@ export function OsirisCopilotPanel({
             </button>
           )}
         </div>
-        <p className="flex justify-between gap-2 px-1 text-[10px] text-muted-foreground">
+        <p className="flex flex-wrap justify-between gap-x-2 gap-y-1 px-1 text-xs text-muted-foreground">
           <span>{documentMode ? "Local file search" : (localOnly ? "Local engine" : "Cloud model") + " · " + effectiveContext.simulation.noiseModel}</span>
-          <span>Shift + Enter for a new line</span>
+          <span>Shift + Enter for newline</span>
         </p>
       </form>
     </div>
