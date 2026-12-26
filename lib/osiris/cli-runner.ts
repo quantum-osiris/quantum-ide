@@ -2,7 +2,8 @@ import "server-only"
 
 import { createHash } from "node:crypto"
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { compileSource, QUANTUM_TEMPLATES, simulateSource, type NoiseConfig } from "@/lib/quantum/engine"
+import { compileSource, QUANTUM_TEMPLATES, simulateSource } from "@/lib/quantum/engine"
+import { NOISE_MAP } from "./cli-noise.ts"
 import { ADAPTIVE_QEC_SOURCE } from "@/lib/quantum/adaptive-qec"
 import {
   ADAPTIVE_QEC_DYNAMIC_QASM_SOURCE,
@@ -88,13 +89,6 @@ const BUILTIN_FILES: Record<string, string> = {
 
 export const IN_PROCESS_EXECUTOR_LABEL = "in-process TypeScript engine (osiris-cli worker not configured; osiris-cli did not run)"
 export const IN_PROCESS_FALLBACK_EXECUTOR_LABEL = "in-process TypeScript engine (osiris-cli worker capability fallback; osiris-cli did not run)"
-
-const NOISE_MAP: Record<string, NoiseConfig> = {
-  ideal: { depolarizing1Q: 0, depolarizing2Q: 0, readoutError: 0 },
-  depolarizing: { depolarizing1Q: 0.001, depolarizing2Q: 0.005, readoutError: 0.01 },
-  heron_r2: { depolarizing1Q: 0.001, depolarizing2Q: 0.006, readoutError: 0.012 },
-  qccd: { depolarizing1Q: 0.0003, depolarizing2Q: 0.0015, readoutError: 0.003 },
-}
 
 export async function resolveWorkspaceFileSource(opts: {
   file: string

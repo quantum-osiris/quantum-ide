@@ -4,6 +4,7 @@
   "private": true,
   "packageManager": "pnpm@10.34.9",
   "scripts": {
+    "build:workers": "node infra/workers/neon/build.mjs",
     "build": "node scripts/verify-horus-activation.mjs && next build",
     "dev": "next dev",
     "lint": "eslint .",
@@ -92,6 +93,8 @@
     "pg": "8.23.1"
   },
   "devDependencies": {
+    "@neon/functions": "0.12.1",
+    "esbuild": "0.28.2",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "4.2.0",
     "@types/node": "20.19.33",
