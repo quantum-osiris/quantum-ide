@@ -124,7 +124,7 @@ test.describe("Rust, LLVM and Stim integration", () => {
     expect(forbidden).toEqual([])
   })
 
-  test("Workbench /assist compiles OpenQASM without sampling and refuses reset in static QIR", async ({ page, baseURL }) => {
+  test("Workbench /assist compiles static QIR and switches to statevector on dynamic recovery", async ({ page, baseURL }) => {
     const { calls, forbidden, review, result } = await workbench(page, baseURL)
     const input = page.locator("#osiris-copilot-prompt")
     const source = "OPENQASM 3.0;\nqubit[1] q;\nbit[1] c;\nt q[0];\nmeasure q -> c;"
@@ -139,13 +139,37 @@ test.describe("Rust, LLVM and Stim integration", () => {
     expect((await artifact(page, "circuit.ll")).toString()).toContain("__quantum__qis__t__body")
     await page.getByTestId("native-close").click()
     await expect(page.getByTestId("copilot-local-turn").last()).toContainText(/Receipt [a-f0-9]{12}/)
-    const reset = source.replace("t q[0]", "reset q[0]")
+    const reset = `OPENQASM 3.0;
+qubit[2] q;
+bit[3] c;
+h q[0];
+cx q[0], q[1];
+c[2] = measure q[0];
+reset q[0];
+if (c[2] == 1) x q[1];
+c[1] = measure q[0];
+c[0] = measure q[1];`
     await editor(page).fill(reset)
     await submit(input, "/assist compile, simulate and verify")
     await expect(review.getByRole("button", { name: "Verify", exact: true })).toHaveAttribute("aria-pressed", "true")
+    await expect(page.getByTestId("native-route")).toContainText("Statevector")
+    expect(calls).toHaveLength(1)
     await page.getByTestId("native-confirm").click()
-    await expect(page.getByTestId("native-error")).toContainText(/reset|adaptive|static QIR/i)
-    await expect(result).toHaveCount(0)
+    await expect(result).toContainText("Statevector measurements")
+    await expect(page.getByTestId("native-dynamic-steps")).toContainText("Reset q[0]")
+    await expect(page.getByTestId("native-dynamic-steps")).toContainText("Feed-forward")
+    await expect(page.getByTestId("native-replay")).toContainText("Replay with seed 17 matched")
+    await expect(page.getByTestId("native-artifact-circuit.bc")).toHaveCount(0)
+    await expect(page.getByTestId("native-artifact-circuit.stim")).toHaveCount(0)
+    expect((await page.getByTestId("native-counts").locator("code").allTextContents()).sort()).toEqual(["000", "100"])
+    const receipt = JSON.parse((await artifact(page,"receipt.json")).toString())
+    const stats = await artifact(page, "statevector.json")
+    expect(receipt.record).toMatchObject({ schema:"qal.native.v2", tier:"[SIM]", engine:"statevector", dynamic:true,
+      hardware:false, llvm:null, stim:null, artifacts:{"statevector.json":sha(stats)} })
+    expect(sha(jcsCanonicalize(receipt.record))).toBe(receipt.sha256)
+    await page.getByTestId("native-close").click()
+    await expect(editor(page)).toHaveValue(reset)
+    await expect(page.getByTestId("copilot-local-turn").last()).toContainText("Statevector")
     expect(calls.map(c => [c.mode, c.source])).toEqual([["compile", source], ["verify", reset]])
     expect(forbidden).toEqual([])
   })
@@ -176,6 +200,43 @@ measure q -> c;`
     await expect(lab.getByTestId("terminal-task-history")).toContainText(/Receipt [a-f0-9]{12}/)
     expect(calls).toEqual([{ source, mode: "simulate", shots: 256, seed: 17 }])
     expect(forbidden).toEqual([])
+  })
+
+  test("Terminal /assist samples phase interference through statevector and keeps QIR", async ({page, baseURL}) => {
+    const { calls, forbidden, result } = await workbench(page, baseURL)
+    const source = "OPENQASM 3.0;\nqubit[1] q;\nbit[1] c;\nh q[0];\nt q[0];\nh q[0];\nmeasure q -> c;"
+    await editor(page).fill(source)
+    await page.getByTestId("open-terminal-lab").click()
+    const lab = page.getByTestId("terminal-lab")
+    await lab.getByRole("tab", { name: "HORUS Copilot" }).click()
+    await submit(lab.getByLabel("Ask HORUS Copilot"), "/assist simulate")
+    await expect(page.getByTestId("native-route")).toContainText("Statevector")
+    expect(calls).toHaveLength(0)
+    await page.getByTestId("native-confirm").click()
+    await expect(result).toContainText("Statevector measurements")
+    await expect(page.getByTestId("native-artifact-circuit.bc")).toBeVisible()
+    await expect(page.getByTestId("native-replay")).toHaveCount(0)
+    await expect(page.getByTestId("native-artifact-circuit.stim")).toHaveCount(0)
+    const counts = JSON.parse((await artifact(page,"counts.json")).toString())
+    expect(counts["0"] + counts["1"]).toBe(256)
+    expect(counts["0"]).toBeGreaterThan(counts["1"])
+    await page.getByTestId("native-close").click()
+    await expect(lab.getByTestId("terminal-task-history")).toContainText("Statevector")
+    expect(calls).toEqual([{ source, mode: "simulate", shots: 256, seed: 17 }])
+    expect(forbidden).toEqual([])
+  })
+
+  test("oversize statevectors cannot start, but the circuit can still compile", async ({page, baseURL}) => {
+    const { calls, result } = await workbench(page, baseURL)
+    await editor(page).fill("OPENQASM 3.0;\nqubit[13] q;\nbit[1] c;\nt q[0];\nc[0] = measure q[0];")
+    await page.getByTestId("native-open").click()
+    await expect(page.getByTestId("native-confirm")).toBeDisabled()
+    await expect(page.getByTestId("native-error")).toContainText("12")
+    expect(calls).toEqual([])
+    await page.getByTestId("native-review").getByRole("button",{name:"Compile",exact:true}).click()
+    await page.getByTestId("native-confirm").click()
+    await expect(result).toContainText("[DRY-RUN]")
+    expect(calls).toHaveLength(1)
   })
 
   test("modified LLVM text suppresses both download and success state", async ({ page, baseURL }) => {

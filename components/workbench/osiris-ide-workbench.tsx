@@ -1,5 +1,6 @@
 "use client"
 
+import { compileForReview } from "@/lib/horus/native-routing"
 import { NativeCompiler, NativeLauncher } from "./native-compiler"
 import { TerminalLauncher } from "@/components/workbench/terminal-launcher"
 import { useNativeNeon } from "@/components/neon-mode"
@@ -2585,7 +2586,7 @@ export function IdeWorkbench() {
   )
 
   return (
-    <NativeCompiler source={source} filename={activeCircuit.filename} bufferId={activeCircuit.id} circuit={studio.isCircuit}
+    <NativeCompiler compileForReview={compileForReview} source={source} filename={activeCircuit.filename} bufferId={activeCircuit.id} circuit={studio.isCircuit}
       shots={shots} seed={seed} scope={conversationKey}>
     <div
       data-testid="workbench-root-shell"

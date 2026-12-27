@@ -1,6 +1,6 @@
 # Hosted HORUS workspace
 
-[Run the Rust compiler, QIR verifier and Stim from /assist](./horus-native.md)
+[Compile, simulate and verify with Stim and statevector from /assist](./horus-native.md)
 
 Open **Terminal** in the Workbench status bar or on `/ide-platform/terminal`. A verified Neon workspace member with write access can start one disposable Ubuntu session per workspace. Provisioning downloads signed Ubuntu indexes and pinned tools. Allow roughly a minute for cold boot. This consumes normal Vercel Sandbox resources. No model keys, provider vault or hardware dispatch are attached.
 

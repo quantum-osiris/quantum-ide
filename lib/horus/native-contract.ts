@@ -1,9 +1,21 @@
 import { hasUnpairedSurrogate, jcsCanonicalize, parseJsonStrict } from "../osiris/jcs.ts"
+import type { CompileResult } from "../quantum/engine.ts"
+import { compileForReview, circuitPlan, workbenchArtifacts } from "./native-routing.ts"
 import { privateText } from "../terminal-lab/research.ts"
 
 export type NativeMode = "compile" | "simulate" | "verify"
 export type NativeRequest = { source: string; mode: NativeMode; shots: number; seed: number }
+export type StatevectorStats = {
+  replayed: boolean
+  checkedOutcomes: number
+  resets: { step: number; qubit: number; firedShots: number }[]
+  conditions: { step: number; firedShots: number }[]
+}
 export type NativeResult = {
+  engine: "stim" | "statevector" | null
+  dynamic: boolean
+  workbenchIR: boolean
+  stats: StatevectorStats | null
   mode: NativeMode
   qubits: number
   operations: number
@@ -41,44 +53,81 @@ function object(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value)
 }
 
-// Reconstruct the entire claim on both sides of the wire. Hash raw LLVM bytes,
-// never the base64 transport spelling. Only the named artifacts are downloadable.
-export async function nativeReceipt(input: NativeRequest, result: Omit<NativeResult, "receiptSha256">) {
-  const { files, counts, slots, shots, support, mode, qubits, operations, skipReason } = result
-  assert(mode === input.mode && result.seed === input.seed && object(files))
-  assert(Number.isInteger(qubits) && qubits > 0 && qubits <= 256 &&
-    Number.isInteger(operations) && operations > 0 && operations <= 8192)
-  assert(result.sourceSha256 === await digest(input.source))
+function verifyStats(ir: CompileResult, result: Omit<NativeResult, "receiptSha256">, distinct: number) {
+  const { stats, mode, shots, files } = result
+  const verify = mode === "verify"
+  assert(object(stats) && stats.replayed === verify && stats.checkedOutcomes === (verify ? distinct : 0))
+  assert(Array.isArray(stats.conditions) && Array.isArray(stats.resets))
+  const valid = (n: number) => Number.isInteger(n) && n >= 0 && n <= shots
+  let c = 0, r = 0
+  ir.gates.forEach((gate, step) => {
+    let fired = shots
+    if (gate.condition) {
+      const entry = stats.conditions[c++]
+      assert(entry?.step === step && valid(entry.firedShots))
+      fired = entry.firedShots
+    }
+    if (gate.op === "reset") {
+      const entry = stats.resets[r++]
+      assert(entry?.step === step && entry.qubit === gate.qubits[0] && entry.firedShots === fired)
+    }
+  })
+  assert(c === stats.conditions.length && r === stats.resets.length)
+  assert(files["statevector.json"] === jcsCanonicalize(stats))
+}
+
+// Both sides derive the route from the submitted source. The server can reuse
+// its validated compilation. The browser always recomputes the expected plan.
+export async function nativeReceipt(input: NativeRequest, result: Omit<NativeResult, "receiptSha256">,
+  ir = compileForReview(input.source)) {
+  const { files, counts, slots, shots, support, mode, qubits, operations, skipReason, engine, dynamic, workbenchIR } = result
+  assert(validNativeRequest(input) && ir?.ok && !ir.schedule && mode === input.mode && result.seed === input.seed && object(files))
+  assert(qubits === ir.numQubits && qubits > 0 && qubits <= 256 &&
+    operations === ir.gates.length && operations > 0 && operations <= 8192)
+  assert(result.sourceSha256 === await digest(input.source) && result.sourceSha256 === ir.sourceSha256)
+  const plan = circuitPlan(ir)
+  assert(dynamic === plan.dynamic && workbenchIR === plan.workbenchIR && Array.isArray(slots) &&
+    JSON.stringify(plan.slots) === JSON.stringify(slots))
+  const needsShots = mode !== "compile" && slots.length > 0
+  assert(engine === (needsShots ? plan.simulator : null) && shots === (needsShots ? input.shots : 0))
   const manifest = parseJsonStrict(files["manifest.json"])
-  assert(object(manifest) && manifest.profile === "QIR 2.0 base_profile" &&
-    manifest.sourceSha256 === result.sourceSha256 && manifest.operations === operations &&
-    manifest.qubits === qubits && Array.isArray(manifest.results) && object(manifest.stim) &&
+  assert(object(manifest) && manifest.sourceSha256 === result.sourceSha256 && manifest.operations === operations &&
+    manifest.qubits === qubits && Array.isArray(manifest.results) && files["circuit.qasm"] === ir.openqasm3 &&
     manifest.qasmSha256 === await digest(files["circuit.qasm"]))
-  const ordered = manifest.results.map((r, i) => {
-    assert(object(r) && r.index === i && typeof r.flatClbit === "number" && Number.isInteger(r.flatClbit) &&
-      r.flatClbit >= 0 && r.flatClbit < qubits)
-    return r.flatClbit
-  }).sort((a,b) => b-a)
-  assert(Array.isArray(slots) && new Set(ordered).size === ordered.length && JSON.stringify(ordered) === JSON.stringify(slots))
-  const emitted = manifest.stim.status === "emitted"
-  assert(emitted || (manifest.stim.status === "skipped" && typeof manifest.stim.reason === "string" && !!manifest.stim.reason))
-  const needsShots = emitted && mode !== "compile" && slots.length > 0
-  assert(shots === (needsShots ? input.shots : 0))
-  assert(skipReason === (!emitted ? manifest.stim.reason : mode !== "compile" && slots.length === 0
-    ? "Add a final measurement to collect samples." : null))
+  const names = ["circuit.qasm", "manifest.json"]
+  const emitted = plan.simulator === "stim"
+  if (workbenchIR) {
+    const expected = workbenchArtifacts(ir)
+    assert(files["manifest.json"] === expected["manifest.json"] && files["circuit.ir.json"] === expected["circuit.ir.json"])
+    names.push("circuit.ir.json")
+  } else {
+    assert(manifest.profile === "QIR 2.0 base_profile" && object(manifest.stim))
+    assert(emitted ? manifest.stim.status === "emitted" :
+      manifest.stim.status === "skipped" && typeof manifest.stim.reason === "string" && !!manifest.stim.reason)
+    const measured = ir.gates.filter(g => g.op === "measure")
+    assert(manifest.results.length === measured.length && manifest.results.every((r, i) => object(r) &&
+      r.index === i && r.qubit === measured[i].qubits[0] && r.flatClbit === (measured[i].flatClbit ?? measured[i].qubits[0])))
+    names.push("circuit.ll", "circuit.bc")
+    if (emitted) names.push("circuit.stim")
+  }
+  assert(skipReason === (mode !== "compile" && slots.length === 0
+    ? "Add a measurement to collect samples." : null))
+  if (engine !== "statevector") assert(result.stats === null)
+  if (engine !== "stim" || mode !== "verify") assert(support === null)
   if (needsShots) {
     assert(object(counts))
     const rows = Object.entries(counts)
     assert(rows.every(([key,n]) => key.length === slots.length && /^[01]+$/.test(key) && Number.isInteger(n) && n > 0))
     assert(rows.reduce((n,[,v]) => n+v, 0) === shots && files["counts.json"] === jcsCanonicalize(counts))
-    if (mode === "verify") {
+    names.push("counts.json")
+    if (engine === "statevector") {
+      verifyStats(ir, result, rows.length)
+      names.push("statevector.json")
+    } else if (mode === "verify") {
       assert(object(support) && support.checkedOutcomes === rows.length && Number.isInteger(support.randomBits) &&
         support.randomBits >= 0 && support.randomBits <= slots.length && rows.length <= 2 ** support.randomBits)
-    } else assert(support === null)
-  } else assert(counts === null && support === null)
-  const names = ["circuit.ll", "circuit.bc", "circuit.qasm", "manifest.json"]
-  if (emitted) names.push("circuit.stim")
-  if (needsShots) names.push("counts.json")
+    }
+  } else assert(counts === null)
   assert(Object.keys(files).every(name => name === "receipt.json" || names.includes(name)))
   const artifacts: Record<string, string> = {}
   for (const name of names) {
@@ -90,9 +139,17 @@ export async function nativeReceipt(input: NativeRequest, result: Omit<NativeRes
       artifacts[name] = await digest(Uint8Array.from(bytes, c => c.charCodeAt(0)))
     } else artifacts[name] = await digest(data)
   }
+  // Preserve the original Stim receipt bytes. New backends carry the exact
+  // execution method, with no LLVM, Rust or Stim claims on Workbench-only IR.
+  const backend = workbenchIR || engine === "statevector" ? {
+    schema: "qal.native.v2", engine, dynamic,
+    simulator: engine ? "qal-assist-statevector/1.0" : null,
+    verification: result.stats?.replayed ? "seeded-replay-and-norm" : null,
+  } : { schema: "qal.native.v1" }
   const record = {
-    schema: "qal.native.v1", tier: needsShots ? "[SIM]" : "[DRY-RUN]", hardware: false, mode,
-    compiler: "horus-compiler 0.1.0", profile: manifest.profile, llvm: 19, stim: emitted ? "stim-rs 0.1.0" : null,
+    ...backend, tier: needsShots ? "[SIM]" : "[DRY-RUN]", hardware: false, mode,
+    compiler: workbenchIR ? "qal-workbench/1" : "horus-compiler 0.1.0",
+    profile: manifest.profile, llvm: workbenchIR ? null : 19, stim: emitted ? "stim-rs 0.1.0" : null,
     sourceSha256: result.sourceSha256, qasmSha256: manifest.qasmSha256, artifacts, slots, qubits, operations,
     requestedShots: input.shots, shots, seed: input.seed, skipReason, support,
   }

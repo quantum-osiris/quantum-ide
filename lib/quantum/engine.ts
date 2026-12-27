@@ -109,6 +109,8 @@ export interface GenomeCall {
 export interface CompileOptions {
   /** Explicit local simulation profile. Hardware adapters retain the legacy 64-wire ceiling. */
   localTableau?: boolean
+  /** Preserve classical destinations for exports that report bits rather than wire-indexed readout. */
+  preserveClassicalSlots?: boolean
   onGenomeCall?: (call: GenomeCall) => void
   /** Allow classical `if`/`when` conditions on bits not preceded by a mid-circuit measurement. */
   allowUnmeasuredConditionals?: boolean
@@ -430,6 +432,7 @@ interface RawInstruction {
   clbit?: string
   clReg?: { reg: string; bit: number }
   extraClRegs?: Array<{ reg: string; bit: number }>
+  implicitSlot?: boolean
   condition?: ClassicalCondition
   line: number
 }
@@ -613,17 +616,21 @@ function parseClassicalConditionExpr(
     }
   }
 
-  const parts = trimmed.split("&&").map((p) => p.trim()).filter(Boolean)
+  const parts = trimmed.split("&&").map((p) => p.trim())
   const checks: ClassicalBitCheck[] = []
 
   for (const part of parts) {
     // Form 1: reg[idxExpr] == val or reg[idxExpr] != val
-    const bitCmp = /^([A-Za-z_][A-Za-z0-9_]*)\s*\[\s*([^\]]+)\s*\]\s*(==|!=)\s*([01]|true|false)$/i.exec(part)
+    const predicate = /^(!?)\s*([A-Za-z_][A-Za-z0-9_]*\s*\[[^\]]+\])$/.exec(part)
+    const scalar = /^(!?)\s*([A-Za-z_][A-Za-z0-9_]*)$/.exec(part)
+    const comparison = predicate ? predicate[2] + (predicate[1] ? " == 0" : " == 1")
+      : scalar && bitRegSizes.get(scalar[2]) === 1 ? scalar[2] + (scalar[1] ? "[0] == 0" : "[0] == 1") : part
+    const bitCmp = /^([A-Za-z_][A-Za-z0-9_]*)\s*\[\s*([^\]]+)\s*\]\s*(==|!=)\s*([01]|true|false)$/i.exec(comparison)
     if (bitCmp) {
       const reg = bitCmp[1]
       const idxEv = evalAngleExpr(bitCmp[2], env, line)
       if (!idxEv.ok) return { ok: false, error: idxEv.error }
-      const bit = Math.round(idxEv.value)
+      const bit = idxEv.value
       if (!Number.isInteger(bit) || bit < 0) {
         return {
           ok: false,
@@ -644,6 +651,10 @@ function parseClassicalConditionExpr(
       const maskVal = parseIntegerLiteral(regCmp[2])
       const literalWidth = /^0b[01]+$/i.test(regCmp[2]) ? regCmp[2].length - 2 : 0
       const regWidth = bitRegSizes.get(reg) ?? Math.max(1, literalWidth, maskVal !== null && maskVal > 0 ? Math.floor(Math.log2(maskVal)) + 1 : 1)
+      // Never expand an untrusted register width into unbounded checks.
+      if (regWidth > MAX_TABLEAU_QUBITS) {
+        return { ok: false, error: { line, column: 1, severity: "error", message: "Classical register comparison exceeds the supported width." } }
+      }
       if (maskVal === null || maskVal < 0 || maskVal >= (1 << Math.min(30, regWidth))) {
         return {
           ok: false,
@@ -656,7 +667,7 @@ function parseClassicalConditionExpr(
         }
       }
       for (let k = 0; k < regWidth; k++) {
-        checks.push({ reg, bit: k, expected: ((maskVal >> k) & 1) as 0 | 1 })
+        checks.push({ reg, bit: k, expected: k < 30 ? ((maskVal >> k) & 1) as 0 | 1 : 0 })
       }
       continue
     }
@@ -960,7 +971,7 @@ function compileDnaLang(cleaned: string, sourceSha256: string, options?: Compile
           diagnostics.push(slotEv.error)
           return
         }
-        const bitIdx = Math.round(slotEv.value)
+        const bitIdx = slotEv.value
         if (!Number.isInteger(bitIdx) || bitIdx < 0) {
           diagnostics.push({
             line: bodyStmt.line,
@@ -989,6 +1000,7 @@ function compileDnaLang(cleaned: string, sourceSha256: string, options?: Compile
           qubits: [physQ],
           params: [],
           clbit: `${clName}_${physQ}`,
+          ...(options?.preserveClassicalSlots ? { clReg: { reg: clName, bit: clName === "c" ? physQ : 0 }, implicitSlot: true } : {}),
           line: bodyStmt.line,
         })
       }
@@ -1160,6 +1172,7 @@ function compileDnaLang(cleaned: string, sourceSha256: string, options?: Compile
             qubits: [wires[i]],
             params: [],
             clbit: `out_${wires[i]}`,
+            ...(options?.preserveClassicalSlots ? { clReg: { reg: "out", bit: i }, implicitSlot: true } : {}),
             line: gStmt.line,
           })
         }
@@ -1291,6 +1304,7 @@ function compileDnaLang(cleaned: string, sourceSha256: string, options?: Compile
     rawInstructions,
     diagnostics,
     sourceSha256,
+    options?.preserveClassicalSlots,
   )
 }
 
@@ -1323,6 +1337,14 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
   const rawInstructions: RawInstruction[] = []
   const measuredBitsSoFar = new Set<string>()
 
+  const declaredBits = new Map<string, number>()
+  const validSlot = (reg: string, bit: number, line: number) => {
+    if (!options?.preserveClassicalSlots) return true
+    if (Number.isInteger(bit) && bit >= 0 && bit < (declaredBits.get(reg) ?? (declaredBits.size ? 0 : 65536))) return true
+    diagnostics.push({ line, column: 1, severity: "error", message: `Classical bit ${reg}[${bit}] is outside the register.` })
+    return false
+  }
+
   const resolveQubitRef = (
     rawOperand: string,
     qubitEnv: Record<string, number[]>,
@@ -1345,10 +1367,14 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
         diagnostics.push(eEv.error)
         return null
       }
+      if (options?.preserveClassicalSlots && (!Number.isSafeInteger(sEv.value) || !Number.isSafeInteger(eEv.value))) {
+        diagnostics.push({ line, column: 1, severity: "error", message: "Qubit slice indices must be integers." })
+        return null
+      }
       const start = Math.round(sEv.value)
       const end = Math.round(eEv.value)
       let base: number[]
-      if (reg in qubitEnv) {
+      if (Object.hasOwn(qubitEnv, reg)) {
         base = qubitEnv[reg]
       } else if (qubitRegs.has(reg)) {
         const info = qubitRegs.get(reg)!
@@ -1390,8 +1416,13 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
         diagnostics.push(iEv.error)
         return null
       }
+      if (options?.preserveClassicalSlots && (!Number.isSafeInteger(iEv.value) ||
+          (qubitRegs.size && !qubitRegs.has(reg) && !Object.hasOwn(qubitEnv, reg)))) {
+        diagnostics.push({ line, column: 1, severity: "error", message: "Expected a declared qubit register and integer index." })
+        return null
+      }
       const idx = Math.round(iEv.value)
-      if (reg in qubitEnv) {
+      if (Object.hasOwn(qubitEnv, reg)) {
         const arr = qubitEnv[reg]
         if (idx < 0 || idx >= arr.length) {
           diagnostics.push({
@@ -1421,7 +1452,7 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
 
     // Bare identifier (formal wire inside `gate`/`def` or full register)
     if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(part)) {
-      if (part in qubitEnv) return qubitEnv[part]
+      if (Object.hasOwn(qubitEnv, part)) return qubitEnv[part]
       if (qubitRegs.has(part)) {
         const info = qubitRegs.get(part)!
         return Array.from({ length: info.size }, (_, idx) => info.offset + idx)
@@ -1471,7 +1502,7 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
     callDepth: number,
   ): void => {
     // Bound nested loop and macro expansion independently of source byte size.
-    if (++expansions > 32768 || rawInstructions.length > 32768) {
+    if (++expansions > 32768 || rawInstructions.length > (options?.preserveClassicalSlots ? 8192 : 32768)) {
       if (!diagnostics.some(d => d.message === "OpenQASM expansion limit exceeded.")) {
         diagnostics.push({line: stmt.line, column: 1, severity: "error", message: "OpenQASM expansion limit exceeded."})
       }
@@ -1512,10 +1543,10 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
     }
 
     // 1. Qubit register declarations
-    const q3 = /^qubit\s*\[\s*(\d+)\s*\]\s*([A-Za-z_][A-Za-z0-9_]*)$/.exec(t)
+    const q3 = /^qubit\b(?:\s*\[\s*(\d+)\s*\])?\s*([A-Za-z_][A-Za-z0-9_]*)$/.exec(t)
     const q2 = /^qreg\s+([A-Za-z_][A-Za-z0-9_]*)\s*\[\s*(\d+)\s*\]$/.exec(t)
     if (q3 || q2) {
-      const count = Number(q3 ? q3[1] : q2![2])
+      const count = Number(q3 ? q3[1] ?? 1 : q2![2])
       const regName = q3 ? q3[2] : q2![1]
       if (qubitRegs.size === 0) primaryQregName = regName
       if (!Number.isInteger(count) || count < 1 || declaredQubits + count > wireLimit) {
@@ -1533,13 +1564,16 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
     }
 
     // 2. Classical bit register declarations
-    const b3 = /^bit\s*\[\s*(\d+)\s*\]\s*([A-Za-z_][A-Za-z0-9_]*)$/.exec(t)
+    const b3 = /^bit\b(?:\s*\[\s*(\d+)\s*\])?\s*([A-Za-z_][A-Za-z0-9_]*)$/.exec(t)
     const b2 = /^creg\s+([A-Za-z_][A-Za-z0-9_]*)\s*\[\s*(\d+)\s*\]$/.exec(t)
     if (b3 || b2) {
-      const count = Number(b3 ? b3[1] : b2![2])
+      const count = Number(b3 ? b3[1] ?? 1 : b2![2])
       const regName = b3 ? b3[2] : b2![1]
-      if (Number.isInteger(count) && count >= 1) {
+      if (Number.isInteger(count) && count >= 1 && (!options?.preserveClassicalSlots || count <= 65536)) {
         bitRegSizes.set(regName, count)
+        declaredBits.set(regName, count)
+      } else {
+        diagnostics.push({ line: stmt.line, column: 1, severity: "error", message: "Invalid classical register width." })
       }
       return
     }
@@ -1717,9 +1751,14 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
         diagnostics.push(cEv.error)
         return
       }
-      const cIdx = Math.round(cEv.value)
+      const cIdx = cEv.value
+      if (!validSlot(creg, cIdx, stmt.line)) return
       const qs = resolveQubitRef(mAssignBit[3], qubitEnv, angleEnv, stmt.line, 1)
-      if (!qs || qs.length !== 1) return
+      if (!qs) return
+      if (qs.length !== 1) {
+        diagnostics.push({ line: stmt.line, column: 1, severity: "error", message: "A single classical bit requires exactly one measurement." })
+        return
+      }
       const prevW = bitRegSizes.get(creg) ?? 0
       if (cIdx + 1 > prevW) bitRegSizes.set(creg, cIdx + 1)
       measuredBitsSoFar.add(`${creg}:${cIdx}`)
@@ -1740,6 +1779,7 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
       const expectedW = bitRegSizes.get(creg)
       const qs = resolveQubitRef(mAssignSlice[2], qubitEnv, angleEnv, stmt.line, expectedW)
       if (!qs) return
+      if (!validSlot(creg, qs.length - 1, stmt.line)) return
       const prevW = bitRegSizes.get(creg) ?? 0
       if (qs.length > prevW) bitRegSizes.set(creg, qs.length)
       for (let k = 0; k < qs.length; k++) {
@@ -1772,7 +1812,8 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
           diagnostics.push(cEv.error)
           return
         }
-        cIdx = Math.round(cEv.value)
+        cIdx = cEv.value
+        if (!validSlot(creg, cIdx, stmt.line)) return
       }
       measuredBitsSoFar.add(`${creg}:${cIdx}`)
       rawInstructions.push({
@@ -1791,7 +1832,7 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
       const creg = mAll[2] ?? "c"
       const expectedW = bitRegSizes.get(creg)
       const targetStr = mAll[1].trim()
-      if (targetStr === primaryQregName && declaredQubits > 0 && !(targetStr in qubitEnv)) {
+      if (!options?.preserveClassicalSlots && targetStr === primaryQregName && declaredQubits > 0 && !(targetStr in qubitEnv)) {
         for (let q = 0; q < declaredQubits; q++) {
           measuredBitsSoFar.add(`${creg}:${q}`)
           rawInstructions.push({
@@ -1806,7 +1847,7 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
         return
       }
       const qs = resolveQubitRef(targetStr, qubitEnv, angleEnv, stmt.line, expectedW)
-      if (!qs) return
+      if (!qs || !validSlot(creg, qs.length - 1, stmt.line)) return
       for (let k = 0; k < qs.length; k++) {
         measuredBitsSoFar.add(`${creg}:${k}`)
         rawInstructions.push({
@@ -1837,16 +1878,28 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
         diagnostics.push(sEv.error)
         return
       }
-      const dstBit = Math.round(dEv.value)
-      const srcBit = Math.round(sEv.value)
+      const dstBit = dEv.value
+      const srcBit = sEv.value
+      if (!validSlot(dstReg, dstBit, stmt.line) || !validSlot(srcReg, srcBit, stmt.line)) return
       for (let i = rawInstructions.length - 1; i >= 0; i--) {
         const prev = rawInstructions[i]
-        if (prev.op === "measure" && prev.clReg && prev.clReg.reg === srcReg && prev.clReg.bit === srcBit) {
-          ;(prev.extraClRegs ??= []).push({ reg: dstReg, bit: dstBit })
+        const writes = (reg: string, bit: number) =>
+          (prev.clReg?.reg === reg && prev.clReg.bit === bit) ||
+          prev.extraClRegs?.some(dst => dst.reg === reg && dst.bit === bit)
+        if (prev.op === "measure" && writes(srcReg, srcBit)) {
+          if (!writes(dstReg, dstBit)) (prev.extraClRegs ??= []).push({ reg: dstReg, bit: dstBit })
           measuredBitsSoFar.add(`${dstReg}:${dstBit}`)
-          break
+          return
         }
+        // The IR expresses a copy on the producing measurement. Never move
+        // that write across a read or a later write of its destination.
+        if (options?.preserveClassicalSlots && (writes(dstReg, dstBit) ||
+            prev.condition?.checks.some(c => c.reg === dstReg && c.bit === dstBit))) break
       }
+      if (options?.preserveClassicalSlots) diagnostics.push({
+        line: stmt.line, column: 1, severity: "error",
+        message: "Bit copy requires a preceding measurement without intervening use of its destination.",
+      })
       return
     }
 
@@ -2003,7 +2056,17 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
     const localSeen = new Set<number>()
     for (const part of opParts) {
       const qs = resolveQubitRef(part, qubitEnv, angleEnv, stmt.line, 1)
-      if (!qs || qs.length !== 1) return
+      if (!qs) return
+      if (qs.length !== 1) {
+        if (spec.qubits === 1 && qs.length > 0) {
+          for (const q of qs) rawInstructions.push({
+            op: spec.op, qubits: [q], params, line: stmt.line, ...(activeCondition && { condition: activeCondition }),
+          })
+        } else {
+          diagnostics.push({ line: stmt.line, column: 1, severity: "error", message: "Unsupported register gate broadcast." })
+        }
+        return
+      }
       const qIdx = qs[0]
       if (localSeen.has(qIdx)) {
         diagnostics.push({
@@ -2046,7 +2109,7 @@ function compileOpenQasm(cleaned: string, sourceSha256: string, options?: Compil
   if (diagnostics.some((d) => d.severity === "error")) {
     return buildRejectedCompile("openqasm", "OpenQASM3Program", diagnostics, sourceSha256)
   }
-  return finalizeCompiledCircuit("openqasm", "OpenQASM3Program", inferredQubits, rawInstructions, diagnostics, sourceSha256)
+  return finalizeCompiledCircuit("openqasm", "OpenQASM3Program", inferredQubits, rawInstructions, diagnostics, sourceSha256, options?.preserveClassicalSlots)
 }
 
 function buildRejectedCompile(
@@ -2091,6 +2154,7 @@ function finalizeCompiledCircuit(
   rawInstructions: RawInstruction[],
   diagnostics: CompilerDiagnostic[],
   sourceSha256: string,
+  preserveClassicalSlots = false,
 ): CompileResult {
   const qubitFreeCol = new Array<number>(numQubits).fill(0)
   const gates: CompiledGate[] = []
@@ -2106,13 +2170,17 @@ function finalizeCompiledCircuit(
   const edgeSet = new Set<string>()
   const couplingEdges: Array<[number, number]> = []
 
-  // When classical feed-forward is present, map every named classical register bit `(reg, bit)`
-  // to a collision-free flat index in `bit[totalClbits] c;` so lowered OpenQASM 3.0 preserves
-  // syndrome bits across ancilla resets and round-trips through `compileSource` identically.
+  // Classical readout must keep distinct syndrome destinations even if the same
+  // ancilla is reused without an if. Legacy wire-indexed exports retain their hashes.
+  const mapSlots = hasClassicalFeedForward || preserveClassicalSlots
   const flatSlotByRegBit = new Map<string, number>()
   let maxFlatBit = numQubits - 1
-  if (hasClassicalFeedForward) {
+  if (mapSlots) {
+    const occupied = new Set<number>()
+    const preferred = new Map<string, number>()
     for (const ins of rawInstructions) {
+      if (ins.clReg?.reg === "c") occupied.add(ins.clReg.bit)
+      if (ins.implicitSlot && ins.clReg) preferred.set(`${ins.clReg.reg}:${ins.clReg.bit}`, ins.qubits[0])
       if (ins.clReg && ins.clReg.reg === "c" && ins.clReg.bit > maxFlatBit) {
         maxFlatBit = ins.clReg.bit
       }
@@ -2136,6 +2204,7 @@ function finalizeCompiledCircuit(
       if (ins.clReg) collectNamed(ins.clReg.reg, ins.clReg.bit)
       for (const extra of ins.extraClRegs ?? []) {
         if (extra.reg === "c") {
+          occupied.add(extra.bit)
           if (extra.bit > maxFlatBit) maxFlatBit = extra.bit
         } else collectNamed(extra.reg, extra.bit)
       }
@@ -2143,12 +2212,26 @@ function finalizeCompiledCircuit(
         for (const chk of ins.condition.checks) collectNamed(chk.reg, chk.bit)
       }
     }
-    nonCNamedBits.sort((a, b) => a.reg.localeCompare(b.reg) || a.bit - b.bit)
-    let nextSlot = maxFlatBit + 1
-    for (const item of nonCNamedBits) {
-      flatSlotByRegBit.set(`${item.reg}:${item.bit}`, nextSlot++)
+    // The browser and the server must agree even when their default locales differ.
+    nonCNamedBits.sort((a, b) => a.reg.localeCompare(b.reg, preserveClassicalSlots ? "en" : undefined) || a.bit - b.bit)
+    // Bare DNA cleaves traditionally use the physical wire number. Explicit
+    // c[i] has priority. A second name on a recycled wire needs its own slot.
+    for (const [key, slot] of preferred) {
+      if (occupied.has(slot)) continue
+      flatSlotByRegBit.set(key, slot)
+      occupied.add(slot)
     }
-    maxFlatBit = Math.max(maxFlatBit, nextSlot - 1)
+    let nextSlot = hasClassicalFeedForward ? maxFlatBit + 1 : 0
+    for (const { reg, bit } of nonCNamedBits) {
+      const key = `${reg}:${bit}`
+      if (flatSlotByRegBit.has(key)) continue
+      // Keep named register indices when free, e.g. out[1] = measure q[0].
+      while (occupied.has(nextSlot)) nextSlot++
+      const slot = !hasClassicalFeedForward && !occupied.has(bit) ? bit : nextSlot
+      occupied.add(slot)
+      flatSlotByRegBit.set(key, slot)
+      maxFlatBit = Math.max(maxFlatBit, slot)
+    }
   }
 
   for (const ins of rawInstructions) {
@@ -2191,7 +2274,7 @@ function finalizeCompiledCircuit(
     }
 
     let flatClbit: number | undefined
-    if (hasClassicalFeedForward && ins.op === "measure") {
+    if (mapSlots && ins.op === "measure") {
       if (ins.clReg) {
         if (ins.clReg.reg === "c") {
           flatClbit = ins.clReg.bit
@@ -2212,7 +2295,7 @@ function finalizeCompiledCircuit(
       flatClbit = ins.clReg.bit
     }
     let extraFlatClbits: number[] | undefined
-    if (hasClassicalFeedForward && ins.op === "measure" && ins.extraClRegs?.length) {
+    if (mapSlots && ins.op === "measure" && ins.extraClRegs?.length) {
       extraFlatClbits = []
       for (const extra of ins.extraClRegs) {
         const slot = extra.reg === "c" ? extra.bit : flatSlotByRegBit.get(`${extra.reg}:${extra.bit}`)
@@ -2251,7 +2334,7 @@ function finalizeCompiledCircuit(
   }
 
   // Emit canonical OpenQASM 3.0
-  const declaredClbits = hasClassicalFeedForward
+  const declaredClbits = mapSlots
     ? Math.max(numQubits, measCount || numQubits, maxFlatBit + 1)
     : Math.max(numQubits, measCount || numQubits)
   const qasmLines: string[] = [

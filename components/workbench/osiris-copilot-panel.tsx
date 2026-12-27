@@ -1409,7 +1409,7 @@ export function OsirisCopilotPanel({
 
               <div className="space-y-2.5 rounded-md border border-border bg-card/80 p-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-1 text-xs font-semibold text-muted-foreground">
-                  <span>{compilerTier ? "HORUS · Rust compiler" : "HORUS · Local analysis"}</span>
+                  <span>{compilerTier ? "HORUS · Circuit compiler" : "HORUS · Local analysis"}</span>
                   <span className="font-mono text-primary">{compilerTier ?? evidenceForTurn(turn.toolCalls)}</span>
                 </div>
 
@@ -2281,7 +2281,7 @@ export function OsirisCopilotPanel({
               <button type="button" key={action} disabled={isStreaming} aria-haspopup="dialog" onClick={() => reviewAction(action)}
                 className="flex min-h-9 w-full flex-wrap items-center gap-x-3 rounded px-2 text-left hover:bg-muted focus:bg-muted">
                 <code className="font-semibold text-primary">/assist {action}</code>
-                {({ compile: "Rust → QIR", simulate: "Stim · ideal", verify: "QIR + Stim checks" })[action]}
+                {({ compile: "QIR or dynamic OpenQASM", simulate: "Stim or statevector", verify: "Check artifacts and results" })[action]}
               </button>
             ))}
             {assist && !intent && <p role="status" className="p-2">For free text generation, use /assist in Terminal → HORUS Copilot.</p>}

@@ -1,24 +1,52 @@
-# Workbench native compiler
+# Compile and simulate from HORUS
 
-Open a circuit and choose **QIR + Stim** beside Source, or type one of these commands in Workbench HORUS or Terminal → HORUS Copilot.
+Choose **Compiler** beside Source, or type a command in Workbench HORUS or Terminal → HORUS Copilot.
 
-| Command | Result |
+| Command | Action |
 |---|---|
-| `/assist compile` | Lower to QIR 2.0 Base Profile, verify the LLVM module and reparse its bitcode, without taking shots. |
-| `/assist simulate` | Compile and sample eligible circuits with native Stim. |
-| `/assist verify` | Compile and sample, then check every distinct observation against the Workbench stabilizer tableau. |
+| `/assist compile` | Export the compiled program without taking shots. |
+| `/assist simulate` | Compile and sample explicit measurements with the selected simulator. |
+| `/assist verify` | Add checks for the observed outcomes, as described below. |
 
-The review shows the exact Workbench buffer, including unsaved edits. The active shell file, chat thread and model picker have no effect. Select the action in the review to confirm. Cancel sends nothing. Changing buffers, scope or run settings invalidates the review. The session must have write access to its Neon workspace. A connected Linux shell and a model key are both optional. No provider, shell execution, generated patch, hardware job or model request is involved.
+Review the chosen route, current editor source, shot count and seed. Confirm to run. Unsaved edits are included. Changing the source, file, scope or run settings invalidates the review. Cancel sends nothing. A write-enabled Neon session is required. No connected shell, browser model or inference key is required. The compiler receives only the submitted source and run settings. It never submits hardware jobs.
 
-Start with **Bell State 2Q** and `/assist verify`. For an ideal entangled pair only 00 and 11 should appear. Frequencies vary. The tableau tests whether outcomes are possible, without testing frequency agreement, certifying entanglement from Z samples, or proving that arbitrary transformations preserve a unitary.
+## How routing works
 
-## Outputs and limits
+| Program | Export | Ideal simulator | Additional Verify checks |
+|---|---|---|---|
+| Supported Clifford gates with one-to-one final readout | Rust, LLVM 19, QIR 2.0 Base and Stim | Native Stim, up to 256 qubits | Independent stabilizer tableau checks whether each observed outcome is possible. |
+| Static T, T†, rotations, RZZ or Toffoli | Rust, LLVM 19 and QIR 2.0 Base | Statevector, up to 12 qubits | Normalization, nonzero support and a same-seed replay. |
+| Mid-circuit measurement, reset, conditional recovery, copied or reused readout slots | Ordered Workbench IR and OpenQASM 3 | Statevector trajectories, up to 12 qubits | Normalization and a same-seed replay of counts and per-operation firing totals. |
+| Explicit phase gate `p` outside the installed QIR emitter | Workbench IR and OpenQASM 3 | Statevector, up to 12 qubits | As above, depending on whether the circuit has dynamic operations. |
 
-- The server parses the supplied DNA-Lang or OpenQASM in the same frontend as the Workbench, with the 256-wire simulator ceiling. It passes only the computed IR to a fixed native executable. Compilations are limited to 64 KiB of source, 8,192 operations and 4 MiB of request IR. Responses are limited to 4 MiB.
-- Rust lowers the validated IR to LLVM text and a sibling Stim circuit. LLVM 19 verifies the module, entry point and resources before and after bitcode serialization. No JIT runs. Native Stim requires a supported Clifford circuit and explicit terminal measurements. It uses ideal noise-free sampling with 1–4,096 shots and an unsigned 32-bit seed. Sampler versions and machine architectures can change the random stream.
-- [DRY-RUN] applies when no sampling occurred. Non-Clifford gates such as T, rotations and CCX can produce valid QIR with an explicit Stim skip. For those circuits the existing Workbench statevector engine is available within its size limit. Reset, mid-circuit measurement, conditional or scheduled programs require a different profile and are rejected. [SIM] identifies actual Stim output. No implicit measurements, hardware fallback or approximations are added.
-- The artifact panel includes `circuit.qasm`, `circuit.ll`, `circuit.bc`, `manifest.json`, `receipt.json` and when available `circuit.stim` and `counts.json`. The manifest maps QIR result indices to qubits and classical slots. Read measurement strings left to right in descending order of the measured classical slots, skipping unmeasured slots.
-- The browser checks the SHA-256 of the exact submitted source and each artifact, including decoded bitcode. It reconstructs the RFC 8785 receipt and checks the request, counters and slot order before enabling downloads. Digests detect changes against a trusted receipt. They do not authenticate its issuer. Retain the unmodified input and receipt for replay.
-- The same-origin POST route `/api/horus/compiler` accepts only source, mode, shots and seed. It validates workspace membership, reserves eligible simulator shots against the existing organization usage ledger, enforces local concurrency and process timeouts, and uses a restricted child environment. It has no third-party inference, device or billing credentials. Aborting an in-flight request may still consume reserved workspace quota. Results are returned with private no-store headers and do not automatically change a project.
+The router uses gate types. Even a special Clifford angle in a rotation takes the statevector route. All routes emit `circuit.qasm`. The native route verifies the LLVM module and reparses its bitcode before returning `circuit.ll` and `circuit.bc`. The Workbench route preserves exact parameters and classical dependencies in `circuit.ir.json`. No branch is dropped to fit the static QIR profile. Unsupported timed programs and over-budget runs stop with an error. No implicit final measurements or hardware fallback are added.
 
-Build instructions and gate support are in [the compiler guide](../tools/horus-compiler/README.md).
+## Try a measured recovery
+
+Paste this into the Workbench and use `/assist verify`.
+
+```qasm
+OPENQASM 3.0;
+include "stdgates.inc";
+qubit[2] q;
+bit[3] c;
+h q[0];
+cx q[0], q[1];
+c[2] = measure q[0];
+reset q[0];
+if (c[2] == 1) x q[1];
+c[1] = measure q[0];
+c[0] = measure q[1];
+```
+
+The first measurement projects both entangled wires onto the same value. Reset clears the first wire and leaves the recorded syndrome intact. When that syndrome is one, X clears the other wire. Only `000` and `100` are allowed. The feed-forward firing count should equal the count of `100`. Removing the conditional X gives the control outcomes `000` and `101`.
+
+The histogram shows the last value written to each measured classical slot, highest slot first. Copies preserve earlier syndromes when the original bit is reused. Unmeasured slots are omitted. Open `statevector.json` for zero-based gate indices and firing totals. The UI labels steps starting at one. The Verify checks establish replay consistency or allowed outcomes. They cannot establish hardware performance, entanglement, error-correction thresholds or arbitrary circuit equivalence.
+
+## Limits and provenance
+
+- Input is capped at 64 KiB, 8,192 operations, 256 measured slots and 1–4,096 shots with an unsigned 32-bit seed. The IR and response are each limited to 4 MiB. Dynamic work grows with gates, shots and state width. A separate work budget rejects expensive runs before quota reservation. Reduce the shots or circuit size if the budget is exceeded.
+- `[SIM]` identifies simulator samples. `[DRY-RUN]` means there were no shots. The selected browser noise preset does not affect these ideal runs. A verified run reserves one set of requested shots against the organization quota. Cancellation may leave the reservation consumed. No model or hardware credentials are passed to the compiler.
+- The browser recomputes the expected route from the reviewed source and verifies each artifact, including decoded bitcode, before enabling downloads. `manifest.json` carries the output map. `receipt.json` contains RFC 8785 canonical data and SHA-256 digests. The original Stim route retains `qal.native.v1`. Statevector samples and Workbench-only exports use `qal.native.v2`. Retain the exact source and receipt. Digests do not authenticate a signer, and replay can vary across sampler versions and platforms.
+
+The [compiler guide](../tools/horus-compiler/README.md) covers rebuilding the pinned native executable.
