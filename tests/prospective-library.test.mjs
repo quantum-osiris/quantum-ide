@@ -99,8 +99,8 @@ test("edits and ambiguous links cannot select a trusted pair", () => {
     base + "&template=x", base + "&tau=x", base + "&project=x"]) assert.equal(researchSelection(new URLSearchParams(q)), null)
 })
 
-// An isolated IDE clone still tests its entire pinned snapshot above.
-test("cross-repository replay and mutated inputs", {skip: !existsSync(core) && "requires sibling dnalang-core research_library"}, () => {
+// An isolated IDE clone (or sibling dnalang-core on main without prospective/) still tests its entire pinned snapshot above.
+test("cross-repository replay and mutated inputs", {skip: !existsSync(core + "prospective/manifest.json") && "requires sibling dnalang-core research_library/prospective"}, () => {
   assert.equal(renderLibrary(core), bytes.toString())
   for (const suffix of ["manifest.json","build.json","verification.json","plan.md","P4_a20_X.dna","P5_sync_8.qasm","P6_plus_Z.ir.json"]) {
     assert.throws(() => renderLibrary(core, file => {
