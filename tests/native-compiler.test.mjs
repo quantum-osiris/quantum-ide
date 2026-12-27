@@ -157,6 +157,16 @@ c[0] = measure q[1];`
   assert.equal(dry.shots,0)
   assert.equal(dry.files["statevector.json"],undefined)
   assert.deepEqual(usage,[512,512,0])
+
+  // Removing just the recovery gate must retain the syndrome split while
+  // exposing a wrong data bit on every shot in the nonzero branch.
+  const control = await compile({...req, source:source.replace("if (c[2]) x q[1];", "")})
+  assert.ok(counts["000"] > 0 && counts["100"] > 0)
+  assert.deepEqual(control.counts,{"000":counts["000"],"101":counts["100"]})
+  assert.deepEqual(control.stats.conditions,[])
+  assert.deepEqual(control.stats.resets,stats.resets)
+  assert.notEqual(control.receiptSha256,verified.receiptSha256)
+
   for (const patch of [{stats:null}, {stats:{...stats,replayed:false}}, {engine:"stim"}, {dynamic:false},
     {slots:[0,1,2]}, {workbenchIR:false}, {support:{randomBits:1,checkedOutcomes:2}}]) {
     await assert.rejects(validateNativeResult(req,{...verified,...patch}))
