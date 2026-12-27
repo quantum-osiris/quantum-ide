@@ -184,6 +184,14 @@
 .tl-teaching { white-space: pre-line; padding-block: 8px }
 .tl-review details { padding-top: 8px }
 .tl-choices { padding: 12px; border-top: 1px solid var(--divider); justify-content: flex-end }
+.tl-share .tl-welcome { max-width: 640px }
+.tl-share .tl-retention { padding-left: 10px; border-left: 3px solid var(--accent); font-size: 13px }
+.tl-share pre + .tl-hint { margin: 12px 0 0 }
+.tl-share label { padding-top: 14px; font-weight: 600; cursor: pointer }
+.tl-share input { width: 17px; height: 17px; accent-color: var(--primary); cursor: pointer }
+.tl-share label:has(input:disabled), .tl-share input:disabled { color: var(--muted-foreground); cursor: not-allowed }
+.tl-share label + .tl-hint { display: block; margin: 3px 0 6px 24px }
+.tl-share .tl-price { margin-right: auto; color: var(--secondary); font-weight: 600 }
 .tl-context { margin-inline: 13px }
 .tl-context summary { color: var(--muted-foreground); padding: 7px 2px; border-top: 1px solid var(--divider) }
 .tl-context summary::-webkit-details-marker { display: none }

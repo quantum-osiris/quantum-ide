@@ -1,17 +1,24 @@
 import { createHash } from "node:crypto"
 import { readFile } from "node:fs/promises"
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Page, type Route } from "@playwright/test"
 
 type Artifact = { path: string; content: string }
 type Event = { type: string; id?: string; command?: string; files?: Artifact[]; data?: string; path?: string; ticket?: string }
 const hash = (text: string) => createHash("sha256").update(text).digest("hex")
+const assistPath = "/api/horus/terminal/assist"
+const free = { model: "nvidia/nemotron-3.5-lightning-free", intent: "general", costUsd: 0 }
 const ticket = "a".repeat(64)
 const url = "wss://sb-fixture.vercel.run/terminal"
 
+test.use({ serviceWorkers: "block" })
+
 test.beforeEach(async ({ page, baseURL }) => {
+  const base = new URL(baseURL!)
+  expect(["localhost", "127.0.0.1", "[::1]"]).toContain(base.hostname)
+  await page.routeWebSocket(target => target.href !== url && target.host !== base.host, socket => socket.close())
   await page.route("**/*", route => {
     const { origin, pathname } = new URL(route.request().url())
-    if (!baseURL || origin !== new URL(baseURL).origin || pathname.startsWith("/api/")) return route.abort()
+    if (origin !== base.origin || pathname.startsWith("/api/")) return route.abort()
     return route.continue()
   })
 })
@@ -216,7 +223,7 @@ test("narrow view exposes a real startup failure without enabling a simulated sh
   expect(await lab.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
 })
 
-test("opt-in browser generation proposes a reviewable file and discards cancelled commands", async ({ page }) => {
+test("opt-in /local browser generation proposes a reviewable file and discards cancelled commands", async ({ page }) => {
   await page.addInitScript(() => {
     const calls: string[] = []
     Object.defineProperty(window, "LanguageModel", { configurable: true, value: {
@@ -239,6 +246,8 @@ test("opt-in browser generation proposes a reviewable file and discards cancelle
     } })
     Object.defineProperty(window, "assistCalls", { value: calls })
   })
+  let routed = 0
+  await page.route(assistPath, route => { routed++; return route.abort() })
   const { lab, button, started, disk, frames } = await session(page)
   const count = () => page.evaluate(() => (window as Window & { assistCalls?: string[] }).assistCalls?.length)
   const ask = async (value: string) => {
@@ -247,16 +256,147 @@ test("opt-in browser generation proposes a reviewable file and discards cancelle
   }
   await ask("debug")
   expect(await count()).toBe(0)
-  await ask("/assist write a script")
+  await ask("/local write a script")
   const review = lab.getByTestId("terminal-approval")
   await expect(review).toContainText("print(12)")
   expect(disk.size).toBe(0)
   await button("Approve once").click()
   await expect.poll(() => disk.get("generated.py")).toBe("print(12)\n")
-  await ask("/assist slow command")
+  await ask("/local slow command")
   await expect.poll(count).toBe(2)
   await button("Stop").click()
   await expect(lab.getByTestId("terminal-task-history")).toContainText("Browser model request cancelled")
   expect(frames.filter(event => event.type === "propose")).toHaveLength(1)
   expect(started).toEqual(["Write generated.py"])
+  expect(routed).toBe(0)
+})
+
+async function routedSession(page: Page, respond: (request: string, route: Route) => Promise<void>) {
+  const sent: { request: string; file: Artifact | null; terminalTail: string }[] = []
+  // Simulate a browser without the Prompt API. No downloaded model or provider connection.
+  await page.addInitScript(() => Object.defineProperty(window, "LanguageModel", { value: undefined }))
+  await page.route(assistPath, async route => {
+    expect(route.request().method()).toBe("POST")
+    expect(route.request().headers()["content-type"]).toContain("application/json")
+    const body = route.request().postDataJSON()
+    sent.push(body)
+    await respond(body.request, route)
+  })
+  const state = await session(page)
+  const { lab, button } = state
+  await expect(lab.locator(".xterm-rows")).toContainText("fixture")
+  const review = lab.getByTestId("terminal-assist-review")
+  const prompt = lab.getByLabel("Ask HORUS Copilot")
+  const submit = async (text: string) => {
+    await prompt.fill(text)
+    await button("Submit task").click()
+  }
+  const file = review.getByRole("checkbox", { name: "Include file excerpt", exact: true })
+  const output = review.getByRole("checkbox", { name: "Include terminal output", exact: true })
+  const ask = async (text: string) => {
+    await submit("/assist " + text)
+    await expect(review).toContainText(text)
+    await expect(file).not.toBeChecked()
+    await expect(output).not.toBeChecked()
+  }
+  const confirm = () => button("Send to OSIRIS").click()
+  return { ...state, sent, prompt, submit, ask, file, output, confirm, history: lab.getByTestId("terminal-task-history") }
+}
+
+test("OSIRIS waits for explicit consent, resets optional context each time and needs no browser model", async ({ page }) => {
+  const { sent, submit, ask, prompt, file, output, confirm, button, tab, history, lab, frames } =
+    await routedSession(page, (request, route) => route.fulfill({ json: { answer: { advice: "Advice for " + request }, route: free } }))
+  await submit("/local inspect my circuit")
+  await expect(history).toContainText("preinstalled")
+  await ask("cancelled question")
+  await file.check()
+  await output.check()
+  await button("Cancel").click()
+  await expect(prompt).toHaveValue("/assist cancelled question")
+  await expect(history).not.toContainText("cancelled question")
+  await ask("explain Bell states")
+  expect(sent).toEqual([])
+  await confirm()
+  await expect(history).toContainText("Advice for explain Bell states")
+  await expect(history).toContainText("[ASSERTED] OSIRIS Auto-Router")
+  await expect(history).toContainText(free.model)
+  await expect(history).toContainText("$0")
+  expect(sent).toEqual([{ request: "explain Bell states", file: null, terminalTail: "" }])
+
+  await tab("Code").click()
+  const path = await lab.getByLabel("Workspace filename").inputValue()
+  const source = await lab.getByLabel("Terminal file draft").inputValue()
+  await tab("Tasks").click()
+  await ask("explain the current gene")
+  await file.check()
+  await confirm()
+  await expect(history).toContainText("Advice for explain the current gene")
+  expect(sent[1]).toEqual({ request: "explain the current gene", file: { path, content: source.slice(0, 6000) }, terminalTail: "" })
+
+  await ask("explain the prompt")
+  await output.check()
+  await confirm()
+  await expect(history).toContainText("Advice for explain the prompt")
+  expect(sent[2]).toEqual({ request: "explain the prompt", file: null, terminalTail: "fixture$ " })
+  expect(sent).toHaveLength(3)
+  expect(frames.some(e => e.type === "propose")).toBe(false)
+})
+
+test("consenting to a routed request cannot also approve the proposed file or command", async ({ page }) => {
+  const { ask, confirm, lab, button, disk, started, history, frames } = await routedSession(page, (request, route) => {
+    const answer = request === "draft Python" ? { files: [{ path: "main.py", content: "print(42)\n" }] } : { command: "python3 main.py" }
+    return route.fulfill({ json: { answer, route: free } })
+  })
+  const approval = lab.getByTestId("terminal-approval")
+  await ask("draft Python")
+  await confirm()
+  await expect(approval).toContainText("print(42)")
+  expect(disk.size).toBe(0)
+  await button("Approve once").click()
+  await expect.poll(() => disk.get("main.py")).toBe("print(42)\n")
+  await ask("check the program")
+  await confirm()
+  await expect(approval).toContainText("python3 main.py")
+  await button("Reject").click()
+  await expect(history).toContainText("Rejected")
+  expect(started).toEqual(["Write main.py"])
+  await ask("run the program")
+  await confirm()
+  await expect(approval).toContainText("python3 main.py")
+  expect(started).toEqual(["Write main.py"])
+  await button("Approve once").click()
+  await expect(history).toContainText("stdout · 42")
+  expect(started).toEqual(["Write main.py", "python3 main.py"])
+  expect(frames.filter(e => e.type === "approve" || e.type === "reject").map(e => e.type)).toEqual(["approve", "reject", "approve"])
+})
+
+test("a nonzero route quote blocks even a normally automatic diagnostic", async ({ page }) => {
+  const { ask, confirm, history, frames, started } = await routedSession(page, (_task, route) =>
+    route.fulfill({ json: { answer: { command: "horus --version" }, route: { ...free, costUsd: 0.01 } } }))
+  await ask("check the CLI version")
+  await confirm()
+  await expect(history).toContainText("unverified free route")
+  expect(frames.some(e => e.type === "propose")).toBe(false)
+  expect(started).toEqual([])
+})
+
+test("Stop discards a delayed OSIRIS command, and outages fail closed without fallback", async ({ page }) => {
+  const pending = Promise.withResolvers<Route>()
+  const { ask, confirm, sent, button, history, frames, started } = await routedSession(page, async (request, route) => {
+    if (request === "slow task") pending.resolve(route)
+    else await route.fulfill({ status: 503, json: { error: "ROUTER_UNAVAILABLE" } })
+  })
+  await ask("slow task")
+  await confirm()
+  const slow = await pending.promise
+  await button("Stop").click()
+  await expect(history).toContainText("OSIRIS request cancelled")
+  await slow.fulfill({ json: { answer: { command: "horus --version" }, route: free } })
+  await ask("check availability")
+  await confirm()
+  await expect(history).toContainText("OSIRIS Auto-Router is unavailable")
+  await expect(history).toContainText("No paid fallback")
+  expect(sent.map(s => s.request)).toEqual(["slow task", "check availability"])
+  expect(frames.some(e => e.type === "propose")).toBe(false)
+  expect(started).toEqual([])
 })
