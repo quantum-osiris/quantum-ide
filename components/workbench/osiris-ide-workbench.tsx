@@ -1,5 +1,6 @@
 "use client"
 
+import { TerminalLauncher } from "@/components/workbench/terminal-launcher"
 import { useNativeNeon } from "@/components/neon-mode"
 
 import { projectFilename } from "@/lib/osiris/language-files"
@@ -2645,6 +2646,7 @@ export function IdeWorkbench() {
             >
               {(isDesktopLg ? starterRailOpen : foldDrawerOpen) ? <PanelLeftClose className="h-3.5 w-3.5" /> : <PanelLeftOpen className="h-3.5 w-3.5" />}
             </button>
+            <TerminalLauncher key={accountScope} source={source} filename={activeCircuit.filename} />
             <button type="button" data-testid="research-programs-open" aria-haspopup="dialog"
               className="inline-flex min-h-7 items-center gap-1 rounded border border-cyan-800 px-2 text-xs text-cyan-200 hover:bg-cyan-900/40"
               onClick={() => programsDialog.current?.showModal()}>

@@ -47,7 +47,7 @@ const securityHeaders = [
   {
     key: "Content-Security-Policy-Report-Only",
     value:
-      "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; worker-src 'self' blob:; connect-src 'self' http://127.0.0.1:8788 https://*.supabase.co https://zenodo.org https://sandbox.zenodo.org https://api.github.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+      "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; worker-src 'self' blob:; connect-src 'self' wss://*.vercel.run http://127.0.0.1:8788 https://*.supabase.co https://zenodo.org https://sandbox.zenodo.org https://api.github.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
   },
 ]
 
@@ -58,6 +58,7 @@ const workspaceSupabaseUrl = process.env.OSIRIS_WORKSPACE_SUPABASE_URL?.trim() ?
 const exposeWorkspaceSupabase = process.env.QAL_IDENTITY_BACKEND !== "neon" && Boolean(workspaceSupabaseUrl) && workspaceSupabaseKey.startsWith("sb_publishable_")
 
 const nextConfig = {
+  serverExternalPackages: ["@vercel/sandbox"],
   env: {
     OSIRIS_NATIVE_NEON: process.env.QAL_IDENTITY_BACKEND === "neon" ? "1" : "0",
     OSIRIS_PUBLIC_WORKSPACE_SUPABASE_URL: exposeWorkspaceSupabase ? workspaceSupabaseUrl : "",
