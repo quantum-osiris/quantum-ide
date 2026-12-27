@@ -60,6 +60,7 @@ const exposeWorkspaceSupabase = process.env.QAL_IDENTITY_BACKEND !== "neon" && B
 const nextConfig = {
   serverExternalPackages: ["@vercel/sandbox", "node-llama-cpp", "@node-llama-cpp/linux-x64"],
   outputFileTracingIncludes: {
+    "/api/horus/compiler": ["./build/horus-native", "./tools/horus-compiler/linux-x64/pin.json"],
     "/api/horus/terminal/assist": ["./node_modules/@node-llama-cpp/linux-x64/**/*", "./node_modules/node-llama-cpp/llama/*.json", "./node_modules/node-llama-cpp/dist/**/*.js"],
   },
   env: {

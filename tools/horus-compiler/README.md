@@ -39,3 +39,41 @@ Both outputs support H, X, Y, Z, S, S†, SX, CX, CZ, SWAP and final Z measureme
 Run `node compile.mjs bell.dna /tmp/horus-cal-example --fixture --defcal` for a [synthetic placement and OpenPulse export](calibration.md). The static QIR and Stim outputs describe the logical circuit. The separate placement file ranks physical schedules using the calibration snapshot. The example X pulse is a target definition, not a claim that the Bell circuit uses it.
 
 For the larger correlation test, run `node compile.mjs ghz18.dna /tmp/horus-ghz --stim-rs` without a placement flag. The placement search deliberately supports smaller circuits than the simulators. The offline compiler requires the tools above and is independent of hosted terminal provisioning.
+
+## Hosted worker
+
+`horus-native` runs one Workbench compiler request per process on Linux x86-64. It uses the same Rust lowering as the offline CLI. It assembles QIR with LLVM 19 in memory, runs LLVM verification and checks the static QIR entry point, version flags and resource counts. It repeats those checks on the serialized bitcode. It never JITs or executes the bitcode. Where supported, the worker parses the paired Stim program with `stim-rs` and checks its measurement count before sampling. Compilation and sampling do not require Python at runtime.
+
+For development, install the native build prerequisites above and Debian's `llvm-19-dev`, `zlib1g-dev` and `libzstd-dev`. Set `LLVM_CONFIG` if `llvm-config-19` is outside your PATH. Use a build host compatible with the target glibc. The following commands run from this directory. The full tests still require the offline CLI's Python environment.
+
+```sh
+export STIM_RS_SIMD_WIDTH=128
+cargo test --locked --features stim-rs,native-llvm
+cargo build --locked --release --features stim-rs,native-llvm --bin horus-native
+node --input-type=module -e '
+  import { readFileSync } from "node:fs"
+  import { compileSource } from "../../lib/quantum/engine.ts"
+  const ir = compileSource(readFileSync("bell.dna", "utf8"))
+  process.stdout.write(JSON.stringify({ir, shots: 512, seed: 42}))
+' | target/release/horus-native
+```
+
+The worker takes a JSON object with the Workbench `ir`, `shots` from 0 to 4096 and an unsigned 32-bit `seed`. The envelope must fit in 4 MiB. Direct callers must derive the IR and digests from the current source. Check for process failures and a JSON `error` before using the result. Success includes `manifest`, `llvmIr`, `bitcodeHex`, `stim` and `counts`. A null count map means no shots ran. This happens for zero shots, missing measurements or a gate outside the exact Stim subset. Bitstrings list measured classical slots only, highest slot first. A valid LLVM module does not establish circuit equivalence, hardware execution or device support.
+
+### Workbench packaging
+
+See [Workbench usage](../../docs/horus-native.md). Next.js traces only the unpacked Linux worker into the compiler function. The repository includes a compressed x86-64 build so deployments, offline tests and cold starts require no external binary downloads. Dependency notices are in `linux-x64/NOTICES.txt.gz`. The build checks a pinned executable SHA-256 and a digest of the Rust sources, template, build script, manifest and lockfile before atomic installation. These hashes detect a stale or changed build. Review the source and executable together.
+
+To update the package, run in Debian 12 x86-64 with Rust 1.101.0, GCC 12, CMake, Make, LLVM 19.1.7 development libraries, libzstd-dev and zlib1g-dev. Use the root of this repository. Build with SSE2 as the baseline and confirm the highest required glibc version is at most 2.34 for Amazon Linux 2023. Newer build hosts may produce incompatible symbols. The output digest can vary across toolchains.
+
+```sh
+export STIM_RS_SIMD_WIDTH=128 CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_OPT_LEVEL=2
+export CARGO_TARGET_DIR="$PWD/build/native-target"
+cargo fetch --locked --manifest-path tools/horus-compiler/Cargo.toml
+cargo build --locked --offline --release --manifest-path tools/horus-compiler/Cargo.toml --features stim-rs,native-llvm --bin horus-native
+objdump -T "$CARGO_TARGET_DIR/release/horus-native" | grep GLIBC_
+node scripts/prepare-horus-native.mjs --package "$CARGO_TARGET_DIR/release/horus-native"
+pnpm test tests/native-*.test.mjs
+```
+
+Refresh the notices if any dependency changes. The worker is for glibc Linux x86-64. Other local platforms can still run frontend tests. Production builds targeting unsupported platforms stop during packaging.

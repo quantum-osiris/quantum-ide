@@ -170,6 +170,12 @@
 }
 .wb-layout {margin-left:auto}
 .wb-views .wb-save {height:30px}
+.wb-views .wb-compiler {color:var(--primary);border-color:var(--primary);margin-left:0}
+.wb-views .wb-compiler span {display:inline}
+@container (width < 350px) {
+  .wb-views .wb-save {padding-inline:5px}
+  .wb-views [role=group] svg,.wb-views .wb-compiler svg {display:none}
+}
 .wb-create {grid-column:1/-1;gap:0}
 .wb-rail .wb-create button {flex:auto;color:var(--primary)}
 .wb-rail .wb-create button:first-child:not(:only-child) {border-radius:6px 0 0 6px}
@@ -240,7 +246,8 @@ select.wb-option {width:83px;cursor:pointer;background:var(--card)}
 @container (width < 660px) {
  .wb-views .wb-layout {display:none}
  .wb-views {padding-inline:5px}
- .wb-views .wb-save {margin-left:auto}
+ .wb-views .wb-compiler {margin-left:auto}
+ .wb-views .wb-compiler + .wb-save {margin-left:0}
  .wb-telemetry {flex-wrap:wrap}
 }
 @container (width < 500px) {
@@ -248,7 +255,6 @@ select.wb-option {width:83px;cursor:pointer;background:var(--card)}
  .wb-telemetry label:last-of-type {flex:1 0 42%}
  .wb-telemetry label :is(select,input) {min-width:0;flex:1!important;width:60px!important}
  .wb-views [role=group] button {padding-inline:5px}
- .wb-views .wb-save span {display:none}
 }
 @container (width < 1000px) {
  .wb-telemetry {flex-wrap:wrap}

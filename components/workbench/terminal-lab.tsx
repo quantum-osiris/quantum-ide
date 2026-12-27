@@ -4,9 +4,11 @@ import dynamic from "next/dynamic"
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react"
 import {
   ArrowDown, ArrowUp, ArrowUpRight, BookOpen, ChevronsRight, ChevronDown, CodeXml,
-  Columns2, Download, Eraser, FileCode2, GraduationCap, LoaderCircle, MessageSquare,
+  Columns2, Cpu, Download, Eraser, FileCode2, GraduationCap, LoaderCircle, MessageSquare,
   RefreshCw, SendHorizontal, ShieldCheck, Sparkles, Square, Terminal, X,
 } from "lucide-react"
+import { useNativeCompiler } from "./native-compiler"
+import { nativeIntent } from "@/lib/horus/native-client"
 import { teachBefore } from "@/lib/terminal-lab/copilot"
 import { useTerminalLab } from "@/lib/terminal-lab/use-terminal-lab"
 import { TerminalScreen, type TerminalScreenHandle } from "./terminal-lab-screen"
@@ -122,6 +124,8 @@ function TaskPane({ lab, filename, show, visible }: {
   const history = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   const tail = useRef<HTMLPreElement>(null)
+  const reviewCompiler = useNativeCompiler()
+  const intent = nativeIntent(draft.trim())
   const disabled = lab.status !== "ready" || lab.busy || !!lab.proposal
   useEffect(() => {
     const scroll = history.current
@@ -132,8 +136,18 @@ function TaskPane({ lab, filename, show, visible }: {
   }, [lab.transcript, visible])
 
   function send(value: string) {
-    if (!value.trim() || disabled) return
+    if (!value.trim() || lab.busy || lab.proposal) return
     follow.current = true
+    const action = nativeIntent(value.trim())
+    if (action) {
+      if (!reviewCompiler) return lab.compilerUnavailable()
+      reviewCompiler(action, ({ mode, text, tier, receipt }) => {
+        lab.compilerResult(mode, tier + " " + text, receipt)
+        if (value === draft) setDraft("")
+      })
+      return
+    }
+    if (disabled) return
     lab.ask(value)
     if (!/^\/assist(?:\s|$)/.test(value.trimStart())) setDraft("")
     input.current?.focus()
@@ -167,6 +181,9 @@ function TaskPane({ lab, filename, show, visible }: {
             <button type="button" disabled={disabled} onClick={() => send("/run horus --version")}>
               <Terminal size={17} /><span>Check HORUS<small>horus --version</small></span><ArrowUpRight size={15} />
             </button>
+            {reviewCompiler && <button type="button" aria-haspopup="dialog" disabled={lab.busy} onClick={() => send("/assist verify")}>
+              <Cpu size={17} /><span>Verify the Workbench circuit<small>/assist verify · Rust, QIR and Stim</small></span><ArrowUpRight size={15} />
+            </button>}
             <button type="button" onClick={() => show("code")}>
               <FileCode2 size={17} /><span>Open a copy of the source<small>{filename}</small></span><ArrowUpRight size={15} />
             </button>
@@ -193,7 +210,8 @@ function TaskPane({ lab, filename, show, visible }: {
         <pre ref={tail}>{lab.transcript}</pre>
       </details>}
       <form className="tl-composer" onSubmit={event => { event.preventDefault(); send(draft) }}>
-        {/^\/assist(?:\s|$)/.test(draft.trimStart()) && <p className="tl-hint">
+        {intent ? <p className="tl-hint">Workbench circuit · Rust, QIR and Stim · Review before running</p> :
+          /^\/assist(?:\s|$)/.test(draft.trimStart()) && <p className="tl-hint">
           OSIRIS Auto-Router · $0 inference · Review before sending
         </p>}
         {/^\/local(?:\s|$)/.test(draft.trimStart()) && <p className="tl-hint tl-truncate">
@@ -211,7 +229,7 @@ function TaskPane({ lab, filename, show, visible }: {
           <span className="tl-hint">Shift + Enter for a new line</span>
           {lab.busy
             ? <button type="button" className="tl-btn tl-push" onClick={lab.interrupt}><Square size={14} />Stop</button>
-            : <button type="submit" className="tl-btn tl-primary tl-push" disabled={disabled || !draft.trim()}
+            : <button type="submit" className="tl-btn tl-primary tl-push" disabled={!draft.trim() || (intent ? lab.busy || !!lab.proposal : disabled)}
               aria-label="Submit task" title="Submit task"><SendHorizontal size={16} /></button>}
         </div>
       </form>

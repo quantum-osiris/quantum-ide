@@ -252,6 +252,13 @@ export function useTerminalLab({ onData, sourceFile }: { onData: (data: string) 
   return {
     status, message, connect, close, input, resize, interrupt,
     messages, file, transcript, busy, read, proposal, teach, generating, assistReview,
+    compilerUnavailable() {
+      append("error", "Open a DNA-Lang or OpenQASM circuit in the Workbench first.")
+    },
+    compilerResult(mode: string, text: string, receiptJson: string) {
+      append("user", "/assist " + mode)
+      append("assistant", text, receiptJson)
+    },
     cancelReview() { setAssistReview(null) },
     confirmReview(includeFile: boolean, includeTail: boolean) {
       if (!assistReview || status !== "ready" || busy || proposal || assist.current) return
