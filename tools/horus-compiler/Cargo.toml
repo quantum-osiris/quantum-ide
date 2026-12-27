@@ -3,6 +3,15 @@ name = "horus-compiler"
 version = "0.1.0"
 edition = "2021"
 publish = false
+default-run = "horus-compiler"
+
+[features]
+native-llvm = []
+
+[[bin]]
+name = "horus-native"
+path = "src/bin/horus-native.rs"
+required-features = ["stim-rs", "native-llvm"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

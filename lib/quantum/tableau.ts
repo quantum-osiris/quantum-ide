@@ -267,3 +267,46 @@ export function sampleTableau(c: CompileResult, shots: number, noise: NoiseConfi
   }))
   return { ...reference, counts, resetEvents }
 }
+
+/**
+ * Check the support of measured Clifford outcomes independently of Stim.
+ * Each random measurement admits both branches. Its pivot changes the Pauli
+ * frame for later measurements. Every fixed result must then match that frame.
+ * This checks *possibility* of all observed strings, not their distribution.
+ */
+export function checkCliffordOutcomes(c: CompileResult, outcomes: string[]) {
+  if (!canUseTableau(c) || !outcomes.length) throw Error("Expected measured Clifford outcomes")
+  const tableau = new Tableau(c.numQubits)
+  const steps: { slot: number; fixed: number; flip?: Uint8Array }[] = []
+  for (const g of c.gates) {
+    if (g.condition || g.op === "reset" || g.extraFlatClbits) throw Error("Static circuit required")
+    if (g.op === "measure") {
+      steps.push({ slot: g.flatClbit ?? g.qubits[0], ...tableau.measure(g.qubits[0]) })
+    } else {
+      if (steps.length) throw Error("Final measurements required")
+      tableau.apply(g)
+    }
+  }
+  const measured = c.gates.slice(c.gates.length - steps.length).map(g => g.qubits[0])
+  const slots = steps.map(s => s.slot).sort((a, b) => b - a)
+  if (!slots.length || new Set(slots).size !== slots.length || new Set(measured).size !== slots.length) {
+    throw Error("Distinct result slots and wires required")
+  }
+  // Project each pivot to a bit mask over the measured wires, in output order.
+  const checks = steps.map(({ slot, fixed, flip }, i) => ({
+    column: slots.indexOf(slot), fixed, mask: BigInt(1) << BigInt(i),
+    pivot: flip && measured.reduce((mask, q, j) =>
+      mask | (BigInt(flip[q] & 1) << BigInt(j)), BigInt(0)),
+  }))
+  for (const key of outcomes) {
+    if (key.length !== slots.length || /[^01]/.test(key)) throw Error("Invalid measured outcome")
+    let frame = BigInt(0)
+    for (const { column, fixed, mask, pivot } of checks) {
+      const bit = Number(key[column]) ^ Number((frame & mask) !== BigInt(0))
+      if (pivot === undefined) {
+        if (bit !== fixed) throw Error("Outcome violates a stabilizer constraint")
+      } else if (bit) frame ^= pivot
+    }
+  }
+  return { randomBits: steps.filter(s => s.flip).length, checkedOutcomes: outcomes.length }
+}

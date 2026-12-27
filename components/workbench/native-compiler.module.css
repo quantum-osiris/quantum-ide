@@ -1,0 +1,81 @@
+.dialog {
+  margin: auto;
+  width: min(38rem, 96vw);
+  max-width: none;
+  max-height: 94dvh;
+  padding: 0;
+  overflow: hidden;
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 24px 80px #0003;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.dialog[open] { display: flex; flex-direction: column }
+.dialog::backdrop { background: #0216298c }
+.dialog :is(header,footer), .dialog button, .route, .options, .success, .files {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dialog :is(header,footer) { flex: none; padding: 12px 18px }
+.dialog header { border-bottom: 1px solid var(--divider); gap: 12px }
+.dialog header svg { flex: none; color: var(--primary) }
+.dialog header button { margin-left: auto }
+.dialog header p { max-height: 3em; overflow-y: auto }
+.dialog footer { border-top: 1px solid var(--divider); justify-content: flex-end }
+.dialog :is(article,section) {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  grid-auto-rows: max-content;
+  gap: 14px;
+  padding: 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.dialog h2 { font-size: 17px; font-weight: 650 }
+.dialog h3 { font-size: 14px; font-weight: 650 }
+.dialog p { color: var(--muted-foreground) }
+.dialog :is(header,.output) p { font-size: 13px }
+.dialog button, .details select {
+  min-height: 36px;
+  border: 1px solid var(--input);
+  background: var(--well);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-weight: 600;
+  cursor: pointer;
+  justify-content: center;
+}
+.dialog button:enabled:hover { border-color: var(--primary); filter: brightness(.94) }
+.dialog button:disabled { cursor: default; opacity: .65 }
+.dialog button:is([aria-pressed=true],.primary) { color: var(--primary-foreground); background: var(--primary); border-color: var(--primary) }
+.dialog :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px }
+.options { gap: 4px; border-radius: 10px; background: var(--muted); padding: 4px }
+.options button { flex: 1; background: transparent; border-color: transparent; padding-inline: 4px }
+.route, .files, .success { flex-wrap: wrap }
+.route span, .success code { border-radius: 5px; background: var(--muted); color: var(--primary); padding: 4px 8px; font-size: 12px; font-weight: 600 }
+.details { border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px }
+.details summary { color: var(--primary); font-weight: 600; cursor: pointer }
+.details select { margin-top: 12px; font-size: 13px }
+.details pre { overflow: auto; margin-top: 10px; padding: 10px; max-height: 24dvh; font-size: 12px; background: var(--well) }
+.dialog p.error { color: var(--destructive) }
+.output .success { color: var(--secondary); padding: 12px; border: 1px solid currentColor; border-radius: 10px; background: color-mix(in srgb, currentColor 5%, var(--card)) }
+.success div { flex: 1 1 180px }
+.output code, .files button { font-family: var(--font-ibm-plex-mono, ui-monospace), monospace; font-size: 12px }
+.output h3 + p { margin-top: -10px }
+.output .success h3 + p { margin-top: 0 }
+.counts { display: grid; gap: 8px; font-variant-numeric: tabular-nums; max-height: 26dvh; overflow-y: auto }
+.counts li { display: grid; grid-template-columns: minmax(2rem,26%) 1fr 3rem 4.5rem; align-items: center; gap: 6px; text-align: right }
+.counts code { text-align: left }
+.counts span, .counts i { display: block; height: 10px; border-radius: 3px; background: var(--muted) }
+.counts i { background: var(--primary) }
+@media (max-width: 480px) {
+  .dialog :is(article,section,header,footer) { padding: 12px }
+  .dialog button { min-height: 40px }
+  .route { gap: 4px }
+  .route span { padding-inline: 5px }
+}

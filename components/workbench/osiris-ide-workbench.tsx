@@ -1,5 +1,6 @@
 "use client"
 
+import { NativeCompiler, NativeLauncher } from "./native-compiler"
 import { TerminalLauncher } from "@/components/workbench/terminal-launcher"
 import { useNativeNeon } from "@/components/neon-mode"
 
@@ -2131,6 +2132,7 @@ export function IdeWorkbench() {
             <button type="button" data-testid="toggle-diff-view" aria-pressed={diffViewOpen}
               onClick={()=>{collapseOnFirstInteraction();setDiffViewOpen(true)}}><ArrowLeftRight size={14}/> 3-Way Lens</button>
           </div>
+          <NativeLauncher />
           <PublicationTools mode={simulationMode} source={source} filename={activeCircuit.filename} result={isResultStale ? null : simResult}
             shots={shots} seed={seed} noiseKey={noiseKey} scope={identity} projects={isSignedIn ? cloudProjects : []} />
           <div role="group" aria-label="Viewport layout" className="wb-layout">
@@ -2583,6 +2585,8 @@ export function IdeWorkbench() {
   )
 
   return (
+    <NativeCompiler source={source} filename={activeCircuit.filename} bufferId={activeCircuit.id} circuit={studio.isCircuit}
+      shots={shots} seed={seed} scope={conversationKey}>
     <div
       data-testid="workbench-root-shell"
       className="wb-shell mx-auto flex w-full max-w-[2048px] flex-col gap-2 px-3 py-2 pb-[calc(4.5rem+env(safe-area-inset-bottom))] sm:px-4 md:pb-2.5 lg:h-[calc(100dvh-5.4rem)] lg:overflow-hidden"
@@ -2860,5 +2864,6 @@ export function IdeWorkbench() {
         onNavigate={(href) => { if (confirmLeave()) router.push(href) }}
       />
     </div>
+    </NativeCompiler>
   )
 }

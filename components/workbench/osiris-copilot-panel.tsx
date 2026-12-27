@@ -1,5 +1,7 @@
 "use client"
 
+import { nativeIntent } from "@/lib/horus/native-client"
+import { useNativeCompiler, type NativeMode, type NativeTurn } from "./native-compiler"
 import { describeDocument, evidenceForTurn } from "@/lib/horus/analysis"
 import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
@@ -414,7 +416,8 @@ export function OsirisCopilotPanel({
     verified?: boolean
   } | null>(null)
   const [appliedKeys, setAppliedKeys] = useState<Record<string, "applied" | "rejected">>({})
-  const [localTurns, setLocalTurns] = useState<Array<{ id: string; file: string; turn: LocalCopilotTurnResult }>>([])
+  const reviewCompiler = useNativeCompiler()
+  const [localTurns, setLocalTurns] = useState<Array<{ id: string; file: string; turn: LocalCopilotTurnResult; compilerTier?: NativeTurn["tier"] }>>([])
   const [nonUnitaryConfirmed, setNonUnitaryConfirmed] = useState<Record<string, boolean>>({})
   const [undoSnapshots, setUndoSnapshots] = useState<Record<string, string>>({})
   const [patchErrorByKey, setPatchErrorByKey] = useState<Record<string, string | null>>({})
@@ -701,7 +704,21 @@ export function OsirisCopilotPanel({
 
   const localOnly = documentMode || !isAuthenticated || modelStatus?.source === "deterministic_fallback" ||
     (native && (!modelStatus || availableModels.length === 0))
+  const assist = /^\s*\/assist(?:\s|$)/i.test(input)
+  const intent = assist ? nativeIntent(input.trim()) : null
   const slash = input.trim().startsWith("/") && commands.length > 0
+  const compilerShortcuts = (["compile", "simulate", "verify"] as const).filter(action =>
+    reviewCompiler && (!slash || (intent ? intent === action : ("/assist " + action).startsWith(input.trim().toLowerCase()))))
+  function reviewAction(mode: NativeMode) {
+    if (isStreaming || !reviewCompiler) return
+    setToolsOpen(false)
+    reviewCompiler(mode, ({ mode: selected, tier, text }) => {
+      const id = "compiler-" + Date.now() + "-" + ++turnSeqRef.current
+      const turn = { prompt: "/assist " + selected, replyText: text, toolCalls: [], patch: null, equivalenceClassification: null }
+      setLocalTurns(prev => [...prev, { id, file: bufferId, turn, compilerTier: tier }])
+      if (slash) setInput("")
+    })
+  }
   const suggestions = slash ? commands.filter((c) => c.name.startsWith(input.trim().toLowerCase())) : commands
   const executeCommand = (command: (typeof commands)[number]) => {
     if (slash) setInput("")
@@ -784,10 +801,10 @@ export function OsirisCopilotPanel({
     const canonicalTranscript = JSON.stringify({
       activeFile,
       activeSourceSha256,
-      localTurns: localTurns.map(({ id, file, turn }) => ({
+      localTurns: localTurns.map(({ id, file, turn, compilerTier }) => ({
         id, file,
         prompt: turn.prompt,
-        evidence: evidenceForTurn(turn.toolCalls),
+        evidence: compilerTier ?? evidenceForTurn(turn.toolCalls),
         replyText: turn.replyText,
         patchSha256: turn.patch?.updatedSourceSha256 ?? null,
       })),
@@ -834,6 +851,13 @@ export function OsirisCopilotPanel({
     e.preventDefault()
     const text = effectiveInput.trim()
     if (!text || isStreaming) return
+    // Reserve /assist independently of attached context and the model picker.
+    // Even an unrecognized task must not fall through to hosted chat.
+    if (assist) {
+      if (intent && reviewCompiler) reviewAction(intent)
+      else setToolsOpen(true)
+      return
+    }
     if (slash) {
       const match = commands.find((item) => item.name === input.trim().toLowerCase())
       if (match) executeCommand(match)
@@ -1122,7 +1146,7 @@ export function OsirisCopilotPanel({
               </Link>
             </div>
 
-            {!localOnly && selectedModelId === "auto:router" && autoRouterPreview.target && (
+            {!assist && !localOnly && selectedModelId === "auto:router" && autoRouterPreview.target && (
               <div
                 data-testid="copilot-auto-router-preview"
                 className="flex flex-wrap items-center justify-between gap-x-2 rounded-md bg-primary/5 px-2 py-1.5 text-primary"
@@ -1357,7 +1381,7 @@ export function OsirisCopilotPanel({
         )}
 
         {/* Local Deterministic Governed Tool-Calling Turns */}
-        {localTurns.map(({ id, file, turn }) => {
+        {localTurns.map(({ id, file, turn, compilerTier }) => {
           const patch: GovernedCopilotPatch | null = turn.patch
           const patchKey = `local-patch-${id}`
           const decision = appliedKeys[patchKey]
@@ -1385,8 +1409,8 @@ export function OsirisCopilotPanel({
 
               <div className="space-y-2.5 rounded-md border border-border bg-card/80 p-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-1 text-xs font-semibold text-muted-foreground">
-                  <span>HORUS · Local analysis</span>
-                  <span className="font-mono text-primary">{evidenceForTurn(turn.toolCalls)}</span>
+                  <span>{compilerTier ? "HORUS · Rust compiler" : "HORUS · Local analysis"}</span>
+                  <span className="font-mono text-primary">{compilerTier ?? evidenceForTurn(turn.toolCalls)}</span>
                 </div>
 
                 {turn.toolCalls.length > 0 && <div>
@@ -2219,7 +2243,7 @@ export function OsirisCopilotPanel({
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             setToolsOpen(false)
-            if (slash) setInput("")
+            if (slash || assist) setInput("")
             promptTextareaRef.current?.focus()
           }
         }}
@@ -2251,8 +2275,17 @@ export function OsirisCopilotPanel({
             </button>
           </div>
         )}
-        {(toolsOpen || slash) && (
+        {(toolsOpen || slash || assist) && (
           <div role="group" aria-label="Workbench shortcuts" className="absolute inset-x-1 bottom-full z-20 max-h-44 overflow-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg">
+            {compilerShortcuts.map(action => (
+              <button type="button" key={action} disabled={isStreaming} aria-haspopup="dialog" onClick={() => reviewAction(action)}
+                className="flex min-h-9 w-full flex-wrap items-center gap-x-3 rounded px-2 text-left hover:bg-muted focus:bg-muted">
+                <code className="font-semibold text-primary">/assist {action}</code>
+                {({ compile: "Rust → QIR", simulate: "Stim · ideal", verify: "QIR + Stim checks" })[action]}
+              </button>
+            ))}
+            {assist && !intent && <p role="status" className="p-2">For free text generation, use /assist in Terminal → HORUS Copilot.</p>}
+            {assist && intent && !reviewCompiler && <p role="status" className="p-2">Open a DNA-Lang or OpenQASM circuit in the Workbench first.</p>}
             {suggestions.map((command) => (
               <button
                 type="button"
@@ -2264,7 +2297,7 @@ export function OsirisCopilotPanel({
                 {command.label}
               </button>
             ))}
-            {!suggestions.length && <p role="status" className="p-2">Unknown shortcut. Press Escape to clear it.</p>}
+            {!assist && !suggestions.length && !compilerShortcuts.length && <p role="status" className="p-2">Unknown shortcut. Press Escape to clear it.</p>}
           </div>
         )}
         <div className="flex min-w-0 items-end gap-1.5 rounded-lg border border-input bg-well p-1.5 shadow-sm focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15">
@@ -2276,7 +2309,7 @@ export function OsirisCopilotPanel({
               title="Workbench shortcuts (/)"
               className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-primary"
               onClick={() => {
-                if (slash) setInput("")
+                if (slash || assist) setInput("")
                 setToolsOpen(!toolsOpen && !slash)
               }}
             >
@@ -2330,7 +2363,7 @@ export function OsirisCopilotPanel({
           )}
         </div>
         <p className="flex flex-wrap justify-between gap-x-2 gap-y-1 px-1 text-xs text-muted-foreground">
-          <span>{documentMode ? "Local file search" : (localOnly ? "Local engine" : "Cloud model") + " · " + effectiveContext.simulation.noiseModel}</span>
+          <span>{assist ? "Compiler tools · no inference" : documentMode ? "Local file search" : (localOnly ? "Local engine" : "Cloud model") + " · " + effectiveContext.simulation.noiseModel}</span>
           <span>Shift + Enter for newline</span>
         </p>
       </form>
