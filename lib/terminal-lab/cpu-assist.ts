@@ -65,8 +65,9 @@ export function cpuPrompt(input: RemoteRequest, intent: RoutingIntent) {
 
 async function loadModel(signal: AbortSignal) {
   const { getLlama, LlamaLogLevel, LlamaCompletion } = await import("node-llama-cpp")
+  // Single vCPU on the hosted function. Extra decoder threads contend for the same core.
   const engine = await getLlama({ gpu: false, build: "never", skipDownload: true,
-    progressLogs: false, maxThreads: 2, logLevel: LlamaLogLevel.disabled })
+    progressLogs: false, maxThreads: 1, logLevel: LlamaLogLevel.disabled })
   try {
     const model = await withWeights(modelPath => engine.loadModel({ modelPath, gpuLayers: 0, useMmap: true }), signal)
     return { model, LlamaCompletion }
@@ -94,7 +95,7 @@ export async function generateCpu(input: RemoteRequest, intent: RoutingIntent, s
     const tokens = model.tokenize(prompt.text, true)
     const maxTokens = 512
     if (tokens.length + maxTokens > 3500) throw new StorageError("CONTEXT_LIMIT", 413)
-    const context = await model.createContext({ contextSize: 4096, threads: 2 })
+    const context = await model.createContext({ contextSize: 4096, threads: 1 })
     try {
       stage = "decode"
       const completion = new LlamaCompletion({ contextSequence: context.getSequence() })
