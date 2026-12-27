@@ -1,7 +1,8 @@
 /**
  * Node transport for the packaged compiler. The sole operation is a single
- * Rust lowering or fixed repetition-memory request. Neither callers nor the input program can supply
- * an executable, arguments, environment, working directory or output path.
+ * Rust lowering or bounded repetition-memory request. Neither callers nor
+ * the input program can supply an executable, arguments, environment, working
+ * directory or output path.
  */
 import { execFile } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -25,6 +26,11 @@ export function lowerCircuit(ir: CompileResult, shots: number, seed: number, sig
 
 export function runDistance(distance: NoisyPreset, shots: number, seed: number, signal: AbortSignal) {
   return executeWorker(JSON.stringify({ distance, shots, seed }), signal)
+}
+
+export function runRefinement(noise: NoisyPreset, shots: number,
+  settings: { distance: number; pMicro: number; seed: number }[], signal: AbortSignal): Promise<unknown> {
+  return executeWorker(JSON.stringify({ refinement: noise, shots, settings }), signal)
 }
 
 async function executeWorker(body: string, signal: AbortSignal): Promise<unknown> {

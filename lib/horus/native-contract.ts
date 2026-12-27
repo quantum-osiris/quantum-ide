@@ -4,9 +4,10 @@ import { compileForReview, circuitPlan, workbenchArtifacts } from "./native-rout
 import { NOISE_OPTIONS, sweepGrid } from "../quantum/assist-noise.ts"
 import { adaptiveMap, logicalSweep, sweepArtifacts, type ExperimentOptions, type LogicalSweep, type NoisyPreset } from "./native-experiments.ts"
 import { DISTANCE_POINTS, distanceArtifacts, distanceSweep, type DistanceSweep } from "./native-distance.ts"
+import { REFINE_SHOTS, refineBudget, refinementArtifacts, refinementSweep, type Refinement } from "./native-refinement.ts"
 import { privateText } from "../terminal-lab/research.ts"
 
-export type NativeMode = "compile" | "simulate" | "verify" | "sweep" | "adaptive" | "noisy" | "distance"
+export type NativeMode = "compile" | "simulate" | "verify" | "sweep" | "adaptive" | "noisy" | "distance" | "refine"
 export type NativeRequest = ExperimentOptions & { source: string; mode: NativeMode; shots: number; seed: number }
 export type StatevectorStats = {
   replayed: boolean
@@ -16,6 +17,7 @@ export type StatevectorStats = {
 }
 export type NativeResult = {
   noiseKey?: NoisyPreset
+  refinement?: Refinement
   distance?: DistanceSweep
   sweep?: LogicalSweep
   engine: "stim" | "statevector" | null
@@ -39,17 +41,18 @@ export type NativeResult = {
 export function validNativeRequest(input: Record<string, unknown>): input is NativeRequest {
   const {source, mode, shots, seed, noiseKey, logical} = input
   const noisy = noiseKey === "heron" || noiseKey === "qccd"
-  if (!noisy && ("noiseKey" in input || mode === "distance" || mode === "noisy")) return false
+  const family = mode === "distance" || mode === "refine"
+  if (!noisy && ("noiseKey" in input || family || mode === "noisy")) return false
   if (mode === "sweep") {
     if (!noisy || !object(logical) || Object.keys(logical).length !== 2 ||
         typeof logical.slot !== "number" || !Number.isInteger(logical.slot) || logical.slot < 0 || logical.slot > 65535 ||
         (logical.expected !== 0 && logical.expected !== 1)) return false
-  } else if ("logical" in input || (noisy && mode !== "simulate" && mode !== "verify" && mode !== "noisy" && mode !== "distance")) return false
+  } else if ("logical" in input || (noisy && mode !== "simulate" && mode !== "verify" && mode !== "noisy" && !family)) return false
   return Object.keys(input).length === 4 + Number(noisy) + Number(mode === "sweep") && typeof source === "string" &&
-    (mode === "distance" ? source === "" : !!source.trim()) &&
+    (family ? source === "" : !!source.trim()) &&
     !hasUnpairedSurrogate(source) && new TextEncoder().encode(source).length <= 65536 && !privateText.test(source) &&
-    (mode === "compile" || mode === "simulate" || mode === "verify" || mode === "sweep" || mode === "adaptive" || mode === "noisy" || mode === "distance") &&
-    typeof shots === "number" && Number.isInteger(shots) && shots > 0 && shots <= 4096 &&
+    (mode === "compile" || mode === "simulate" || mode === "verify" || mode === "sweep" || mode === "adaptive" || mode === "noisy" || family) &&
+    typeof shots === "number" && Number.isInteger(shots) && (mode === "refine" ? REFINE_SHOTS.some(n => n === shots) : shots > 0 && shots <= 4096) &&
     typeof seed === "number" && Number.isInteger(seed) && seed >= 0 && seed <= 0xffffffff
 }
 
@@ -143,10 +146,35 @@ export function distanceResult(input: NativeRequest, failures: number[]) {
   }
 }
 
-async function distanceReceipt(input: NativeRequest, result: Omit<NativeResult,"receiptSha256">) {
+export function refinementResult(input: NativeRequest, pilot: number[], fresh: number[]) {
+  assert(validNativeRequest(input) && input.mode === "refine" && input.noiseKey)
+  const refinement = refinementSweep(input.noiseKey, input.seed, input.shots, pilot, fresh)
+  return {
+    mode: input.mode, noiseKey: input.noiseKey, seed: input.seed, shots: refineBudget(input.shots).total,
+    refinement, files: refinementArtifacts(refinement), sourceSha256: "", engine: "stim" as const,
+    slots: [], counts: null, stats: null, support: null, skipReason: null,
+    dynamic: false, workbenchIR: false, qubits: 17, operations: 0,
+  }
+}
+
+function reconstructFamily(input: NativeRequest, result: Omit<NativeResult,"receiptSha256">) {
+  if (input.mode === "refine") {
+    const study = result.refinement
+    assert(study && Array.isArray(study.pilot?.points) && study.pilot.points.length === DISTANCE_POINTS &&
+      Array.isArray(study.pairs) && study.pairs.length === 3)
+    const fresh = study.pairs.flatMap(pair => {
+      assert(Array.isArray(pair.points) && pair.points.length === 6)
+      return pair.points.flatMap(r => [r.low.failures, r.high.failures])
+    })
+    return refinementResult(input, study.pilot.points.map(p => p.failures), fresh)
+  }
   const points = result.distance?.points
   assert(Array.isArray(points) && points.length === DISTANCE_POINTS)
-  const expected = distanceResult(input,points.map(p=>p.failures))
+  return distanceResult(input,points.map(p=>p.failures))
+}
+
+async function distanceReceipt(input: NativeRequest, result: Omit<NativeResult,"receiptSha256">) {
+  const expected = reconstructFamily(input, result)
   const { files, ...metadata } = result
   const { files: generated, ...reviewed } = expected
   assert(jcsCanonicalize(metadata) === jcsCanonicalize(reviewed))
@@ -156,12 +184,17 @@ async function distanceReceipt(input: NativeRequest, result: Omit<NativeResult,"
     assert(content === files[name])
     artifacts[name] = await digest(content)
   }
+  const experiment = input.mode === "refine" ? {
+    schema: "qal.native.v5", mode: "refine", experiment: "qal.adaptive-memory.v1",
+    pilotShots: refineBudget(input.shots).pilot, points: DISTANCE_POINTS + 36,
+    confidence: "holm-36-fisher-directional/1", alpha: 0.05,
+  } : { schema: "qal.native.v4", mode: "distance", experiment: "qal.repetition.v1", points: DISTANCE_POINTS }
   const record = {
-    schema:"qal.native.v4", tier:"[SIM]", hardware:false, mode:"distance",
+    ...experiment, tier:"[SIM]", hardware:false,
     compiler:"horus-compiler 0.1.0", engine:"stim", stim:"stim-rs 0.1.0",
-    experiment:"qal.repetition.v1", noise:{preset:input.noiseKey,channel:"workbench-pauli-readout/1"},
+    noise:{preset:input.noiseKey,channel:"workbench-pauli-readout/1"},
     requestedShots:input.shots, shots:expected.shots, seed:input.seed, artifacts,
-    points:DISTANCE_POINTS, decoder:"unit-cost space-time Viterbi v1",
+    decoder:"unit-cost space-time Viterbi v1",
   }
   return {record, sha256:await digest(jcsCanonicalize(record))}
 }
@@ -169,9 +202,9 @@ async function distanceReceipt(input: NativeRequest, result: Omit<NativeResult,"
 // Both sides derive the route from the submitted source. The server can reuse
 // its validated compilation. The browser always recomputes the expected plan.
 export async function nativeReceipt(input: NativeRequest, result: Omit<NativeResult, "receiptSha256">,
-  ir = input.mode === "distance" ? null : compileForReview(input.source)) {
-  if (input.mode === "distance") return distanceReceipt(input,result)
-  assert(result.distance === undefined)
+  ir = input.mode === "distance" || input.mode === "refine" ? null : compileForReview(input.source)) {
+  if (input.mode === "distance" || input.mode === "refine") return distanceReceipt(input,result)
+  assert(result.distance === undefined && result.refinement === undefined)
   const { files, counts, slots, shots, support, mode, qubits, operations, skipReason, engine, dynamic, workbenchIR } = result
   assert(validNativeRequest(input) && ir?.ok && !ir.schedule && mode === input.mode && result.seed === input.seed && object(files))
   assert(qubits === ir.numQubits && qubits > 0 && qubits <= 256 &&

@@ -5,6 +5,9 @@ import { CheckCircle2, Cpu, Download, LoaderCircle, Play, X } from "lucide-react
 import { runNativeCircuit, type NativeResult } from "@/lib/horus/native-client"
 import { DISTANCES, DISTANCE_GRID, DISTANCE_POINTS } from "@/lib/horus/native-distance"
 import { DistanceResults, distanceSummary } from "./native-compiler-distance"
+import { refinementExample } from "@/lib/horus/native-example"
+import { REFINE_SHOTS, refineBudget } from "@/lib/horus/native-refinement"
+import { RefinementPlan, RefinementResults, refinementSummary, useRefinementBalance } from "./native-compiler-refinement"
 import { adaptiveMap } from "@/lib/horus/native-experiments"
 import { circuitPlan } from "@/lib/horus/native-routing"
 import { MAX_QUBITS, type CompileResult } from "@/lib/quantum/engine"
@@ -19,6 +22,7 @@ const actions = {
   verify: ["Verify", "Check the compiled files and verify the simulation results."],
   noisy: ["Noisy Stim", "Sample a static Clifford circuit with a Workbench noise preset."],
   distance: ["Distances", "Compare generated bit-flip repetition codes and look for crossings between adjacent distances."],
+  refine: ["Refine", "Locate crossings in the pilot grid, then test them with independent samples."],
   sweep: ["Sweep", "Estimate logical error at seven physical error rates for this circuit."],
   adaptive: ["Adaptive QIR", "Export LLVM text and bitcode with measurement, reset and classical control flow."],
 } as const
@@ -75,6 +79,10 @@ function summarize(result: NativeResult): NativeTurn {
   const compiler = mode === "adaptive" ? "Rust → QIR 2.0 Adaptive" :
     result.workbenchIR ? (dynamic ? "Dynamic Workbench IR → OpenQASM 3" : "Workbench IR → OpenQASM 3") : "Rust → QIR 2.0"
   const model = modelNames[result.noiseKey ?? "ideal"]
+  if (result.refinement) return {
+    mode, tier: "[SIM]", receipt: files["receipt.json"],
+    text: [model + " · " + refinementSummary(result.refinement), "Receipt " + receiptSha256.slice(0, 12)].join("\n"),
+  }
   if (result.distance) return {
     mode, tier: "[SIM]", receipt: files["receipt.json"],
     text: [model + " · " + distanceSummary(result.distance), "Receipt " + receiptSha256.slice(0, 12)].join("\n"),
@@ -171,17 +179,21 @@ function SweepResults({ sweep }: { sweep: Sweep }) {
   </div>
 }
 
-function Results({ result }: { result: NativeResult }) {
+function Results({ result, example }: { result: NativeResult; example: boolean }) {
   const rows = ranked(result)
-  const preview = ["distance.csv", "distance.json", "circuits.json", "sweep.csv", "sweep.json", "circuit.ll",
+  const memory = result.refinement ?? result.distance
+  const preview = ["refinement.csv", "refinement.json", "pilot.csv", "distance.csv", "distance.json", "circuits.json", "sweep.csv", "sweep.json", "circuit.ll",
     "circuit.stim", "circuit.qasm", "circuit.ir.json", "statevector.json", "manifest.json", "receipt.json"].filter(name => name in result.files)
   const [selected, setSelected] = useState(preview[0])
   return <section data-testid="native-result" className={styles.output}>
+    {example && <strong className={styles.exampleLabel} data-testid="native-refine-example-label">
+      Precomputed example · seed 42 · no new run
+    </strong>}
     <div role="status" className={styles.success}>
       <CheckCircle2 size={19} aria-hidden />
       <div>
-        {result.distance ? <>
-          <h3>Stim · {modelNames[result.distance.model]} · Repetition memory</h3>
+        {memory ? <>
+          <h3>Stim · {modelNames[memory.model]} · Repetition memory</h3>
           <p>{result.shots.toLocaleString()} shots · seed {result.seed} · Artifact hashes verified</p>
         </> : <>
           <h3>{result.mode === "adaptive" ? "Adaptive QIR 2.0 exported" :
@@ -199,7 +211,8 @@ function Results({ result }: { result: NativeResult }) {
     {result.mode === "verify" && result.engine === "stim" && result.noiseKey && <p data-testid="native-replay">
       Replay with seed {result.seed} matched the noisy Stim counts.
     </p>}
-    {result.distance ? <DistanceResults report={result.distance} /> :
+    {result.refinement ? <RefinementResults report={result.refinement} /> :
+    result.distance ? <DistanceResults report={result.distance} /> :
     result.sweep ? <SweepResults sweep={result.sweep} /> :
     result.engine && result.counts ? <>
       <h3>{simulators[result.engine]} measurements</h3>
@@ -216,7 +229,7 @@ function Results({ result }: { result: NativeResult }) {
     </> : <p>{result.skipReason ?? "Compiled without sampling."}</p>}
     {result.dynamic && result.stats && <DynamicSteps stats={result.stats} />}
     <details className={styles.details}>
-      <summary>{result.distance ? "Inspect simulation files" : "Inspect compiler outputs"}</summary>
+      <summary>{memory ? "Inspect simulation files" : "Inspect compiler outputs"}</summary>
       <select aria-label="Preview artifact" value={selected} onChange={e => setSelected(e.target.value)}>
         {preview.map(name => <option key={name}>{name}</option>)}
       </select>
@@ -231,18 +244,20 @@ function Results({ result }: { result: NativeResult }) {
         </button>)}
     </div>
     <p>Receipt SHA-256 <code>{result.receiptSha256}</code></p>
-    {!result.distance && <p>Source SHA-256 <code>{result.sourceSha256}</code></p>}
+    {!memory && <p>Source SHA-256 <code>{result.sourceSha256}</code></p>}
   </section>
 }
 
 export default function NativeCompilerDialog({ request, dismiss }: { request: ReviewRequest; dismiss(): void }) {
   const { source, compiled, filename, seed, onResult } = request
+  const [refineShots, setRefineShots] = useState<number>(REFINE_SHOTS[0])
   const [pointShots, setPointShots] = useState(request.shots)
   const [mode, setMode] = useState<NativeMode>(request.mode)
   const [selectedNoise, setNoise] = useState<NoiseKey>(request.noiseKey)
   const [slot, setSlot] = useState("")
   const [expected, setExpected] = useState("")
   const [busy, setBusy] = useState(false)
+  const [example, setExample] = useState(false)
   const [result, setResult] = useState<NativeResult | null>(null)
   const [error, setError] = useState("")
   const dialog = useRef<HTMLDialogElement>(null)
@@ -251,10 +266,14 @@ export default function NativeCompilerDialog({ request, dismiss }: { request: Re
   const adaptive = mode === "adaptive"
   const sweep = mode === "sweep"
   const distance = mode === "distance"
-  const shots = distance ? pointShots : request.shots
+  const refine = mode === "refine"
+  const remaining = useRefinementBalance(refine)
+  const quotaBlocked = refine && (remaining === undefined || (remaining !== null && remaining < refineBudget(refineShots).total))
+  const memory = distance || refine
+  const shots = refine ? refineShots : distance ? pointShots : request.shots
   const noisy = mode === "noisy"
-  const noise = (noisy || distance) && selectedNoise === "ideal" ? "heron" : selectedNoise
-  const sampling = distance ? "stim" : mode !== "compile" && !adaptive && plan?.slots.length
+  const noise = (noisy || memory) && selectedNoise === "ideal" ? "heron" : selectedNoise
+  const sampling = memory ? "stim" : mode !== "compile" && !adaptive && plan?.slots.length
     ? sweep ? "statevector" : plan.simulator : null
   const preset = sampling && noise !== "ideal" ? noise : undefined
   const labels = sweep ? slotLabels(compiled) : null
@@ -266,7 +285,7 @@ export default function NativeCompilerDialog({ request, dismiss }: { request: Re
       adaptiveError = e instanceof Error ? e.message : "Cannot export this circuit to adaptive QIR."
     }
   }
-  const blocked = distance ? "" : !source.trim() ? "Open a circuit in the Workbench first."
+  const blocked = memory ? "" : !source.trim() ? "Open a circuit in the Workbench first."
     : privateText.test(source) ? "Remove credentials from the source before compiling."
     : compiled?.schedule ? "This compiler cannot preserve explicit timing schedules."
     : !plan ? compiled?.diagnostics.find(d => d.severity === "error")?.message ?? "Check the source before compiling."
@@ -285,21 +304,31 @@ export default function NativeCompilerDialog({ request, dismiss }: { request: Re
     }
   }, [])
 
-  async function run() {
-    if (blocked || incomplete || active.current) return
+  async function run(showExample = false) {
+    if (blocked || incomplete || active.current || (!showExample && quotaBlocked)) return
     const job = new AbortController()
     active.current = job
     setBusy(true)
+    setExample(showExample)
     setError("")
     try {
-      const response = await runNativeCircuit(distance ? "" : source, mode, shots, seed, job.signal, {
+      if (showExample) {
+        if (!refine || !preset) return
+        const response = await refinementExample(preset)
+        if (!job.signal.aborted) setResult(response)
+        return
+      }
+      const response = await runNativeCircuit(memory ? "" : source, mode, shots, seed, job.signal, {
         ...(preset && { noiseKey: preset }), ...(logical && { logical }),
       })
       if (job.signal.aborted) return
       setResult(response)
       onResult?.(summarize(response))
     } catch (e) {
-      if (!job.signal.aborted) setError(e instanceof Error ? e.message : "The compiler could not verify this circuit.")
+      if (!job.signal.aborted) {
+        setError(showExample ? "Unable to load and verify the example. No sweep was run." :
+          e instanceof Error ? e.message : "The compiler could not verify this circuit.")
+      }
     } finally {
       active.current = null
       if (!job.signal.aborted) setBusy(false)
@@ -310,12 +339,12 @@ export default function NativeCompilerDialog({ request, dismiss }: { request: Re
     onKeyDown={e => e.stopPropagation()} onCancel={dismiss}>
     <header>
       <Cpu size={20} aria-hidden />
-      <div><h2>{distance ? "QEC distance sweep" : "Circuit compiler"}</h2>
-        <p>{distance ? "Generated repetition codes" : "Workbench · " + filename}</p>
+      <div><h2>{refine ? "Adaptive QEC threshold" : distance ? "QEC distance sweep" : "Circuit compiler"}</h2>
+        <p>{memory ? "Generated repetition codes" : "Workbench · " + filename}</p>
       </div>
       <button type="button" data-testid="native-close" aria-label="Close compiler" onClick={dismiss}><X size={18} /></button>
     </header>
-    {result ? <Results result={result} /> :
+    {result ? <Results result={result} example={example} /> :
       <article>
         <div role="group" aria-label="Compiler action" className={styles.options + " " + styles.actions}>
           {(Object.keys(actions) as NativeMode[]).map(key =>
@@ -325,13 +354,19 @@ export default function NativeCompilerDialog({ request, dismiss }: { request: Re
         <p>{actions[mode][1]}</p>
         {sampling && !(noisy && blocked) && <div className={styles.setup}>
           <label>Noise model
-            <select data-testid={distance ? "native-distance-noise" : sweep ? "native-sweep-noise" : "native-noise"} value={noise} disabled={busy}
+            <select data-testid={memory || sweep ? "native-" + mode + "-noise" : "native-noise"} value={noise} disabled={busy}
               onChange={e => { setNoise(e.target.value as NoiseKey); setError("") }}>
-              {!distance && !noisy && <option value="ideal" disabled={sweep}>{sweep ? "Choose model" : "Ideal"}</option>}
+              {!memory && !noisy && <option value="ideal" disabled={sweep}>{sweep ? "Choose model" : "Ideal"}</option>}
               <option value="heron">Heron r2</option>
               <option value="qccd">QCCD</option>
             </select>
           </label>
+          {refine && <label>Fresh shots per point
+            <select data-testid="native-refine-shots" value={refineShots} disabled={busy}
+              onChange={e => { setRefineShots(Number(e.target.value)); setError("") }}>
+              {REFINE_SHOTS.map(n => <option key={n} value={n}>{n.toLocaleString("en-US")}{n < 128 ? " · Preview" : ""}</option>)}
+            </select>
+          </label>}
           {distance && <label>Shots per point
             <select data-testid="native-distance-shots" value={pointShots} disabled={busy}
               onChange={e => { setPointShots(Number(e.target.value)); setError("") }}>
@@ -358,7 +393,8 @@ export default function NativeCompilerDialog({ request, dismiss }: { request: Re
           </>}
           {!sweep && <p>Workbench setting · {modelNames[request.noiseKey]}. Changes here apply only to this run.</p>}
         </div>}
-        {distance && preset ? <div className={styles.plan} role="status" data-testid="native-route">
+        {refine && preset ? <RefinementPlan model={modelNames[preset]} shots={shots} seed={seed} remaining={remaining} /> :
+        distance && preset ? <div className={styles.plan} role="status" data-testid="native-route">
           <div className={styles.route}>
             <span>Stim · {modelNames[preset]}</span>
             <span>d = {DISTANCES.join(", ")}</span>
@@ -387,7 +423,13 @@ export default function NativeCompilerDialog({ request, dismiss }: { request: Re
             : "Verification checks observed outcomes against a stabilizer tableau."}</p>}
           {(mode === "simulate" || mode === "verify") && !sampling && <p>Add an explicit measurement to collect shots. This run will only compile.</p>}
         </div>}
-        {distance ? <p>Only the preset, shots and seed go to Quantum Agent Lab. The editor stays private. No inference or hardware jobs.</p> : <>
+        {refine && <div className={styles.example}>
+          <button type="button" data-testid="native-refine-example" disabled={busy} onClick={() => run(true)}>
+            {busy && example ? "Loading example…" : "View 16,384-shot example"}
+          </button>
+          <p>Precomputed [SIM] · seed 42 · no quota used</p>
+        </div>}
+        {memory ? <p>Only the preset, shots and seed go to Quantum Agent Lab. The editor stays private. No inference or hardware jobs.</p> : <>
           <details className={styles.details}>
             <summary>Review source · {source.length.toLocaleString()} characters</summary>
             <pre tabIndex={0}>{source}</pre>
@@ -397,11 +439,13 @@ export default function NativeCompilerDialog({ request, dismiss }: { request: Re
         {(blocked || error) && <p className={styles.error} role="alert" data-testid="native-error">{blocked || error}</p>}
       </article>}
     <footer>
-      {result ? <button type="button" className={styles.primary} onClick={dismiss}>Done</button> : <>
+      {result ? example ?
+        <button type="button" className={styles.primary} onClick={() => { setResult(null); setExample(false) }}>Back to review</button> :
+        <button type="button" className={styles.primary} onClick={dismiss}>Done</button> : <>
         <button type="button" onClick={dismiss}>Cancel</button>
-        <button type="button" className={styles.primary} data-testid="native-confirm" disabled={!!blocked || incomplete || busy} onClick={run}>
-          {busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <Play size={16} aria-hidden />}
-          {busy ? "Running…" : sweep || distance ? "Run sweep" : adaptive ? "Export adaptive QIR" :
+        <button type="button" className={styles.primary} data-testid="native-confirm" disabled={!!blocked || incomplete || busy || quotaBlocked} onClick={() => run()}>
+          {busy && !example ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <Play size={16} aria-hidden />}
+          {busy && !example ? "Running…" : sweep || memory ? "Run sweep" : adaptive ? "Export adaptive QIR" :
             noisy ? "Run noisy Stim" : actions[mode][0] + " circuit"}
         </button>
       </>}

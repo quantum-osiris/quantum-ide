@@ -20,7 +20,7 @@ export type DistanceSweep = {
 }
 
 const width = DISTANCE_GRID.length
-const design = {
+export const memoryDesign = {
   family: "bit-flip repetition memory", prepared: 1, basis: "Z", rounds: "d",
   decoder: "unit-cost space-time Viterbi v1", tieBreak: "majority of final data",
   estimator: "decoded logical bit differs from prepared bit per memory experiment",
@@ -31,14 +31,14 @@ const design = {
 
 // Rebuild the exact fixed benchmark in the browser as well as on the server.
 // Only scalar failure counts from the worker can vary. No uploaded Stim text.
-function settings(i: number, model: NoisyPreset, seed: number) {
-  const distance = DISTANCES[Math.floor(i / width)]
-  const p = DISTANCE_GRID[i % width]
-  const p1 = Math.round(p * 1e6 / (model === "heron" ? 6 : 5)) / 1e6
+export function memorySettings(i: number, model: NoisyPreset, seed: number,
+  distance: number = DISTANCES[Math.floor(i / width)], pMicro = Math.round(DISTANCE_GRID[i % width] * 1e6)) {
+  const p = pMicro / 1e6
+  const p1 = Math.round(pMicro / (model === "heron" ? 6 : 5)) / 1e6
   return { distance, p, p1, readout: 2*p, seed: (seed + (i + 1)*0x06000001) >>> 0 }
 }
 
-function memory({ distance: d, p, p1, readout }: ReturnType<typeof settings>) {
+export function memory({ distance: d, p, p1, readout }: ReturnType<typeof memorySettings>) {
   const data = Array.from({length:d}, (_,i) => i).join(" ")
   const checks = Array.from({length:d-1}, (_,i) => i + d)
   const layer = (side: number) => {
@@ -52,7 +52,7 @@ function memory({ distance: d, p, p1, readout }: ReturnType<typeof settings>) {
 
 export function distancePrograms(model: NoisyPreset, seed: number) {
   return Array.from({length:DISTANCE_POINTS}, (_,i) => {
-    const s = settings(i,model,seed)
+    const s = memorySettings(i,model,seed)
     return {distance:s.distance, p:s.p, seed:s.seed, stim:memory(s)}
   })
 }
@@ -93,22 +93,26 @@ export function distanceSweep(model: NoisyPreset, seed: number, shots: number, f
   const points = failures.map((n,i) => {
     if (!Number.isInteger(n) || n < 0 || n > shots) throw RangeError("Invalid logical error count.")
     return {
-      ...settings(i,model,seed), failures:n, rate:n/shots, ci:wilsonConfidenceInterval95(n,shots),
+      ...memorySettings(i,model,seed), failures:n, rate:n/shots, ci:wilsonConfidenceInterval95(n,shots),
       delta:i < width ? null : (n - failures[i-width]) / shots,
     }
   })
   return {schema:"qal.distance.v1",tier:"[SIM]",hardware:false,model,seed,shotsPerPoint:shots,points,crossings:crossings(points)}
 }
 
-export function distanceArtifacts(report: DistanceSweep) {
-  const { model, seed, shotsPerPoint, points } = report
+export function distanceCsv({ model, shotsPerPoint, points }: DistanceSweep) {
   const csv = ["preset,distance,rounds,p2,p1,readout,seed,shots,failures,pL,wilson95_low,wilson95_high,delta_vs_previous_distance",
     ...points.map(r=>[model,r.distance,r.distance,r.p,r.p1,r.readout,r.seed,shotsPerPoint,r.failures,r.rate,...r.ci,r.delta].join(","))]
+  return csv.join("\n")+"\n"
+}
+
+export function distanceArtifacts(report: DistanceSweep) {
+  const { model, seed, shotsPerPoint } = report
   return {
     "distance.json":jcsCanonicalize(report),
-    "distance.csv":csv.join("\n")+"\n",
+    "distance.csv":distanceCsv(report),
     "circuits.json":jcsCanonicalize(distancePrograms(model,seed)),
-    "manifest.json":jcsCanonicalize({schema:"qal.repetition.v1", ...design, model, seed, shotsPerPoint,
+    "manifest.json":jcsCanonicalize({schema:"qal.repetition.v1", ...memoryDesign, model, seed, shotsPerPoint,
       distances:DISTANCES, physicalErrorGrid:DISTANCE_GRID, hardware:false, tier:"[SIM]"}),
   }
 }

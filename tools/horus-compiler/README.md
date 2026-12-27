@@ -66,6 +66,12 @@ Send `noise` set to `heron` or `qccd` with a measured static Clifford IR and 1�
 
 A separate request such as `{"distance":"heron","shots":16,"seed":42}` selects the [fixed repetition memory family](src/bin/horus-native/distance.rs) without IR. The worker accepts only these three keys, the two named models, 1–4096 shots per point and a u32 seed. It returns 36 ordered points, each with distance, physical setting, derived seed, generated Stim program and decoded failure count. The server checks the exact programs and derives rates, intervals, comparisons and crossing brackets with the shared browser contract. See [the experiment definition](../../docs/horus-native.md#compare-code-distances).
 
+### Adaptive refinement batches
+
+The [adaptive threshold sweep](../../docs/horus-native.md#adaptive-threshold-sweep) uses one fixed pilot request and three sequential confirmation requests. Each confirmation contains `refinement` (`heron` or `qccd`), `shots` (1–16,384) and exactly 12 `settings`. Each setting carries `distance`, `pMicro` (even millionths from 1,000 through 100,000) and a distinct u32 `seed`. The worker accepts six ascending settings, each with the same adjacent pair of distances in ascending order. These requests are internal. The public endpoint accepts a preset, a supported shot count, a seed, an empty source and mode `refine`. It derives the grids and all seeds itself.
+
+The client rebuilds the selection, sample programs, statistical decisions and digests. The example observations in `lib/horus/native-example-counts.ts` come from full-sized native runs with seed 42. `pnpm test tests/assist-refinement.test.mjs` checks both against new native results. Recheck those fixtures and receipts whenever the sampler or statistical contract changes.
+
 ### Adaptive QIR export
 
 The hosted worker also accepts `{ir, shots: 0, seed, adaptive: true}`. The Rust [adaptive pass](src/adaptive.rs) targets the [QIR 2 Adaptive Profile](https://github.com/qir-alliance/qir-spec/blob/main/specification/profiles/Adaptive_Profile.md). It emits LLVM text and bitcode for the logical circuit. This is a `[DRY-RUN]` export with no native samples. Workbench noise settings do not alter the QIR. Omit `adaptive` for the original static lowering.
