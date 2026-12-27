@@ -17,6 +17,19 @@ export {
   isExcludedResearchItem,
 } from "./research-exclusions.ts"
 
+/** What one live source said. "no_results" is an answer from the source; the last two are not. */
+export type ResearchSourceState = "ok" | "no_results" | "rate_limited" | "unavailable"
+
+export interface ResearchSourceStatus {
+  state: ResearchSourceState
+  /** HTTP status of the request that failed. Absent when the source never answered. */
+  httpStatus?: number
+  /** Seconds the source asked callers to wait, when it said so. */
+  retryAfterSeconds?: number
+  /** Some of the queries failed, so results may be missing. */
+  partial?: boolean
+}
+
 /** Extra hits requested from Zenodo/GitHub so excluded records don't leave empty slots. */
 const EXCLUSION_HEADROOM = 5
 
@@ -59,7 +72,13 @@ export interface DecomposedResearchQueries {
   rawQuery: string
   canonicalQuery: string
   broadenedCanonicalQuery: string
+  /** Exact Zenodo queries: every core word required, then a wider one that only fills empty slots. */
+  zenodoCanonicalQuery: string
+  zenodoFallbackQuery: string
   zenodoEcosystemQuery: string
+  /** The same for GitHub, which already requires every word. */
+  githubCanonicalQuery: string
+  githubFallbackQuery: string
   githubEcosystemQuery: string
   verifiedGithubHandles: string[]
   strippedProprietaryTerms: string[]
@@ -76,6 +95,7 @@ export interface TwoPassSearchOptions extends ActiveCircuitRadarContext {
 export interface TwoPassSearchResult {
   items: ResearchItem[]
   decomposed: DecomposedResearchQueries
+  status: ResearchSourceStatus
   validGithubHandles?: string[]
 }
 
@@ -199,6 +219,67 @@ function extractCoreKeywords(canonical: string, maxWords = 4): string[] {
   return out
 }
 
+/** Terms that also have an everyday or medical meaning, or name a person. Zenodo covers every field. */
+const QUANTUM_VOCABULARY = new Set([
+  "toffoli", "syndrome", "stabilizer", "clifford", "ansatz", "entanglement", "bell", "ghz", "qec", "vqe",
+  "qaoa", "mwpm", "pymatching", "steane", "laflamme", "decoupling", "transmon", "depolarizing", "statevector",
+  "gate", "gates", "circuit", "circuits", "rotation", "decoder", "openqasm", "qiskit", "heron", "tesseract",
+  "mid-circuit", "feed-forward", "surface",
+])
+
+/** Words too common to decide what a query is about. */
+const GENERIC_TOPIC_WORDS = new Set([
+  "quantum", "qubit", "qubits", "computing", "correction", "gate", "gates", "circuit", "circuits", "state",
+  "states", "preparation", "error", "errors", "code", "codes", "model", "noise", "simulation", "measurement",
+  "analysis", "method", "methods", "algorithm", "algorithms", "system", "systems", "using", "adaptive",
+])
+
+/** Plain words only. Operators and quotes in a typed query must not change the query's meaning. */
+function topicWords(text: string): string[] {
+  const seen = new Set<string>()
+  const words: string[] = []
+  for (const raw of text.split(/[^\p{L}\p{N}-]+/u)) {
+    const word = raw.replace(/^-+|-+$/g, "")
+    const lower = word.toLowerCase()
+    if (word.length < 2 || STOPWORDS.has(lower) || lower === "not" || seen.has(lower)) continue
+    seen.add(lower)
+    words.push(word)
+  }
+  return words.slice(0, 12)
+}
+
+/** The word that says most about the topic, e.g. "Toffoli" in "Toffoli syndrome correction". */
+function mostSpecificWord(words: readonly string[]): string | undefined {
+  return words.find((word) => !GENERIC_TOPIC_WORDS.has(word.toLowerCase()))
+}
+
+/** Narrows a query to its most specific word, so a shared common word such as "gate" is not a match. */
+export function specificTopic(query: string): string {
+  return mostSpecificWord(topicWords(query)) ?? query
+}
+
+/**
+ * Zenodo matches ANY word by default, so "toffoli syndrome correction" ranked papers on medical
+ * syndromes first. A leading + makes a word required. Queries that use quantum vocabulary also require
+ * the word "quantum" unless they already name it.
+ */
+function zenodoTopicQueries(words: readonly string[]): { strict: string; wide: string } {
+  const lower = words.map((word) => word.toLowerCase())
+  const anchored = lower.some((word) => /quantum|qubit/.test(word))
+  const anchor = !anchored && lower.some((word) => QUANTUM_VOCABULARY.has(word)) ? "+quantum " : ""
+  const strict = anchor + words.map((word, index) => (index < 4 ? "+" + word : word)).join(" ")
+  const key = mostSpecificWord(words)
+  // Nothing specific to widen on: only the strict query is about the topic at all.
+  if (!key) return { strict, wide: strict }
+  const required = new Set([words.find((word) => /quantum|qubit/i.test(word)) ?? "", key].filter(Boolean))
+  return {
+    strict,
+    wide: anchor + [...[...required].map((word) => "+" + word), ...words.filter((word) => !required.has(word))].join(" "),
+  }
+}
+
+const DOI_PATTERN = /\b10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/
+
 /**
  * Two-Pass Query Decomposition:
  * - Pass 1 (Canonical Physics): strips proprietary OSIRIS / DNA-Lang DSL tokens so general
@@ -254,10 +335,18 @@ export function decomposeResearchQuery(
     coreKeywords.slice(0, 2).join(" ") || "quantum error correction"
 
   const ecosystemAnchor = '(OSIRIS OR "DNA-Lang" OR dnalang OR "Agile Defense Systems")'
-  const zenodoCore = coreKeywords.slice(0, 3).join(" ")
-  const zenodoEcosystemQuery = zenodoCore
-    ? `${zenodoCore} ${ecosystemAnchor}`
-    : ecosystemAnchor
+  const words = topicWords(canonicalQuery)
+  const doi = DOI_PATTERN.exec(derived)?.[0].replace(/[.,;:)]+$/, "")
+  const zenodo = doi ? { strict: `doi:"${doi}"`, wide: `doi:"${doi}"` } : zenodoTopicQueries(words)
+  const specific = mostSpecificWord(words)
+  const key = specific ?? words[0] ?? "quantum"
+  // Require one topic word as well, or every search would list the same OSIRIS records.
+  const zenodoEcosystemQuery = [`+${ecosystemAnchor}`, `+${key}`, ...words.filter((word) => word !== key).slice(0, 3)].join(" ")
+  const isQuantum = words.some((word) => /quantum|qubit/i.test(word) || QUANTUM_VOCABULARY.has(word.toLowerCase()))
+  const namesQuantum = words.some((word) => /quantum|qubit/i.test(word))
+  const githubCanonicalQuery = isQuantum && !namesQuantum ? `quantum ${canonicalQuery}` : canonicalQuery
+  const githubFallbackQuery = doi || !specific ? canonicalQuery
+    : isQuantum && !/quantum|qubit/i.test(specific) ? `quantum ${specific}` : specific
 
   const verifiedGithubHandles = handles
     .map((h) => h.trim().replace(/[^a-zA-Z0-9-]/g, ""))
@@ -271,7 +360,11 @@ export function decomposeResearchQuery(
     rawQuery: derived,
     canonicalQuery,
     broadenedCanonicalQuery,
+    zenodoCanonicalQuery: zenodo.strict,
+    zenodoFallbackQuery: zenodo.wide,
     zenodoEcosystemQuery,
+    githubCanonicalQuery,
+    githubFallbackQuery,
     githubEcosystemQuery,
     verifiedGithubHandles,
     strippedProprietaryTerms,
@@ -368,17 +461,110 @@ export function fuseRankedResearchItems(opts: {
     }))
 }
 
+const HTML_ENTITIES: Record<string, string> = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", rsquo: "’", lsquo: "‘", ldquo: "“", rdquo: "”",
+  ndash: "–", mdash: "—", hellip: "…", times: "×", otimes: "⊗", oplus: "⊕", le: "≤", ge: "≥", ne: "≠", approx: "≈",
+  plusmn: "±", minus: "−", middot: "·", bull: "•", deg: "°", micro: "µ", infin: "∞", radic: "√", rang: "⟩", lang: "⟨",
+  alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", theta: "θ", lambda: "λ", mu: "μ", pi: "π", rho: "ρ",
+  sigma: "σ", tau: "τ", phi: "φ", chi: "χ", psi: "ψ", omega: "ω", Delta: "Δ", Phi: "Φ", Psi: "Ψ", Omega: "Ω",
+}
+
+function decodeEntities(text: string): string {
+  return text.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]{2,8}));/gi, (whole, dec, hex, name) => {
+    if (name) return HTML_ENTITIES[name] ?? whole
+    const point = dec ? Number(dec) : parseInt(hex, 16)
+    return point > 0 && point <= 0x10ffff && (point < 0xd800 || point > 0xdfff) ? String.fromCodePoint(point) : whole
+  })
+}
+
+/**
+ * Text of a Zenodo or GitHub record for display and for prompts. Entities are decoded before the SYS-025
+ * filter runs, so an encoded tag or instruction is caught too. Long text ends at a word with an ellipsis.
+ */
+export function cleanSourceText(raw: string | null | undefined, maxLen: number): string {
+  const decoded = decodeEntities((raw ?? "").replace(/<[^>]+>/g, " ")).replace(/<\/?[a-z][^>]*>/gi, " ")
+  // sanitizeExternalText strips <...> spans; a bare comparison such as "p < 0.01" is not a tag.
+  const text = sanitizeExternalText(decoded.replace(/<(?![a-z/|])/gi, "‹"), 20_000).replaceAll("‹", "<")
+  if (text.length <= maxLen) return text
+  const cut = text.slice(0, maxLen - 1)
+  const space = cut.lastIndexOf(" ")
+  return (space > maxLen * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,;:.–—-]+$/, "") + "…"
+}
+
+/** Links come from the response. Only the source's own site is allowed; otherwise use the fallback. */
+function sourceUrl(candidate: string | undefined, host: "zenodo.org" | "github.com", fallback: string): string {
+  try {
+    const url = new URL(candidate ?? "")
+    return url.protocol === "https:" && url.hostname === host && !url.username ? url.href : fallback
+  } catch {
+    return fallback
+  }
+}
+
+interface SourceFetch {
+  items: ResearchItem[]
+  /** 0 when the source never answered (timeout, network error or unreadable body). */
+  http: number
+  rateLimited: boolean
+  retryAfterSeconds?: number
+}
+
+function failedFetch(res: Response): SourceFetch {
+  const limited = res.status === 429 ||
+    (res.status === 403 && (res.headers.get("x-ratelimit-remaining") === "0" || res.headers.has("retry-after")))
+  const after = Number(res.headers.get("retry-after"))
+  const reset = Number(res.headers.get("x-ratelimit-reset")) - Math.floor(Date.now() / 1000)
+  const wait = after > 0 ? after : reset > 0 ? reset : 0
+  return {
+    items: [], http: res.status, rateLimited: limited,
+    ...(limited && wait > 0 && wait <= 86_400 ? { retryAfterSeconds: Math.ceil(wait) } : {}),
+  }
+}
+
+/** Never report "no results" when a request failed: the source was not asked successfully. */
+function sourceStatus(fetches: readonly SourceFetch[], itemCount: number): ResearchSourceStatus {
+  const failed = fetches.filter((entry) => entry.http !== 200)
+  const worst = failed.find((entry) => entry.rateLimited) ?? failed[0]
+  if (!worst) return { state: itemCount ? "ok" : "no_results" }
+  const detail = {
+    ...(worst.http ? { httpStatus: worst.http } : {}),
+    ...(worst.retryAfterSeconds ? { retryAfterSeconds: worst.retryAfterSeconds } : {}),
+  }
+  if (itemCount) return { state: "ok", partial: true, ...detail }
+  return { state: worst.rateLimited ? "rate_limited" : "unavailable", ...detail }
+}
+
+/** One sentence a person can act on, or null when the source simply answered. */
+export function describeSourceStatus(source: "Zenodo" | "GitHub", status: ResearchSourceStatus | undefined): string | null {
+  if (!status) return null
+  const wait = status.retryAfterSeconds
+    ? ` Try again in ${status.retryAfterSeconds < 90 ? `${status.retryAfterSeconds} seconds` : `${Math.ceil(status.retryAfterSeconds / 60)} minutes`}.`
+    : " Try again in a minute."
+  if (status.state === "no_results") return `${source} has no match for this search.`
+  if (status.state === "rate_limited") return `${source} is limiting requests right now.${wait}`
+  if (status.state === "unavailable") {
+    return `${source} did not answer${status.httpStatus ? ` (HTTP ${status.httpStatus})` : ""}, so it was not searched.${wait}`
+  }
+  return status.partial ? `Part of the ${source} search failed. Some results may be missing.` : null
+}
+
+/** Keep the strict matches first and fill the remaining slots from the wider query. */
+function fillSlots(first: readonly ResearchItem[], more: readonly ResearchItem[], limit: number): ResearchItem[] {
+  const seen = new Set(first.map(normalizeDedupeKey))
+  return [...first, ...more.filter((item) => !seen.has(normalizeDedupeKey(item)))].slice(0, limit)
+}
+
 export function stripHtmlSummary(rawHtml?: string | null, maxLen = 240): string {
-  const clean = sanitizeExternalText(rawHtml, maxLen)
+  const clean = cleanSourceText(rawHtml, maxLen)
   return clean || "No abstract available."
 }
 
-export async function fetchZenodoRecords(
+async function fetchZenodo(
   q: string,
   size: number,
   token?: string,
   fetchImpl: typeof fetch = fetch,
-): Promise<ResearchItem[]> {
+): Promise<SourceFetch> {
   const url = new URL("https://zenodo.org/api/records")
   url.searchParams.set("q", q)
   url.searchParams.set("sort", "bestmatch")
@@ -396,7 +582,7 @@ export async function fetchZenodoRecords(
       headers,
       signal: AbortSignal.timeout(8_000),
     })
-    if (!res.ok) return []
+    if (!res.ok) return failedFetch(res)
 
     const data = (await res.json()) as {
       hits?: {
@@ -418,22 +604,31 @@ export async function fetchZenodoRecords(
     const items: ResearchItem[] = (data.hits?.hits ?? []).map((hit) => ({
       id: `zenodo:${hit.id}`,
       source: "zenodo",
-      title: sanitizeExternalText(hit.metadata?.title, 200) || "Untitled Zenodo Record",
+      title: cleanSourceText(hit.metadata?.title, 200) || "Untitled Zenodo Record",
       summary: stripHtmlSummary(hit.metadata?.description),
-      url: hit.links?.self_html ?? hit.links?.html ?? `https://zenodo.org/records/${hit.id}`,
+      url: sourceUrl(hit.links?.self_html ?? hit.links?.html, "zenodo.org", `https://zenodo.org/records/${hit.id}`),
       doi: hit.doi,
       authors: (hit.metadata?.creators ?? [])
-        .map((c) => sanitizeExternalText(c.name, 80))
+        .map((c) => cleanSourceText(c.name, 80))
         .filter((n): n is string => Boolean(n))
         .slice(0, 4),
       publishedAt: hit.metadata?.publication_date,
       resourceType: hit.metadata?.resource_type?.type ?? "publication",
       provenance: "VERIFIED_ZENODO_API",
     }))
-    return filterExcludedResearchItems(items).slice(0, size)
+    return { items: filterExcludedResearchItems(items).slice(0, size), http: 200, rateLimited: false }
   } catch {
-    return []
+    return { items: [], http: 0, rateLimited: false }
   }
+}
+
+export async function fetchZenodoRecords(
+  q: string,
+  size: number,
+  token?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ResearchItem[]> {
+  return (await fetchZenodo(q, size, token, fetchImpl)).items
 }
 
 async function fetchGitHubReposWithStatus(
@@ -441,11 +636,10 @@ async function fetchGitHubReposWithStatus(
   perPage: number,
   token?: string,
   fetchImpl: typeof fetch = fetch,
-): Promise<{ status: number; items: ResearchItem[] }> {
+): Promise<SourceFetch> {
   const url = new URL("https://api.github.com/search/repositories")
   url.searchParams.set("q", q)
-  url.searchParams.set("sort", "stars")
-  url.searchParams.set("order", "desc")
+  // GitHub's default order is best match. Sorting by stars put popular but unrelated repositories first.
   url.searchParams.set("per_page", String(perPage + EXCLUSION_HEADROOM))
 
   const headers: Record<string, string> = {
@@ -460,7 +654,7 @@ async function fetchGitHubReposWithStatus(
       headers,
       signal: AbortSignal.timeout(8_000),
     })
-    if (!res.ok) return { status: res.status, items: [] }
+    if (!res.ok) return failedFetch(res)
 
     const data = (await res.json()) as {
       items?: Array<{
@@ -477,20 +671,20 @@ async function fetchGitHubReposWithStatus(
     const items: ResearchItem[] = (data.items ?? []).map((repo) => ({
       id: `github:${repo.id}`,
       source: "github",
-      title: sanitizeExternalText(repo.full_name, 140) || repo.full_name,
+      title: cleanSourceText(repo.full_name, 140) || repo.full_name,
       summary: repo.description
-        ? sanitizeExternalText(repo.description, 240)
+        ? cleanSourceText(repo.description, 240)
         : "No repository description.",
-      url: repo.html_url,
+      url: sourceUrl(repo.html_url, "github.com", `https://github.com/${repo.full_name}`),
       stars: repo.stargazers_count,
       language: repo.language,
       publishedAt: repo.updated_at,
       resourceType: "repository",
       provenance: "VERIFIED_GITHUB_API",
     }))
-    return { status: res.status, items: filterExcludedResearchItems(items).slice(0, perPage) }
+    return { items: filterExcludedResearchItems(items).slice(0, perPage), http: 200, rateLimited: false }
   } catch {
-    return { status: 0, items: [] }
+    return { items: [], http: 0, rateLimited: false }
   }
 }
 
@@ -519,33 +713,23 @@ export async function searchZenodoTwoPass(opts: TwoPassSearchOptions): Promise<T
     opts.handles,
   )
 
-  const [initialCanonical, initialEcosystem] = await Promise.all([
-    fetchZenodoRecords(decomposed.canonicalQuery, limit, opts.token, fetchImpl),
-    fetchZenodoRecords(decomposed.zenodoEcosystemQuery, limit, opts.token, fetchImpl),
+  const [strict, ecosystem] = await Promise.all([
+    fetchZenodo(decomposed.zenodoCanonicalQuery, limit, opts.token, fetchImpl),
+    fetchZenodo(decomposed.zenodoEcosystemQuery, limit, opts.token, fetchImpl),
   ])
 
-  let canonicalItems = initialCanonical
-  if (
-    canonicalItems.length === 0 &&
-    decomposed.broadenedCanonicalQuery &&
-    decomposed.broadenedCanonicalQuery !== decomposed.canonicalQuery
-  ) {
-    canonicalItems = await fetchZenodoRecords(
-      decomposed.broadenedCanonicalQuery,
-      limit,
-      opts.token,
-      fetchImpl,
-    )
+  const fetches = [strict, ecosystem]
+  let canonicalItems = strict.items
+  if (strict.http === 200 && canonicalItems.length < limit && decomposed.zenodoFallbackQuery !== decomposed.zenodoCanonicalQuery) {
+    const wide = await fetchZenodo(decomposed.zenodoFallbackQuery, limit, opts.token, fetchImpl)
+    fetches.push(wide)
+    canonicalItems = fillSlots(canonicalItems, wide.items, limit)
   }
 
   // No topic-free fallback here: if no OSIRIS / DNA-Lang record matches the query's own
   // terms, this pass returns nothing rather than padding results with unrelated records.
-  const ecosystemItems = initialEcosystem
-
-  return {
-    items: fuseRankedResearchItems({ canonicalItems, ecosystemItems, limit }),
-    decomposed,
-  }
+  const items = fuseRankedResearchItems({ canonicalItems, ecosystemItems: ecosystem.items, limit })
+  return { items, decomposed, status: sourceStatus(fetches, items.length) }
 }
 
 /**
@@ -567,25 +751,19 @@ export async function searchGithubTwoPass(opts: TwoPassSearchOptions): Promise<T
   const coreTerms = extractCoreKeywords(decomposed.canonicalQuery, 3).join(" ")
 
   const [canonicalResp, ecosystemResp] = await Promise.all([
-    fetchGitHubReposWithStatus(decomposed.canonicalQuery, limit, opts.token, fetchImpl),
+    fetchGitHubReposWithStatus(decomposed.githubCanonicalQuery, limit, opts.token, fetchImpl),
     decomposed.verifiedGithubHandles.length > 0
       ? fetchGitHubReposWithStatus(decomposed.githubEcosystemQuery, limit, opts.token, fetchImpl)
-      : Promise.resolve({ status: 200, items: [] as ResearchItem[] }),
+      : Promise.resolve<SourceFetch>({ http: 200, items: [], rateLimited: false }),
   ])
+  const fetches: SourceFetch[] = [canonicalResp]
 
   let canonicalItems = canonicalResp.items
-  if (
-    canonicalItems.length === 0 &&
-    decomposed.broadenedCanonicalQuery &&
-    decomposed.broadenedCanonicalQuery !== decomposed.canonicalQuery
-  ) {
-    const retryCanonical = await fetchGitHubReposWithStatus(
-      decomposed.broadenedCanonicalQuery,
-      limit,
-      opts.token,
-      fetchImpl,
-    )
-    canonicalItems = retryCanonical.items
+  // GitHub requires every word. Unauthenticated callers get few searches a minute, so widen at most once.
+  if (canonicalResp.http === 200 && canonicalItems.length < limit && decomposed.githubFallbackQuery !== decomposed.githubCanonicalQuery) {
+    const wide = await fetchGitHubReposWithStatus(decomposed.githubFallbackQuery, limit, opts.token, fetchImpl)
+    fetches.push(wide)
+    canonicalItems = fillSlots(canonicalItems, wide.items, limit)
   }
 
   let validHandles = [...decomposed.verifiedGithubHandles]
@@ -593,26 +771,27 @@ export async function searchGithubTwoPass(opts: TwoPassSearchOptions): Promise<T
 
   // HTTP 422 guardrail: GitHub Search rejects the entire query if ANY `user:` qualifier
   // does not exist. Isolate and drop invalid handles instead of failing Pass 2.
-  if (ecosystemResp.status === 422 && validHandles.length > 0) {
+  if (ecosystemResp.http === 422 && validHandles.length > 0) {
     const perHandle = await Promise.all(
       validHandles.map(async (handle) => {
         const singleQ = [coreTerms, `user:${handle}`].filter(Boolean).join(" ").trim()
         const res = await fetchGitHubReposWithStatus(singleQ, limit, opts.token, fetchImpl)
-        return { handle, status: res.status, items: res.items }
+        return { handle, res }
       }),
     )
-    validHandles = perHandle.filter((r) => r.status !== 422).map((r) => r.handle)
-    ecosystemItems = perHandle.filter((r) => r.status !== 422).flatMap((r) => r.items)
+    const known = perHandle.filter(({ res }) => res.http !== 422)
+    validHandles = known.map(({ handle }) => handle)
+    ecosystemItems = known.flatMap(({ res }) => res.items)
+    fetches.push(...known.map(({ res }) => res))
+  } else {
+    fetches.push(ecosystemResp)
   }
 
   // No topic-free fallback: listing every repo under the ecosystem handles when none
   // matches the query would return the same unrelated repos for every search.
 
-  return {
-    items: fuseRankedResearchItems({ canonicalItems, ecosystemItems, limit }),
-    decomposed,
-    validGithubHandles: validHandles,
-  }
+  const items = fuseRankedResearchItems({ canonicalItems, ecosystemItems, limit })
+  return { items, decomposed, status: sourceStatus(fetches, items.length), validGithubHandles: validHandles }
 }
 
 export function formatBibtex(item: ResearchItem): string {

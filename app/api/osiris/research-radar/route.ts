@@ -130,6 +130,7 @@ export async function POST(request: NextRequest) {
       zenodo: zenodoToken ? "authenticated" : "public",
       github: githubToken ? "authenticated" : "public",
     },
+    status: { zenodo: zenodoTwoPass.status, github: githubTwoPass.status },
     zenodo: zenodoTwoPass.items,
     github: githubTwoPass.items,
     combined,

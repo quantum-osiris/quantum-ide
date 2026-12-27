@@ -22,6 +22,7 @@ import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-
 
 import {
   formatBibtex,
+  describeSourceStatus,
   formatManifestEntry,
   provenanceBadgeLabel,
   resolveResearchItemProvenance,
@@ -29,7 +30,9 @@ import {
   type DecomposedResearchQueries,
   type ResearchItem,
   type ResearchProvenance,
+  type ResearchSourceStatus,
 } from "@/lib/osiris/research-radar"
+import { comparisonPrompt } from "@/lib/osiris/research-prompts"
 
 function provenanceBadgeClasses(provenance: ResearchProvenance): {
   cls: string
@@ -239,6 +242,7 @@ export function OsirisResearchRadarPanel({
         query?: string
         decomposedQueries?: DecomposedResearchQueries
         combined?: ResearchItem[]
+        status?: { zenodo?: ResearchSourceStatus; github?: ResearchSourceStatus }
         error?: string
       } | null
 
@@ -252,6 +256,11 @@ export function OsirisResearchRadarPanel({
 
       setResolvedQuery(data?.query ?? null)
       setDecomposed(data?.decomposedQueries ?? null)
+      // Say when a source could not be searched, so a failure never reads as "no results".
+      const searchProblems = ([["Zenodo", data?.status?.zenodo], ["GitHub", data?.status?.github]] as const)
+        .filter(([, status]) => status && status.state !== "no_results")
+        .map(([source, status]) => describeSourceStatus(source, status))
+        .filter(Boolean).join(" ")
 
       const combined = Array.isArray(data?.combined)
         ? data.combined
@@ -266,6 +275,10 @@ export function OsirisResearchRadarPanel({
               "UNVERIFIED_MODEL_CITATION",
           })),
         )
+        if (searchProblems) setError(searchProblems)
+      } else if (searchProblems) {
+        setItems([])
+        setError(searchProblems)
       } else {
         setItems([])
 
@@ -656,11 +669,7 @@ export function OsirisResearchRadarPanel({
                     type="button"
                     onClick={() =>
                       onAskCopilot(
-                        `Compare my active file (${activeFile}) against "${item.title}" [${provLabel}] (${
-                          item.doi
-                            ? `DOI ${item.doi}`
-                            : item.url
-                        }): ${item.summary}`,
+                        comparisonPrompt(activeFile, "Which assumptions match, and what would I need to check to compare results?", item),
                       )
                     }
                     className="inline-flex items-center gap-1 rounded border border-primary/40 bg-primary/10 px-2 py-0.5 text-[10px] text-primary hover:bg-primary/20"
