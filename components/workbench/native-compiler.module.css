@@ -103,3 +103,15 @@
   .sweep figure { padding-inline: 4px }
   .sweep svg { font-size: 17px }
 }
+.actions button { flex-basis: 21% }
+.legend { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px }
+.legend button { gap: 5px; padding-inline: 2px }
+.legend button svg { width: 14px; flex: none }
+.rates [data-focus=true] { color: var(--primary); background: var(--muted); font-weight: 600 }
+.sweep .plan p { margin: 0 }
+.sweep .plan li + li { margin-top: 6px }
+@media (max-width: 480px) {
+  .actions button { flex-basis: 30%; padding-inline: 2px; font-size: 13px }
+  .dialog .rates { font-size: 11px }
+  .rates :is(th,td) { padding-inline: 1px }
+}

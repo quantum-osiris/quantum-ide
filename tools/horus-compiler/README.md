@@ -60,6 +60,12 @@ node --input-type=module -e '
 
 The worker takes a JSON object with the Workbench `ir`, `shots` from 0 to 4096 and an unsigned 32-bit `seed`. The envelope must fit in 4 MiB. Direct callers must derive the IR and digests from the current source. Check for process failures and a JSON `error` before using the result. Success includes `manifest`, `llvmIr`, `bitcodeHex`, `stim` and `counts`. A null count map means no shots ran. This happens for zero shots, missing measurements or a gate outside the exact Stim subset. Bitstrings list measured classical slots only, highest slot first. A valid LLVM module does not establish circuit equivalence, hardware execution or device support.
 
+### Native Stim experiments
+
+Send `noise` set to `heron` or `qccd` with a measured static Clifford IR and 1–4096 shots to generate and sample noisy Stim. The optional `replay: true` repeats the seeded sampling and rejects differing counts. The worker emits `replayed` alongside its outputs. The logical LLVM module excludes simulation noise.
+
+A separate request such as `{"distance":"heron","shots":16,"seed":42}` selects the [fixed repetition memory family](src/bin/horus-native/distance.rs) without IR. The worker accepts only these three keys, the two named models, 1–4096 shots per point and a u32 seed. It returns 36 ordered points, each with distance, physical setting, derived seed, generated Stim program and decoded failure count. The server checks the exact programs and derives rates, intervals, comparisons and crossing brackets with the shared browser contract. See [the experiment definition](../../docs/horus-native.md#compare-code-distances).
+
 ### Adaptive QIR export
 
 The hosted worker also accepts `{ir, shots: 0, seed, adaptive: true}`. The Rust [adaptive pass](src/adaptive.rs) targets the [QIR 2 Adaptive Profile](https://github.com/qir-alliance/qir-spec/blob/main/specification/profiles/Adaptive_Profile.md). It emits LLVM text and bitcode for the logical circuit. This is a `[DRY-RUN]` export with no native samples. Workbench noise settings do not alter the QIR. Omit `adaptive` for the original static lowering.

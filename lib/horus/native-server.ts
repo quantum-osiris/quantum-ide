@@ -1,4 +1,4 @@
-import { lowerCircuit } from "../../tools/horus-compiler/worker.ts"
+import { lowerCircuit, runDistance } from "../../tools/horus-compiler/worker.ts"
 import { StorageError } from "../neon/database.ts"
 import { horusBody, horusError, horusJson, record, requireHorusOrigin } from "../neon/horus-access.ts"
 import { jcsCanonicalize } from "../osiris/jcs.ts"
@@ -8,7 +8,8 @@ import { NOISE_OPTIONS } from "../quantum/assist-noise.ts"
 import { adaptiveMap, logicalSweep, sweepArtifacts, type LogicalSweep } from "./native-experiments.ts"
 import { compileForReview, workbenchArtifacts } from "./native-routing.ts"
 import { checkCliffordOutcomes } from "../quantum/tableau.ts"
-import { executionPlan, nativeReceipt, validNativeRequest, type NativeRequest, type NativeResult, type StatevectorStats } from "./native-contract.ts"
+import { DISTANCE_POINTS, distancePrograms } from "./native-distance.ts"
+import { distanceResult, executionPlan, nativeReceipt, validNativeRequest, type NativeRequest, type NativeResult, type StatevectorStats } from "./native-contract.ts"
 
 type Access = { canChat: boolean; reserve(shots: number): Promise<boolean> }
 const unavailable = () => new StorageError("NATIVE_COMPILER_UNAVAILABLE")
@@ -16,18 +17,41 @@ const tooLarge = () => new StorageError("CIRCUIT_TOO_LARGE", 413)
 
 // A closed protocol. No shell, user-selected path, command line, environment
 // secrets, arbitrary LLVM, or external simulator endpoint crosses this boundary.
-async function invoke(ir: CompileResult, shots: number, seed: number, signal: AbortSignal, adaptive: boolean) {
-  const data = await lowerCircuit(ir, shots, seed, signal, adaptive).catch(error => {
+async function invoke(ir: CompileResult, shots: number, seed: number, signal: AbortSignal, adaptive: boolean,
+  noise?: NativeRequest["noiseKey"], replay = false) {
+  const data = await lowerCircuit(ir, shots, seed, signal, adaptive, noise, replay).catch(error => {
     throw error instanceof RangeError ? tooLarge() : unavailable()
   })
   if (!record(data)) throw unavailable()
   if (typeof data.error === "string") throw new StorageError(data.error.slice(0, 240), 422)
-  if (!record(data.manifest) || !record(data.manifest.stim) || typeof data.llvmIr !== "string" ||
+  if (data.replayed !== replay || !record(data.manifest) || !record(data.manifest.stim) || typeof data.llvmIr !== "string" ||
       typeof data.bitcodeHex !== "string" || !/^4243c0de(?:[0-9a-f]{2})+$/.test(data.bitcodeHex) ||
       !(data.stim === null || typeof data.stim === "string") ||
       !(data.counts === null || record(data.counts))) throw unavailable()
   return { manifest: data.manifest, llvm: data.llvmIr, bc: Buffer.from(data.bitcodeHex, "hex").toString("base64"),
     stim: data.stim, counts: data.counts as NativeResult["counts"] }
+}
+
+async function runMemory(input: NativeRequest, signal: AbortSignal, access?: Access): Promise<NativeResult> {
+  const { seed, shots, noiseKey } = input
+  if (!noiseKey) throw new StorageError("INVALID_REQUEST",400)
+  if (access && !await access.reserve(shots * DISTANCE_POINTS)) throw new StorageError("QUOTA_EXCEEDED",429)
+  signal.throwIfAborted()
+  const data = await runDistance(noiseKey,shots,seed,signal).catch(() => { throw unavailable() })
+  signal.throwIfAborted()
+  if (!record(data) || !Array.isArray(data.points) || data.points.length !== DISTANCE_POINTS) throw unavailable()
+  const programs = distancePrograms(noiseKey,seed)
+  const failures = data.points.map((point,i) => {
+    const expected = programs[i]
+    if (!record(point) || point.distance !== expected.distance || point.p !== expected.p ||
+        point.stim !== expected.stim || point.seed !== expected.seed || typeof point.failures !== "number" ||
+        !Number.isInteger(point.failures) || point.failures < 0 || point.failures > shots) throw unavailable()
+    return point.failures
+  })
+  const partial = distanceResult(input,failures)
+  const receipt = await nativeReceipt(input,partial)
+  signal.throwIfAborted()
+  return { ...partial, files:{...partial.files,"receipt.json":jcsCanonicalize(receipt)}, receiptSha256:receipt.sha256 }
 }
 
 let active = 0
@@ -38,6 +62,7 @@ export async function compileNative(input: NativeRequest, signal: AbortSignal, a
   active++
   try {
     signal.throwIfAborted()
+    if (input.mode === "distance") return await runMemory(input,signal,access)
     const ir = compileForReview(input.source)
     if (!ir) throw tooLarge()
     if (!ir.ok) {
@@ -78,7 +103,9 @@ export async function compileNative(input: NativeRequest, signal: AbortSignal, a
     if (workbenchIR) {
       Object.assign(files, workbenchArtifacts(ir))
     } else {
-      const data = await invoke(ir, engine === "stim" ? shots : 0, seed, signal, adaptive)
+      const stimPreset = engine === "stim" ? noiseKey : undefined
+      const data = await invoke(ir, engine === "stim" ? shots : 0, seed, signal, adaptive, stimPreset,
+        !!stimPreset && mode === "verify")
       if ((data.stim !== null) !== (!adaptive && simulator === "stim") || (data.counts !== null) !== (engine === "stim")) {
         throw unavailable()
       }
@@ -113,7 +140,7 @@ export async function compileNative(input: NativeRequest, signal: AbortSignal, a
       files["statevector.json"] = jcsCanonicalize(stats)
     }
     signal.throwIfAborted()
-    const support = engine === "stim" && mode === "verify" && counts ? checkCliffordOutcomes(ir, Object.keys(counts)) : null
+    const support = engine === "stim" && !noiseKey && mode === "verify" && counts ? checkCliffordOutcomes(ir, Object.keys(counts)) : null
     if (counts) files["counts.json"] = jcsCanonicalize(counts)
     const partial = {
       mode, engine, dynamic, workbenchIR, stats, qubits: ir.numQubits, operations: ir.gates.length,

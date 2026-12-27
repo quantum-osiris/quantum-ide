@@ -1,7 +1,7 @@
 "use client"
 
 import { nativeIntent } from "@/lib/horus/native-client"
-import { useNativeCompiler, type NativeMode, type NativeTurn } from "./native-compiler"
+import { nativeCommand, useNativeCompiler, type NativeMode, type NativeTurn } from "./native-compiler"
 import { describeDocument, evidenceForTurn } from "@/lib/horus/analysis"
 import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
@@ -708,14 +708,14 @@ export function OsirisCopilotPanel({
   const assist = /^\s*\/assist(?:\s|$)/i.test(input)
   const intent = assist ? nativeIntent(input.trim()) : null
   const slash = input.trim().startsWith("/") && commands.length > 0
-  const compilerShortcuts = (["compile", "simulate", "verify", "sweep", "adaptive"] as const).filter(action =>
-    reviewCompiler && (!slash || (intent ? intent === action : ("/assist " + action).startsWith(input.trim().toLowerCase()))))
+  const compilerShortcuts = (["compile", "simulate", "verify", "noisy", "sweep", "distance", "adaptive"] as const).filter(action =>
+    reviewCompiler && (!slash || (intent ? intent === action : ("/assist " + nativeCommand(action)).startsWith(input.trim().toLowerCase()))))
   function reviewAction(mode: NativeMode) {
     if (isStreaming || !reviewCompiler) return
     setToolsOpen(false)
     reviewCompiler(mode, ({ mode: selected, tier, text }) => {
       const id = "compiler-" + Date.now() + "-" + ++turnSeqRef.current
-      const turn = { prompt: "/assist " + selected, replyText: text, toolCalls: [], patch: null, equivalenceClassification: null }
+      const turn = { prompt: "/assist " + nativeCommand(selected), replyText: text, toolCalls: [], patch: null, equivalenceClassification: null }
       setLocalTurns(prev => [...prev, { id, file: bufferId, turn, compilerTier: tier }])
       if (slash) setInput("")
     })
@@ -2294,9 +2294,10 @@ export function OsirisCopilotPanel({
             {compilerShortcuts.map(action => (
               <button type="button" key={action} disabled={isStreaming} aria-haspopup="dialog" onClick={() => reviewAction(action)}
                 className="flex min-h-9 w-full flex-wrap items-center gap-x-3 rounded px-2 text-left hover:bg-muted focus:bg-muted">
-                <code className="font-semibold text-primary">/assist {action === "adaptive" ? "adaptive qir" : action}</code>
+                <code className="font-semibold text-primary">/assist {nativeCommand(action)}</code>
                 {({ compile: "QIR or dynamic OpenQASM", simulate: "Use Workbench noise settings", verify: "Check artifacts and results",
-                  sweep: "Sweep logical error rates", adaptive: "Export adaptive LLVM bitcode" })[action]}
+                  noisy: "Sample a Clifford circuit with noise", sweep: "Sweep one decoded bit",
+                  distance: "Compare repetition codes at d = 3, 5, 7, 9", adaptive: "Export adaptive LLVM bitcode" })[action]}
               </button>
             ))}
             {assist && !intent && <p role="status" className="p-2">For free text generation, use /assist in Terminal → HORUS Copilot.</p>}

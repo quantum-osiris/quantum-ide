@@ -7,7 +7,7 @@ import {
   Columns2, Cpu, Download, Eraser, FileCode2, GraduationCap, LoaderCircle, MessageSquare,
   RefreshCw, SendHorizontal, ShieldCheck, Sparkles, Square, Terminal, X,
 } from "lucide-react"
-import { useNativeCompiler } from "./native-compiler"
+import { nativeCommand, useNativeCompiler } from "./native-compiler"
 import { nativeIntent } from "@/lib/horus/native-client"
 import { teachBefore } from "@/lib/terminal-lab/copilot"
 import { useTerminalLab } from "@/lib/terminal-lab/use-terminal-lab"
@@ -142,7 +142,7 @@ function TaskPane({ lab, filename, show, visible }: {
     if (action) {
       if (!reviewCompiler) return lab.compilerUnavailable()
       reviewCompiler(action, ({ mode, text, tier, receipt }) => {
-        lab.compilerResult(mode, tier + " " + text, receipt)
+        lab.compilerResult(nativeCommand(mode), tier + " " + text, receipt)
         if (value === draft) setDraft("")
       })
       return
@@ -184,6 +184,12 @@ function TaskPane({ lab, filename, show, visible }: {
             {reviewCompiler && <button type="button" aria-haspopup="dialog" disabled={lab.busy} onClick={() => send("/assist verify")}>
               <Cpu size={17} /><span>Verify the Workbench circuit<small>/assist verify · Stim or statevector</small></span><ArrowUpRight size={15} />
             </button>}
+            {reviewCompiler && <button type="button" aria-haspopup="dialog" disabled={lab.busy} onClick={() => send("/assist noisy stim")}>
+              <Cpu size={17} /><span>Simulate a noisy Clifford circuit<small>/assist noisy stim · Heron r2 or QCCD</small></span><ArrowUpRight size={15} />
+            </button>}
+            {reviewCompiler && <button type="button" aria-haspopup="dialog" disabled={lab.busy} onClick={() => send("/assist distance")}>
+              <ChartLine size={17} /><span>Compare repetition codes<small>/assist distance · d = 3, 5, 7, 9</small></span><ArrowUpRight size={15} />
+            </button>}
             {reviewCompiler && <button type="button" aria-haspopup="dialog" disabled={lab.busy} onClick={() => send("/assist sweep")}>
               <ChartLine size={17} /><span>Sweep logical error rates<small>/assist sweep · Heron r2 or QCCD</small></span><ArrowUpRight size={15} />
             </button>}
@@ -216,7 +222,8 @@ function TaskPane({ lab, filename, show, visible }: {
         <pre ref={tail}>{lab.transcript}</pre>
       </details>}
       <form className="tl-composer" onSubmit={event => { event.preventDefault(); send(draft) }}>
-        {intent ? <p className="tl-hint">Workbench circuit · Review the compiler route before running</p> :
+        {intent ? <p className="tl-hint">{intent === "distance" ? "Generated repetition codes · No editor source sent" :
+          "Workbench circuit · Review the compiler route before running"}</p> :
           /^\/assist(?:\s|$)/.test(draft.trimStart()) && <p className="tl-hint">
           OSIRIS Auto-Router · $0 inference · Review before sending
         </p>}

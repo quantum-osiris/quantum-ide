@@ -6,11 +6,13 @@ export type { NativeResult } from "./native-contract.ts"
 // Only explicit slash commands may open a review. Never interpret model output,
 // a chat attachment, a shell command, or the contents of a circuit as a request.
 export function nativeIntent(task: string): NativeMode | null {
-  const command = /^\/assist\s+(?:please\s+)?(?:(?:rust|native)\s+)?(compile|simulate|verify|qir|stim|adaptive|sweep|threshold|noisy|noise)\b(.*)$/i.exec(task.trim())
+  const command = /^\/assist\s+(?:please\s+)?(?:(?:rust|native)\s+)?(compile|simulate|verify|qir|stim|adaptive|sweep|threshold|noisy|noise|distances?|multi[ -]?distance)\b(.*)$/i.exec(task.trim())
   if (!command) return null
   const action = command[1].toLowerCase()
   if (action === "adaptive" || /\badaptive[ -]?qir\b/i.test(command[2]) || (action === "qir" && /\badaptive\b/i.test(command[2]))) return "adaptive"
+  if (/distance/i.test(action) || /\b(?:distances?|multi[ -]?distance)\b|\bd\s*=\s*3\s*,/i.test(command[2])) return "distance"
   if (action === "sweep" || action === "threshold" || /\bsweep\b/i.test(command[2])) return "sweep"
+  if (/\b(?:noisy|noise)\b/i.test(command[0]) && /\bstim\b/i.test(command[0])) return "noisy"
   if (action === "verify" || /\bverify\b/i.test(command[2])) return "verify"
   if (action === "noisy" || action === "noise" || action === "stim" || action === "simulate" || /\bsimulate\b/i.test(command[2])) return "simulate"
   return "compile"

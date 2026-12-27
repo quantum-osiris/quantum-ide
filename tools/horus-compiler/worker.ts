@@ -1,12 +1,13 @@
 /**
  * Node transport for the packaged compiler. The sole operation is a single
- * Rust lowering request. Neither callers nor the input program can supply
+ * Rust lowering or fixed repetition-memory request. Neither callers nor the input program can supply
  * an executable, arguments, environment, working directory or output path.
  */
 import { execFile } from "node:child_process"
 import { createHash } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
+import type { NoisyPreset } from "../../lib/horus/native-experiments.ts"
 import type { CompileResult } from "../../lib/quantum/engine.ts"
 
 async function verifiedWorker() {
@@ -17,8 +18,16 @@ async function verifiedWorker() {
   return executable
 }
 
-export async function lowerCircuit(ir: CompileResult, shots: number, seed: number, signal: AbortSignal, adaptive = false): Promise<unknown> {
-  const body = JSON.stringify(adaptive ? {ir, shots, seed, adaptive} : {ir, shots, seed})
+export function lowerCircuit(ir: CompileResult, shots: number, seed: number, signal: AbortSignal, adaptive = false,
+  noise?: NoisyPreset, replay = false) {
+  return executeWorker(JSON.stringify({ ir, shots, seed, adaptive, noise, replay }), signal)
+}
+
+export function runDistance(distance: NoisyPreset, shots: number, seed: number, signal: AbortSignal) {
+  return executeWorker(JSON.stringify({ distance, shots, seed }), signal)
+}
+
+async function executeWorker(body: string, signal: AbortSignal): Promise<unknown> {
   if (Buffer.byteLength(body) > 4 * 1024 * 1024) throw new RangeError("Oversized compiler input")
   signal.throwIfAborted()
   const executable = await verifiedWorker()
