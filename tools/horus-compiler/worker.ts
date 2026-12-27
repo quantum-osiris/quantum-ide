@@ -17,8 +17,8 @@ async function verifiedWorker() {
   return executable
 }
 
-export async function lowerCircuit(ir: CompileResult, shots: number, seed: number, signal: AbortSignal): Promise<unknown> {
-  const body = JSON.stringify({ir, shots, seed})
+export async function lowerCircuit(ir: CompileResult, shots: number, seed: number, signal: AbortSignal, adaptive = false): Promise<unknown> {
+  const body = JSON.stringify(adaptive ? {ir, shots, seed, adaptive} : {ir, shots, seed})
   if (Buffer.byteLength(body) > 4 * 1024 * 1024) throw new RangeError("Oversized compiler input")
   signal.throwIfAborted()
   const executable = await verifiedWorker()

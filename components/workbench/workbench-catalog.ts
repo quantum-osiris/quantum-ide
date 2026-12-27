@@ -1,6 +1,5 @@
 // Static catalog for the IDE workbench: starter circuits, simulator noise presets
 // and labels. Kept out of osiris-ide-workbench.tsx so the component holds behaviour only.
-import { BACKEND_ASSUMPTIONS } from "@/lib/config/backend-assumptions"
 import {
   ADAPTIVE_QEC_FILENAME,
   ADAPTIVE_QEC_ID,
@@ -17,7 +16,7 @@ import {
   LAFLAMME_513_ID,
   LAFLAMME_513_TITLE,
 } from "@/lib/quantum/laflamme-513"
-import { QUANTUM_TEMPLATES, type NoiseConfig } from "@/lib/quantum/engine"
+import { QUANTUM_TEMPLATES } from "@/lib/quantum/engine"
 
 export interface StarterCircuitFile {
   id: string
@@ -183,20 +182,7 @@ export const STARTER_CIRCUITS: StarterCircuitFile[] = [
   BLUEQUBIT_EXAMPLE,
 ]
 
-const HERON_A = BACKEND_ASSUMPTIONS.heron_r2_heavy_hex
-const QCCD_A = BACKEND_ASSUMPTIONS.qccd_all_to_all
-
-export const NOISE_OPTIONS: Record<"ideal" | "heron" | "qccd", { label: string; config: NoiseConfig }> = {
-  ideal: { label: "Statevector (Ideal)", config: { depolarizing1Q: 0, depolarizing2Q: 0, readoutError: 0 } },
-  heron: {
-    label: "Heron r2 Noise",
-    config: { depolarizing1Q: HERON_A.p1.value, depolarizing2Q: HERON_A.p2.value, readoutError: HERON_A.pm.value },
-  },
-  qccd: {
-    label: "QCCD Trapped-Ion (offline model)",
-    config: { depolarizing1Q: QCCD_A.p1.value, depolarizing2Q: QCCD_A.p2.value, readoutError: QCCD_A.pm.value },
-  },
-}
+export { NOISE_OPTIONS } from "@/lib/quantum/assist-noise"
 
 export interface CloudProjectItem {
   id: string

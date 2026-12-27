@@ -4,9 +4,11 @@ import { horusBody, horusError, horusJson, record, requireHorusOrigin } from "..
 import { jcsCanonicalize } from "../osiris/jcs.ts"
 import type { CompileResult } from "../quantum/engine.ts"
 import { checkStatevectorBudget, runStatevector } from "../quantum/assist-statevector.ts"
-import { compileForReview, circuitPlan, workbenchArtifacts } from "./native-routing.ts"
+import { NOISE_OPTIONS } from "../quantum/assist-noise.ts"
+import { adaptiveMap, logicalSweep, sweepArtifacts, type LogicalSweep } from "./native-experiments.ts"
+import { compileForReview, workbenchArtifacts } from "./native-routing.ts"
 import { checkCliffordOutcomes } from "../quantum/tableau.ts"
-import { nativeReceipt, validNativeRequest, type NativeRequest, type NativeResult, type StatevectorStats } from "./native-contract.ts"
+import { executionPlan, nativeReceipt, validNativeRequest, type NativeRequest, type NativeResult, type StatevectorStats } from "./native-contract.ts"
 
 type Access = { canChat: boolean; reserve(shots: number): Promise<boolean> }
 const unavailable = () => new StorageError("NATIVE_COMPILER_UNAVAILABLE")
@@ -14,8 +16,8 @@ const tooLarge = () => new StorageError("CIRCUIT_TOO_LARGE", 413)
 
 // A closed protocol. No shell, user-selected path, command line, environment
 // secrets, arbitrary LLVM, or external simulator endpoint crosses this boundary.
-async function invoke(ir: CompileResult, shots: number, seed: number, signal: AbortSignal) {
-  const data = await lowerCircuit(ir, shots, seed, signal).catch(error => {
+async function invoke(ir: CompileResult, shots: number, seed: number, signal: AbortSignal, adaptive: boolean) {
+  const data = await lowerCircuit(ir, shots, seed, signal, adaptive).catch(error => {
     throw error instanceof RangeError ? tooLarge() : unavailable()
   })
   if (!record(data)) throw unavailable()
@@ -46,21 +48,23 @@ export async function compileNative(input: NativeRequest, signal: AbortSignal, a
       throw new StorageError("Provide a circuit with operations and no explicit timing schedule.", 422)
     }
     if (Buffer.byteLength(JSON.stringify(ir)) > 4 * 1024 * 1024) throw tooLarge()
-    const { mode, seed } = input
-    const { slots, dynamic, workbenchIR, simulator } = circuitPlan(ir)
-    if (slots.length > 256 || slots.some(bit => !Number.isInteger(bit) || bit < 0 || bit > 65535)) {
-      throw new StorageError("Use at most 256 measured slots with indices from 0 to 65535.", 422)
-    }
-    const shots = mode !== "compile" && slots.length ? input.shots : 0
-    const engine = shots ? simulator : null
-    if (engine === "statevector") {
-      try {
-        checkStatevectorBudget(ir, shots, mode === "verify")
-      } catch (error) {
-        if (error instanceof RangeError) throw new StorageError(error.message, 422)
-        throw error
+    const { mode, seed, noiseKey, logical } = input
+    const noise = noiseKey ? NOISE_OPTIONS[noiseKey].config : undefined
+    let plan
+    try {
+      plan = executionPlan(ir, input)
+      if (plan.slots.length > 256 || plan.slots.some(bit => !Number.isInteger(bit) || bit < 0 || bit > 65535)) {
+        throw new RangeError("Use at most 256 measured slots with indices from 0 to 65535.")
       }
+      if (plan.adaptive) adaptiveMap(ir)
+      if (plan.engine === "statevector") {
+        checkStatevectorBudget(ir, input.shots, mode === "verify", noise, plan.grid?.length)
+      }
+    } catch (error) {
+      if (error instanceof RangeError) throw new StorageError(error.message, 422)
+      throw error
     }
+    const { slots, dynamic, workbenchIR, simulator, shots, engine, grid, adaptive } = plan
     signal.throwIfAborted()
     if (access && !await access.reserve(shots)) throw new StorageError("QUOTA_EXCEEDED", 429)
     signal.throwIfAborted()
@@ -70,21 +74,40 @@ export async function compileNative(input: NativeRequest, signal: AbortSignal, a
     const files: Record<string, string> = { "circuit.qasm": ir.openqasm3 }
     let counts: NativeResult["counts"] = null
     let stats: StatevectorStats | null = null
+    let sweep: LogicalSweep | undefined
     if (workbenchIR) {
       Object.assign(files, workbenchArtifacts(ir))
     } else {
-      const data = await invoke(ir, engine === "stim" ? shots : 0, seed, signal)
-      if ((data.stim !== null) !== (simulator === "stim") || (data.counts !== null) !== (engine === "stim")) {
+      const data = await invoke(ir, engine === "stim" ? shots : 0, seed, signal, adaptive)
+      if ((data.stim !== null) !== (!adaptive && simulator === "stim") || (data.counts !== null) !== (engine === "stim")) {
         throw unavailable()
       }
+      if (adaptive) files["circuit.ir.json"] = workbenchArtifacts(ir)["circuit.ir.json"]
       files["circuit.ll"] = data.llvm
       files["circuit.bc"] = data.bc
       files["manifest.json"] = jcsCanonicalize(data.manifest)
       if (data.stim !== null) files["circuit.stim"] = data.stim
       counts = data.counts
     }
-    if (engine === "statevector") {
-      const sampled = await runStatevector(ir, slots, shots, seed, mode === "verify", signal)
+    if (grid && logical && noiseKey) {
+      // Reserve once for the complete sweep. Bound memory to one histogram
+      // and keep the same decoded slot and expected value at every point.
+      const offset = slots.indexOf(logical.slot)
+      const failures: number[] = [], beforeReadout: number[] = []
+      for (const point of grid) {
+        const run = await runStatevector(ir, slots, input.shots, point.seed, false, signal, point.noise, logical)
+        if (run.preReadoutFailures === undefined) throw unavailable()
+        beforeReadout.push(run.preReadoutFailures)
+        let n = 0
+        for (const [bits, count] of Object.entries(run.counts)) {
+          if (bits[offset] !== String(logical.expected)) n += count
+        }
+        failures.push(n)
+      }
+      sweep = logicalSweep(noiseKey, seed, input.shots, logical, failures, beforeReadout)
+      Object.assign(files, sweepArtifacts(sweep))
+    } else if (engine === "statevector") {
+      const sampled = await runStatevector(ir, slots, shots, seed, mode === "verify", signal, noise)
       counts = sampled.counts
       stats = sampled.stats
       files["statevector.json"] = jcsCanonicalize(stats)
@@ -95,7 +118,7 @@ export async function compileNative(input: NativeRequest, signal: AbortSignal, a
     const partial = {
       mode, engine, dynamic, workbenchIR, stats, qubits: ir.numQubits, operations: ir.gates.length,
       shots, seed, counts, slots, support, sourceSha256: ir.sourceSha256, files,
-      skipReason: mode !== "compile" && !slots.length ? "Add a measurement to collect samples." : null,
+      skipReason: plan.skipReason, ...(noiseKey && { noiseKey }), ...(sweep && { sweep }),
     }
     const receipt = await nativeReceipt(input, partial, ir)
     files["receipt.json"] = jcsCanonicalize(receipt)

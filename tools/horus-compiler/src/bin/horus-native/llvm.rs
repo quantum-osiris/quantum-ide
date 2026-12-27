@@ -68,7 +68,14 @@ impl Drop for Buffer {
     }
 }
 
-fn check(ctx: &Context, module: &Module, qubits: &str, results: &str) -> Result<(), String> {
+fn check(
+    ctx: &Context,
+    module: &Module,
+    qubits: &str,
+    results: &str,
+    profile: &str,
+    blocks: u32,
+) -> Result<(), String> {
     // SAFETY: module is owned and in ctx, LLVM-owned attributes, metadata, and
     // operand pointers are used within the module's lifetime only.
     unsafe {
@@ -76,12 +83,12 @@ fn check(ctx: &Context, module: &Module, qubits: &str, results: &str) -> Result<
             return Err("LLVM module verification failed".into());
         }
         let main = LLVMGetNamedFunction(module.0, c"main".as_ptr());
-        if main.is_null() || LLVMCountBasicBlocks(main) != 4 {
+        if main.is_null() || LLVMCountBasicBlocks(main) != blocks {
             return Err("Invalid QIR entry point".into());
         }
         for (key, expected) in [
             ("entry_point", ""),
-            ("qir_profiles", "base_profile"),
+            ("qir_profiles", profile),
             ("required_num_qubits", qubits),
             ("required_num_results", results),
         ] {
@@ -139,6 +146,25 @@ pub(super) fn assemble(artifact: &Artifact) -> Result<Vec<u8>, String> {
         .ok_or("Missing result map")?
         .len()
         .to_string();
+    let (profile, blocks) = match artifact.manifest["profile"].as_str() {
+        Some("QIR 2.0 base_profile") => ("base_profile", 4),
+        Some("QIR 2.0 adaptive_profile") => {
+            // Each check adds a forward success block. Each guarded gate
+            // rejoins at its own continuation. Entry and output are shared.
+            let branches = artifact.manifest["branches"]
+                .as_u64()
+                .ok_or("Missing branches")?;
+            let checks = artifact
+                .llvm_ir
+                .matches("call i1 @__quantum__rt__read_result(")
+                .count();
+            if branches > checks as u64 || checks > 8192 {
+                return Err("Inconsistent adaptive branch count".into());
+            }
+            ("adaptive_profile", 2 + branches as u32 + checks as u32)
+        }
+        _ => return Err("Unknown QIR profile".into()),
+    };
     let ir = artifact.llvm_ir.as_bytes();
     // SAFETY: ParseIR takes ownership of the input copy even on failure.
     // Out-parameters become owned only after success. The serialized bytes are
@@ -155,13 +181,13 @@ pub(super) fn assemble(artifact: &Artifact) -> Result<Vec<u8>, String> {
             return Err("LLVM assembly failed".into());
         }
         let module = Module(parsed);
-        check(&ctx, &module, &qubits, &results)?;
+        check(&ctx, &module, &qubits, &results, profile, blocks)?;
         let buffer = Buffer(LLVMWriteBitcodeToMemoryBuffer(module.0));
         let mut roundtrip = null_mut();
         if LLVMParseBitcodeInContext2(ctx.0, buffer.0, &mut roundtrip) != 0 {
             return Err("LLVM bitcode parse failed".into());
         }
-        check(&ctx, &Module(roundtrip), &qubits, &results)?;
+        check(&ctx, &Module(roundtrip), &qubits, &results, profile, blocks)?;
         let bytes = slice::from_raw_parts(
             LLVMGetBufferStart(buffer.0).cast::<u8>(),
             LLVMGetBufferSize(buffer.0),

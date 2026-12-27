@@ -40,7 +40,7 @@
 .dialog h3 { font-size: 14px; font-weight: 650 }
 .dialog p { color: var(--muted-foreground) }
 .dialog :is(header,.output) p { font-size: 13px }
-.dialog button, .details select {
+.dialog button, .details select, .setup select {
   min-height: 36px;
   border: 1px solid var(--input);
   background: var(--well);
@@ -54,8 +54,21 @@
 .dialog button:disabled { cursor: default; opacity: .65 }
 .dialog button:is([aria-pressed=true],.primary) { color: var(--primary-foreground); background: var(--primary); border-color: var(--primary) }
 .dialog :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px }
-.options { gap: 4px; border-radius: 10px; background: var(--muted); padding: 4px }
-.options button { flex: 1; background: transparent; border-color: transparent; padding-inline: 4px }
+.options { flex-wrap: wrap; gap: 4px; border-radius: 10px; background: var(--muted); padding: 4px }
+.options button { flex: 1 0 auto; background: transparent; border-color: transparent; padding-inline: 6px }
+.setup { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; font-size: 13px }
+.setup label { display: grid; gap: 4px; flex: 1 1 8rem; min-width: 0; font-weight: 600 }
+.setup label:nth-child(2) { flex-grow: 2 }
+.setup select { min-width: 0; width: 100%; text-overflow: ellipsis; color: var(--foreground) }
+.setup p { flex: 1 1 15rem }
+.sweep { display: grid; gap: 10px; min-width: 0; font-size: 13px; font-variant-numeric: tabular-nums }
+.output .sweep h3 + p { margin-top: -4px }
+.sweep figure { background: var(--well); border-radius: 10px; padding: 10px }
+.sweep svg { width: 100%; display: block; font-size: 15px; fill: currentColor }
+.sweep figcaption { color: var(--muted-foreground); font-size: 12px }
+.sweep table { width: 100%; text-align: right; border-collapse: collapse }
+.sweep :is(th,td) { padding: 5px 2px; border-bottom: 1px solid var(--divider) }
+.sweep th:first-child { text-align: left }
 .route, .files, .success { flex-wrap: wrap }
 .route span, .success code { border-radius: 5px; background: var(--muted); color: var(--primary); padding: 4px 8px; font-size: 12px; font-weight: 600 }
 .plan { display: grid; gap: 6px; padding: 12px; background: var(--well); border: 1px solid var(--border); border-radius: 10px }
@@ -83,4 +96,10 @@
   .dialog button { min-height: 40px }
   .route { gap: 4px }
   .route span { padding-inline: 5px }
+  .options button { flex-basis: 28% }
+  .setup label:first-child { flex-basis: 100% }
+  .setup select { min-height: 40px; font-size: 16px }
+  .sweep table { font-size: 12px }
+  .sweep figure { padding-inline: 4px }
+  .sweep svg { font-size: 17px }
 }

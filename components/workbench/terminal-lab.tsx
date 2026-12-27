@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic"
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react"
 import {
-  ArrowDown, ArrowUp, ArrowUpRight, BookOpen, ChevronsRight, ChevronDown, CodeXml,
+  ArrowDown, ArrowUp, ArrowUpRight, BookOpen, ChartLine, ChevronsRight, ChevronDown, CodeXml,
   Columns2, Cpu, Download, Eraser, FileCode2, GraduationCap, LoaderCircle, MessageSquare,
   RefreshCw, SendHorizontal, ShieldCheck, Sparkles, Square, Terminal, X,
 } from "lucide-react"
@@ -183,6 +183,12 @@ function TaskPane({ lab, filename, show, visible }: {
             </button>
             {reviewCompiler && <button type="button" aria-haspopup="dialog" disabled={lab.busy} onClick={() => send("/assist verify")}>
               <Cpu size={17} /><span>Verify the Workbench circuit<small>/assist verify · Stim or statevector</small></span><ArrowUpRight size={15} />
+            </button>}
+            {reviewCompiler && <button type="button" aria-haspopup="dialog" disabled={lab.busy} onClick={() => send("/assist sweep")}>
+              <ChartLine size={17} /><span>Sweep logical error rates<small>/assist sweep · Heron r2 or QCCD</small></span><ArrowUpRight size={15} />
+            </button>}
+            {reviewCompiler && <button type="button" aria-haspopup="dialog" disabled={lab.busy} onClick={() => send("/assist adaptive qir")}>
+              <CodeXml size={17} /><span>Export adaptive QIR<small>/assist adaptive qir · LLVM bitcode</small></span><ArrowUpRight size={15} />
             </button>}
             <button type="button" onClick={() => show("code")}>
               <FileCode2 size={17} /><span>Open a copy of the source<small>{filename}</small></span><ArrowUpRight size={15} />

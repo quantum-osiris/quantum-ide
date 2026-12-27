@@ -1,3 +1,4 @@
+import type { ExperimentOptions } from "./native-experiments.ts"
 import { limitedJson } from "./limited-json.ts"
 import { validNativeRequest, validateNativeResult, type NativeMode } from "./native-contract.ts"
 export type { NativeResult } from "./native-contract.ts"
@@ -5,11 +6,13 @@ export type { NativeResult } from "./native-contract.ts"
 // Only explicit slash commands may open a review. Never interpret model output,
 // a chat attachment, a shell command, or the contents of a circuit as a request.
 export function nativeIntent(task: string): NativeMode | null {
-  const command = /^\/assist\s+(?:please\s+)?(?:(?:rust|native)\s+)?(compile|simulate|verify|qir|stim)\b(.*)$/i.exec(task.trim())
+  const command = /^\/assist\s+(?:please\s+)?(?:(?:rust|native)\s+)?(compile|simulate|verify|qir|stim|adaptive|sweep|threshold|noisy|noise)\b(.*)$/i.exec(task.trim())
   if (!command) return null
   const action = command[1].toLowerCase()
+  if (action === "adaptive" || /\badaptive[ -]?qir\b/i.test(command[2]) || (action === "qir" && /\badaptive\b/i.test(command[2]))) return "adaptive"
+  if (action === "sweep" || action === "threshold" || /\bsweep\b/i.test(command[2])) return "sweep"
   if (action === "verify" || /\bverify\b/i.test(command[2])) return "verify"
-  if (action === "stim" || action === "simulate" || /\bsimulate\b/i.test(command[2])) return "simulate"
+  if (action === "noisy" || action === "noise" || action === "stim" || action === "simulate" || /\bsimulate\b/i.test(command[2])) return "simulate"
   return "compile"
 }
 
@@ -21,8 +24,8 @@ const errors: Record<number, string> = {
   429: "No compiler capacity or workspace quota available. Try again later.",
 }
 
-export async function runNativeCircuit(source: string, mode: NativeMode, shots: number, seed: number, signal: AbortSignal) {
-  const input = {source, mode, shots, seed}
+export async function runNativeCircuit(source: string, mode: NativeMode, shots: number, seed: number, signal: AbortSignal, options: ExperimentOptions = {}) {
+  const input = { ...options, source, mode, shots, seed }
   if (!validNativeRequest(input)) throw Error("Use a circuit up to 64 KiB without credentials, 1–4,096 shots and a 32-bit unsigned seed.")
   signal.throwIfAborted()
   const response = await fetch("/api/horus/compiler", {

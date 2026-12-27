@@ -1,10 +1,12 @@
 import { hasUnpairedSurrogate, jcsCanonicalize, parseJsonStrict } from "../osiris/jcs.ts"
 import type { CompileResult } from "../quantum/engine.ts"
 import { compileForReview, circuitPlan, workbenchArtifacts } from "./native-routing.ts"
+import { NOISE_OPTIONS, sweepGrid } from "../quantum/assist-noise.ts"
+import { adaptiveMap, logicalSweep, sweepArtifacts, type ExperimentOptions, type LogicalSweep, type NoisyPreset } from "./native-experiments.ts"
 import { privateText } from "../terminal-lab/research.ts"
 
-export type NativeMode = "compile" | "simulate" | "verify"
-export type NativeRequest = { source: string; mode: NativeMode; shots: number; seed: number }
+export type NativeMode = "compile" | "simulate" | "verify" | "sweep" | "adaptive"
+export type NativeRequest = ExperimentOptions & { source: string; mode: NativeMode; shots: number; seed: number }
 export type StatevectorStats = {
   replayed: boolean
   checkedOutcomes: number
@@ -12,6 +14,8 @@ export type StatevectorStats = {
   conditions: { step: number; firedShots: number }[]
 }
 export type NativeResult = {
+  noiseKey?: NoisyPreset
+  sweep?: LogicalSweep
   engine: "stim" | "statevector" | null
   dynamic: boolean
   workbenchIR: boolean
@@ -31,12 +35,42 @@ export type NativeResult = {
 }
 
 export function validNativeRequest(input: Record<string, unknown>): input is NativeRequest {
-  const {source, mode, shots, seed} = input
-  return Object.keys(input).length === 4 && typeof source === "string" && !!source.trim() &&
+  const {source, mode, shots, seed, noiseKey, logical} = input
+  const noisy = noiseKey === "heron" || noiseKey === "qccd"
+  if (!noisy && "noiseKey" in input) return false
+  if (mode === "sweep") {
+    if (!noisy || !object(logical) || Object.keys(logical).length !== 2 ||
+        typeof logical.slot !== "number" || !Number.isInteger(logical.slot) || logical.slot < 0 || logical.slot > 65535 ||
+        (logical.expected !== 0 && logical.expected !== 1)) return false
+  } else if ("logical" in input || (noisy && mode !== "simulate" && mode !== "verify")) return false
+  return Object.keys(input).length === 4 + Number(noisy) + Number(mode === "sweep") && typeof source === "string" && !!source.trim() &&
     !hasUnpairedSurrogate(source) && new TextEncoder().encode(source).length <= 65536 && !privateText.test(source) &&
-    (mode === "compile" || mode === "simulate" || mode === "verify") &&
+    (mode === "compile" || mode === "simulate" || mode === "verify" || mode === "sweep" || mode === "adaptive") &&
     typeof shots === "number" && Number.isInteger(shots) && shots > 0 && shots <= 4096 &&
     typeof seed === "number" && Number.isInteger(seed) && seed >= 0 && seed <= 0xffffffff
+}
+
+// Share this decision between the API and receipt verifier. Noise changes the
+// simulator, not the target instruction set of the exported logical circuit.
+export function executionPlan(ir: CompileResult, input: NativeRequest) {
+  const plan = circuitPlan(ir)
+  const adaptive = input.mode === "adaptive"
+  const grid = input.mode === "sweep" ? sweepGrid(input.noiseKey!, input.seed) : null
+  if (grid) {
+    const bit = input.logical!.slot
+    if (!ir.gates.some(g => g.op === "measure" && !g.condition &&
+        ((g.flatClbit ?? g.qubits[0]) === bit || g.extraFlatClbits?.includes(bit)))) {
+      throw new RangeError("Choose a logical slot measured on every shot.")
+    }
+  }
+  if (input.noiseKey && !plan.slots.length) throw new RangeError("Add a measurement to run with noise.")
+  const sampling = !adaptive && input.mode !== "compile" && plan.slots.length > 0
+  const engine = sampling ? (input.noiseKey ? "statevector" : plan.simulator) : null
+  return {
+    ...plan, workbenchIR: !adaptive && plan.workbenchIR, adaptive, engine, grid,
+    shots: sampling ? input.shots * (grid?.length ?? 1) : 0,
+    skipReason: !sampling && !adaptive && input.mode !== "compile" ? "Add a measurement to collect samples." : null,
+  }
 }
 
 function assert(ok: unknown): asserts ok {
@@ -85,21 +119,32 @@ export async function nativeReceipt(input: NativeRequest, result: Omit<NativeRes
   assert(qubits === ir.numQubits && qubits > 0 && qubits <= 256 &&
     operations === ir.gates.length && operations > 0 && operations <= 8192)
   assert(result.sourceSha256 === await digest(input.source) && result.sourceSha256 === ir.sourceSha256)
-  const plan = circuitPlan(ir)
+  const plan = executionPlan(ir, input)
   assert(dynamic === plan.dynamic && workbenchIR === plan.workbenchIR && Array.isArray(slots) &&
     JSON.stringify(plan.slots) === JSON.stringify(slots))
-  const needsShots = mode !== "compile" && slots.length > 0
-  assert(engine === (needsShots ? plan.simulator : null) && shots === (needsShots ? input.shots : 0))
+  const needsShots = plan.shots > 0
+  assert(engine === plan.engine && shots === plan.shots && result.noiseKey === input.noiseKey)
+  assert(mode === "sweep" || result.sweep === undefined)
   const manifest = parseJsonStrict(files["manifest.json"])
   assert(object(manifest) && manifest.sourceSha256 === result.sourceSha256 && manifest.operations === operations &&
     manifest.qubits === qubits && Array.isArray(manifest.results) && files["circuit.qasm"] === ir.openqasm3 &&
     manifest.qasmSha256 === await digest(files["circuit.qasm"]))
   const names = ["circuit.qasm", "manifest.json"]
-  const emitted = plan.simulator === "stim"
+  const emitted = !plan.adaptive && plan.simulator === "stim"
   if (workbenchIR) {
     const expected = workbenchArtifacts(ir)
     assert(files["manifest.json"] === expected["manifest.json"] && files["circuit.ir.json"] === expected["circuit.ir.json"])
     names.push("circuit.ir.json")
+  } else if (plan.adaptive) {
+    const map = adaptiveMap(ir)
+    assert(files["circuit.ir.json"] === workbenchArtifacts(ir)["circuit.ir.json"])
+    names.push("circuit.ir.json")
+    assert(manifest.profile === "QIR 2.0 adaptive_profile" && manifest.tier === "[DRY-RUN]" &&
+      object(manifest.stim) && manifest.stim.status === "skipped" && manifest.language === ir.language)
+    assert(jcsCanonicalize(map) === jcsCanonicalize({results: manifest.results, outputs: manifest.outputs,
+      resets: manifest.resets, branches: manifest.branches}))
+    assert(files["circuit.ll"].includes('"qir_profiles"="adaptive_profile"'))
+    names.push("circuit.ll", "circuit.bc")
   } else {
     assert(manifest.profile === "QIR 2.0 base_profile" && object(manifest.stim))
     assert(emitted ? manifest.stim.status === "emitted" :
@@ -110,11 +155,23 @@ export async function nativeReceipt(input: NativeRequest, result: Omit<NativeRes
     names.push("circuit.ll", "circuit.bc")
     if (emitted) names.push("circuit.stim")
   }
-  assert(skipReason === (mode !== "compile" && slots.length === 0
-    ? "Add a measurement to collect samples." : null))
+  assert(skipReason === plan.skipReason)
   if (engine !== "statevector") assert(result.stats === null)
   if (engine !== "stim" || mode !== "verify") assert(support === null)
-  if (needsShots) {
+  if (mode === "sweep") {
+    const sweep = result.sweep
+    assert(sweep && Array.isArray(sweep.points) && sweep.points.length === plan.grid?.length &&
+      counts === null && result.stats === null && input.logical && input.noiseKey)
+    // Recompute shot denominators, model ratios, seeds, Wilson intervals
+    // and table bytes before the browser offers any sweep downloads.
+    const expected = logicalSweep(input.noiseKey, input.seed, input.shots, input.logical,
+      sweep.points.map(p => p.failures), sweep.points.map(p => p.preReadoutFailures))
+    assert(jcsCanonicalize(sweep) === jcsCanonicalize(expected))
+    for (const [key, contents] of Object.entries(sweepArtifacts(expected))) {
+      assert(files[key] === contents)
+      names.push(key)
+    }
+  } else if (needsShots) {
     assert(object(counts))
     const rows = Object.entries(counts)
     assert(rows.every(([key,n]) => key.length === slots.length && /^[01]+$/.test(key) && Number.isInteger(n) && n > 0))
@@ -141,7 +198,16 @@ export async function nativeReceipt(input: NativeRequest, result: Omit<NativeRes
   }
   // Preserve the original Stim receipt bytes. New backends carry the exact
   // execution method, with no LLVM, Rust or Stim claims on Workbench-only IR.
-  const backend = workbenchIR || engine === "statevector" ? {
+  const backend = input.noiseKey || plan.adaptive ? {
+    schema: "qal.native.v3", engine, dynamic,
+    simulator: engine ? "qal-assist-statevector/1.1" : null,
+    noise: input.noiseKey ? { preset: input.noiseKey, nominal: NOISE_OPTIONS[input.noiseKey].config,
+      channel: "workbench-pauli-readout/1" } : null,
+    sweep: result.sweep ? { logical: result.sweep.logical, points: result.sweep.points.length,
+      shotsPerPoint: result.sweep.shotsPerPoint, axis: result.sweep.axis } : null,
+    verification: plan.adaptive ? "llvm-verify-and-bitcode-roundtrip" :
+      result.stats?.replayed ? "seeded-replay-and-norm" : null,
+  } : workbenchIR || engine === "statevector" ? {
     schema: "qal.native.v2", engine, dynamic,
     simulator: engine ? "qal-assist-statevector/1.0" : null,
     verification: result.stats?.replayed ? "seeded-replay-and-norm" : null,
