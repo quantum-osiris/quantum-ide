@@ -6,9 +6,15 @@ export type { NativeResult } from "./native-contract.ts"
 // Only explicit slash commands may open a review. Never interpret model output,
 // a chat attachment, a shell command, or the contents of a circuit as a request.
 export function nativeIntent(task: string): NativeMode | null {
-  const command = /^\/assist\s+(?:please\s+)?(?:(?:rust|native)\s+)?(compile|simulate|verify|qir|stim|adaptive|sweep|threshold|noisy|noise|distances?|multi[ -]?distance)\b(.*)$/i.exec(task.trim())
+  const command = /^\/assist\s+(?:please\s+)?(?:(?:rust|native)\s+)?(compile|simulate|verify|qir|stim|adaptive|refine|high[ -]?shot|sweep|threshold|noisy|noise|distances?|multi[ -]?distance)\b(.*)$/i.exec(task.trim())
   if (!command) return null
   const action = command[1].toLowerCase()
+  const detail = command[2]
+  const threshold = /\b(?:thresholds?|sweeps?|distances?|qec|refine)\b/i
+  if (action === "refine" ||
+      ((action === "adaptive" || /^high/i.test(action)) && threshold.test(detail) && !/\bqir\b/i.test(detail)) ||
+      (threshold.test(action) && /\b(?:adaptive|refine|high[ -]?shot)\b/i.test(detail))) return "refine"
+  if (/^high/i.test(action)) return null
   if (action === "adaptive" || /\badaptive[ -]?qir\b/i.test(command[2]) || (action === "qir" && /\badaptive\b/i.test(command[2]))) return "adaptive"
   if (/distance/i.test(action) || /\b(?:distances?|multi[ -]?distance)\b|\bd\s*=\s*3\s*,/i.test(command[2])) return "distance"
   if (action === "sweep" || action === "threshold" || /\bsweep\b/i.test(command[2])) return "sweep"
@@ -28,7 +34,7 @@ const errors: Record<number, string> = {
 
 export async function runNativeCircuit(source: string, mode: NativeMode, shots: number, seed: number, signal: AbortSignal, options: ExperimentOptions = {}) {
   const input = { ...options, source, mode, shots, seed }
-  if (!validNativeRequest(input)) throw Error("Use a circuit up to 64 KiB without credentials, 1–4,096 shots and a 32-bit unsigned seed.")
+  if (!validNativeRequest(input)) throw Error(mode === "refine" ? "Check the adaptive sweep preset, shots and seed." : "Use a circuit up to 64 KiB without credentials, 1–4,096 shots and a 32-bit unsigned seed.")
   signal.throwIfAborted()
   const response = await fetch("/api/horus/compiler", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),

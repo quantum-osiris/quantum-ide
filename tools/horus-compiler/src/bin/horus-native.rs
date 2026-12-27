@@ -38,6 +38,7 @@ struct Family {
 enum Task {
     Circuit(Request),
     Family(Family),
+    Refinement(distance::Refinement),
 }
 
 // Accept only our own one-instruction-per-gate lowering. The Workbench
@@ -115,6 +116,7 @@ fn compile(input: &[u8]) -> Result<Value, String> {
     let task: Task = serde_json::from_slice(input).map_err(|_| "Invalid compiler request")?;
     let req = match task {
         Task::Circuit(req) => req,
+        Task::Refinement(batch) => return batch.run(),
         Task::Family(family) => {
             if !(1..=4096).contains(&family.shots) {
                 return Err("Invalid distance sweep shots".into());

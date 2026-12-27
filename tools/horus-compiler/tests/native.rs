@@ -271,3 +271,82 @@ fn memory_requests_are_closed_and_bounded() {
         assert!(submit(&invalid)["error"].is_string());
     }
 }
+
+fn refinement(lower: usize) -> Value {
+    let mut settings = vec![];
+    for p in [1000, 2344, 69998, 71100, 75000, 100000] {
+        for d in [lower, lower + 2] {
+            let seed = u32::MAX - settings.len() as u32;
+            settings.push(json!({"distance": d, "pMicro": p, "seed": seed}));
+        }
+    }
+    json!({"refinement":"qccd","shots":128,"settings":settings})
+}
+
+#[test]
+fn refinement_preserves_order_noise_and_seeded_results() {
+    for d in [3, 5, 7] {
+        let input = refinement(d);
+        let first = submit(&input);
+        assert_eq!(first, submit(&input));
+        let points = first["points"].as_array().unwrap();
+        assert_eq!(points.len(), 12);
+        for (i, point) in points.iter().enumerate() {
+            let setting = &input["settings"][i];
+            assert_eq!(point["distance"], setting["distance"]);
+            assert_eq!(point["seed"], setting["seed"]);
+            assert_eq!(point["p"], setting["pMicro"].as_f64().unwrap() / 1e6);
+            assert!(point["failures"].as_u64().unwrap() <= 128);
+        }
+        let text = points[2]["stim"].as_str().unwrap();
+        assert!(text.contains("DEPOLARIZE1(0.000469)"));
+        assert!(text.contains("DEPOLARIZE1(0.001172)"));
+        assert!(text.contains("M(0.004688)"));
+    }
+    let mut input = refinement(3);
+    input["shots"] = json!(16384);
+    input["refinement"] = json!("heron");
+    let result = submit(&input);
+    assert!(result["points"][2]["stim"]
+        .as_str()
+        .unwrap()
+        .contains("DEPOLARIZE1(0.000391)"));
+}
+
+#[test]
+fn refinement_rejects_unbounded_or_malformed_batches_before_sampling() {
+    for (path, bad) in [
+        ("/shots", json!(0)),
+        ("/shots", json!(16385)),
+        ("/refinement", json!("unknown")),
+        ("/settings/0/distance", json!(1)),
+        ("/settings/10/distance", json!(5)),
+        ("/settings/11/seed", json!(u32::MAX)),
+        ("/settings/11/seed", json!(-1)),
+        ("/settings/11/seed", json!(4294967296u64)),
+        ("/settings/5/pMicro", json!(70000)),
+        ("/settings/4/pMicro", json!(69800.1)),
+    ] {
+        let mut input = refinement(3);
+        *input.pointer_mut(path).unwrap() = bad;
+        let out = submit(&input);
+        assert_eq!(out.as_object().unwrap().len(), 1);
+        assert!(out["error"].is_string(), "{path}");
+    }
+    for p in [998, 2344, 2342, 69999, 100002] {
+        let mut input = refinement(3);
+        for i in [4, 5] {
+            input["settings"][i]["pMicro"] = json!(p);
+        }
+        assert!(submit(&input)["error"].is_string());
+    }
+    let mut input = refinement(3);
+    input["settings"][11]["stim"] = json!("H 0");
+    assert!(submit(&input)["error"].is_string());
+    let mut input = refinement(3);
+    input["settings"].as_array_mut().unwrap().pop();
+    assert!(submit(&input)["error"].is_string());
+    let mut input = refinement(3);
+    input["settings"].as_array_mut().unwrap().push(json!({}));
+    assert!(submit(&input)["error"].is_string());
+}

@@ -115,3 +115,6 @@
   .dialog .rates { font-size: 11px }
   .rates :is(th,td) { padding-inline: 1px }
 }
+.example { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px }
+.dialog .example p { font-size: 12px }
+.exampleLabel { border-left: 3px solid var(--primary); padding: 8px 12px; background: var(--muted) }

@@ -1,6 +1,7 @@
 //! Fixed bit-flip memory experiment. The caller cannot supply Stim text,
 //! change the code family, or expand the decoder's 2^9-state upper bound.
 
+use serde::Deserialize;
 use serde_json::{json, Value};
 use stim_rs::{Circuit, Sampler, SamplerOptions};
 
@@ -127,32 +128,101 @@ fn sample(text: &str, decoder: &Decoder, shots: usize, seed: u32) -> Result<usiz
     Ok(rows.iter().filter(|row| !decoder.decode(row)).count())
 }
 
+fn preparation_ratio(preset: &str) -> Result<u32, String> {
+    match preset {
+        "heron" => Ok(6),
+        "qccd" => Ok(5),
+        _ => Err("Unknown memory noise preset".into()),
+    }
+}
+
+fn point(decoder: &Decoder, p2: u32, ratio: u32, shots: usize, seed: u32) -> Result<Value, String> {
+    let stim = program(decoder.d, p2, ratio);
+    let failures = sample(&stim, decoder, shots, seed)?;
+    Ok(json!({
+        "distance": decoder.d,
+        "p": f64::from(p2) / 1_000_000.0,
+        "seed": seed,
+        "failures": failures,
+        "stim": stim
+    }))
+}
+
 pub(super) fn run(shots: usize, seed: u32, preset: &str) -> Result<Value, String> {
     if !(1..=4096).contains(&shots) {
         return Err("Expected 1 to 4096 shots per distance and setting".into());
     }
-    let ratio = match preset {
-        "heron" => 6,
-        "qccd" => 5,
-        _ => return Err("Unknown memory noise preset".into()),
-    };
+    let ratio = preparation_ratio(preset)?;
     let mut points = Vec::new();
     for d in DISTANCES {
         let decoder = Decoder::new(d);
         for p2 in GRID {
             let point_seed = seed.wrapping_add((points.len() as u32 + 1) * 0x0600_0001);
-            let stim = program(d, p2, ratio);
-            let failures = sample(&stim, &decoder, shots, point_seed)?;
-            points.push(json!({
-                "distance":d,
-                "p":f64::from(p2) / 1_000_000.0,
-                "seed":point_seed,
-                "failures":failures,
-                "stim":stim
-            }));
+            points.push(point(&decoder, p2, ratio, shots, point_seed)?);
         }
     }
     Ok(json!({"points":points}))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Setting {
+    distance: usize,
+    p_micro: u32,
+    seed: u32,
+}
+
+// A batch always compares one adjacent distance pair at six settings.
+// Validate the complete request before decoder allocation or sampling.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Refinement {
+    refinement: String,
+    shots: usize,
+    settings: [Setting; 12],
+}
+
+impl Refinement {
+    pub(super) fn run(self) -> Result<Value, String> {
+        let ratio = preparation_ratio(&self.refinement)?;
+        if !(1..=16384).contains(&self.shots) {
+            return Err("Invalid refinement shots".into());
+        }
+        let pair = [self.settings[0].distance, self.settings[1].distance];
+        if !DISTANCES.windows(2).any(|w| w == pair) {
+            return Err("Expected adjacent code distances".into());
+        }
+        let mut previous = 0;
+        let mut seeds = std::collections::BTreeSet::new();
+        for group in self.settings.chunks_exact(2) {
+            let p = group[0].p_micro;
+            // The per-operand CX probability p/2 must be exact in millionths.
+            if !(1000..=100000).contains(&p)
+                || p % 2 != 0
+                || p <= previous
+                || group[1].p_micro != p
+                || [group[0].distance, group[1].distance] != pair
+                || !seeds.insert(group[0].seed)
+                || !seeds.insert(group[1].seed)
+            {
+                return Err("Invalid refinement grid or seeds".into());
+            }
+            previous = p;
+        }
+        let decoders = pair.map(Decoder::new);
+        let mut points = Vec::with_capacity(self.settings.len());
+        // Retain only failures and the replay program after each point.
+        for (index, setting) in self.settings.iter().enumerate() {
+            points.push(point(
+                &decoders[index % 2],
+                setting.p_micro,
+                ratio,
+                self.shots,
+                setting.seed,
+            )?);
+        }
+        Ok(json!({"points":points}))
+    }
 }
 
 #[cfg(test)]

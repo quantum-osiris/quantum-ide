@@ -190,6 +190,9 @@ function TaskPane({ lab, filename, show, visible }: {
             {reviewCompiler && <button type="button" aria-haspopup="dialog" disabled={lab.busy} onClick={() => send("/assist distance")}>
               <ChartLine size={17} /><span>Compare repetition codes<small>/assist distance · d = 3, 5, 7, 9</small></span><ArrowUpRight size={15} />
             </button>}
+            {reviewCompiler && <button type="button" aria-haspopup="dialog" disabled={lab.busy} onClick={() => send("/assist adaptive threshold")}>
+              <ChartLine size={17} /><span>Refine QEC crossings<small>/assist adaptive threshold · Statistical confidence</small></span><ArrowUpRight size={15} />
+            </button>}
             {reviewCompiler && <button type="button" aria-haspopup="dialog" disabled={lab.busy} onClick={() => send("/assist sweep")}>
               <ChartLine size={17} /><span>Sweep logical error rates<small>/assist sweep · Heron r2 or QCCD</small></span><ArrowUpRight size={15} />
             </button>}
@@ -222,7 +225,7 @@ function TaskPane({ lab, filename, show, visible }: {
         <pre ref={tail}>{lab.transcript}</pre>
       </details>}
       <form className="tl-composer" onSubmit={event => { event.preventDefault(); send(draft) }}>
-        {intent ? <p className="tl-hint">{intent === "distance" ? "Generated repetition codes · No editor source sent" :
+        {intent ? <p className="tl-hint">{intent === "distance" || intent === "refine" ? "Generated repetition codes · No editor source sent" :
           "Workbench circuit · Review the compiler route before running"}</p> :
           /^\/assist(?:\s|$)/.test(draft.trimStart()) && <p className="tl-hint">
           OSIRIS Auto-Router · $0 inference · Review before sending

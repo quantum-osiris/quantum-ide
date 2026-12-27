@@ -11,6 +11,7 @@ const NativeDialog = dynamic(() => import("./native-compiler-dialog"), { ssr: fa
 
 export type NativeMode = NativeResult["mode"]
 export function nativeCommand(mode: NativeMode) {
+  if (mode === "refine") return "adaptive threshold"
   return mode === "noisy" ? "noisy stim" : mode === "adaptive" ? "adaptive qir" : mode
 }
 export type NativeTurn = { mode: NativeMode; tier: "[SIM]" | "[DRY-RUN]"; text: string; receipt: string }

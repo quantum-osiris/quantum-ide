@@ -1,4 +1,4 @@
-import { lowerCircuit, runDistance } from "../../tools/horus-compiler/worker.ts"
+import { lowerCircuit, runDistance, runRefinement } from "../../tools/horus-compiler/worker.ts"
 import { StorageError } from "../neon/database.ts"
 import { horusBody, horusError, horusJson, record, requireHorusOrigin } from "../neon/horus-access.ts"
 import { jcsCanonicalize } from "../osiris/jcs.ts"
@@ -8,8 +8,9 @@ import { NOISE_OPTIONS } from "../quantum/assist-noise.ts"
 import { adaptiveMap, logicalSweep, sweepArtifacts, type LogicalSweep } from "./native-experiments.ts"
 import { compileForReview, workbenchArtifacts } from "./native-routing.ts"
 import { checkCliffordOutcomes } from "../quantum/tableau.ts"
+import { refineBudget, refinementPlan } from "./native-refinement.ts"
 import { DISTANCE_POINTS, distancePrograms } from "./native-distance.ts"
-import { distanceResult, executionPlan, nativeReceipt, validNativeRequest, type NativeRequest, type NativeResult, type StatevectorStats } from "./native-contract.ts"
+import { distanceResult, refinementResult, executionPlan, nativeReceipt, validNativeRequest, type NativeRequest, type NativeResult, type StatevectorStats } from "./native-contract.ts"
 
 type Access = { canChat: boolean; reserve(shots: number): Promise<boolean> }
 const unavailable = () => new StorageError("NATIVE_COMPILER_UNAVAILABLE")
@@ -32,23 +33,41 @@ async function invoke(ir: CompileResult, shots: number, seed: number, signal: Ab
     stim: data.stim, counts: data.counts as NativeResult["counts"] }
 }
 
-async function runMemory(input: NativeRequest, signal: AbortSignal, access?: Access): Promise<NativeResult> {
-  const { seed, shots, noiseKey } = input
-  if (!noiseKey) throw new StorageError("INVALID_REQUEST",400)
-  if (access && !await access.reserve(shots * DISTANCE_POINTS)) throw new StorageError("QUOTA_EXCEEDED",429)
-  signal.throwIfAborted()
-  const data = await runDistance(noiseKey,shots,seed,signal).catch(() => { throw unavailable() })
-  signal.throwIfAborted()
-  if (!record(data) || !Array.isArray(data.points) || data.points.length !== DISTANCE_POINTS) throw unavailable()
-  const programs = distancePrograms(noiseKey,seed)
-  const failures = data.points.map((point,i) => {
+function checkedSamples(data: unknown, programs: ReturnType<typeof distancePrograms>, shots: number) {
+  if (!record(data) || !Array.isArray(data.points) || data.points.length !== programs.length) throw unavailable()
+  return data.points.map((point,i) => {
     const expected = programs[i]
     if (!record(point) || point.distance !== expected.distance || point.p !== expected.p ||
         point.stim !== expected.stim || point.seed !== expected.seed || typeof point.failures !== "number" ||
         !Number.isInteger(point.failures) || point.failures < 0 || point.failures > shots) throw unavailable()
-    return point.failures
+    return point.failures as number
   })
-  const partial = distanceResult(input,failures)
+}
+
+async function runMemory(input: NativeRequest, signal: AbortSignal, access?: Access): Promise<NativeResult> {
+  const { seed, shots, noiseKey } = input
+  if (!noiseKey) throw new StorageError("INVALID_REQUEST",400)
+  const refine = input.mode === "refine"
+  const budget = refine ? refineBudget(shots) : { pilot: shots, total: shots * DISTANCE_POINTS }
+  // The allocation is invariant to pilot outcomes, including zero crossings.
+  if (access && !await access.reserve(budget.total)) throw new StorageError("QUOTA_EXCEEDED",429)
+  signal.throwIfAborted()
+  const data = await runDistance(noiseKey, budget.pilot, seed, signal).catch(() => { throw unavailable() })
+  signal.throwIfAborted()
+  const failures = checkedSamples(data, distancePrograms(noiseKey, seed), budget.pilot)
+  const fresh: number[] = []
+  if (refine) {
+    const plan = refinementPlan(noiseKey, seed, shots, failures)
+    // Bound memory and honor cancellation between adjacent-distance pairs.
+    for (const pair of plan.pairs) {
+      signal.throwIfAborted()
+      const settings = pair.settings.map(({distance,pMicro,seed}) => ({ distance, pMicro, seed }))
+      const batch = await runRefinement(noiseKey, shots, settings, signal).catch(() => { throw unavailable() })
+      signal.throwIfAborted()
+      fresh.push(...checkedSamples(batch, pair.settings, shots))
+    }
+  }
+  const partial = refine ? refinementResult(input, failures, fresh) : distanceResult(input, failures)
   const receipt = await nativeReceipt(input,partial)
   signal.throwIfAborted()
   return { ...partial, files:{...partial.files,"receipt.json":jcsCanonicalize(receipt)}, receiptSha256:receipt.sha256 }
@@ -62,7 +81,7 @@ export async function compileNative(input: NativeRequest, signal: AbortSignal, a
   active++
   try {
     signal.throwIfAborted()
-    if (input.mode === "distance") return await runMemory(input,signal,access)
+    if (input.mode === "distance" || input.mode === "refine") return await runMemory(input,signal,access)
     const ir = compileForReview(input.source)
     if (!ir) throw tooLarge()
     if (!ir.ok) {

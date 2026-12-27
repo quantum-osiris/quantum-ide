@@ -708,8 +708,8 @@ export function OsirisCopilotPanel({
   const assist = /^\s*\/assist(?:\s|$)/i.test(input)
   const intent = assist ? nativeIntent(input.trim()) : null
   const slash = input.trim().startsWith("/") && commands.length > 0
-  const compilerShortcuts = (["compile", "simulate", "verify", "noisy", "sweep", "distance", "adaptive"] as const).filter(action =>
-    reviewCompiler && (!slash || (intent ? intent === action : ("/assist " + nativeCommand(action)).startsWith(input.trim().toLowerCase()))))
+  const compilerShortcuts = (["compile", "simulate", "verify", "noisy", "sweep", "distance", "refine", "adaptive"] as const).filter(action =>
+    reviewCompiler && (!slash || intent === action || ("/assist " + nativeCommand(action)).startsWith(input.trim().toLowerCase())))
   function reviewAction(mode: NativeMode) {
     if (isStreaming || !reviewCompiler) return
     setToolsOpen(false)
@@ -2297,7 +2297,8 @@ export function OsirisCopilotPanel({
                 <code className="font-semibold text-primary">/assist {nativeCommand(action)}</code>
                 {({ compile: "QIR or dynamic OpenQASM", simulate: "Use Workbench noise settings", verify: "Check artifacts and results",
                   noisy: "Sample a Clifford circuit with noise", sweep: "Sweep one decoded bit",
-                  distance: "Compare repetition codes at d = 3, 5, 7, 9", adaptive: "Export adaptive LLVM bitcode" })[action]}
+                  distance: "Compare repetition codes at d = 3, 5, 7, 9", refine: "Refine QEC crossings and test confidence",
+                  adaptive: "Export adaptive LLVM bitcode" })[action]}
               </button>
             ))}
             {assist && !intent && <p role="status" className="p-2">For free text generation, use /assist in Terminal → HORUS Copilot.</p>}
