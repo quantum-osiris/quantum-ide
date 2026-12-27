@@ -11,7 +11,7 @@
 
 import { BACKEND_ASSUMPTIONS } from "../config/backend-assumptions.ts"
 import { compileSource, MAX_QUBITS, sha256Hex, type CompileResult, type NoiseConfig, type SimulationResult } from "../quantum/engine.ts"
-import { searchPassOrderings } from "../quantum/optimizer.ts"
+import { searchPassOrderings, type PassSearchResult } from "../quantum/optimizer.ts"
 import { classifyExecutionTier, type TierRoutingDecision } from "../quantum/tier-classifier.ts"
 
 export type DetectedAstFeature =
@@ -150,6 +150,11 @@ export function buildWorkbenchContextSnapshot(params: {
   seed?: number
   deepQecRequested?: boolean
   hardwareRequested?: boolean
+  /**
+   * A search already run for this exact source, or null while one is pending. Leave undefined to run
+   * the search here; the Workbench must not do that during render.
+   */
+  passSearch?: PassSearchResult | null
 }): WorkbenchContextSnapshot {
   const source = params.activeSource ?? ""
   const fileName = params.activeFile || "adaptive_qec.dna"
@@ -218,8 +223,8 @@ export function buildWorkbenchContextSnapshot(params: {
 
   let passSearchWinner: WorkbenchContextSnapshot["simulation"]["passSearchWinner"] = null
   if (compiled.ok && compiled.gates.length <= 400) {
-    const search = searchPassOrderings(source)
-    if (search.ok && search.baseline && search.best) {
+    const search = params.passSearch === undefined ? searchPassOrderings(source) : params.passSearch
+    if (search?.ok && search.baseline && search.best) {
       const bFit = search.baseline.fitness
       const wFit = search.best.fitness
       const deltaPct = bFit > 0 ? Number((((bFit - wFit) / bFit) * 100).toFixed(2)) : 0
@@ -318,7 +323,7 @@ export function formatWorkbenchSnapshotForPrompt(ctx: WorkbenchContextSnapshot):
 }
 
 /** Use bounded circuit terms for external searches, never arbitrary file names or editor text. */
-function priorArtTopic(ctx: WorkbenchContextSnapshot): string {
+export function priorArtTopic(ctx: WorkbenchContextSnapshot): string {
   const { detectedFeatures, gateCounts } = ctx.astSummary
   if (detectedFeatures.includes("bell_preparation")) return "Bell state preparation"
   if (detectedFeatures.includes("feedforward_if")) {

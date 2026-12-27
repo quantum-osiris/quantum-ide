@@ -148,7 +148,12 @@
   .wb-primary .wb-document {flex:1 0 calc(100% - 105px)}
   .wb-primary .wb-tier-select,.wb-primary .wb-target {font-size:13px!important;min-width:0}
   .wb-telemetry .wb-stats button {min-height:30px}
-  .wb-telemetry .wb-stats {justify-content:space-between;flex:1 0 100%}
+  /* The receipt hash and evidence badge arrive after the first simulation and wrap onto their own rows.
+     Reserve that height so the editor below does not jump. */
+  .wb-telemetry .wb-stats {justify-content:space-between;flex:1 0 100%;min-height:55px}
+}
+@container (width < 375px) {
+  .wb-telemetry .wb-stats {min-height:65px}
 }
 .wb-rail .wb-project[aria-pressed=true],.wb-rail>ul button[aria-pressed=true] {border-color:var(--primary)!important}
 

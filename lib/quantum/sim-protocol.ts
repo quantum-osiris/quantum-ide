@@ -9,6 +9,7 @@
 import { simulateSource, type NoiseConfig, type SimulationMode, type SimulationResult } from "./engine.ts"
 import { repetitionSweep } from "./qec-sweep.ts"
 import { compareRecovery } from "./qec-rewrite.ts"
+import { searchPassOrderings, type PassSearchResult } from "./optimizer.ts"
 import { runAdaptiveQecFaultComparison, type AdaptiveQecFaultTarget } from "./adaptive-qec.ts"
 import {
   computeDecisionMatrix,
@@ -28,12 +29,15 @@ export type SimJob =
   | { kind: "simulate"; mode?: SimulationMode; source: string; shots: number; seed: number; noise: NoiseConfig }
   | { kind: "qec-comparison"; fault: AdaptiveQecFaultTarget; shots: number; seed: number }
   | { kind: "matrix"; source: string; shots: number; seed: number; overrides?: CalibrationOverrides }
+  /** Seeded pass-ordering search and its equivalence proof (default search options). */
+  | { kind: "pass-search"; source: string }
   /** Deterministic gate for a Copilot code proposal (`source`) against the active buffer (`baseSource`). */
   | { kind: "verify_proposal"; source: string; baseSource: string }
 
 export type SimJobResult<J extends SimJob> = J extends { kind: "simulate" }
   ? SimulationResult
   : J extends { kind: "repetition-sweep" } ? ReturnType<typeof repetitionSweep>
+  : J extends { kind: "pass-search" } ? PassSearchResult
   : J extends { kind: "rewrite-recovery" } ? ReturnType<typeof compareRecovery>
   : J extends { kind: "qec-comparison" }
     ? ReturnType<typeof runAdaptiveQecFaultComparison>
@@ -55,6 +59,7 @@ export function runSimJob(
 ): SimJobResult<SimJob> {
   if (job.kind === "simulate") return simulateSource(job.source, { mode: job.mode, shots: job.shots, seed: job.seed, noise: job.noise })
   if (job.kind === "repetition-sweep") return repetitionSweep(job.seed, job.distance)
+  if (job.kind === "pass-search") return searchPassOrderings(job.source)
   if (job.kind === "rewrite-recovery") return compareRecovery(job.source)
   if (job.kind === "qec-comparison") return runAdaptiveQecFaultComparison(job.fault, job.shots, job.seed)
   if (job.kind === "verify_proposal") return verifyCodeProposal(job.baseSource, job.source)
