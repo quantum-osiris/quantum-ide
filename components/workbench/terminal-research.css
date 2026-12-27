@@ -1,0 +1,62 @@
+.terminal-research, .trs-block, .trs-panel, .terminal-research label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  align-content: start;
+}
+.terminal-research {
+  flex: none;
+  width: min(100%, 720px);
+  margin-inline: auto;
+  padding: 14px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  gap: 14px;
+}
+.trs-panel { padding: 12px; background: var(--card); border-radius: 10px; border: 1px solid var(--divider) }
+.trs-panel strong { font-size: 14px; line-height: 1.3 }
+.trs-row, .terminal-research button { display: flex; flex-wrap: wrap; align-items: center; gap: 6px }
+.trs-fill, .terminal-research > .trs-row button { min-width: 0; flex: 1 }
+.terminal-research :is(label, summary, button) { font-weight: 600 }
+.terminal-research label { gap: 5px }
+.terminal-research :is(button, input, select, textarea) {
+  min-height: 36px;
+  padding: 6px 9px;
+  background: var(--well);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+.terminal-research :is(input, select, textarea) {
+  font-weight: 400;
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.terminal-research textarea { resize: vertical }
+.terminal-research :is(summary, button, select, input[type="file"]) { cursor: pointer }
+.terminal-research input[type="file"]::file-selector-button { font-weight: 600; margin-right: 8px; color: var(--primary) }
+.terminal-research button { justify-content: center }
+.terminal-research button:disabled { opacity: .6; cursor: not-allowed }
+.terminal-research :is(button[aria-pressed="true"], button:enabled:hover) {
+  color: var(--primary);
+  background: var(--tl-selected);
+  border-color: var(--primary);
+}
+.terminal-research button.trs-primary { color: var(--primary-foreground); background: var(--primary); border-color: var(--primary) }
+.terminal-research details > * + * { margin-top: 9px }
+.terminal-research summary { color: var(--primary); padding-block: 3px }
+.terminal-research a { color: var(--primary); text-decoration: underline; text-underline-offset: 3px }
+.terminal-research p { color: var(--muted-foreground) }
+.terminal-research [role="alert"] { color: var(--destructive) }
+.terminal-research :is(code, pre) {
+  display: block;
+  padding: 8px;
+  font: 12px/1.55 var(--tl-mono);
+  background: var(--well);
+  border-radius: 6px;
+  border: 1px solid var(--divider);
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 320px;
+}

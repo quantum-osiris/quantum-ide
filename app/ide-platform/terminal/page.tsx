@@ -1,5 +1,6 @@
 "use client"
 
+import { TerminalLauncher } from "@/components/workbench/terminal-launcher"
 import type React from "react"
 import { useState, useRef, useEffect } from "react"
 import Link from "next/link"
@@ -301,6 +302,7 @@ export default function TerminalPage() {
           <Terminal className="h-5 w-5 text-primary" />
           <h1 className="font-semibold text-base">Terminal &amp; Backend Comparison</h1>
         </div>
+        <TerminalLauncher key={authStatus} source="" filename="main.py" />
         <Link href="/docs" className="text-xs font-mono text-cyan-400 hover:underline">
           CLI Documentation
         </Link>

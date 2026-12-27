@@ -1,0 +1,44 @@
+name: HORUS Linux terminal
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/terminal-lab.yml
+      - infra/terminal-lab/**
+      - app/api/horus/terminal/**
+      - lib/terminal-lab/**
+      - tests/test_terminal_bridge.py
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/terminal-lab.yml
+      - infra/terminal-lab/**
+      - app/api/horus/terminal/**
+      - lib/terminal-lab/**
+      - tests/test_terminal_bridge.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terminal-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  terminal-bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Install the bridge WebSocket dependency
+        run: 'python3 -m pip install --only-binary=:all: websockets==16.0'
+      - name: Check guest bootstrap syntax and real PTY integration on loopback
+        run: |
+          bash -n infra/terminal-lab/launch.sh
+          python3 -B -m unittest -v tests/test_terminal_bridge.py

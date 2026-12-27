@@ -1,0 +1,262 @@
+import { createHash } from "node:crypto"
+import { readFile } from "node:fs/promises"
+import { expect, test, type Page } from "@playwright/test"
+
+type Artifact = { path: string; content: string }
+type Event = { type: string; id?: string; command?: string; files?: Artifact[]; data?: string; path?: string; ticket?: string }
+const hash = (text: string) => createHash("sha256").update(text).digest("hex")
+const ticket = "a".repeat(64)
+const url = "wss://sb-fixture.vercel.run/terminal"
+
+test.beforeEach(async ({ page, baseURL }) => {
+  await page.route("**/*", route => {
+    const { origin, pathname } = new URL(route.request().url())
+    if (!baseURL || origin !== new URL(baseURL).origin || pathname.startsWith("/api/")) return route.abort()
+    return route.continue()
+  })
+})
+
+// The browser uses the real xterm renderer and client. No live VM, model or network provider.
+async function session(page: Page, corrupt = false) {
+  const frames: Event[] = []
+  const started: string[] = []
+  const disk = new Map<string, string>()
+  await page.route("**/api/horus/terminal", route => route.fulfill({ json: {
+    url, ticket, session: "53d067a9-66ba-473d-9b89-aaeeaa4dd0c0", expiresAt: Date.now() + 900000,
+  } }))
+  await page.routeWebSocket(url, socket => {
+    let pending: Event | null = null
+    function send(frame: object) { socket.send(JSON.stringify(frame)) }
+    function run({ id, command, files }: Event) {
+      started.push(command!)
+      send({ type: "start", id, command })
+      const stdout = command === "horus --version" ? "HORUS fixture 1.0\n" : command === "python3 main.py" ? "42\n" : ""
+      if (stdout) send({ type: "output", id, stream: "stdout", data: stdout })
+      files?.forEach(file => disk.set(file.path, file.content))
+      send({ type: "exit", id, code: 0, durationMs: 12, stdoutSha256: hash(corrupt ? "changed" : stdout), stderrSha256: hash(""),
+        files: files?.map(file => ({ path: file.path, sha256: hash(file.content) })) })
+    }
+    socket.onMessage(data => {
+      const frame: Event = JSON.parse(String(data))
+      frames.push(frame)
+      switch (frame.type) {
+        case "auth":
+          expect(frame.ticket).toBe(ticket)
+          send({ type: "ready", cwd: "/workspace" })
+          send({ type: "pty", data: "\x1b[32mfixture\x1b[0m$ " })
+          break
+        case "input":
+          send({ type: "pty", data: frame.data })
+          break
+        case "propose": {
+          const command = frame.command ?? "Write " + frame.files?.map(file => file.path).join(", ")
+          const id = frames.length.toString(16).padStart(32, "0")
+          if (command === "horus --version") run({ ...frame, id, command })
+          else {
+            pending = { ...frame, id, command }
+            send({ type: "proposal", id, command, files: frame.files })
+          }
+          break
+        }
+        case "approve":
+        case "reject":
+          expect(frame.id).toBe(pending?.id)
+          if (frame.type === "approve") run(pending!)
+          pending = null
+          break
+        case "read":
+          send({ type: "file", path: frame.path, content: disk.get(frame.path!) })
+          break
+        case "close":
+          send({ type: "closed" })
+      }
+    })
+  })
+  await page.goto("/")
+  await expect(page.getByRole("status").filter({ hasText: "Last simulation" }).first()).toBeVisible()
+  await page.getByTestId("open-terminal-lab").click()
+  const lab = page.getByTestId("terminal-lab")
+  await expect(lab.getByText("Connected", { exact: true })).toBeVisible()
+  const tab = (name: string) => lab.getByRole("tab", { name, exact: true })
+  const button = (name: string) => lab.getByRole("button", { name, exact: true })
+  return { frames, started, disk, lab, tab, button }
+}
+
+test("split and focused tabs share one interactive PTY with resize, interrupt, live output and receipts", async ({ page }) => {
+  const { frames, started, lab, tab, button } = await session(page)
+  await expect(tab("Split")).toHaveAttribute("aria-selected", "true")
+  await expect(lab.locator(".xterm-rows")).toContainText("fixture")
+  const cols = () => frames.filter(e => e.type === "resize").length
+  await expect.poll(cols).toBeGreaterThan(0)
+  const initial = cols()
+  await tab("Terminal").click()
+  await expect.poll(cols).toBeGreaterThan(initial)
+  await lab.getByLabel("Linux shell input").focus()
+  await page.keyboard.type("pwd")
+  await expect.poll(() => frames.filter(e => e.type === "input").map(e => e.data).join("")).toContain("pwd")
+  await page.keyboard.press("F6")
+  await expect(tab("Terminal")).toBeFocused()
+  await button("Interrupt").click()
+  await expect.poll(() => frames.some(e => e.type === "interrupt")).toBe(true)
+  await tab("HORUS Copilot").click()
+  await expect(lab.getByTestId("terminal-screen")).toBeHidden()
+  const teach = button("Explain & Teach")
+  if (await teach.getAttribute("aria-pressed") === "false") await teach.click()
+  await expect(teach).toHaveAttribute("aria-pressed", "true")
+  await lab.getByText("Recent terminal output").click()
+  await expect(lab.locator(".tl-context pre")).toContainText("pwd")
+  await lab.getByLabel("Ask HORUS Copilot").fill("/run horus --version")
+  await button("Submit task").click()
+  const log = lab.getByRole("log", { name: "HORUS task activity" })
+  await expect(log).toContainText("HORUS fixture 1.0")
+  await expect(log).toContainText(/exit/i)
+  await expect(log).toContainText("Before running")
+  const download = page.waitForEvent("download")
+  await button("Download receipt").click()
+  const receipt = JSON.parse(await readFile(await (await download).path(), "utf8"))
+  expect(receipt.record).toMatchObject({ code: 0, commandSha256: hash("horus --version"),
+    stdoutSha256: hash("HORUS fixture 1.0\n"), hardware: false })
+  expect(receipt.sha256).toBe(hash(JSON.stringify(receipt.record)))
+  await tab("Split").click()
+  await expect(lab.locator(".xterm-rows")).toContainText("HORUS fixture 1.0")
+  expect(started).toEqual(["horus --version"])
+  expect(frames.filter(e => e.type === "auth")).toHaveLength(1)
+  page.once("dialog", dialog => dialog.accept())
+  await button("Close terminal workspace").click()
+  await expect(lab).toHaveCount(0)
+  await expect.poll(() => frames.some(e => e.type === "close")).toBe(true)
+})
+
+test("a changed output digest withholds the receipt", async ({ page }) => {
+  const { lab, button } = await session(page, true)
+  await lab.getByLabel("Ask HORUS Copilot").fill("Check HORUS version")
+  await button("Submit task").click()
+  await expect(lab.getByTestId("terminal-task-history")).toContainText("Receipt withheld")
+  await expect(button("Download receipt")).toHaveCount(0)
+})
+
+test("rejecting a command prevents execution and file writes and tests need independent approval", async ({ page }) => {
+  const { started, disk, lab, button, tab } = await session(page)
+  await lab.getByLabel("Ask HORUS Copilot").fill("/run apt install -y jq")
+  await button("Submit task").click()
+  const review = lab.getByTestId("terminal-approval")
+  await expect(review).toContainText("apt install -y jq")
+  await button("Reject").click()
+  await tab("Code").click()
+  await expect(lab.getByLabel("Terminal file draft")).toHaveValue(/organism/)
+  await button("New file").click()
+  await lab.getByLabel("Workspace filename").fill("../outside.py")
+  await expect(button("Review write")).toBeDisabled()
+  await lab.getByLabel("Workspace filename").fill("main.py")
+  await lab.getByLabel("Terminal file draft").fill("print(42)")
+  await button("Review write").click()
+  await expect(review).toContainText("print(42)")
+  expect(disk.size).toBe(0)
+  expect(started).toEqual([])
+  await button("Approve once").click()
+  await expect.poll(() => disk.get("main.py")).toBe("print(42)")
+  await tab("Code").click()
+  await expect(lab.getByLabel("Terminal file draft")).toHaveValue("print(42)")
+  await button("Run file").click()
+  await expect(review).toContainText("python3 main.py")
+  expect(started).toEqual(["Write main.py"])
+  await button("Approve once").click()
+  await expect(lab.getByTestId("terminal-task-history")).toContainText("42")
+  await expect.poll(() => started).toEqual(["Write main.py", "python3 main.py"])
+  await tab("Code").click()
+  await button("Read").click()
+  await expect(button("Open draft")).toBeVisible()
+  page.once("dialog", dialog => dialog.dismiss())
+  await button("Close terminal workspace").click()
+  await expect(lab.getByLabel("Terminal file draft")).toHaveValue("print(42)")
+})
+
+test("Zenodo record becomes a DOI-cited manuscript in the shared session after review", async ({ page }) => {
+  const { lab, tab, button, disk } = await session(page)
+  const doi = "10.5281/zenodo.123"
+  await page.route("**/api/horus/terminal/research", route => {
+    expect(route.request().postDataJSON()).toEqual({ action: "search", query: doi, type: "all" })
+    return route.fulfill({ json: { records: [{ id: "123", doi, title: "Study", authors: ["Doe, A"],
+      date: "2025-01-01", kind: "dataset", summary: "Bell state counts.", files: [] }] } })
+  })
+  await tab("Research").click()
+  await lab.getByLabel("Public Zenodo search").fill(doi)
+  await button("Search").click()
+  await button("Add reference").click()
+  await button("Manuscript · 1").click()
+  await lab.getByLabel("Title").fill("Bell state comparison")
+  await lab.getByLabel("Author").fill("Doe, Jamie")
+  await lab.getByLabel("Research question").fill("Can repeated measurements reproduce the distribution?")
+  await lab.getByLabel("Methodology").fill("Compare frequencies using a fixed seed and identical shot counts.")
+  await button("Build draft").click()
+  await button("Stage 5 files").click()
+  await expect(lab.getByTestId("terminal-approval")).toContainText(doi)
+  expect(disk.size).toBe(0)
+  await button("Approve once").click()
+  await expect.poll(() => disk.size).toBe(5)
+  expect(disk.get("references.bib")).toContain(doi)
+  expect(disk.get("paper.tex")).toContain("Bell state comparison")
+  expect(disk.get("paper.md")).toContain(doi)
+  expect(JSON.parse(disk.get("zenodo.json")!).metadata.title).toBe("Bell state comparison")
+})
+
+test("narrow view exposes a real startup failure without enabling a simulated shell", async ({ page }) => {
+  await page.route("**/api/horus/terminal", route => route.fulfill({ status: 401, json: { error: "UNAUTHORIZED" } }))
+  await page.goto("/")
+  await expect(page.getByRole("status").filter({ hasText: "Last simulation" }).first()).toBeVisible()
+  await page.getByTestId("open-terminal-lab").click()
+  await page.setViewportSize({ width: 360, height: 800 })
+  const lab = page.getByTestId("terminal-lab")
+  await expect(lab.getByRole("tab", { name: "Terminal", exact: true })).toHaveAttribute("aria-selected", "true")
+  await expect(lab.getByRole("button", { name: "New session" })).toBeVisible()
+  await expect(lab.getByRole("button", { name: "Interrupt" })).toBeDisabled()
+  await lab.getByRole("tab", { name: "HORUS Copilot" }).click()
+  await expect(lab.getByLabel("Ask HORUS Copilot")).toBeInViewport()
+  await expect(lab.getByRole("button", { name: "Submit task" })).toBeDisabled()
+  expect(await lab.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+})
+
+test("opt-in browser generation proposes a reviewable file and discards cancelled commands", async ({ page }) => {
+  await page.addInitScript(() => {
+    const calls: string[] = []
+    Object.defineProperty(window, "LanguageModel", { configurable: true, value: {
+      availability: async () => "available",
+      create: async () => ({
+        prompt: async (query: string, opts: { signal: AbortSignal }) => {
+          calls.push(query)
+          const { request, file, terminalTail } = JSON.parse(query)
+          if (request === "slow command") {
+            await new Promise(resolve => opts.signal.addEventListener("abort", resolve))
+            return JSON.stringify({ command: "horus --version" })
+          }
+          if (file.excerpt.includes("organism") && terminalTail.includes("fixture")) {
+            return JSON.stringify({ files: [{ path: "generated.py", content: "print(12)\n" }] })
+          }
+          return "{}"
+        },
+        destroy() {},
+      }),
+    } })
+    Object.defineProperty(window, "assistCalls", { value: calls })
+  })
+  const { lab, button, started, disk, frames } = await session(page)
+  const count = () => page.evaluate(() => (window as Window & { assistCalls?: string[] }).assistCalls?.length)
+  const ask = async (value: string) => {
+    await lab.getByLabel("Ask HORUS Copilot").fill(value)
+    await button("Submit task").click()
+  }
+  await ask("debug")
+  expect(await count()).toBe(0)
+  await ask("/assist write a script")
+  const review = lab.getByTestId("terminal-approval")
+  await expect(review).toContainText("print(12)")
+  expect(disk.size).toBe(0)
+  await button("Approve once").click()
+  await expect.poll(() => disk.get("generated.py")).toBe("print(12)\n")
+  await ask("/assist slow command")
+  await expect.poll(count).toBe(2)
+  await button("Stop").click()
+  await expect(lab.getByTestId("terminal-task-history")).toContainText("Browser model request cancelled")
+  expect(frames.filter(event => event.type === "propose")).toHaveLength(1)
+  expect(started).toEqual(["Write generated.py"])
+})
