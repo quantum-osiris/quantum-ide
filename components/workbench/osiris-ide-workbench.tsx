@@ -47,14 +47,13 @@ import {
 } from "lucide-react"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
 import { getOsirisRealtimeClient } from "@/lib/osiris-hosted-workspace/realtime-client"
-import { BUILTIN_MARKETPLACE_PACKAGES } from "@/lib/osiris/marketplace"
 import { EvidenceLedger } from "@/lib/osiris/evidence-ledger"
 import { buildWorkbenchContextSnapshot } from "@/lib/osiris/workbench-context"
 import { ADAPTIVE_QEC_ID } from "@/lib/quantum/adaptive-qec"
-import { ProgramLibrary } from "@/components/research/program-library"
-import { researchCase, researchSelection, type ResearchCase, type ResearchFormat } from "@/lib/quantum/prospective"
+import type { ResearchCase, ResearchFormat } from "@/lib/quantum/prospective"
 import { tauEditorFile } from "@/lib/quantum/tau-family"
-import { fitnessOf, searchPassOrderings } from "@/lib/quantum/optimizer"
+import { fitnessOf } from "@/lib/quantum/optimizer"
+import { passSearchFor } from "@/lib/workbench/pass-search-client"
 import { classifyExecutionTier } from "@/lib/quantum/tier-classifier"
 import {
   compileLocalSource as compileSource,
@@ -70,10 +69,8 @@ import {
   buildEvidenceReceiptV3,
   type EvidenceReceiptBundleV2,
 } from "@/lib/quantum/evidence-receipt"
-import {
-  mintFrontierCandidateReceiptBundle,
-  type FrontierEvaluatedCandidate,
-} from "@/lib/quantum/frontier-discovery"
+import type { mintFrontierCandidateReceiptBundle, FrontierEvaluatedCandidate } from "@/lib/quantum/frontier-discovery"
+import type { PassSearchResult } from "@/lib/quantum/optimizer"
 import { runSimulationJob, warmSimWorker } from "@/lib/quantum/sim-client"
 import { EXECUTOR_UI_THREAD, EXECUTOR_WORKER, type SimExecutor } from "@/lib/quantum/sim-protocol"
 import {
@@ -108,32 +105,23 @@ import { PublicationTools } from "./publication-tools"
 import { ProjectTree } from "./project-tree"
 import type { LiveChunk } from "@/hooks/use-osiris-cli-stream"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
-import { EvidenceReceiptTab } from "@/components/workbench/evidence-receipt-tab"
-import { RunInCliModal } from "@/components/workbench/run-in-cli-modal"
-import { BenchmarkMatrix } from "./benchmark-matrix"
+import { useOnceTrue } from "@/hooks/use-once-true"
 import { InspectionProvider, InspectionReadout } from "./inspection-context"
 import { compileInspection } from "@/lib/workbench/inspection"
 import "./workbench-shell.css"
-const StateQecPanel = dynamic(() => import("./state-qec-panel").then(m => m.StateQecPanel))
 import { CircuitSuite } from "./circuit-suite"
-import { WorkbenchCommandPalette, type WorkbenchLayoutPreset } from "./command-palette"
+import type { WorkbenchLayoutPreset } from "./command-palette"
 import { DnaCodeEditor, type EditorLineRange } from "./dna-code-editor"
-import { DnaQasmDiffView, type PassComparisonPreview } from "./dna-qasm-diff-view"
+import type { PassComparisonPreview } from "./dna-qasm-diff-view"
 import { EvidenceBadge } from "./evidence-badge"
-import { FrontierDiscoveryPanel, type MintedCandidateReceiptSummary } from "./frontier-discovery-panel"
-import { HardwareStagingDrawer } from "./hardware-staging-drawer"
+import type { MintedCandidateReceiptSummary } from "./frontier-discovery-panel"
 import { HowItWorksDrawer } from "./how-it-works-drawer"
-import { OsirisCopilotPanel } from "./osiris-copilot-panel"
-import { OsirisLiveTerminal } from "./osiris-live-terminal"
-import { PassSearchPanel, type PassSearchActionPayload } from "./pass-search-panel"
+import type { PassSearchActionPayload } from "./pass-search-panel"
 import { StudioDialogs, StudioExplorer, StudioFileBar, StudioTextEditor, useStudioProject } from "./studio-project"
 import { useHorusAccount } from "./horus-account"
 import { workspaceCommands, type WorkspaceActions } from "@/lib/horus/tools"
-const HorusBackends = dynamic(() => import("./horus-backends").then(m => m.HorusBackends))
-const HorusConnections = dynamic(() => import("./horus-connections").then(m => m.HorusConnections))
 import { writeCloudProject } from "./cloud-project-write"
 import { resolveRunWorkspace } from "./bluequbit-client"
-import { BlueQubitPanel } from "./bluequbit-panel"
 import { WorkspacePresenceBar } from "./workspace-presence"
 import {
   BROWSER_ENGINE_LABEL,
@@ -147,7 +135,27 @@ import {
 
 export { STARTER_CIRCUITS, type StarterCircuitFile }
 
-const loadingResearch = () => <p role="status" className="p-3 text-sm text-muted-foreground">Loading research tools…</p>
+const loading = (what: string) => function LoadingPanel() {
+  return <p role="status" className="p-3 text-sm text-muted-foreground">Loading {what}…</p>
+}
+const loadingResearch = loading("research tools")
+// Closed dialogs and unselected tabs load on first use, so they cost nothing on the first page load.
+const HorusBackends = dynamic(() => import("./horus-backends").then(m => m.HorusBackends))
+const HorusConnections = dynamic(() => import("./horus-connections").then(m => m.HorusConnections))
+const BlueQubitPanel = dynamic(() => import("./bluequbit-panel").then(m => m.BlueQubitPanel))
+const HardwareStagingDrawer = dynamic(() => import("./hardware-staging-drawer").then(m => m.HardwareStagingDrawer))
+const RunInCliModal = dynamic(() => import("./run-in-cli-modal").then(m => m.RunInCliModal))
+const WorkbenchCommandPalette = dynamic(() => import("./command-palette").then(m => m.WorkbenchCommandPalette))
+const ProgramLibrary = dynamic(() => import("@/components/research/program-library").then(m => m.ProgramLibrary), { loading: loading("research programs") })
+const StateQecPanel = dynamic(() => import("./state-qec-panel").then(m => m.StateQecPanel), { loading: loading("state inspection") })
+const PassSearchPanel = dynamic(() => import("./pass-search-panel").then(m => m.PassSearchPanel), { loading: loading("pass search") })
+const OsirisLiveTerminal = dynamic(() => import("./osiris-live-terminal").then(m => m.OsirisLiveTerminal), { loading: loading("simulation log") })
+const BenchmarkMatrix = dynamic(() => import("./benchmark-matrix").then(m => m.BenchmarkMatrix), { loading: loading("backend matrix") })
+const FrontierDiscoveryPanel = dynamic(() => import("./frontier-discovery-panel").then(m => m.FrontierDiscoveryPanel), { loading: loading("frontier discovery") })
+const EvidenceReceiptTab = dynamic(() => import("./evidence-receipt-tab").then(m => m.EvidenceReceiptTab), { loading: loading("receipt") })
+const DnaQasmDiffView = dynamic(() => import("./dna-qasm-diff-view").then(m => m.DnaQasmDiffView), { loading: loading("3-way lens") })
+// The Copilot brings the AI SDK with it. It mounts once its pane is on screen, then stays mounted.
+const OsirisCopilotPanel = dynamic(() => import("./osiris-copilot-panel").then(m => m.OsirisCopilotPanel), { ssr: false, loading: loading("HORUS Copilot") })
 const OsirisResearchRadarPanel = dynamic(() => import("./osiris-research-radar").then((m) => m.OsirisResearchRadarPanel), { loading: loadingResearch })
 const ResearchIntegrationsPanel = dynamic(() => import("./research-integrations-panel").then((m) => m.ResearchIntegrationsPanel), { loading: loadingResearch })
 
@@ -182,6 +190,8 @@ export function IdeWorkbench() {
   const [simComputeMs, setSimComputeMs] = useState<number>(0)
   const simReqIdRef = useRef(0)
   const programsDialog = useRef<HTMLDialogElement>(null)
+  const [programsOpened, setProgramsOpened] = useState(false)
+  const [researchItem, setResearchItem] = useState<ResearchCase | null>(null)
 
   const [isSignedIn, setIsSignedIn] = useState<boolean | null>(null)
   const [ownerId, setOwnerId] = useState<string | null>(null)
@@ -269,6 +279,11 @@ export function IdeWorkbench() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [isDesktopLg, setIsDesktopLg] = useState(false)
   const [isFoldableMd, setIsFoldableMd] = useState(false)
+  const paletteMounted = useOnceTrue(commandPaletteOpen)
+  const cliModalMounted = useOnceTrue(cliModalOpen)
+  const stagingMounted = useOnceTrue(hardwareStagingOpen)
+  const blueQubitMounted = useOnceTrue(blueOpen)
+  const copilotMounted = useOnceTrue(copilotOpen && rightTab === "copilot" && (isDesktopLg || isFoldableMd || mobilePane === "copilot"))
   const foldDrawerRef = useRef<HTMLDivElement>(null)
   const foldDrawerTriggerRef = useRef<HTMLButtonElement>(null)
   const closeFoldDrawer = useCallback(() => setFoldDrawerOpen(false), [])
@@ -380,9 +395,13 @@ export function IdeWorkbench() {
         shots: shotCount,
         seed: seedToRun,
         noise: NOISE_OPTIONS[preset].config,
-      }, { allowUiThreadFallback: compiled.numQubits <= MAX_QUBITS }).then((run) => {
+      }, { allowUiThreadFallback: compiled.numQubits <= MAX_QUBITS }).then(async (run) => {
         if (reqId !== simReqIdRef.current) return
         const sim = run.result
+        const passProof =
+          sim.ok && compiled.numQubits <= MAX_QUBITS && compiled.gates.length <= 400 ? await passSearchFor(codeToRun) : null
+        // The proof runs in the worker. A newer run may have started while it was computing.
+        if (reqId !== simReqIdRef.current) return
         const durationMs = Math.max(1, Math.round(run.wallMs))
         const execMode = run.executor === EXECUTOR_WORKER ? "web-worker-ts" : "ui-thread-ts"
         ledger.recordExecutionStart({
@@ -392,8 +411,6 @@ export function IdeWorkbench() {
           executionMode: execMode,
         })
 
-        const passProof =
-          sim.ok && compiled.numQubits <= MAX_QUBITS && compiled.gates.length <= 400 ? searchPassOrderings(codeToRun) : null
         const buildReceipt = process.env.NEXT_PUBLIC_FF_EVIDENCE_V3 === "1" ? buildEvidenceReceiptV3 : buildEvidenceReceiptV2
         const simulationBundle = sim.ok
           ? buildReceipt(sim, {
@@ -517,6 +534,7 @@ export function IdeWorkbench() {
       return
     }
     programsDialog.current?.close()
+    setResearchItem(item)
     loadLocalCircuit({
       id: item.id, filename: item.id + "." + format, title: item.id, subtitle: "Offline research circuit",
       qubits: item.qubits, language: format === "dna" ? "dna-lang" : "openqasm", source: code,
@@ -697,7 +715,7 @@ export function IdeWorkbench() {
   const replacePrompt = (filename: string) => () => window.confirm(`Replace your unsaved editor changes with ${filename}?`)
   const inspectionModel = useMemo(() => compileInspection(source), [source])
   const compiledPreview = inspectionModel.compiled
-  const selectedResearch = researchCase(activeCircuit.id)
+  const selectedResearch = researchItem?.id === activeCircuit.id ? researchItem : undefined
   const isResultStale =
     !lastRunSnapshot ||
     lastRunSnapshot.filename !== activeCircuit.filename ||
@@ -953,9 +971,16 @@ export function IdeWorkbench() {
           (params.size ? "?" + params.toString() : "") + window.location.hash)
       }
       if (params.has("research")) {
-        const selected = researchSelection(params)
-        if (selected) loadResearch(selected.item, selected.format)
-        else setSaveBanner("Unknown or conflicting research selection. No research circuit was loaded.")
+        void import("@/lib/quantum/prospective").then(({ researchSelection }) => {
+          if (cancelled) return
+          const selected = researchSelection(params)
+          if (!selected) setSaveBanner("Unknown or conflicting research selection. No research circuit was loaded.")
+          // The catalog loads on demand, so typing can start first. Never replace those edits.
+          else if (!untouchedInitialBuffer.current) setSaveBanner("Editor changed while the research circuit was loading. Open it from Research programs.")
+          else loadResearch(selected.item, selected.format)
+        }).catch(() => {
+          if (!cancelled) setSaveBanner("Research catalog failed to load. Reload the page to try again.")
+        })
         return
       }
       const researchFile = tauEditorFile(params)
@@ -966,9 +991,17 @@ export function IdeWorkbench() {
         return
       }
 
+      const runStarter = () => runSimulation(STARTER_CIRCUITS[0].source, STARTER_CIRCUITS[0].filename, 1024, "ideal")
       if (wantedTemplate) {
-        const pkg = BUILTIN_MARKETPLACE_PACKAGES.find((p) => p.slug === wantedTemplate)
-        if (pkg) {
+        void import("@/lib/osiris/marketplace").then(({ BUILTIN_MARKETPLACE_PACKAGES }) => {
+          if (cancelled) return
+          const pkg = BUILTIN_MARKETPLACE_PACKAGES.find((p) => p.slug === wantedTemplate)
+          if (!pkg) return runStarter()
+          // The catalog loads on demand, so typing can start first. Never replace those edits.
+          if (!untouchedInitialBuffer.current) {
+            setSaveBanner("Editor changed while the template was loading. Open the template link again.")
+            return
+          }
           const ext = pkg.language === "openqasm3" ? "qasm" : "dna"
           const fname = `${pkg.slug.replace(/[^a-z0-9_-]/gi, "_")}.${ext}`
           setActiveCircuit({
@@ -982,11 +1015,15 @@ export function IdeWorkbench() {
           })
           setSource(pkg.source_code)
           runSimulation(pkg.source_code, fname, 1024, "ideal")
-          return
-        }
+        }).catch(() => {
+          if (cancelled) return
+          setSaveBanner("Template catalog failed to load. Reload the page to try again.")
+          runStarter()
+        })
+        return
       }
 
-      runSimulation(STARTER_CIRCUITS[0].source, STARTER_CIRCUITS[0].filename, 1024, "ideal")
+      runStarter()
     })
 
     if (nativeNeon) return () => { cancelled = true }
@@ -1089,6 +1126,18 @@ export function IdeWorkbench() {
     }
   }, [])
 
+  // The palette handles its own shortcut once it has been opened. Until then, open it from here.
+  useEffect(() => {
+    if (paletteMounted) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "k") return
+      e.preventDefault()
+      if (!document.querySelector("dialog[open]")) setCommandPaletteOpen(true)
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [paletteMounted])
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (document.querySelector("dialog[open]")) {
@@ -1178,6 +1227,24 @@ export function IdeWorkbench() {
     [source, activeCircuit.filename, shots, seed, noiseKey, simulationMode, deepQecRequested, hardwareRequested],
   )
 
+  // Search pass orderings off the UI thread, after typing pauses. Until it answers, the Copilot
+  // snapshot has no search winner rather than one that belongs to an older buffer.
+  const [passSearch, setPassSearch] = useState<{ source: string; result: PassSearchResult | null } | null>(null)
+  const passSearchable = copilotMounted && compiledPreview.ok && compiledPreview.gates.length <= 400
+  useEffect(() => {
+    if (!passSearchable) return
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      void passSearchFor(source).then((result) => {
+        if (!cancelled) setPassSearch({ source, result })
+      })
+    }, 250)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [source, passSearchable])
+
   const workbenchContext = useMemo(
     () =>
       buildWorkbenchContextSnapshot({
@@ -1192,8 +1259,10 @@ export function IdeWorkbench() {
         seed,
         deepQecRequested,
         hardwareRequested,
+        passSearch: passSearch?.source === source ? passSearch.result : null,
       }),
     [
+      passSearch,
       activeCircuit.filename,
       source,
       compiledPreview,
@@ -1239,8 +1308,8 @@ export function IdeWorkbench() {
   )
 
   const handleMintFrontierCandidateReceipt = useCallback(
-    (candidate: FrontierEvaluatedCandidate): MintedCandidateReceiptSummary | null => {
-      const minted = mintFrontierCandidateReceiptBundle(candidate, { shots, seed })
+    (candidate: FrontierEvaluatedCandidate, mint: typeof mintFrontierCandidateReceiptBundle): MintedCandidateReceiptSummary | null => {
+      const minted = mint(candidate, { shots, seed })
       if (!minted) return null
       const ledger = sessionLedger
       const reqKey = `frontier-${candidate.genome.genomeId}-${minted.receipt.receipt_sha256.slice(0, 12)}`
@@ -1391,12 +1460,13 @@ export function IdeWorkbench() {
   )
 
   const preflightReport = useMemo(
-    () =>
+    // Only the Tier 2 and Tier 3 strip shows this report.
+    () => executionTier === "tier1_browser" ? null :
       computePreflightReadiness(source, {
         shots,
         filename: activeCircuit.filename,
       }),
-    [source, shots, activeCircuit.filename],
+    [executionTier, source, shots, activeCircuit.filename],
   )
 
   const handleRunPreflightCheck = useCallback(() => {
@@ -1694,9 +1764,9 @@ export function IdeWorkbench() {
               <option value="open_quantum">Open Quantum</option>
             </optgroup>
           </select>
-            <BlueQubitPanel controller={{open:blueOpen, change:setBlueOpen}} key={ownerId ?? "guest"} triggerDisabled={!drawerHydrated} ownerId={isSignedIn ? ownerId : null} orgId={orgId}
+            {blueQubitMounted && <BlueQubitPanel controller={{open:blueOpen, change:setBlueOpen}} key={ownerId ?? "guest"} triggerDisabled={!drawerHydrated} ownerId={isSignedIn ? ownerId : null} orgId={orgId}
               workspaceId={resolveRunWorkspace(cloudProjects, activeCloudProjectId, workspaceId)} projectId={activeCloudProjectId} source={source} shots={shots}
-              onLoadExample={() => selectStarter(BLUEQUBIT_EXAMPLE, replacePrompt("the example"))} />
+              onLoadExample={() => selectStarter(BLUEQUBIT_EXAMPLE, replacePrompt("the example"))} />}
 
           <div className="wb-run">
             {/* Dynamic Primary CTA bound to active Execution Target Tier */}
@@ -1986,7 +2056,7 @@ export function IdeWorkbench() {
         {compiledPreview.ok && compiledPreview.numQubits > MAX_QUBITS && !usesTableau(compiledPreview, simulationMode) &&
           <p className="px-3 text-xs text-amber-300" data-testid="exceeds-browser-limit-badge">&gt;{MAX_QUBITS}Q · Requires osiris-cli</p>}
         {/* Tier 2 & Tier 3 Persistent Pre-Flight Readiness Strip (ISA + SWAP Inflation + Modeled HQC/Cost + BYOK Vault) */}
-        {(executionTier === "tier2_preflight" || executionTier === "tier3_hardware") && (
+        {preflightReport && (executionTier === "tier2_preflight" || executionTier === "tier3_hardware") && (
           <div
             data-testid="preflight-readiness-strip"
             className="border-b border-[#182234] bg-[#080d17] px-3 py-2 text-[11px] space-y-2"
@@ -2507,7 +2577,7 @@ export function IdeWorkbench() {
 
       <div className="flex-1 min-h-0 overflow-hidden p-3">
         <div className="h-full" hidden={rightTab !== "copilot"}>
-          <OsirisCopilotPanel
+          {copilotMounted && <OsirisCopilotPanel
             key={conversationKey}
             expectedOwner={identity?.owner ?? null}
             onOpenAccount={openAccount}
@@ -2529,7 +2599,7 @@ export function IdeWorkbench() {
               setSource(updatedContent)
               runSimulation(updatedContent, activeCircuit.filename, shots, noiseKey, summary, seed, activeCircuit.id)
             }}
-          />
+          />}
         </div>
         <div className="h-full overflow-y-auto" hidden={rightTab !== "radar"}>
           {visitedTools.radar && <OsirisResearchRadarPanel
@@ -2610,12 +2680,12 @@ export function IdeWorkbench() {
           <button type="button" aria-label="Close research programs" className="rounded-md p-2 hover:bg-slate-800"
             onClick={() => programsDialog.current?.close()}><X size={18} aria-hidden /></button>
         </div>
-        <ProgramLibrary onLoad={(item, format) => {
+        {programsOpened && <ProgramLibrary onLoad={(item, format) => {
           if (!canOpenResearch(`${item.id}.${format}`)) return
           studio.close()
           setExternalPrompt(null)
           loadResearch(item, format)
-        }} />
+        }} />}
       </dialog>
       {captureIssue && (
         <div role="alert" className="flex items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 text-sm text-amber-300">
@@ -2654,7 +2724,7 @@ export function IdeWorkbench() {
             <TerminalLauncher key={accountScope} source={source} filename={activeCircuit.filename} />
             <button type="button" data-testid="research-programs-open" aria-haspopup="dialog"
               className="inline-flex min-h-7 items-center gap-1 rounded border border-cyan-800 px-2 text-xs text-cyan-200 hover:bg-cyan-900/40"
-              onClick={() => programsDialog.current?.showModal()}>
+              onClick={() => { setProgramsOpened(true); programsDialog.current?.showModal() }}>
               <BookOpen size={14} aria-hidden /> <span className="max-md:sr-only">Research programs</span>
             </button>
           <span data-testid="sim-executor" className="sr-only">{simExecutor}</span>
@@ -2778,16 +2848,16 @@ export function IdeWorkbench() {
         ))}
       </nav>
 
-      <HardwareStagingDrawer
+      {stagingMounted && <HardwareStagingDrawer
         key={`${hardwareStagingOpen}:${selectedHardwareBackend}:${compiledPreview.sourceSha256}`}
         open={hardwareStagingOpen}
         onClose={() => setHardwareStagingOpen(false)}
         compiled={compiledPreview}
         initialBackend={selectedHardwareBackend}
         onStageStatus={setHardwareStagingStatus}
-      />
+      />}
 
-      <RunInCliModal
+      {cliModalMounted && <RunInCliModal
         open={cliModalOpen}
         onClose={() => setCliModalOpen(false)}
         filename={activeCircuit.filename}
@@ -2806,9 +2876,9 @@ export function IdeWorkbench() {
         selectedBackend={selectedHardwareBackend}
         onBackendChange={selectHardwareBackend}
         defaultMatchedControl={includeMatchedControl}
-      />
+      />}
 
-      <WorkbenchCommandPalette
+      {paletteMounted && <WorkbenchCommandPalette
         open={commandPaletteOpen}
         circuitMode={studio.isCircuit}
         horusCommands={commands.filter(c => c.name !== "/help").map(c => ({
@@ -2863,7 +2933,7 @@ export function IdeWorkbench() {
           setExternalPrompt("Explain this circuit and optimize its gate depth")
         }}
         onNavigate={(href) => { if (confirmLeave()) router.push(href) }}
-      />
+      />}
     </div>
     </NativeCompiler>
   )

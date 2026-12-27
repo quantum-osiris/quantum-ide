@@ -29,6 +29,7 @@ import {
   HARDWARE_ENVIRONMENT_IDS,
   HARDWARE_ENVIRONMENT_MANIFESTS,
   lowerFrontierGenome,
+  mintFrontierCandidateReceiptBundle,
   runFrontierCampaign,
   runFrontierEvolution,
   verifyFrontierCandidate,
@@ -59,7 +60,8 @@ export interface FrontierDiscoveryPanelProps {
   source: string
   defaultSeed?: number
   onApplyCandidateSource: (dnaSource: string, summary: string) => void
-  onMintCandidateReceipt: (candidate: FrontierEvaluatedCandidate) => MintedCandidateReceiptSummary | null
+  /** The mint function is passed in so the Workbench does not load the discovery engine up front. */
+  onMintCandidateReceipt: (candidate: FrontierEvaluatedCandidate, mint: typeof mintFrontierCandidateReceiptBundle) => MintedCandidateReceiptSummary | null
   onOpenReceiptTab?: () => void
 }
 
@@ -258,7 +260,7 @@ export function FrontierDiscoveryPanel({
             verification: liveBufferVerification,
           }
         : selectedCandidate
-    const minted = onMintCandidateReceipt(candidateForMint)
+    const minted = onMintCandidateReceipt(candidateForMint, mintFrontierCandidateReceiptBundle)
     if (minted) {
       setMintedSummary(minted)
     }

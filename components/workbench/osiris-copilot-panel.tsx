@@ -62,6 +62,7 @@ import {
 } from "@/lib/osiris/workbench-context"
 import { sha256Hex } from "@/lib/quantum/engine"
 import { CopilotActions } from "./copilot-actions"
+import { CopilotResearch } from "./copilot-research"
 import { OsirisMarkdown } from "./osiris-markdown"
 import type { DiscoveredCopilotModel } from "@/lib/osiris/capabilities"
 import {
@@ -1377,6 +1378,19 @@ export function OsirisCopilotPanel({
                 Review local changes before applying them.
               </p>
             )}
+            <CopilotResearch
+              context={effectiveContext}
+              disabled={isStreaming}
+              onUse={(prompt) => {
+                if (localOnly) {
+                  setPromptsForcedOpen(false)
+                  runLocalDeterministicTurn(prompt)
+                } else {
+                  setInput((draft) => draft ? `${draft}\n${prompt}` : prompt)
+                  promptTextareaRef.current?.focus()
+                }
+              }}
+            />
           </div>
         )}
 

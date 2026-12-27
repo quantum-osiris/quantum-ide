@@ -166,7 +166,7 @@ test("GitHub Pass 2 isolates HTTP 422 invalid handles and falls back cleanly wit
     fetchImpl: async (rawUrl) => {
       zenCalls += 1
       const q = new URL(rawUrl).searchParams.get("q") ?? ""
-      if (q === "ultra specific") {
+      if (q === "+quantum +ultra specific six word phrase") {
         return new Response(
           JSON.stringify({
             hits: {

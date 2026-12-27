@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { ArrowDownToLine, ExternalLink, GitBranch, GitPullRequest, Search, ShieldCheck } from "lucide-react"
 import { compileSource, sha256Hex } from "@/lib/quantum/engine"
+import { describeSourceStatus, type ResearchSourceStatus } from "@/lib/osiris/research-radar"
 import { jcsCanonicalize, jcsSha256Hex } from "@/lib/osiris/jcs"
 import {
   GITHUB_REPOSITORIES as REPOSITORIES, bindChange, prepareChange, redactCredentialText,
@@ -134,11 +135,16 @@ export function ResearchIntegrationsPanel({
     setNotice(null)
     try {
       const response = await fetch(`/api/osiris/public-research?q=${encodeURIComponent(query)}&limit=6`, { cache: "no-store" })
-      const body = (await response.json()) as { zenodo?: SearchResult[]; github?: SearchResult[]; fallback?: SearchResult[]; sources?: { zenodo?: string }; error?: string }
+      const body = (await response.json()) as { zenodo?: SearchResult[]; github?: SearchResult[]; fallback?: SearchResult[]; status?: { zenodo?: ResearchSourceStatus; github?: ResearchSourceStatus }; error?: string }
       if (!response.ok) throw new Error(body.error ?? "Research search failed")
-      setResults(tab === "zenodo" ? (body.zenodo ?? []) : (body.github ?? []))
-      setFallback(tab === "zenodo" ? (body.fallback ?? []) : [])
-      if (!(body.zenodo?.length || body.github?.length)) setNotice("No live records returned. Curated ledger entries, if shown, are marked as local evidence rather than live API results.")
+      const live = [...(body.zenodo ?? []), ...(body.github ?? [])]
+      setResults(live)
+      setFallback(body.fallback ?? [])
+      setNotice([
+        describeSourceStatus("Zenodo", body.status?.zenodo),
+        describeSourceStatus("GitHub", body.status?.github),
+        !live.length && body.fallback?.length ? "Showing pinned ledger entries, which are marked LOCAL_LEDGER and are not live results." : null,
+      ].filter(Boolean).join(" ") || null)
     } catch {
       setResults([])
       setFallback([])
@@ -245,7 +251,7 @@ export function ResearchIntegrationsPanel({
                 return <li key={item.id} className="rounded-md border border-border bg-background p-3"><div className="flex items-start justify-between gap-2"><a href={allowed ? item.url : undefined} target="_blank" rel="noreferrer" className="text-sm font-medium hover:underline">{item.title}</a><span className="shrink-0 rounded border border-border px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">{item.provenance ?? "PUBLIC API"}</span></div><p className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground">{item.summary}</p>{item.doi && <p className="mt-1 font-mono text-[10px] text-muted-foreground">{item.doi}</p>}</li>
               })}
             </ul>
-            {visibleResults.length === 0 && <p className="mt-3 text-xs text-muted-foreground">Search Zenodo and GitHub public metadata. Local evidence ledger fallback is labeled separately.</p>}
+            {visibleResults.length === 0 && <p className="mt-3 text-xs text-muted-foreground">Search Zenodo and GitHub public metadata. Pinned ledger entries that match are labeled separately.</p>}
           </section>
         )}
 
