@@ -84,8 +84,8 @@ function AssistReview({ snapshot, onCancel, onSend }: {
       <div className="tl-history">
         <div className="tl-welcome">
           <h3 ref={heading} tabIndex={-1}><ShieldCheck size={18} />Review OSIRIS request</h3>
-          <p>OSIRIS Auto-Router sends this request to NVIDIA or Recursive via Vercel AI Gateway. If one is unavailable, it may try the other.</p>
-          <p className="tl-retention">Free providers may retain prompts, selected excerpts and replies and use them to train their models. This request counts toward your workspace quota.</p>
+          <p>OSIRIS Auto-Router runs Qwen3 0.6B on the Quantum Agent Lab server. Your prompt and checked excerpts stay within the app.</p>
+          <p className="tl-retention">Workspace quotas and hosting limits apply. Check generated code and claims before using them.</p>
           <strong>Prompt</strong>
           <pre>{request}</pre>
           <p className="tl-hint">Only checked excerpts will be included.</p>
@@ -144,7 +144,7 @@ function TaskPane({ lab, filename, show, visible }: {
       onCancel={() => { lab.cancelReview(); refocus() }}
       onSend={(file, tail) => { lab.confirmReview(file, tail); setDraft(""); refocus() }} />
   }
-  const progress = lab.generating === "OSIRIS" ? "Contacting OSIRIS Auto-Router…"
+  const progress = lab.generating === "OSIRIS" ? "OSIRIS is generating a reply. The first request may take up to two minutes…"
     : lab.generating ? "Asking the browser model…" : "Working…"
   return (
     <>
@@ -174,7 +174,7 @@ function TaskPane({ lab, filename, show, visible }: {
               <BookOpen size={17} /><span>Find and cite research<small>Zenodo · Markdown · LaTeX</small></span><ArrowUpRight size={15} />
             </button>
           </div>
-          <p className="tl-hint"><code>/assist</code> opens a review before OSIRIS Auto-Router sends your task to a free external model. Use <code>/local</code> to ask a preinstalled browser model instead.</p>
+          <p className="tl-hint"><code>/assist</code> lets you review your task before sending it to the server. <code>/local</code> uses a preinstalled browser model.</p>
           <p className="tl-hint">Tasks share files with the shell. Each command starts in <code>/workspace</code> with fresh environment variables.</p>
         </div>}
         {lab.messages.map((msg, index) => <article className="tl-message" data-role={msg.role} key={msg.id}>
@@ -194,7 +194,7 @@ function TaskPane({ lab, filename, show, visible }: {
       </details>}
       <form className="tl-composer" onSubmit={event => { event.preventDefault(); send(draft) }}>
         {/^\/assist(?:\s|$)/.test(draft.trimStart()) && <p className="tl-hint">
-          OSIRIS Auto-Router · $0 · Review before sending
+          OSIRIS Auto-Router · $0 inference · Review before sending
         </p>}
         {/^\/local(?:\s|$)/.test(draft.trimStart()) && <p className="tl-hint tl-truncate">
           Browser model · {lab.file?.path ?? filename} · recent output
