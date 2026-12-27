@@ -1,0 +1,11 @@
+organism BellPair {
+  gene entangle() on a, b {
+    helix a;
+    bond a, b;
+    cleave a -> ca;
+    cleave b -> cb;
+  }
+  genome {
+    entangle() @ [0, 1];
+  }
+}
