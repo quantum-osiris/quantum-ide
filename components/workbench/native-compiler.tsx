@@ -5,13 +5,14 @@ import dynamic from "next/dynamic"
 import { Cpu } from "lucide-react"
 import type { NativeResult } from "@/lib/horus/native-client"
 import type { CompileResult } from "@/lib/quantum/engine"
+import type { NoiseKey } from "@/lib/quantum/assist-noise"
 
 const NativeDialog = dynamic(() => import("./native-compiler-dialog"), { ssr: false })
 
 export type NativeMode = NativeResult["mode"]
 export type NativeTurn = { mode: NativeMode; tier: "[SIM]" | "[DRY-RUN]"; text: string; receipt: string }
 type Review = (mode: NativeMode, onResult?: (turn: NativeTurn) => void) => void
-type BufferSnapshot = { source: string; filename: string; bufferId: string; shots: number; seed: number; scope: string }
+type BufferSnapshot = { source: string; filename: string; bufferId: string; shots: number; seed: number; noiseKey: NoiseKey; scope: string }
 export type ReviewRequest = BufferSnapshot & { mode: NativeMode; compiled: CompileResult | null; onResult?: (turn: NativeTurn) => void }
 
 const Compiler = createContext<Review | null>(null)
@@ -27,7 +28,8 @@ export function NativeCompiler({ children, circuit, compileForReview, ...buffer 
   const [request, setRequest] = useState<ReviewRequest | null>(null)
   const review: Review = (mode, onResult) => setRequest({ ...buffer, mode, onResult, compiled: compileForReview(buffer.source) })
   const current = request && circuit && request.source === buffer.source && request.bufferId === buffer.bufferId &&
-    request.filename === buffer.filename && request.scope === buffer.scope && request.shots === buffer.shots && request.seed === buffer.seed
+    request.filename === buffer.filename && request.scope === buffer.scope && request.shots === buffer.shots &&
+    request.seed === buffer.seed && request.noiseKey === buffer.noiseKey
   // Discard a stale review synchronously. Returning to the old source must not reopen it.
   if (request && !current) setRequest(null)
 

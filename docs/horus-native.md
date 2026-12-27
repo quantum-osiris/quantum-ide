@@ -7,6 +7,8 @@ Choose **Compiler** beside Source, or type a command in Workbench HORUS or Termi
 | `/assist compile` | Export the compiled program without taking shots. |
 | `/assist simulate` | Compile and sample explicit measurements with the selected simulator. |
 | `/assist verify` | Add checks for the observed outcomes, as described below. |
+| `/assist sweep` | Sweep a measured logical bit over seven error settings with Wilson intervals. |
+| `/assist adaptive qir` | Export a QIR 2.0 Adaptive Profile program with LLVM bitcode, no sampling. |
 
 Review the chosen route, current editor source, shot count and seed. Confirm to run. Unsaved edits are included. Changing the source, file, scope or run settings invalidates the review. Cancel sends nothing. A write-enabled Neon session is required. No connected shell, browser model or inference key is required. The compiler receives only the submitted source and run settings. It never submits hardware jobs.
 
@@ -23,7 +25,7 @@ The router uses gate types. Even a special Clifford angle in a rotation takes th
 
 ## Try a measured recovery
 
-Paste this into the Workbench and use `/assist verify`.
+Select Ideal, paste this into the Workbench and use `/assist verify`.
 
 ```qasm
 OPENQASM 3.0;
@@ -43,10 +45,34 @@ The first measurement projects both entangled wires onto the same value. Reset c
 
 The histogram shows the last value written to each measured classical slot, highest slot first. Copies preserve earlier syndromes when the original bit is reused. Unmeasured slots are omitted. Open `statevector.json` for zero-based gate indices and firing totals. The UI labels steps starting at one. The Verify checks establish replay consistency or allowed outcomes. They cannot establish hardware performance, entanglement, error-correction thresholds or arbitrary circuit equivalence.
 
+## Noisy trajectories
+
+**Heron r2** and **QCCD** use the Workbench's illustrative parameters. Select Noise in the editor before `/assist simulate` or `/assist verify`, or override it for a single review. These runs use seeded statevector trajectories, including for Clifford programs. Verify repeats the simulation and compares counts, resets and conditional execution totals. The original Stim file, when emitted, describes the logical program only.
+
+| Preset | One-wire Pauli probability | Two-wire setting p | Measurement flip probability |
+|---|---:|---:|---:|
+| Heron r2 | 0.001 | 0.006 | 0.012 |
+| QCCD | 0.0003 | 0.0015 | 0.003 |
+
+After an executed multi-qubit gate, each participating wire independently draws a Pauli error with probability p/2. Each error is uniformly X, Y or Z. A measurement projects the quantum state, then its recorded classical bit may flip. All copies see the same recorded value. Later conditions use those recorded values. A reset projects and clears its wire without a readout error or any extra reset noise. Latency, idle decoherence, crosstalk and daily device calibration are outside this model.
+
+## Logical error sweep
+
+1. Use a circuit that decodes a known input into a measured output. Choose `/assist sweep` and a noise preset. Select the decoded bit and its ideal value. The measured recovery example above uses slot 0 and expected 0. The three-round repetition example uses `out[0]` (flat slot 5) and expected 0.
+2. The sweep reruns the submitted circuit at seven logarithmically spaced two-wire settings p from 0.001 to 0.1. The ratio of each channel to p stays fixed for the selected model. Each point has its own deterministic seed. At 1,024 shots per point the total is 7,168 shots. A single quota check covers the entire sweep.
+3. **Observed** reports the fraction of shots whose final recorded value in the selected slot differs from the specified bit. **Before final readout** compares the same shots immediately before that measurement's classical readout flip. Earlier noisy feed-forward still runs. Neither view adds a decoder. Include decoding gates in the circuit and avoid interpreting a random logical input or an uncorrected syndrome as a memory failure.
+4. `sweep.csv` and `sweep.json` include failure totals, pointwise Wilson 95% intervals and the actual channel parameters. The reference line is pL = p. The reported comparison is above or below only if the entire observed interval clears the line. Both presets set readout error to 2p, which alone can dominate the final measurement. A single circuit and observable do not establish a code-family threshold. Compare multiple code distances, matched baselines and uncertainty before drawing conclusions.
+
+## Adaptive QIR export
+
+`/assist adaptive qir` requests the [Adaptive Profile](https://github.com/qir-alliance/qir-spec/blob/main/specification/profiles/Adaptive_Profile.md) explicitly. The Rust worker lowers the expanded circuit to fixed qubit handles, fresh measurement result handles, resets and forward branches. `manifest.json` records every measurement and maps final classical slots in descending order to their most recent handles. A copied syndrome can outlive reuse of the original slot. The archive contains LLVM text, bitcode, ordered gate IR and OpenQASM 3. Noise and sweep settings are simulator inputs and are excluded from this logical export.
+
+LLVM validates the module before and after bitcode serialization. Nothing executes the bitcode. The exporter rejects timed schedules, explicit phase gate `p`, conditional measurements and reads before measurement. Backends must support the emitted quantum instructions. Ordinary `/assist compile` keeps its existing static QIR or Workbench IR behavior.
+
 ## Limits and provenance
 
 - Input is capped at 64 KiB, 8,192 operations, 256 measured slots and 1–4,096 shots with an unsigned 32-bit seed. The IR and response are each limited to 4 MiB. Dynamic work grows with gates, shots and state width. A separate work budget rejects expensive runs before quota reservation. Reduce the shots or circuit size if the budget is exceeded.
-- `[SIM]` identifies simulator samples. `[DRY-RUN]` means there were no shots. The selected browser noise preset does not affect these ideal runs. A verified run reserves one set of requested shots against the organization quota. Cancellation may leave the reservation consumed. No model or hardware credentials are passed to the compiler.
-- The browser recomputes the expected route from the reviewed source and verifies each artifact, including decoded bitcode, before enabling downloads. `manifest.json` carries the output map. `receipt.json` contains RFC 8785 canonical data and SHA-256 digests. The original Stim route retains `qal.native.v1`. Statevector samples and Workbench-only exports use `qal.native.v2`. Retain the exact source and receipt. Digests do not authenticate a signer, and replay can vary across sampler versions and platforms.
+- `[SIM]` identifies simulator samples. `[DRY-RUN]` means there were no shots. A verified run reserves one set of requested shots against the organization quota. Cancellation may leave the reservation consumed. No model or hardware credentials are passed to the compiler.
+- The browser recomputes the expected route from the reviewed source and verifies each artifact, including decoded bitcode, before enabling downloads. `manifest.json` carries the output map. `receipt.json` contains RFC 8785 canonical data and SHA-256 digests. The original Stim route retains `qal.native.v1`. Ideal statevector and Workbench-only exports retain `qal.native.v2`. Noisy runs, sweeps and adaptive exports use `qal.native.v3`. For sweeps, requestedShots is per point and shots is the total. Retain the exact source and receipt. Digests do not authenticate a signer, and replay can vary across sampler versions and platforms.
 
 The [compiler guide](../tools/horus-compiler/README.md) covers rebuilding the pinned native executable.

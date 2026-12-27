@@ -2587,7 +2587,7 @@ export function IdeWorkbench() {
 
   return (
     <NativeCompiler compileForReview={compileForReview} source={source} filename={activeCircuit.filename} bufferId={activeCircuit.id} circuit={studio.isCircuit}
-      shots={shots} seed={seed} scope={conversationKey}>
+      shots={shots} seed={seed} noiseKey={noiseKey} scope={conversationKey}>
     <div
       data-testid="workbench-root-shell"
       className="wb-shell mx-auto flex w-full max-w-[2048px] flex-col gap-2 px-3 py-2 pb-[calc(4.5rem+env(safe-area-inset-bottom))] sm:px-4 md:pb-2.5 lg:h-[calc(100dvh-5.4rem)] lg:overflow-hidden"

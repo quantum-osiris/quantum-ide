@@ -115,3 +115,114 @@ fn invalid_input_has_only_an_error_and_never_echoes_source() {
     input["llvmIr"] = json!("private user input");
     assert_eq!(submit(&input), json!({"error":"Invalid compiler request"}));
 }
+
+fn adaptive() -> Value {
+    let mut input = request();
+    input["adaptive"] = json!(true);
+    input["shots"] = json!(0);
+    let ir = &mut input["ir"];
+    ir["hasClassicalFeedForward"] = json!(true);
+    ir["metrics"] = json!({"totalOps":7,"numQubits":3,"measurements":3,"resets":1,"hasMidCircuitMeasurement":true});
+    ir["gates"] = json!([
+        {"op":"h","qubits":[0],"params":[],"column":0,"line":1},
+        {"op":"measure","qubits":[0],"flatClbit":8,"extraFlatClbits":[15],"params":[],"column":1,"line":2},
+        {"op":"reset","qubits":[0],"params":[],"column":2,"line":3},
+        {"op":"measure","qubits":[0],"flatClbit":8,"params":[],"column":3,"line":4},
+        {"op":"x","qubits":[2],"params":[],"column":4,"line":5,
+         "condition":{"checks":[{"bit":15,"expected":1},{"bit":8,"expected":0}]}},
+        {"op":"z","qubits":[1],"params":[],"column":5,"line":6,
+         "condition":{"checks":[{"bit":8,"expected":1}]}},
+        {"op":"measure","qubits":[2],"flatClbit":0,"params":[],"column":6,"line":7}
+    ]);
+    input
+}
+
+#[test]
+fn adaptive_forward_branches_keep_the_original_and_reused_result_distinct() {
+    let input = adaptive();
+    let out = submit(&input);
+    assert_eq!(submit(&input), out);
+    let m = &out["manifest"];
+    assert_eq!(m["profile"], "QIR 2.0 adaptive_profile");
+    assert_eq!(m["branches"], 2);
+    assert_eq!(m["resets"], 1);
+    assert_eq!(
+        m["results"][0],
+        json!({"index":0,"step":1,"qubit":0,"slots":[8,15]})
+    );
+    assert_eq!(
+        m["outputs"],
+        json!([
+            {"flatClbit":15,"index":0},{"flatClbit":8,"index":1},{"flatClbit":0,"index":2}
+        ])
+    );
+    assert!(out["stim"].is_null() && out["counts"].is_null());
+    assert!(out["bitcodeHex"].as_str().unwrap().starts_with("4243c0de"));
+    let mut text = out["llvmIr"].as_str().unwrap();
+    for fragment in [
+        "call void @__quantum__qis__mz__body(ptr null, ptr writeonly null)",
+        "call void @__quantum__qis__reset__body(ptr null)",
+        "call void @__quantum__qis__mz__body(ptr null, ptr writeonly inttoptr (i64 1 to ptr))",
+        "call i1 @__quantum__rt__read_result(ptr readonly null)",
+        "br i1 %bit.4.0, label %pass.4.0, label %next.4",
+        "call i1 @__quantum__rt__read_result(ptr readonly inttoptr (i64 1 to ptr))",
+        "br i1 %bit.4.1, label %next.4, label %pass.4.1",
+        "pass.4.1:\n  call void @__quantum__qis__x__body",
+        "next.4:\n  %bit.5.0 = call i1 @__quantum__rt__read_result",
+        "call void @__quantum__rt__result_record_output(ptr null, ptr @c15)",
+        "call void @__quantum__rt__result_record_output(ptr inttoptr (i64 1 to ptr), ptr @c8)",
+        "call void @__quantum__rt__result_record_output(ptr inttoptr (i64 2 to ptr), ptr @c0)",
+    ] {
+        text = text
+            .split_once(fragment)
+            .unwrap_or_else(|| panic!("Expected {fragment}"))
+            .1;
+    }
+}
+
+#[test]
+fn adaptive_aliases_do_not_allocate_extra_handles_or_expose_source_labels() {
+    let mut input = adaptive();
+    input["ir"]["gates"][1]["extraFlatClbits"] = json!([15, 19, 21]);
+    input["ir"]["gates"][2]["condition"] = json!({"checks":[{"bit":15,"expected":1}]});
+    input["ir"]["gates"][1]["clbit"] = json!("private user input");
+    let out = submit(&input);
+    assert!(!out.to_string().contains("private user input"));
+    let text = out["llvmIr"].as_str().unwrap();
+    assert!(text.contains("\"required_num_results\"=\"3\""));
+    assert!(text.contains("tuple_record_output(i64 5, ptr @tuple)"));
+    assert!(text.contains("pass.2.0:\n  call void @__quantum__qis__reset__body"));
+    assert_eq!(
+        text.matches("call void @__quantum__rt__result_record_output(ptr null,")
+            .count(),
+        3
+    );
+}
+
+#[test]
+fn adaptive_rejects_ambiguous_or_unrepresentable_inputs_without_partial_files() {
+    for (path, bad) in [
+        ("/adaptive", json!(false)),
+        ("/shots", json!(1)),
+        ("/ir/metrics/resets", json!(0)),
+        ("/ir/hasClassicalFeedForward", json!(false)),
+        ("/ir/gates/1/extraFlatClbits", json!([8])),
+        ("/ir/gates/1/flatClbit", json!(65536)),
+        ("/ir/gates/2/qubits", json!([0, 1])),
+        ("/ir/gates/4/condition/checks/1/bit", json!(7)),
+        ("/ir/gates/4/condition/checks/0/expected", json!(2)),
+        ("/ir/gates/4/condition/checks", json!([])),
+        ("/ir/gates/4/op", json!("p")),
+    ] {
+        let mut input = adaptive();
+        *input.pointer_mut(path).unwrap() = bad;
+        let out = submit(&input);
+        assert!(
+            out["error"].is_string() && out.as_object().unwrap().len() == 1,
+            "{path}"
+        );
+    }
+    let mut input = adaptive();
+    input["ir"]["gates"][3]["condition"] = json!({"checks":[{"bit":8,"expected":1}]});
+    assert!(submit(&input)["error"].is_string());
+}

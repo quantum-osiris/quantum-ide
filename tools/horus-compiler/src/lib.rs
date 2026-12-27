@@ -1,5 +1,8 @@
-//! HORUS static lowering. DNA-Lang expansion, angle resolution and register
+//! HORUS QIR lowering. DNA-Lang expansion, angle resolution and register
 //! mapping belong to the Workbench compiler. Only its typed gate IR crosses here.
+mod adaptive;
+pub use adaptive::lower_adaptive_json;
+
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashSet};
@@ -44,7 +47,7 @@ struct Gate {
     clbit: Option<String>,
     flat_clbit: Option<usize>,
     extra_flat_clbits: Option<Vec<usize>>,
-    condition: Option<Value>,
+    condition: Option<adaptive::Condition>,
     #[serde(rename = "column")]
     _column: usize,
     line: usize,
@@ -142,7 +145,7 @@ impl Emitter {
             "rzz" => (2, 1, "", ""),
             "ccx" => (3, 0, "ccx__body", ""),
             "measure" => (1, 0, "", "M"),
-            _ => return Err(format!("line {}: unsupported gate in static QIR", g.line)),
+            _ => return Err(format!("line {}: unsupported QIR gate", g.line)),
         };
         if wires.len() != arity
             || g.params.len() != angles
@@ -206,9 +209,7 @@ impl Emitter {
 
 pub const MAX_BYTES: usize = 4 * 1024 * 1024;
 
-/// Validate both the frontend verdict and every operation. Never reorder
-/// measurements, erase a control, or emit a partial Clifford approximation.
-pub fn lower_json(input: &[u8]) -> Result<Artifact, String> {
+fn validated_input(input: &[u8]) -> Result<CompileResult, String> {
     if input.len() > MAX_BYTES {
         return Err("input exceeds 4 MiB".into());
     }
@@ -227,6 +228,24 @@ pub fn lower_json(input: &[u8]) -> Result<Artifact, String> {
     {
         return Err("invalid, oversized or unsuccessful compilation".into());
     }
+    for g in &c.gates {
+        if g.qubits.is_empty()
+            || g.qubits.len() > 3
+            || g.qubits
+                .iter()
+                .enumerate()
+                .any(|(i, &q)| q >= c.num_qubits || g.qubits[..i].contains(&q))
+        {
+            return Err(format!("line {}: invalid qubit", g.line));
+        }
+    }
+    Ok(c)
+}
+
+/// Validate both the frontend verdict and every operation. Never reorder
+/// measurements, erase a control, or emit a partial Clifford approximation.
+pub fn lower_json(input: &[u8]) -> Result<Artifact, String> {
+    let c = validated_input(input)?;
     if c.schedule.is_some()
         || c.has_classical_feed_forward
         || c.metrics.has_mid_circuit_measurement
@@ -239,14 +258,7 @@ pub fn lower_json(input: &[u8]) -> Result<Artifact, String> {
     let mut out = Emitter::default();
     let (mut measured, mut slots, mut labels) = (HashSet::new(), HashSet::new(), HashSet::new());
     for g in &c.gates {
-        if g.qubits.len() > 3
-            || g.condition.is_some()
-            || g.extra_flat_clbits.is_some()
-            || g.qubits
-                .iter()
-                .enumerate()
-                .any(|(i, &q)| q >= c.num_qubits || g.qubits[..i].contains(&q))
-        {
+        if g.condition.is_some() || g.extra_flat_clbits.is_some() {
             return Err(format!(
                 "line {}: dynamic operation or invalid qubit",
                 g.line

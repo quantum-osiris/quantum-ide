@@ -2,7 +2,7 @@
 #[path = "horus-native/llvm.rs"]
 mod llvm;
 
-use horus_compiler::{lower_json, Artifact, MAX_BYTES};
+use horus_compiler::{lower_adaptive_json, lower_json, Artifact, MAX_BYTES};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -16,6 +16,8 @@ struct Request {
     ir: Value,
     shots: usize,
     seed: u32,
+    #[serde(default)]
+    adaptive: bool,
 }
 
 type Counts = BTreeMap<String, usize>;
@@ -69,7 +71,15 @@ fn compile(input: &[u8]) -> Result<Value, String> {
     if req.shots > 4096 {
         return Err("Maximum 4096 shots".into());
     }
-    let artifact = lower_json(&serde_json::to_vec(&req.ir).map_err(|_| "Invalid IR")?)?;
+    let ir = serde_json::to_vec(&req.ir).map_err(|_| "Invalid IR")?;
+    let artifact = if req.adaptive {
+        if req.shots != 0 {
+            return Err("Adaptive QIR export requires zero native shots".into());
+        }
+        lower_adaptive_json(&ir)?
+    } else {
+        lower_json(&ir)?
+    };
     let bytes = llvm::assemble(&artifact)?;
     let mut hex = String::with_capacity(bytes.len() * 2);
     for byte in bytes {

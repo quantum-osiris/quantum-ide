@@ -707,7 +707,7 @@ export function OsirisCopilotPanel({
   const assist = /^\s*\/assist(?:\s|$)/i.test(input)
   const intent = assist ? nativeIntent(input.trim()) : null
   const slash = input.trim().startsWith("/") && commands.length > 0
-  const compilerShortcuts = (["compile", "simulate", "verify"] as const).filter(action =>
+  const compilerShortcuts = (["compile", "simulate", "verify", "sweep", "adaptive"] as const).filter(action =>
     reviewCompiler && (!slash || (intent ? intent === action : ("/assist " + action).startsWith(input.trim().toLowerCase()))))
   function reviewAction(mode: NativeMode) {
     if (isStreaming || !reviewCompiler) return
@@ -2280,8 +2280,9 @@ export function OsirisCopilotPanel({
             {compilerShortcuts.map(action => (
               <button type="button" key={action} disabled={isStreaming} aria-haspopup="dialog" onClick={() => reviewAction(action)}
                 className="flex min-h-9 w-full flex-wrap items-center gap-x-3 rounded px-2 text-left hover:bg-muted focus:bg-muted">
-                <code className="font-semibold text-primary">/assist {action}</code>
-                {({ compile: "QIR or dynamic OpenQASM", simulate: "Stim or statevector", verify: "Check artifacts and results" })[action]}
+                <code className="font-semibold text-primary">/assist {action === "adaptive" ? "adaptive qir" : action}</code>
+                {({ compile: "QIR or dynamic OpenQASM", simulate: "Use Workbench noise settings", verify: "Check artifacts and results",
+                  sweep: "Sweep logical error rates", adaptive: "Export adaptive LLVM bitcode" })[action]}
               </button>
             ))}
             {assist && !intent && <p role="status" className="p-2">For free text generation, use /assist in Terminal → HORUS Copilot.</p>}

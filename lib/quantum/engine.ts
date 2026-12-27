@@ -2664,6 +2664,12 @@ function applyDepolarizing1Q(re: Float64Array, im: Float64Array, n: number, q: n
   applyUnitaryGate(re, im, n, { op, qubits: [q], params: [], column: 0, line: 0 })
 }
 
+/** Workbench trajectory model. Apply only after a unitary that actually ran. */
+export function applyGateNoise(re: Float64Array, im: Float64Array, n: number, wires: number[], noise: NoiseConfig, rng: () => number): void {
+  const p = wires.length === 1 ? noise.depolarizing1Q : noise.depolarizing2Q / 2
+  if (p > 0) for (const q of wires) applyDepolarizing1Q(re, im, n, q, p, rng)
+}
+
 function computeQubitExpectations(re: Float64Array, im: Float64Array, n: number): QubitExpectation[] {
   const dim = 1 << n
   const out: QubitExpectation[] = []
@@ -2968,13 +2974,7 @@ export function simulateSource(
           }
         } else {
           applyUnitaryGate(trajRe, trajIm, n, g)
-          if (g.qubits.length === 1 && noise.depolarizing1Q > 0) {
-            applyDepolarizing1Q(trajRe, trajIm, n, g.qubits[0], noise.depolarizing1Q, rng)
-          } else if (g.qubits.length >= 2 && noise.depolarizing2Q > 0) {
-            for (const q of g.qubits) {
-              applyDepolarizing1Q(trajRe, trajIm, n, q, noise.depolarizing2Q / 2, rng)
-            }
-          }
+          applyGateNoise(trajRe, trajIm, n, g.qubits, noise, rng)
         }
       }
 

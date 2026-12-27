@@ -1,6 +1,7 @@
+import type { LogicalReadout } from "../horus/native-experiments.ts"
 import type { StatevectorStats } from "../horus/native-contract.ts"
 import { requiresTrajectories } from "../horus/native-routing.ts"
-import { applyUnitaryGate, createSeededRng, MAX_QUBITS, type CompileResult, type GateOp } from "./engine.ts"
+import { applyGateNoise, applyUnitaryGate, createSeededRng, MAX_QUBITS, type CompileResult, type GateOp, type NoiseConfig } from "./engine.ts"
 
 // applyUnitaryGate deliberately ignores unknown operations. Require a reviewed
 // arity for each IR opcode before using it in a verified execution.
@@ -12,7 +13,7 @@ const rotations = new Set<GateOp>(["rx", "ry", "rz", "p", "rzz"])
 const MAX_WORK = 256_000_000
 const YIELD_EVERY = 524_288
 
-function plan(ir: CompileResult, shots: number, verify: boolean) {
+function plan(ir: CompileResult, shots: number, verify: boolean, noise?: NoiseConfig, repetitions = 1) {
   const n = ir.numQubits
   if (!Number.isInteger(n) || n < 1 || n > MAX_QUBITS) {
     throw new RangeError(`Statevector simulation supports at most ${MAX_QUBITS} qubits. Reduce the circuit width.`)
@@ -20,13 +21,28 @@ function plan(ir: CompileResult, shots: number, verify: boolean) {
   if (!ir.ok || ir.schedule || ir.gates.length > 8192 || !Number.isInteger(shots) || shots < 1 || shots > 4096) {
     throw new RangeError("Invalid statevector circuit or shot count.")
   }
+  if (!Number.isSafeInteger(repetitions) || repetitions < 1) throw new RangeError("Invalid statevector repetition count.")
+  // The Workbench caps depolarization at 0.5 and readout at 0.45. Reject
+  // unsupported parameters instead of silently changing the recorded model.
+  if (noise !== undefined && (!noise ||
+      ![noise.depolarizing1Q, noise.depolarizing2Q].every(p => Number.isFinite(p) && p >= 0 && p <= 0.5) ||
+      !Number.isFinite(noise.readoutError) || noise.readoutError < 0 || noise.readoutError > 0.45)) {
+    throw new RangeError("Invalid statevector noise parameters.")
+  }
+  const noisy = noise && (noise.depolarizing1Q > 0 || noise.depolarizing2Q > 0 || noise.readoutError > 0)
   const measured = new Set<number>()
+  let pauliWork = 0
   let classicalWork = 0
   for (const g of ir.gates) {
     if (arity[g.op] !== g.qubits.length || new Set(g.qubits).size !== g.qubits.length ||
         g.qubits.some(q => !Number.isInteger(q) || q < 0 || q >= n) ||
         g.params.length !== (rotations.has(g.op) ? 1 : 0) || !g.params.every(Number.isFinite)) {
       throw new RangeError("Unsupported or invalid statevector gate.")
+    }
+    if (noisy && g.op !== "measure" && g.op !== "reset" &&
+        (g.qubits.length === 1 ? noise.depolarizing1Q : noise.depolarizing2Q) > 0) {
+      // Worst case: a separate Pauli update on every participating wire.
+      pauliWork += g.qubits.length
     }
     if (g.condition) {
       const checks = g.condition.checks
@@ -44,16 +60,15 @@ function plan(ir: CompileResult, shots: number, verify: boolean) {
     }
   }
   if (!measured.size || measured.size > 256) throw new RangeError("Statevector sampling requires 1–256 measured slots.")
-  // A terminal-only measurement needs one evolution and a CDF. After a
-  // collapse or reset the state can differ per shot, including during replay.
-  const dynamic = requiresTrajectories(ir)
-  const updates = ((1 << n) * (ir.gates.length + 1) + classicalWork) * (dynamic ? shots : 1)
-  if (updates * (verify ? 2 : 1) > MAX_WORK) throw new RangeError("Statevector work limit exceeded. Reduce shots or circuit size.")
-  return { dynamic, slots: [...measured].sort((a, b) => b - a) }
+  // Only ideal terminal-only measurements can use one evolution and a CDF.
+  const trajectories = noisy || requiresTrajectories(ir)
+  const updates = ((1 << n) * (ir.gates.length + pauliWork + 1) + classicalWork) * (trajectories ? shots : 1)
+  if (updates * repetitions * (verify ? 2 : 1) > MAX_WORK) throw new RangeError("Statevector work limit exceeded. Reduce shots or circuit size.")
+  return { trajectories, slots: [...measured].sort((a, b) => b - a) }
 }
 
-export function checkStatevectorBudget(ir: CompileResult, shots: number, verify: boolean): void {
-  plan(ir, shots, verify)
+export function checkStatevectorBudget(ir: CompileResult, shots: number, verify: boolean, noise?: NoiseConfig, repetitions = 1): void {
+  plan(ir, shots, verify, noise, repetitions)
 }
 
 function checkNorm(sum: number) {
@@ -100,11 +115,16 @@ async function yieldToAbort(signal: AbortSignal) {
 }
 
 export async function runStatevector(ir: CompileResult, slots: number[], shots: number, seed: number,
-  verify: boolean, signal: AbortSignal): Promise<{ counts: Record<string, number>; stats: StatevectorStats }> {
+  verify: boolean, signal: AbortSignal, noise?: NoiseConfig, logical?: LogicalReadout,
+): Promise<{ counts: Record<string, number>; stats: StatevectorStats; preReadoutFailures?: number }> {
   signal.throwIfAborted()
-  const prepared = plan(ir, shots, verify)
+  const prepared = plan(ir, shots, verify, noise)
   if (prepared.slots.length !== slots.length || prepared.slots.some((b, i) => slots[i] !== b)) {
     throw new RangeError("Statevector slots do not match the measurement map.")
+  }
+  const target = logical ? slots.indexOf(logical.slot) : -1
+  if (logical && (target < 0 || (logical.expected !== 0 && logical.expected !== 1))) {
+    throw new RangeError("Choose a measured logical slot and expected bit.")
   }
   const n = ir.numQubits, dim = 1 << n
   const re = new Float64Array(dim), im = new Float64Array(dim)
@@ -114,7 +134,8 @@ export async function runStatevector(ir: CompileResult, slots: number[], shots: 
     const rng = createSeededRng(seed)
     const counts: Record<string, number> = {}
     const fired = new Uint32Array(ir.gates.length)
-    if (!prepared.dynamic) {
+    let preReadoutFailures = 0
+    if (!prepared.trajectories) {
       re.fill(0)
       im.fill(0)
       re[0] = 1
@@ -138,6 +159,7 @@ export async function runStatevector(ir: CompileResult, slots: number[], shots: 
           else lo = mid + 1
         }
         const label = key(lo)
+        if (logical && Number(label[target]) !== logical.expected) preReadoutFailures++
         counts[label] = (counts[label] ?? 0) + 1
       }
       if (verify) {
@@ -155,6 +177,7 @@ export async function runStatevector(ir: CompileResult, slots: number[], shots: 
         im.fill(0)
         re[0] = 1
         bits.fill(0)
+        let projected = 0
         for (let i = 0; i < ir.gates.length; i++) {
           const g = ir.gates[i]
           work += dim + (g.condition?.checks.length ?? 0) + (g.extraFlatClbits?.length ?? 0)
@@ -162,24 +185,36 @@ export async function runStatevector(ir: CompileResult, slots: number[], shots: 
           if (g.condition?.checks.some(c => bits[index.get(c.bit)!] !== c.expected)) continue
           fired[i]++
           if (g.op === "measure") {
-            const bit = project(re, im, g.qubits[0], false, rng)
-            bits[index.get(g.flatClbit ?? g.qubits[0])!] = bit
+            // One physical collapse, then one classical readout error shared
+            // by every copy and all downstream feed-forward decisions.
+            let bit = project(re, im, g.qubits[0], false, rng)
+            // Observe the last executed writer of the decoded bit. This
+            // statistic never affects the state, control flow or RNG stream.
+            const dest = g.flatClbit ?? g.qubits[0]
+            if (logical && (dest === logical.slot || g.extraFlatClbits?.includes(logical.slot))) projected = bit
+            if (noise && noise.readoutError > 0 && rng() < noise.readoutError) bit ^= 1
+            bits[index.get(dest)!] = bit
             for (const copy of g.extraFlatClbits ?? []) bits[index.get(copy)!] = bit
           } else if (g.op === "reset") project(re, im, g.qubits[0], true, rng)
-          else applyUnitaryGate(re, im, n, g)
+          else {
+            applyUnitaryGate(re, im, n, g)
+            if (noise) applyGateNoise(re, im, n, g.qubits, noise, rng)
+          }
         }
         norm(re, im)
+        if (logical && projected !== logical.expected) preReadoutFailures++
         const label = bits.join("")
         counts[label] = (counts[label] ?? 0) + 1
       }
     }
-    return { counts, fired }
+    return { counts, fired, preReadoutFailures }
   }
 
-  const {counts, fired} = await sample()
+  const {counts, fired, preReadoutFailures} = await sample()
   if (verify) {
     const replay = await sample()
-    if (Object.keys(counts).some(key => replay.counts[key] !== counts[key]) || fired.some((v, i) => replay.fired[i] !== v)) {
+    if (preReadoutFailures !== replay.preReadoutFailures ||
+        Object.keys(counts).some(key => replay.counts[key] !== counts[key]) || fired.some((v, i) => replay.fired[i] !== v)) {
       throw Error("Statevector replay mismatch.")
     }
   }
@@ -191,5 +226,5 @@ export async function runStatevector(ir: CompileResult, slots: number[], shots: 
     if (g.op === "reset") stats.resets.push({ step, qubit: g.qubits[0], firedShots: fired[step] })
     if (g.condition) stats.conditions.push({ step, firedShots: fired[step] })
   })
-  return { counts, stats }
+  return { counts, stats, ...(logical && { preReadoutFailures }) }
 }
