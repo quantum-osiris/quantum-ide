@@ -1,11 +1,10 @@
 import { limitedJson } from "../horus/limited-json.ts"
-import { AssistError, freeAssistModels, parseAssistAnswer, type Answer } from "./browser-assist.ts"
+import { AssistError, cpuModel, parseAssistAnswer, type Answer } from "./browser-assist.ts"
 import type { LabFile } from "./copilot.ts"
 import { privateText } from "./research.ts"
 
 export type RemoteRequest = { request: string; file: LabFile | null; terminalTail: string }
 type RemoteReply = { answer: Answer; route: { model: string; intent: string; costUsd: 0 } }
-const models: readonly string[] = freeAssistModels
 const unavailable = "OSIRIS Auto-Router is unavailable. No paid fallback was used."
 const invalid = "Remove private data and check the request size."
 const errors: Record<number, string> = {
@@ -13,7 +12,7 @@ const errors: Record<number, string> = {
   401: "Sign in with your Neon workspace account to use OSIRIS Auto-Router.",
   403: "Your workspace access does not allow OSIRIS Auto-Router.",
   413: "Shorten the prompt or omit an excerpt and try again.",
-  429: "Workspace quota or free provider rate limit reached. Try again later.",
+  429: "Workspace quota or CPU capacity reached. Try again later.",
 }
 
 function safe(text: string, max: number) {
@@ -57,7 +56,7 @@ export async function remoteAssist({ request, file, terminalTail }: RemoteReques
   signal.throwIfAborted()
   const route = object(data) ? data.route : null
   if (!object(data) || !object(data.answer) || !object(route) || route.costUsd !== 0 ||
-      typeof route.model !== "string" || !models.includes(route.model) ||
+      route.model !== cpuModel ||
       typeof route.intent !== "string" || !/^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$/.test(route.intent)) {
     throw new AssistError("OSIRIS returned an invalid answer or unverified free route. No action was submitted.")
   }

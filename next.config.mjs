@@ -58,7 +58,10 @@ const workspaceSupabaseUrl = process.env.OSIRIS_WORKSPACE_SUPABASE_URL?.trim() ?
 const exposeWorkspaceSupabase = process.env.QAL_IDENTITY_BACKEND !== "neon" && Boolean(workspaceSupabaseUrl) && workspaceSupabaseKey.startsWith("sb_publishable_")
 
 const nextConfig = {
-  serverExternalPackages: ["@vercel/sandbox"],
+  serverExternalPackages: ["@vercel/sandbox", "node-llama-cpp", "@node-llama-cpp/linux-x64"],
+  outputFileTracingIncludes: {
+    "/api/horus/terminal/assist": ["./node_modules/@node-llama-cpp/linux-x64/**/*", "./node_modules/node-llama-cpp/llama/*.json", "./node_modules/node-llama-cpp/dist/**/*.js"],
+  },
   env: {
     OSIRIS_NATIVE_NEON: process.env.QAL_IDENTITY_BACKEND === "neon" ? "1" : "0",
     OSIRIS_PUBLIC_WORKSPACE_SUPABASE_URL: exposeWorkspaceSupabase ? workspaceSupabaseUrl : "",

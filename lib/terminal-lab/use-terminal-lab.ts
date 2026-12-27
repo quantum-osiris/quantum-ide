@@ -205,7 +205,7 @@ export function useTerminalLab({ onData, sourceFile }: { onData: (data: string) 
     setBusy(false)
     setGenerating(null)
     append("assistant", generating === "OSIRIS"
-      ? "OSIRIS request cancelled. The provider may already have received your request."
+      ? "OSIRIS request cancelled. The server may already have received your request."
       : "Browser model request cancelled.")
   }
   async function generate(request: string, hosted?: RemoteRequest) {
@@ -221,7 +221,7 @@ export function useTerminalLab({ onData, sourceFile }: { onData: (data: string) 
       setBusy(false)
       setGenerating(null)
       append("error", provider + " timed out. No terminal action was submitted.")
-    }, 60000)
+    }, hosted ? 135_000 : 60_000)
     try {
       const { answer, route } = hosted
         ? await remoteAssist(hosted, job.signal)
@@ -232,7 +232,7 @@ export function useTerminalLab({ onData, sourceFile }: { onData: (data: string) 
       setBusy(false)
       setGenerating(null)
       const label = route
-        ? "[ASSERTED] OSIRIS Auto-Router · " + route.model + " · " + route.intent + " · $0"
+        ? "[ASSERTED] OSIRIS Auto-Router · " + route.model + " · " + route.intent + " · $0 inference"
         : "[ASSERTED] Browser model"
       if ("advice" in answer) append("assistant", label + "\n" + answer.advice)
       else {

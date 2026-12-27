@@ -6,7 +6,7 @@ type Artifact = { path: string; content: string }
 type Event = { type: string; id?: string; command?: string; files?: Artifact[]; data?: string; path?: string; ticket?: string }
 const hash = (text: string) => createHash("sha256").update(text).digest("hex")
 const assistPath = "/api/horus/terminal/assist"
-const free = { model: "nvidia/nemotron-3.5-lightning-free", intent: "general", costUsd: 0 }
+const free = { model: "qwen/qwen3-0.6b-q4_k_m", intent: "general", costUsd: 0 }
 const ticket = "a".repeat(64)
 const url = "wss://sb-fixture.vercel.run/terminal"
 
@@ -296,6 +296,7 @@ async function routedSession(page: Page, respond: (request: string, route: Route
   const ask = async (text: string) => {
     await submit("/assist " + text)
     await expect(review).toContainText(text)
+    await expect(review).toContainText("Qwen3 0.6B on the Quantum Agent Lab server")
     await expect(file).not.toBeChecked()
     await expect(output).not.toBeChecked()
   }
@@ -320,7 +321,7 @@ test("OSIRIS waits for explicit consent, resets optional context each time and n
   await expect(history).toContainText("Advice for explain Bell states")
   await expect(history).toContainText("[ASSERTED] OSIRIS Auto-Router")
   await expect(history).toContainText(free.model)
-  await expect(history).toContainText("$0")
+  await expect(history).toContainText("$0 inference")
   expect(sent).toEqual([{ request: "explain Bell states", file: null, terminalTail: "" }])
 
   await tab("Code").click()
@@ -389,6 +390,7 @@ test("Stop discards a delayed OSIRIS command, and outages fail closed without fa
   await ask("slow task")
   await confirm()
   const slow = await pending.promise
+  await expect(page.getByText(/first request may take up to two minutes/)).toBeVisible()
   await button("Stop").click()
   await expect(history).toContainText("OSIRIS request cancelled")
   await slow.fulfill({ json: { answer: { command: "horus --version" }, route: free } })

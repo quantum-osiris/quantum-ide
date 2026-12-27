@@ -322,18 +322,9 @@ export function buildCandidateChain(opts: {
   }))
 }
 
-/**
- * Isolated OSIRIS routing policy for the terminal. The normal preference matrix
- * includes billable defaults, so a free request must never expand that keyring.
- * Reuse the same AST hints, classifier and breaker service, keyed by endpoint.
- */
-export function routeFreeAssist(prompt: string, file: { path: string; content: string } | null,
-  models: readonly [string, string], nowMs = Date.now()) {
+/** Terminal requests use our CPU only. Never consult the billable provider keyring. */
+export function routeFreeAssist(prompt: string, file: { path: string; content: string } | null) {
   const intent = classifyIntent(prompt, extractActiveCircuitContext(file?.path, file?.content))
-  const [chat, coding] = models
-  const order = intent === "codegen_patch" ? [coding, chat] : [chat, coding]
-  const candidates = order.map(model => ({
-    model, provider: model.split("/")[0], key: "free-gateway:" + model,
-  })).filter(candidate => !isCircuitOpen(candidate.key, nowMs))
-  return { intent, candidates }
+  const key = "terminal:cpu"
+  return { intent, key, available: !isCircuitOpen(key) }
 }
