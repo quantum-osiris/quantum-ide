@@ -2,9 +2,11 @@ import { lowerCircuit } from "../../tools/horus-compiler/worker.ts"
 import { StorageError } from "../neon/database.ts"
 import { horusBody, horusError, horusJson, record, requireHorusOrigin } from "../neon/horus-access.ts"
 import { jcsCanonicalize } from "../osiris/jcs.ts"
-import { compileLocalSource, type CompileResult } from "../quantum/engine.ts"
+import type { CompileResult } from "../quantum/engine.ts"
+import { checkStatevectorBudget, runStatevector } from "../quantum/assist-statevector.ts"
+import { compileForReview, circuitPlan, workbenchArtifacts } from "./native-routing.ts"
 import { checkCliffordOutcomes } from "../quantum/tableau.ts"
-import { nativeReceipt, validNativeRequest, type NativeRequest, type NativeResult } from "./native-contract.ts"
+import { nativeReceipt, validNativeRequest, type NativeRequest, type NativeResult, type StatevectorStats } from "./native-contract.ts"
 
 type Access = { canChat: boolean; reserve(shots: number): Promise<boolean> }
 const unavailable = () => new StorageError("NATIVE_COMPILER_UNAVAILABLE")
@@ -23,10 +25,9 @@ async function invoke(ir: CompileResult, shots: number, seed: number, signal: Ab
       !(data.stim === null || typeof data.stim === "string") ||
       !(data.counts === null || record(data.counts))) throw unavailable()
   return { manifest: data.manifest, llvm: data.llvmIr, bc: Buffer.from(data.bitcodeHex, "hex").toString("base64"),
-    stim: data.stim, reason: data.manifest.stim.reason, counts: data.counts as NativeResult["counts"] }
+    stim: data.stim, counts: data.counts as NativeResult["counts"] }
 }
 
-const stimOps = new Set(["h", "x", "y", "z", "s", "sdg", "sx", "cx", "cz", "swap", "measure"])
 let active = 0
 
 export async function compileNative(input: NativeRequest, signal: AbortSignal, access?: Access): Promise<NativeResult> {
@@ -35,40 +36,68 @@ export async function compileNative(input: NativeRequest, signal: AbortSignal, a
   active++
   try {
     signal.throwIfAborted()
-    const ir = compileLocalSource(input.source, { onGenomeCall({ first, count }) {
-      if (first + count > 8192) throw tooLarge()
-    } })
+    const ir = compileForReview(input.source)
+    if (!ir) throw tooLarge()
     if (!ir.ok) {
       const d = ir.diagnostics.find(d => d.severity === "error")
       throw new StorageError(d ? ("Line " + d.line + " · " + d.message).slice(0, 240) : "Invalid circuit.", 422)
     }
-    if (ir.gates.length > 8192) throw tooLarge()
-    const { mode, seed } = input
-    const measured = ir.gates.filter(g => g.op === "measure")
-    const slots = measured.map(g => g.flatClbit ?? g.qubits[0]).sort((a,b) => b-a)
-    const eligible = mode !== "compile" && slots.length > 0 && !ir.schedule && !ir.hasClassicalFeedForward &&
-      !ir.metrics.hasMidCircuitMeasurement && ir.gates.every(g => stimOps.has(g.op) && !g.extraFlatClbits && !g.condition)
-    const shots = eligible ? input.shots : 0
-    if (access && !await access.reserve(shots)) throw new StorageError("QUOTA_EXCEEDED", 429)
-    const { manifest, llvm, bc, stim, reason, counts } = await invoke(ir, shots, seed, signal)
-    signal.throwIfAborted()
-    if ((shots > 0) !== (counts !== null) || (stim === null && typeof reason !== "string") ||
-        !Array.isArray(manifest.results) || manifest.results.length !== measured.length ||
-        !manifest.results.every((r, i) => record(r) && r.qubit === measured[i].qubits[0] &&
-          r.flatClbit === (measured[i].flatClbit ?? measured[i].qubits[0]))) throw unavailable()
-    const support = mode === "verify" && counts ? checkCliffordOutcomes(ir, Object.keys(counts)) : null
-    const files: Record<string, string> = {
-      "circuit.ll": llvm, "circuit.bc": bc, "circuit.qasm": ir.openqasm3, "manifest.json": jcsCanonicalize(manifest),
+    if (!ir.gates.length || ir.schedule) {
+      throw new StorageError("Provide a circuit with operations and no explicit timing schedule.", 422)
     }
-    if (stim !== null) files["circuit.stim"] = stim
+    if (Buffer.byteLength(JSON.stringify(ir)) > 4 * 1024 * 1024) throw tooLarge()
+    const { mode, seed } = input
+    const { slots, dynamic, workbenchIR, simulator } = circuitPlan(ir)
+    if (slots.length > 256 || slots.some(bit => !Number.isInteger(bit) || bit < 0 || bit > 65535)) {
+      throw new StorageError("Use at most 256 measured slots with indices from 0 to 65535.", 422)
+    }
+    const shots = mode !== "compile" && slots.length ? input.shots : 0
+    const engine = shots ? simulator : null
+    if (engine === "statevector") {
+      try {
+        checkStatevectorBudget(ir, shots, mode === "verify")
+      } catch (error) {
+        if (error instanceof RangeError) throw new StorageError(error.message, 422)
+        throw error
+      }
+    }
+    signal.throwIfAborted()
+    if (access && !await access.reserve(shots)) throw new StorageError("QUOTA_EXCEEDED", 429)
+    signal.throwIfAborted()
+
+    // Select the format before execution. A failed native invocation must
+    // never switch engines, hide a failure or reserve a second set of shots.
+    const files: Record<string, string> = { "circuit.qasm": ir.openqasm3 }
+    let counts: NativeResult["counts"] = null
+    let stats: StatevectorStats | null = null
+    if (workbenchIR) {
+      Object.assign(files, workbenchArtifacts(ir))
+    } else {
+      const data = await invoke(ir, engine === "stim" ? shots : 0, seed, signal)
+      if ((data.stim !== null) !== (simulator === "stim") || (data.counts !== null) !== (engine === "stim")) {
+        throw unavailable()
+      }
+      files["circuit.ll"] = data.llvm
+      files["circuit.bc"] = data.bc
+      files["manifest.json"] = jcsCanonicalize(data.manifest)
+      if (data.stim !== null) files["circuit.stim"] = data.stim
+      counts = data.counts
+    }
+    if (engine === "statevector") {
+      const sampled = await runStatevector(ir, slots, shots, seed, mode === "verify", signal)
+      counts = sampled.counts
+      stats = sampled.stats
+      files["statevector.json"] = jcsCanonicalize(stats)
+    }
+    signal.throwIfAborted()
+    const support = engine === "stim" && mode === "verify" && counts ? checkCliffordOutcomes(ir, Object.keys(counts)) : null
     if (counts) files["counts.json"] = jcsCanonicalize(counts)
     const partial = {
-      mode, qubits: ir.numQubits, operations: ir.gates.length, shots, seed, counts, slots, support,
-      skipReason: typeof reason === "string" ? reason : mode !== "compile" && !slots.length
-        ? "Add a final measurement to collect samples." : null,
-      sourceSha256: ir.sourceSha256, files,
+      mode, engine, dynamic, workbenchIR, stats, qubits: ir.numQubits, operations: ir.gates.length,
+      shots, seed, counts, slots, support, sourceSha256: ir.sourceSha256, files,
+      skipReason: mode !== "compile" && !slots.length ? "Add a measurement to collect samples." : null,
     }
-    const receipt = await nativeReceipt(input, partial)
+    const receipt = await nativeReceipt(input, partial, ir)
     files["receipt.json"] = jcsCanonicalize(receipt)
     const result = { ...partial, receiptSha256: receipt.sha256 }
     if (Buffer.byteLength(JSON.stringify(result)) > 4 * 1024 * 1024) throw tooLarge()

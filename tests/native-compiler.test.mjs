@@ -72,7 +72,7 @@ test("Rust QIR, native Stim and independent support verification bind the exact 
   await assert.rejects(validateNativeResult({...input,mode:"simulate"},result))
 })
 
-test("no implicit measurements, approximations, resets or partial sampling",native,async()=>{
+test("no implicit measurements or partial sampling, explicit statevector routing",native,async()=>{
   const qasm="OPENQASM 3.0;\nqubit[2] q;\nbit[2] c;\n"
   const dry=await compile({...input,mode:"compile"})
   assert.equal(dry.counts,null)
@@ -81,14 +81,21 @@ test("no implicit measurements, approximations, resets or partial sampling",nati
   assert.equal(first.counts,null)
   assert.match(first.skipReason,/measurement/)
   const t=await compile({...input,source:qasm+"t q[0];\nc[1] = measure q[0];"})
-  assert.equal(t.counts,null)
-  assert.match(t.skipReason,/outside/)
+  assert.deepEqual(t.counts,{"0":512})
+  assert.equal(t.engine,"statevector")
+  assert.equal(t.skipReason,null)
+  assert.equal(t.stats.replayed,true)
   assert.ok(t.files["circuit.bc"] && !t.files["circuit.stim"])
   const flip=await compile({...input,source:qasm+"x q[1];\nc[0] = measure q[1];\nc[1] = measure q[0];"})
   assert.deepEqual(flip.counts,{"01":512})
-  for (const program of ["reset q[0];","clearly invalid","c[1] = measure q[0];\nx q[0];"]) {
-    await assert.rejects(compile({...input,source:qasm+program}),{status:422})
-  }
+  const reset=await compile({...input,source:qasm+"reset q[0];"})
+  assert.equal(reset.engine,null)
+  assert.match(reset.skipReason,/measurement/)
+  const mid=await compile({...input,source:qasm+"c[1] = measure q[0];\nx q[0];"})
+  assert.deepEqual(mid.counts,{"0":512})
+  assert.equal(mid.dynamic,true)
+  assert.ok(!mid.files["circuit.bc"])
+  await assert.rejects(compile({...input,source:qasm+"clearly invalid"}),{status:422})
 })
 
 test("200-wire GHZ runs without an exponential statevector",native,async()=>{
@@ -108,4 +115,89 @@ test("worker transport permits only the pinned native executable and no shell", 
   assert.match(transport,/execFile\(executable, \[\], \{\s*shell: false, encoding: "utf8", env: \{ NODE_ENV: "production" \}/)
   assert.match(transport,/child.stdin\?\.end\(body\)/)
   assert.doesNotMatch(transport,/process\.env|\.\.\.|\b(?:spawn|exec|eval|fork|execSync|spawnSync|execFileSync)\b/)
+})
+
+test("dynamic QEC stays on the Workbench profile and binds each measurement, reset, and branch", async () => {
+  const source = `OPENQASM 3.0;
+qubit[2] q;
+bit[3] c;
+h q[0];
+cx q[0], q[1];
+c[2] = measure q[0];
+reset q[0];
+if (c[2]) x q[1];
+c[1] = measure q[0];
+c[0] = measure q[1];`
+  const req = { ...input, source }
+  const usage = []
+  const allow = async () => ({ canChat:true, reserve: async shots => { usage.push(shots); return true } })
+  const response = await compilerRequest(request(req), allow)
+  assert.equal(response.status,200)
+  const verified = await validateNativeResult(req,await response.json())
+  const {files,stats,counts} = verified
+  assert.deepEqual(Object.keys(files).sort(),
+    ["circuit.ir.json","circuit.qasm","counts.json","manifest.json","receipt.json","statevector.json"])
+  const {record} = JSON.parse(files["receipt.json"])
+  assert.equal(record.engine,"statevector")
+  assert.equal(record.simulator,"qal-assist-statevector/1.0")
+  assert.equal(record.verification,"seeded-replay-and-norm")
+  assert.equal(record.llvm,null)
+  assert.equal(record.stim,null)
+  assert.equal(record.hardware,false)
+  assert.equal(record.profile,"Workbench OpenQASM 3")
+  assert.equal(counts["000"] + counts["100"],input.shots)
+  assert.equal(stats.conditions[0].firedShots,counts["100"])
+  assert.equal(stats.resets[0].firedShots,input.shots)
+  assert.equal((await compile({...req,source:files["circuit.qasm"]})).stats.conditions[0].firedShots,counts["100"])
+  const sim = await (await compilerRequest(request({...req,mode:"simulate"}),allow)).json()
+  assert.deepEqual(sim.counts,counts)
+  assert.equal(sim.stats.replayed,false)
+  const dry = await (await compilerRequest(request({...req,mode:"compile"}),allow)).json()
+  assert.equal(dry.engine,null)
+  assert.equal(dry.shots,0)
+  assert.equal(dry.files["statevector.json"],undefined)
+  assert.deepEqual(usage,[512,512,0])
+
+  // Removing just the recovery gate must retain the syndrome split while
+  // exposing a wrong data bit on every shot in the nonzero branch.
+  const control = await compile({...req, source:source.replace("if (c[2]) x q[1];", "")})
+  assert.ok(counts["000"] > 0 && counts["100"] > 0)
+  assert.deepEqual(control.counts,{"000":counts["000"],"101":counts["100"]})
+  assert.deepEqual(control.stats.conditions,[])
+  assert.deepEqual(control.stats.resets,stats.resets)
+  assert.notEqual(control.receiptSha256,verified.receiptSha256)
+
+  for (const patch of [{stats:null}, {stats:{...stats,replayed:false}}, {engine:"stim"}, {dynamic:false},
+    {slots:[0,1,2]}, {workbenchIR:false}, {support:{randomBits:1,checkedOutcomes:2}}]) {
+    await assert.rejects(validateNativeResult(req,{...verified,...patch}))
+  }
+  for (const name of [...Object.keys(files), "circuit.bc", "circuit.stim"]) {
+    await assert.rejects(validateNativeResult(req,{...verified,files:{...files,[name]:"{}"}}))
+  }
+})
+
+test("statevector quota is reserved once and oversized trajectories are refused before reservation",async()=>{
+  const calls=[]
+  const deny=async()=>({canChat:true,reserve:async n=>{calls.push(n);return false}})
+  for (const gate of ["t q[0];", "reset q[0];"]) {
+    const qasm = n=>"OPENQASM 3.0; qubit["+n+"] q; bit[1] c; "+gate+" c[0] = measure q[0];"
+    assert.equal((await compilerRequest(request({...input,source:qasm(13)}),deny)).status,422)
+    assert.equal((await compilerRequest(request({...input,source:qasm(2)}),deny)).status,429)
+  }
+  const large = "OPENQASM 3.0; qubit[12] q; bit[1] c; reset q[0]; "+"t q[0];".repeat(20)+" c[0] = measure q[0];"
+  assert.equal((await compilerRequest(request({...input,source:large,shots:4096}),deny)).status,422)
+  assert.deepEqual(calls,[512,512])
+})
+
+test("phase is preserved in Workbench IR and Clifford receipts retain their original schema", native, async()=>{
+  const phase = "OPENQASM 3.0; qubit[1] q; bit[1] c; h q[0]; p(pi) q[0]; h q[0]; measure q -> c;"
+  const result = await compile({...input,source:phase})
+  assert.equal(result.dynamic,false)
+  assert.equal(result.engine,"statevector")
+  assert.deepEqual(result.counts,{"1":512})
+  assert.equal(JSON.parse(result.files["circuit.ir.json"]).gates[1].op,"p")
+  assert.equal(result.files["circuit.bc"],undefined)
+  const bell = await compile({...input,shots:1024})
+  assert.equal(bell.engine,"stim")
+  assert.equal(JSON.parse(bell.files["receipt.json"]).record.schema,"qal.native.v1")
 })

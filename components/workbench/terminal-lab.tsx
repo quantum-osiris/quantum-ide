@@ -182,7 +182,7 @@ function TaskPane({ lab, filename, show, visible }: {
               <Terminal size={17} /><span>Check HORUS<small>horus --version</small></span><ArrowUpRight size={15} />
             </button>
             {reviewCompiler && <button type="button" aria-haspopup="dialog" disabled={lab.busy} onClick={() => send("/assist verify")}>
-              <Cpu size={17} /><span>Verify the Workbench circuit<small>/assist verify · Rust, QIR and Stim</small></span><ArrowUpRight size={15} />
+              <Cpu size={17} /><span>Verify the Workbench circuit<small>/assist verify · Stim or statevector</small></span><ArrowUpRight size={15} />
             </button>}
             <button type="button" onClick={() => show("code")}>
               <FileCode2 size={17} /><span>Open a copy of the source<small>{filename}</small></span><ArrowUpRight size={15} />
@@ -210,7 +210,7 @@ function TaskPane({ lab, filename, show, visible }: {
         <pre ref={tail}>{lab.transcript}</pre>
       </details>}
       <form className="tl-composer" onSubmit={event => { event.preventDefault(); send(draft) }}>
-        {intent ? <p className="tl-hint">Workbench circuit · Rust, QIR and Stim · Review before running</p> :
+        {intent ? <p className="tl-hint">Workbench circuit · Review the compiler route before running</p> :
           /^\/assist(?:\s|$)/.test(draft.trimStart()) && <p className="tl-hint">
           OSIRIS Auto-Router · $0 inference · Review before sending
         </p>}
