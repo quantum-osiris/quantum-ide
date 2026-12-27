@@ -226,3 +226,48 @@ fn adaptive_rejects_ambiguous_or_unrepresentable_inputs_without_partial_files() 
     input["ir"]["gates"][3]["condition"] = json!({"checks":[{"bit":8,"expected":1}]});
     assert!(submit(&input)["error"].is_string());
 }
+
+#[test]
+fn seeded_noisy_stim_preserves_the_logical_qir() {
+    let mut input = request();
+    let ideal = submit(&input);
+    input["noise"] = json!("qccd");
+    input["replay"] = json!(true);
+    let noisy = submit(&input);
+    assert_eq!(noisy["bitcodeHex"], ideal["bitcodeHex"]);
+    assert_eq!(
+        noisy["stim"],
+        "H 0\nDEPOLARIZE1(0.0003) 0\nCX 0 2\nDEPOLARIZE1(0.00075) 0 2\nM(0.003) 0\nM(0.003) 2\n"
+    );
+    assert_eq!(noisy["manifest"]["stim"]["noise"], "qccd");
+    assert_eq!(noisy["replayed"], true);
+    assert_eq!(noisy, submit(&input));
+    for (path, invalid) in [
+        ("/noise", json!("custom")),
+        ("/shots", json!(0)),
+        ("/ir/gates/0/op", json!("t")),
+    ] {
+        let mut data = input.clone();
+        *data.pointer_mut(path).unwrap() = invalid;
+        assert!(submit(&data)["error"].is_string());
+    }
+}
+
+#[test]
+fn memory_requests_are_closed_and_bounded() {
+    let valid = json!({"distance":"heron", "seed":42, "shots":16});
+    let rows = submit(&valid);
+    assert_eq!(rows["points"].as_array().unwrap().len(), 36);
+    assert_eq!(rows["points"][35]["distance"], 9);
+    for (key, value) in [
+        ("ir", request()["ir"].clone()),
+        ("stim", json!("M 0")),
+        ("distance", json!("invalid")),
+        ("shots", json!(4097)),
+        ("shots", json!(0)),
+    ] {
+        let mut invalid = valid.clone();
+        invalid[key] = value;
+        assert!(submit(&invalid)["error"].is_string());
+    }
+}

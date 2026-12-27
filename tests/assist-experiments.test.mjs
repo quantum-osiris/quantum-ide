@@ -102,10 +102,12 @@ test("sweeps execute the submitted circuit at all seven points and preserve null
   await assert.rejects(compileNative(sweep,signal.signal,{reserve:async()=>{signal.abort();return true}}),{name:"AbortError"})
 })
 
-test("noisy Clifford uses trajectories, leaves the original ideal Stim route intact",native,async()=>{
+test("noisy Clifford uses seeded Stim replay, leaves the original ideal Stim route intact",native,async()=>{
   const req={...input,source:readFileSync("tools/horus-compiler/bell.dna","utf8")}
   const r=await validate(req,await run(req))
-  assert.equal(r.engine,"statevector")
+  assert.equal(r.engine,"stim")
+  assert.equal(r.files["circuit.stim"],"H 0\nDEPOLARIZE1(0.001) 0\nCX 0 1\nDEPOLARIZE1(0.003) 0 1\nM(0.012) 0\nM(0.012) 1\n")
+  assert.equal(record(r).verification,"seeded-stim-count-replay")
   assert.ok(r.counts["10"]+r.counts["01"]>0)
   assert.equal(r.support,null)
   const ideal=await run({...adaptive,source:req.source,mode:"verify"})

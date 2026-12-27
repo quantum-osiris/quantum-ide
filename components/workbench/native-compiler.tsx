@@ -10,6 +10,9 @@ import type { NoiseKey } from "@/lib/quantum/assist-noise"
 const NativeDialog = dynamic(() => import("./native-compiler-dialog"), { ssr: false })
 
 export type NativeMode = NativeResult["mode"]
+export function nativeCommand(mode: NativeMode) {
+  return mode === "noisy" ? "noisy stim" : mode === "adaptive" ? "adaptive qir" : mode
+}
 export type NativeTurn = { mode: NativeMode; tier: "[SIM]" | "[DRY-RUN]"; text: string; receipt: string }
 type Review = (mode: NativeMode, onResult?: (turn: NativeTurn) => void) => void
 type BufferSnapshot = { source: string; filename: string; bufferId: string; shots: number; seed: number; noiseKey: NoiseKey; scope: string }

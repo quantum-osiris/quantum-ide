@@ -11,7 +11,7 @@ const sha = bytes => createHash("sha256").update(bytes).digest("hex")
 const bytes = path => readFileSync(join(packageDir, path))
 const inputs = ["Cargo.toml", "Cargo.lock", "build.rs", "src/lib.rs", "src/base.ll.in",
   "src/adaptive.rs", "src/adaptive.ll.in",
-  "src/bin/horus-native.rs", "src/bin/horus-native/llvm.rs"]
+  "src/bin/horus-native.rs", "src/bin/horus-native/llvm.rs", "src/bin/horus-native/distance.rs"]
 const sourceSha256 = sha(JSON.stringify(inputs.map(name => [name,sha(readFileSync(join(root, name)))])))
 
 if (process.argv[2] === "--package" && process.argv[3] && !process.env.CI && !process.env.VERCEL) {
