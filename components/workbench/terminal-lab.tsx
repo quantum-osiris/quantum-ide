@@ -52,6 +52,7 @@ function Review({ proposal, decide, teach }: Pick<Lab, "decide" | "teach"> & { p
     <section className="tl-review" aria-label="Review proposed action" data-testid="terminal-approval">
       <div className="tl-history">
         <h3 ref={heading} tabIndex={-1}><ShieldCheck size={18} />Review before running</h3>
+        {proposal.origin && <p className="tl-hint">{proposal.origin}</p>}
         <p>Review this action in <code>/workspace</code>. Approval expires in 90 seconds.</p>
         {proposal.command && <pre>{proposal.command}</pre>}
         {teach && <p className="tl-teaching">{teachBefore(proposal.command)}</p>}
@@ -63,6 +64,51 @@ function Review({ proposal, decide, teach }: Pick<Lab, "decide" | "teach"> & { p
       <div className="tl-row tl-wrap tl-choices">
         <button type="button" className="tl-btn" onClick={() => decide(false)}>Reject</button>
         <button type="button" className="tl-btn tl-primary" onClick={() => decide(true)}>Approve once</button>
+      </div>
+    </section>
+  )
+}
+
+function AssistReview({ snapshot, onCancel, onSend }: {
+  snapshot: NonNullable<Lab["assistReview"]>
+  onCancel: () => void
+  onSend: Lab["confirmReview"]
+}) {
+  const [includeFile, setIncludeFile] = useState(false)
+  const [includeTail, setIncludeTail] = useState(false)
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => { heading.current?.focus() }, [])
+  const { request, file, terminalTail } = snapshot
+  return (
+    <section className="tl-review tl-share" aria-label="Review OSIRIS request" data-testid="terminal-assist-review">
+      <div className="tl-history">
+        <div className="tl-welcome">
+          <h3 ref={heading} tabIndex={-1}><ShieldCheck size={18} />Review OSIRIS request</h3>
+          <p>OSIRIS Auto-Router sends this request to NVIDIA or Recursive via Vercel AI Gateway. If one is unavailable, it may try the other.</p>
+          <p className="tl-retention">Free providers may retain prompts, selected excerpts and replies and use them to train their models. This request counts toward your workspace quota.</p>
+          <strong>Prompt</strong>
+          <pre>{request}</pre>
+          <p className="tl-hint">Only checked excerpts will be included.</p>
+          <label className="tl-row">
+            <input type="checkbox" checked={includeFile} disabled={!file} onChange={event => setIncludeFile(event.target.checked)} />
+            Include file excerpt
+          </label>
+          <span className="tl-hint">{file ? file.path + " · first " + file.content.length + " characters" : "No shareable file available."}</span>
+          {includeFile && file && <pre>{file.content}</pre>}
+          <label className="tl-row">
+            <input type="checkbox" checked={includeTail} disabled={!terminalTail} onChange={event => setIncludeTail(event.target.checked)} />
+            Include terminal output
+          </label>
+          <span className="tl-hint">{terminalTail ? "Last " + terminalTail.length + " characters when review opened" : "No shareable output available."}</span>
+          {includeTail && <pre>{terminalTail}</pre>}
+        </div>
+      </div>
+      <div className="tl-row tl-wrap tl-choices">
+        <span className="tl-price">$0</span>
+        <button type="button" className="tl-btn" onClick={onCancel}>Cancel</button>
+        <button type="button" className="tl-btn tl-primary" onClick={() => onSend(includeFile, includeTail)}>
+          <SendHorizontal size={15} />Send to OSIRIS
+        </button>
       </div>
     </section>
   )
@@ -89,9 +135,17 @@ function TaskPane({ lab, filename, show, visible }: {
     if (!value.trim() || disabled) return
     follow.current = true
     lab.ask(value)
-    setDraft("")
+    if (!/^\/assist(?:\s|$)/.test(value.trimStart())) setDraft("")
     input.current?.focus()
   }
+  if (lab.assistReview) {
+    const refocus = () => requestAnimationFrame(() => input.current?.focus())
+    return <AssistReview snapshot={lab.assistReview}
+      onCancel={() => { lab.cancelReview(); refocus() }}
+      onSend={(file, tail) => { lab.confirmReview(file, tail); setDraft(""); refocus() }} />
+  }
+  const progress = lab.generating === "OSIRIS" ? "Contacting OSIRIS Auto-Router…"
+    : lab.generating ? "Asking the browser model…" : "Working…"
   return (
     <>
       <div className="tl-mode tl-row">
@@ -120,7 +174,7 @@ function TaskPane({ lab, filename, show, visible }: {
               <BookOpen size={17} /><span>Find and cite research<small>Zenodo · Markdown · LaTeX</small></span><ArrowUpRight size={15} />
             </button>
           </div>
-          <p className="tl-hint">Use <code>/assist</code> before a task to ask an installed browser model about the current file and recent output. No downloads or cloud fallback.</p>
+          <p className="tl-hint"><code>/assist</code> opens a review before OSIRIS Auto-Router sends your task to a free external model. Use <code>/local</code> to ask a preinstalled browser model instead.</p>
           <p className="tl-hint">Tasks share files with the shell. Each command starts in <code>/workspace</code> with fresh environment variables.</p>
         </div>}
         {lab.messages.map((msg, index) => <article className="tl-message" data-role={msg.role} key={msg.id}>
@@ -130,7 +184,7 @@ function TaskPane({ lab, filename, show, visible }: {
             path: "horus-run-" + (index + 1) + ".json", content: msg.receipt!,
           }, "application/json")}><Download size={15} />Download receipt</button>}
         </article>)}
-        {lab.busy && !lab.proposal && <p className="tl-row tl-hint" role="status"><LoaderCircle className="tl-spin" size={14} />Working…</p>}
+        {lab.busy && !lab.proposal && <p className="tl-row tl-hint" role="status"><LoaderCircle className="tl-spin" size={14} />{progress}</p>}
       </div>
       {lab.transcript && <details className="tl-context" onToggle={event => {
         if (event.currentTarget.open && tail.current) tail.current.scrollTop = tail.current.scrollHeight
@@ -139,7 +193,10 @@ function TaskPane({ lab, filename, show, visible }: {
         <pre ref={tail}>{lab.transcript}</pre>
       </details>}
       <form className="tl-composer" onSubmit={event => { event.preventDefault(); send(draft) }}>
-        {/^\/assist(?:\s|$)/.test(draft.trimStart()) && <p className="tl-hint tl-truncate">
+        {/^\/assist(?:\s|$)/.test(draft.trimStart()) && <p className="tl-hint">
+          OSIRIS Auto-Router · $0 · Review before sending
+        </p>}
+        {/^\/local(?:\s|$)/.test(draft.trimStart()) && <p className="tl-hint tl-truncate">
           Browser model · {lab.file?.path ?? filename} · recent output
         </p>}
         <textarea ref={input} value={draft} aria-label="Ask HORUS Copilot" spellCheck={false} autoComplete="off"
@@ -233,7 +290,7 @@ export function TerminalLab({ source, filename, onClose }: Props) {
             aria-controls={uid + "panel"} tabIndex={layout === id ? 0 : -1} aria-selected={layout === id}
             onClick={event => select(id, event.detail > 0)} onKeyDown={event => moveTab(event, i)}>
             <Icon size={16} />{label}
-            {id === "copilot" && lab.proposal && <span className="tl-pending" aria-label="Approval pending" />}
+            {id === "copilot" && (lab.proposal || lab.assistReview) && <span className="tl-pending" aria-label="Approval pending" />}
           </button>)}
         </div>
         <span className="tl-state tl-push" role="status" data-status={lab.status}>
@@ -278,7 +335,7 @@ export function TerminalLab({ source, filename, onClose }: Props) {
           <div className="tl-tabs tl-tools" role="tablist" aria-label="Copilot tools">
             {tools.map(({ id, label, icon: Icon }, i) => <button type="button" key={id} role="tab" id={uid + id}
               aria-controls={uid + id + "-panel"} tabIndex={tool === id ? 0 : -1} aria-selected={tool === id}
-              disabled={!!lab.proposal} onClick={() => show(id)} onKeyDown={event => moveTab(event, i)}>
+              disabled={!!lab.proposal || !!lab.assistReview} onClick={() => show(id)} onKeyDown={event => moveTab(event, i)}>
               <Icon size={15} />{label}
             </button>)}
           </div>

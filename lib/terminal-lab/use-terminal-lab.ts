@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { AssistError, browserAssist } from "./browser-assist"
+import { remoteAssist, reviewSnapshot, validPrompt, type RemoteRequest } from "./remote-assist"
 import { privateText } from "./research"
 import { planTask, receipt, teachAfter, teachBefore, type Exit, type LabFile } from "./copilot"
 
 type Status = "connecting" | "ready" | "error" | "closed"
-type Proposal = { id: string; command: string; files?: LabFile[] }
+type Proposal = { id: string; command: string; files?: LabFile[]; origin?: string }
 type Message = { id: string; role: "user" | "assistant" | "error" | "output"; text: string; receipt?: string }
 type Frame = { type: "ready" | "closed" } | { type: "error"; message: string }
   | { type: "file" } & LabFile | { type: "pty"; data: string }
@@ -35,10 +36,13 @@ export function useTerminalLab({ onData, sourceFile }: { onData: (data: string) 
   const [proposal, setProposal] = useState<Proposal | null>(null)
   const [transcript, setTranscript] = useState("")
   const [busy, setBusy] = useState(false)
+  const [assistReview, setAssistReview] = useState<RemoteRequest | null>(null)
+  const [generating, setGenerating] = useState<"OSIRIS" | "Browser model" | null>(null)
   const assist = useRef<AbortController | null>(null)
   const seq = useRef(0)
   const size = useRef({ cols: 90, rows: 28 })
   const staged = useRef<LabFile[] | undefined>(undefined)
+  const proposalOrigin = useRef<string | undefined>(undefined)
   const channel = useRef<{ ws?: WebSocket; session?: string } | null>(null)
 
   const append = useCallback((role: Message["role"], text: string, receipt?: string) => {
@@ -46,6 +50,8 @@ export function useTerminalLab({ onData, sourceFile }: { onData: (data: string) 
     setMessages(prev => [...prev.slice(-99), entry])
   }, [])
   const close = useCallback(() => {
+    setGenerating(null)
+    setAssistReview(null)
     assist.current?.abort()
     assist.current = null
     const active = channel.current
@@ -54,6 +60,7 @@ export function useTerminalLab({ onData, sourceFile }: { onData: (data: string) 
     active?.ws?.close()
     if (active?.session) release(active.session)
     staged.current = undefined
+    proposalOrigin.current = undefined
     setStatus("closed")
     setBusy(false)
     setProposal(null)
@@ -111,7 +118,7 @@ export function useTerminalLab({ onData, sourceFile }: { onData: (data: string) 
             setTranscript(t => (t + plain(frame.data)).slice(-4096))
             break
           case "proposal":
-            setProposal({ id: frame.id, command: frame.command, files: frame.files })
+            setProposal({ id: frame.id, command: frame.command, files: frame.files, origin: proposalOrigin.current })
             setBusy(false)
             break
           case "start":
@@ -177,9 +184,10 @@ export function useTerminalLab({ onData, sourceFile }: { onData: (data: string) 
     size.current = { cols, rows }
     send({ type: "resize", cols, rows })
   }, [send])
-  function propose(action: { command: string } | { files: LabFile[] }) {
+  function propose(action: { command: string } | { files: LabFile[] }, origin?: string) {
     if (busy || proposal || assist.current || status !== "ready") return
     if ("files" in action && action.files.some(f => privateText.test(f.content))) return append("error", "Remove credentials before staging files.")
+    proposalOrigin.current = origin
     const summary = "command" in action ? action.command : "Write " + action.files.map(f => f.path).join(", ")
     if (teach) append("assistant", teachBefore(summary))
     setBusy(true)
@@ -195,48 +203,78 @@ export function useTerminalLab({ onData, sourceFile }: { onData: (data: string) 
     assist.current.abort()
     assist.current = null
     setBusy(false)
-    append("assistant", "Browser model request cancelled.")
+    setGenerating(null)
+    append("assistant", generating === "OSIRIS"
+      ? "OSIRIS request cancelled. The provider may already have received your request."
+      : "Browser model request cancelled.")
   }
-  async function generate(request: string) {
+  async function generate(request: string, hosted?: RemoteRequest) {
+    const provider = hosted ? "OSIRIS" : "Browser model"
+    setGenerating(provider)
     const job = new AbortController()
     assist.current = job
     setBusy(true)
     const timer = setTimeout(() => {
       if (assist.current !== job) return
-      interrupt()
-      append("error", "Browser model timed out.")
+      job.abort()
+      assist.current = null
+      setBusy(false)
+      setGenerating(null)
+      append("error", provider + " timed out. No terminal action was submitted.")
     }, 60000)
     try {
-      const result = await browserAssist(request, file ?? sourceFile, transcript, job.signal)
+      const { answer, route } = hosted
+        ? await remoteAssist(hosted, job.signal)
+        : { answer: await browserAssist(request, file ?? sourceFile, transcript, job.signal), route: null }
       // A disconnect, manual stop or newer session invalidates all previous answers.
       if (assist.current !== job) return
       assist.current = null
       setBusy(false)
-      if ("advice" in result) append("assistant", "[ASSERTED] Browser model · " + result.advice)
+      setGenerating(null)
+      const label = route
+        ? "[ASSERTED] OSIRIS Auto-Router · " + route.model + " · " + route.intent + " · $0"
+        : "[ASSERTED] Browser model"
+      if ("advice" in answer) append("assistant", label + "\n" + answer.advice)
       else {
-        append("assistant", "[ASSERTED] Browser model suggestion. Review any proposed changes carefully.")
-        propose(result)
+        append("assistant", label + "\nReview any proposed changes carefully.")
+        propose(answer, label)
       }
     } catch (error) {
       if (assist.current !== job) return
       assist.current = null
       setBusy(false)
-      append("error", error instanceof AssistError ? error.message : "Browser model failed. No action was submitted.")
+      setGenerating(null)
+      append("error", error instanceof AssistError ? error.message : provider + " failed. No terminal action was submitted.")
     } finally {
       clearTimeout(timer)
     }
   }
   return {
     status, message, connect, close, input, resize, interrupt,
-    messages, file, transcript, busy, read, proposal, teach,
+    messages, file, transcript, busy, read, proposal, teach, generating, assistReview,
+    cancelReview() { setAssistReview(null) },
+    confirmReview(includeFile: boolean, includeTail: boolean) {
+      if (!assistReview || status !== "ready" || busy || proposal || assist.current) return
+      const { request, file, terminalTail } = assistReview
+      setAssistReview(null)
+      append("user", "/assist " + request)
+      void generate(request, { request, file: includeFile ? file : null, terminalTail: includeTail ? terminalTail : "" })
+    },
     setTeach(value: boolean) { teaching.current = value; changeTeach(value) },
-    stage(files: LabFile[]) { propose({ files }) },
+    stage(files: LabFile[]) { if (!assistReview) propose({ files }) },
     ask(prompt: string) {
       if (privateText.test(prompt)) return append("error", "Remove credentials before submitting a task.")
-      if (busy || proposal || assist.current || status !== "ready") return
-      if (/^\/assist(?:\s|$)/.test(prompt.trimStart())) {
+      if (busy || proposal || assistReview || assist.current || status !== "ready") return
+      const task = prompt.trimStart()
+      if (/^\/assist(?:\s|$)/.test(task)) {
+        const snapshot = reviewSnapshot(task.slice(7), file ?? sourceFile, transcript)
+        if (!validPrompt(snapshot.request)) return append("error", "Use /assist followed by a task of up to 3,000 characters without credentials.")
+        setAssistReview(snapshot)
+        return
+      }
+      if (/^\/local(?:\s|$)/.test(task)) {
         append("user", prompt)
-        void generate(prompt.trimStart().slice(7).trim())
+        void generate(task.slice(6).trim())
         return
       }
       const action = planTask(prompt, transcript, file)
