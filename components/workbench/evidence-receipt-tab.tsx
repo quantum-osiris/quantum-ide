@@ -48,11 +48,12 @@ function dimensionBadgeClass(value: string): string {
     value === "INTEGRITY_VERIFIED" ||
     value === "SIGNATURE_VALID" ||
     value === "SIGNER_TRUSTED" ||
-    value === "INCLUDED_VERIFIED" ||
-    value === "HARDWARE_ATTESTED"
+    value === "INCLUDED_VERIFIED"
   ) {
     return "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
   }
+  // Hardware has its own filled style (result-kind.css), never the green of an integrity check.
+  if (value === "HARDWARE_ATTESTED") return "border-chart-5 bg-chart-5 text-primary-foreground"
   if (
     value === "DIGEST_MISMATCH" ||
     value === "MALFORMED_PAYLOAD" ||

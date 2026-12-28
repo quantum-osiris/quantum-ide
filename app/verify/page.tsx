@@ -1,6 +1,7 @@
 "use client"
 
 import { BlueQubitReceiptCheck } from "@/components/workbench/bluequbit-receipt-check"
+import { ResultKindBadge } from "@/components/workbench/result-kind"
 import { canonicalFromLedger } from "@/lib/quantum/evidence-taxonomy"
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
@@ -562,19 +563,19 @@ export default function VerifyPage() {
                 return (
                   <tr key={rec.id} className="align-top">
                     <td className="py-2.5 pr-3 font-mono">
-                      <Badge
-                        title={canonicalFromLedger(rec).basis}
-                        variant="outline"
-                        className={
-                          tag === "HARDWARE"
-                            ? "border-emerald-500/40 text-emerald-300 text-[10px]"
-                            : tag === "SIMULATED"
-                              ? "border-cyan-500/40 text-cyan-300 text-[10px]"
-                              : "border-rose-500/40 text-rose-300 text-[10px]"
-                        }
-                      >
-                        {canonicalFromLedger(rec).evidenceClass ?? tag}
-                      </Badge>
+                      {tag === "REGISTER" ? (
+                        <Badge
+                          title={canonicalFromLedger(rec).basis}
+                          variant="outline"
+                          className="border-rose-500/40 text-rose-300 text-[10px]"
+                        >
+                          {canonicalFromLedger(rec).evidenceClass ?? tag}
+                        </Badge>
+                      ) : (
+                        <ResultKindBadge kind={tag === "HARDWARE" ? "hardware" : "simulator"} title={canonicalFromLedger(rec).basis}>
+                          {canonicalFromLedger(rec).evidenceClass ?? tag}
+                        </ResultKindBadge>
+                      )}
                     </td>
                     <td className="py-2.5 pr-3 space-y-1">
                       <div className="font-semibold text-foreground">{rec.title}</div>

@@ -35,6 +35,8 @@ export interface CommandPaletteStarterItem {
 export interface WorkbenchCommandPaletteProps {
   horusCommands?: import("@/lib/horus/tools").HorusCommand[]
   circuitMode?: boolean
+  /** Run settings: target, shots and noise. Changing one never starts a run. */
+  settings?: Array<{ label: string; active: boolean; action: () => void }>
   open: boolean
   onOpenChange: (next: boolean) => void
   starters: readonly CommandPaletteStarterItem[]
@@ -55,6 +57,7 @@ export interface WorkbenchCommandPaletteProps {
 export function WorkbenchCommandPalette({
   horusCommands = [],
   circuitMode = true,
+  settings = [],
   open,
   onOpenChange,
   starters,
@@ -140,7 +143,7 @@ export function WorkbenchCommandPalette({
                   <span>Run circuit in browser simulator (CLASSICAL_SIMULATOR)</span>
                 </span>
                 <kbd className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
-                  Run
+                  Ctrl+Enter
                 </kbd>
               </Command.Item>
               <Command.Item onSelect={() => runAndClose(onToggleThreeWayLens)} className={itemClass}>
@@ -187,6 +190,14 @@ export function WorkbenchCommandPalette({
                   <span>Copy lowered OpenQASM 3.0 to clipboard</span>
                 </span>
               </Command.Item>
+            </Command.Group>}
+
+            {circuitMode && settings.length > 0 && <Command.Group heading="Run settings" className="px-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+              {settings.map(({ label, active, action }) => (
+                <Command.Item key={label} value={"Set " + label} className={itemClass} onSelect={() => runAndClose(action)}>
+                  <span>{label}</span>{active && <span className="text-primary">Current</span>}
+                </Command.Item>
+              ))}
             </Command.Group>}
 
             <Command.Group heading="HORUS tools" className="px-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">

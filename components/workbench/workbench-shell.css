@@ -28,11 +28,15 @@
 .wb-primary select,.wb-telemetry select {padding-right:3px}
 .wb-primary select {max-width:100%}
 .wb-primary .wb-target {width:119px}
+/* Browser Sim ignores the target, so the control reads as set aside while staying usable. */
+.wb-primary .wb-target[data-unused=true] {border-style:dashed;color:var(--muted-foreground);font-weight:400}
 .wb-view-menu {max-width:calc(100% - 8px);max-height:min(70dvh,520px);overflow-y:auto}
 .wb-view-menu button {min-height:32px}
 .wb-tier {display:flex;gap:2px;align-items:stretch;padding:2px;border-radius:8px;background:var(--muted)}
 .wb-tier button {white-space:nowrap; font-weight:550; border-radius:6px; padding:6px 8px; color:var(--muted-foreground)}
-.wb-tier button:is(:hover,[aria-pressed=true]),.wb-run button {
+/* Hover must not look like the active tier. */
+.wb-tier button:hover {color:var(--primary);background:var(--card)}
+.wb-tier button[aria-pressed=true],.wb-run button {
   color:var(--primary-foreground);background:var(--primary);border-color:var(--primary)
 }
 .wb-run button {height:34px; border-radius:7px; font-size:12px; white-space:nowrap; gap:6px; padding:0 10px; font-weight:650}
@@ -49,7 +53,6 @@
 .wb-stats>b,.wb-stats b {color:var(--foreground);font-family:var(--font-ibm-plex-mono,ui-monospace),monospace}
 .wb-stats button {border:1px solid var(--input);color:var(--primary);font-weight:550;border-radius:5px; padding:3px 5px; background:var(--card)}
 .wb-stats>span {padding:3px}
-.wb-stats>span:last-child {font-size:10px;letter-spacing:0}
 .wb-center [data-testid=dna-code-editor] {border-bottom:1px solid var(--border)}
 .wb-center [data-testid=dna-code-editor-gutter] {color:var(--code-ink);background:var(--card)}
 .wb-center [data-testid=dna-code-editor-viewport] {background:var(--well)}
@@ -148,12 +151,7 @@
   .wb-primary .wb-document {flex:1 0 calc(100% - 105px)}
   .wb-primary .wb-tier-select,.wb-primary .wb-target {font-size:13px!important;min-width:0}
   .wb-telemetry .wb-stats button {min-height:30px}
-  /* The receipt hash and evidence badge arrive after the first simulation and wrap onto their own rows.
-     Reserve that height so the editor below does not jump. */
-  .wb-telemetry .wb-stats {justify-content:space-between;flex:1 0 100%;min-height:55px}
-}
-@container (width < 375px) {
-  .wb-telemetry .wb-stats {min-height:65px}
+  .wb-telemetry .wb-stats {justify-content:space-between;flex:1 0 100%}
 }
 .wb-rail .wb-project[aria-pressed=true],.wb-rail>ul button[aria-pressed=true] {border-color:var(--primary)!important}
 
@@ -272,3 +270,60 @@ select.wb-option {width:83px;cursor:pointer;background:var(--card)}
  .wb-controls {overflow:auto;max-height:45%}
  .wb-stage {grid-template-rows:minmax(0,60fr) minmax(0,40fr)}
 }
+
+/* Result line in the bar above the panes. Desktop keeps one row and drops the least decisive facts first;
+   narrow screens give the line its own row and let it wrap, so nothing is cut. */
+.wb-run-status {
+  display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 0;container-type:inline-size;
+  font-family:var(--font-sans),sans-serif;font-size:11.5px;line-height:20px;color:var(--foreground);
+}
+.wb-run-facts {display:flex;align-items:center;min-width:0;overflow:hidden;white-space:nowrap}
+.wb-run-facts>div {flex:none;padding-inline:8px;border-left:1px solid var(--input);line-height:16px}
+.wb-run-facts>div:first-child {border-left:0;padding-left:0}
+.wb-run-facts strong {font-weight:600}
+.wb-run-facts [data-state=missing] strong {color:var(--accent);text-decoration:underline dotted;text-underline-offset:3px}
+.wb-run-history {
+  display:inline-flex;align-items:center;gap:4px;flex:none;min-height:24px;padding:1px 7px;border-radius:5px;border:1px solid var(--input);
+  background:var(--card);color:var(--primary);font-weight:600;white-space:nowrap;cursor:pointer;
+}
+.wb-run-history:hover {background:var(--muted)}
+.wb-run-history:focus-visible {outline:2px solid var(--ring);outline-offset:1px}
+@media (min-width:1024px) {
+  @container (width < 1060px) {.wb-run-facts [data-fact=receipt] {display:none}}
+  @container (width < 900px) {.wb-run-facts [data-fact=calibration]:not([data-state=missing]) {display:none}}
+  @container (width < 760px) {.wb-run-facts [data-fact=result] {display:none}}
+  @container (width < 620px) {.wb-run-facts [data-fact=calibration] {display:none}}
+  @container (width < 520px) {.wb-run-facts :is([data-fact=noise],[data-state=not_applicable]) {display:none}}
+  @container (width < 460px) {.wb-run-facts .wb-run-text {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+}
+@media (max-width:1023px) {
+  .wb-run-status {order:9;flex:1 0 100%;align-items:flex-start;padding-block:4px}
+  .wb-run-facts {flex-wrap:wrap;row-gap:2px}
+  .wb-run-facts>div:is([data-fact=result],[data-fact=receipt]) {display:none}
+  .wb-run-history {display:none}
+}
+/* Phones: badge and facts share rows. Two rows are reserved, so the editor does not move when a result arrives. */
+@media (max-width:639px) {
+  .wb-run-status {flex-wrap:wrap;gap:4px 0;min-height:52px;align-content:center}
+  .wb-run-facts {display:contents}
+  .wb-run-facts>div:first-child {padding-left:8px}
+  .wb-run-facts [data-state=not_applicable] {display:none}
+}
+
+/* Dry-run estimates fold to their conclusion. */
+.wb-estimates>summary {display:flex;flex-wrap:wrap;gap:2px 14px;align-items:center;cursor:pointer;min-height:24px;font-size:12px;color:var(--foreground)}
+.wb-estimates>summary::before {content:"▸";color:var(--primary)}
+.wb-estimates[open]>summary::before {content:"▾"}
+.wb-estimates>summary::-webkit-details-marker {display:none}
+.wb-estimates>summary:focus-visible {outline:2px solid var(--ring);outline-offset:2px;border-radius:4px}
+
+/* Activity bar: the wide-screen counterpart of the phone tab bar. It stays when the side bar is collapsed. */
+.wb-activity {flex-direction:column;gap:4px;flex:none;width:44px;padding:4px;border:1px solid var(--border);border-radius:11px;background:var(--card)}
+.wb-activity button {
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:44px;border-radius:7px;
+  font-size:9.5px;font-weight:600;color:var(--muted-foreground);cursor:pointer;border-left:3px solid transparent;border-right:3px solid transparent;
+}
+.wb-activity button:hover {background:var(--muted);color:var(--foreground)}
+.wb-activity button[aria-pressed=true] {color:var(--primary);border-left-color:var(--primary);background:color-mix(in srgb,var(--primary) 9%,var(--card))}
+.wb-activity button:focus-visible {outline:2px solid var(--ring);outline-offset:-2px}
+.wb-activity button:disabled {opacity:.5;cursor:default}
