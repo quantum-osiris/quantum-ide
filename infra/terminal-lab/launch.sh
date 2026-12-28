@@ -30,7 +30,7 @@ if [[ $# == 0 ]]; then
   mkdir "$pool"/{terminal,tool,io}
   [[ -w $pool/terminal/cgroup.kill && -w $pool/tool/cgroup.kill && -w $pool/io/cgroup.kill ]]
   groupadd -g 60420 researcher
-  useradd -u 60420 -g 60420 -M -d /workspace -s /bin/bash researcher
+  useradd -u 60420 -g 60420 -M -d /tmp/researcher -s /bin/bash researcher
   # User-owned package prefix. No maintainer scripts, root dpkg, sudo, user
   # apt hooks or package options. Other apt subcommands run as the shell UID.
   cat >/usr/local/bin/apt <<'APT'
@@ -67,6 +67,9 @@ fi
 # unprivileged account. The application also installs a VM egress policy.
 mount -t tmpfs -o size=256M,nr_inodes=32768,nodev,nosuid,mode=0700,uid=60420,gid=60420 tmpfs /workspace
 mount -t tmpfs -o size=64M,nr_inodes=8192,nodev,nosuid,mode=1777 tmpfs /tmp
+# HORUS refuses to index a user's home. Keep settings, sessions and package
+# caches separate from the /workspace project shared by the PTY and tools.
+install -d -m0700 -o 60420 -g 60420 /tmp/researcher
 mount -t tmpfs -o size=32M,nr_inodes=4096,nodev,nosuid,mode=1777 tmpfs /dev/shm
 for path in /home /vercel /root; do
   if [[ -d $path ]]; then mount -t tmpfs -o size=1M,nodev,nosuid,noexec,mode=000 tmpfs "$path"; fi

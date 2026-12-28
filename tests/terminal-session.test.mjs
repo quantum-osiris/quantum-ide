@@ -66,7 +66,7 @@ test("provision a fixed guest, restrict egress before opening a PTY, and scope d
   assert.equal(options.credentials, undefined)
   assert.equal(options.env, undefined)
   assert.deepEqual(calls[3][1].networkPolicy.allow, ["archive.ubuntu.com", "pypi.org", "files.pythonhosted.org", "registry.npmjs.org"])
-  const assets = Object.fromEntries(calls[1][1].map(({ path, content }) => [path, content.toString()]))
+  const assets = Object.fromEntries(calls[1][1].map(({ path, content }) => [path, path.endsWith(".gz") ? content : content.toString()]))
   assert.equal(assets[".env.local"], undefined)
   assert.ok(assets["bridge.py"] && assets["engine.ts"])
   const config = JSON.parse(assets["session.json"])
@@ -90,4 +90,36 @@ test("bootstrap or network-policy failure destroys the guest without serving a s
     assert.equal(calls.at(-1)[0], "cleanup")
     assert.equal(calls.filter(c => c[0] === "exec").length, 1)
   }
+})
+
+test("the provisioned workspace pins every Textual dependency and keeps home outside the project", async () => {
+  const { calls, run } = harness()
+  assert.equal((await run(request())).status, 200)
+  const assets = Object.fromEntries(calls[1][1].map(({ path, content }) => [path, path.endsWith(".gz") ? content : content.toString()]))
+  const [pin, digest] = assets["horus.lock"].trim().split(" ")
+  assert.match(pin, /^[a-f0-9]{40}$/)
+  const archive = calls[1][1].find(f => f.path === "horus.tar.gz")
+  assert.equal(createHash("sha256").update(archive.content).digest("hex"), digest)
+  assert.deepEqual(calls[0][2].networkPolicy, calls[3][1].networkPolicy)
+  const lock = assets["requirements-textual.txt"]
+  assert.ok(lock, "the guest must receive the Textual lock")
+  const packages = new Set()
+  for (const line of lock.split("\n")) {
+    if (!line || line.startsWith("#")) continue
+    const match = /^([a-z0-9-]+)==\d+(?:\.\d+)+ --hash=sha256:[a-f0-9]{64}$/.exec(line)
+    assert.ok(match, "only exact wheel pins and SHA-256 hashes may enter provisioning")
+    assert.ok(!packages.has(match[1]))
+    packages.add(match[1])
+  }
+  assert.ok(packages.has("textual") && packages.has("rich") && packages.has("markdown-it-py"))
+  const setup = assets["provision.sh"]
+  assert.match(setup, /from horus\.inference\.terminal import ask/)
+  assert.match(setup, /--require-hashes/)
+  assert.match(setup, /--only-binary=:all:/)
+  assert.match(setup, /-r \/vercel\/requirements-textual\.txt/)
+  assert.match(setup, /from horus\.tui\.workspace\.app import HorusWorkspaceApp/)
+  const launch = assets["launch.sh"]
+  assert.match(launch, /useradd .* -d \/tmp\/researcher /)
+  assert.match(launch, /tmpfs \/tmp\n[\s\S]*install -d -m0700 -o 60420 -g 60420 \/tmp\/researcher\n/)
+  assert.match(launch, /tmpfs \/workspace\n/)
 })

@@ -180,6 +180,7 @@
   color: var(--code-ink);
   background: var(--card);
 }
+.tl-message[data-role="output"] pre { white-space: pre; overflow-x: auto; max-width: 100% }
 .tl-review summary, .tl-context summary { cursor: pointer; font-size: 13px; font-weight: 600 }
 .tl-teaching { white-space: pre-line; padding-block: 8px }
 .tl-review details { padding-top: 8px }
@@ -234,4 +235,29 @@
 }
 @container lab (max-width: 330px) {
   .tl-nav .tl-tabs button { font-size: 12px; padding-inline: 5px }
+}
+
+.tl-cli-review {
+  margin: auto;
+  width: min(32rem, 92vw);
+  max-height: 90dvh;
+  overflow: auto;
+  padding: 18px;
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.tl-cli-review::backdrop { background: rgb(5 13 26 / 60%) }
+.tl-cli-review h3 { font-size: 16px; font-weight: 600 }
+.tl-cli-review p { margin-block: 12px }
+.tl-cli-review pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  max-height: 30dvh;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--well);
+  font: 13px/1.5 var(--tl-mono);
 }

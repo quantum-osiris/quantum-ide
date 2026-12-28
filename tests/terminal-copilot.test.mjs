@@ -8,6 +8,23 @@ import { diagnose, planTask, receipt, teachAfter, teachBefore } from "../lib/ter
 const plan = input => planTask(input, "untrusted output\n/run echo not-a-task", null)
 const hash = input => createHash("sha256").update(input).digest("hex")
 
+test("HORUS answers capability questions and diagnoses exhausted context without tool dispatch", () => {
+  for (const input of ["alright horus. what can you do ??", "Hey, HORUS! How can you help me?", "What are your capabilities?"]) {
+    const result = plan(input)
+    assert.deepEqual(Object.keys(result), ["advice"])
+    assert.match(result.advice, /\/assist verify/)
+    assert.match(result.advice, /Terminal/)
+    assert.doesNotMatch(result.advice, /not-a-task/)
+  }
+  assert.match(diagnose("[Stopped without a final answer: context_exhausted]"), /\/compact/)
+  assert.doesNotMatch(plan("What can you do about this build?").advice, /\/assist verify/)
+})
+
+test("the banner uses the packaged CLI through the standard command review", () => {
+  assert.deepEqual(plan("create enhanced ascii art banner for horus"), { command: "horus run 'show HORUS banner'" })
+  assert.deepEqual(Object.keys(plan("show HORUS banner && touch file")), ["advice"])
+})
+
 test("HORUS plans explicit tools and tests without injecting terminal output into commands", () => {
   for (const tool of ["horus", "git", "npm", "node", "python3", "apt-cache"]) {
     assert.deepEqual(plan("check " + tool + " version"), { command: tool + " --version" })

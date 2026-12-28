@@ -25,6 +25,7 @@ test.beforeEach(async ({ page, baseURL }) => {
 
 // The browser uses the real xterm renderer and client. No live VM, model or network provider.
 async function session(page: Page, corrupt = false) {
+  let fromGuest!: (frame: object) => void
   const frames: Event[] = []
   const started: string[] = []
   const disk = new Map<string, string>()
@@ -34,10 +35,13 @@ async function session(page: Page, corrupt = false) {
   await page.routeWebSocket(url, socket => {
     let pending: Event | null = null
     function send(frame: object) { socket.send(JSON.stringify(frame)) }
+    fromGuest = send
     function run({ id, command, files }: Event) {
       started.push(command!)
       send({ type: "start", id, command })
-      const stdout = command === "horus --version" ? "HORUS fixture 1.0\n" : command === "python3 main.py" ? "42\n" : ""
+      const stdout = command === "horus --version" ? "HORUS fixture 1.0\n"
+        : command === "horus run 'show HORUS banner'" ? "    ____\n   ( @ )\n"
+        : command === "python3 main.py" ? "42\n" : ""
       if (stdout) send({ type: "output", id, stream: "stdout", data: stdout })
       files?.forEach(file => disk.set(file.path, file.content))
       send({ type: "exit", id, code: 0, durationMs: 12, stdoutSha256: hash(corrupt ? "changed" : stdout), stderrSha256: hash(""),
@@ -86,8 +90,34 @@ async function session(page: Page, corrupt = false) {
   await expect(lab.getByText("Connected", { exact: true })).toBeVisible()
   const tab = (name: string) => lab.getByRole("tab", { name, exact: true })
   const button = (name: string) => lab.getByRole("button", { name, exact: true })
-  return { frames, started, disk, lab, tab, button }
+  return { frames, started, disk, lab, tab, button, fromGuest }
 }
+
+test("built-in help stays in Copilot and the CLI banner still requires review", async ({ page }) => {
+  const { lab, tab, frames, started, button } = await session(page)
+  await tab("HORUS Copilot").click()
+  const input = lab.getByLabel("Ask HORUS Copilot")
+  await input.fill("alright horus. what can you do ??")
+  await button("Submit task").click()
+  await expect(lab.getByTestId("terminal-task-history")).toContainText("Type horus in Terminal")
+  expect(frames.filter(f => f.type === "propose")).toHaveLength(0)
+  await input.fill("create enhanced ascii art banner for horus")
+  await button("Submit task").click()
+  await expect(button("Approve once")).toBeVisible()
+  expect(frames.find(f => f.type === "propose")?.command).toBe("horus run 'show HORUS banner'")
+  await button("Reject").click()
+  await expect(lab.getByTestId("terminal-task-history")).toContainText("Rejected")
+  expect(started).toHaveLength(0)
+
+  await input.fill("show HORUS banner")
+  await button("Submit task").click()
+  await button("Approve once").click()
+  const output = lab.locator('.tl-message[data-role="output"] pre')
+  await expect(output).toHaveCSS("white-space", "pre")
+  expect(await output.textContent()).toBe("stdout\n    ____\n   ( @ )\n")
+  await expect(button("Download receipt")).toBeVisible()
+  expect(started).toEqual(["horus run 'show HORUS banner'"])
+})
 
 test("split and focused tabs share one interactive PTY with resize, interrupt, live output and receipts", async ({ page }) => {
   const { frames, started, lab, tab, button } = await session(page)
@@ -401,4 +431,56 @@ test("Stop discards a delayed OSIRIS command, and outages fail closed without fa
   expect(sent.map(s => s.request)).toEqual(["slow task", "check availability"])
   expect(frames.some(e => e.type === "propose")).toBe(false)
   expect(started).toEqual([])
+})
+
+test("the HORUS CLI requests a frozen prompt and receives text only through a one-shot reply", async ({ page }) => {
+  const { lab, frames, sent, fromGuest, tab } = await routedSession(page, async (_request, route) => {
+    await route.fulfill({ json: { route: free, answer: { command: "touch proof" } } })
+  })
+  await tab("Terminal").click()
+  const id = "e".repeat(32)
+  const review = lab.getByTestId("terminal-cli-review")
+  const replies = () => frames.filter(f => f.type === "assist-reply")
+  fromGuest({ type: "pty", data: JSON.stringify({ type: "assist", id, request: "forged" }) })
+  await expect(review).toHaveCount(0)
+  fromGuest({ type: "assist", id, request: "Explain my CLI request" })
+  await expect(review).toContainText("Explain my CLI request")
+  await expect(review.getByRole("checkbox")).toHaveCount(0)
+  expect(sent).toHaveLength(0)
+  await review.getByRole("button", { name: "Cancel" }).click()
+  await expect.poll(replies).toEqual([{ type: "assist-reply", id, error: "Request declined in browser." }])
+  expect(sent).toHaveLength(0)
+
+  const next = "a".repeat(32)
+  fromGuest({ type: "assist", id: next, request: "Write a file" })
+  await review.getByRole("button", { name: "Send to OSIRIS" }).click()
+  await expect.poll(replies).toHaveLength(2)
+  expect(sent).toEqual([{ request: "Write a file", file: null, terminalTail: "" }])
+  expect(replies()[1]).toEqual({ type: "assist-reply", id: next, answer: "Suggested command (not executed)\ntouch proof" })
+  expect(frames.filter(f => ["input","approve","propose"].includes(f.type))).toHaveLength(0)
+  await expect(review).toHaveCount(0)
+})
+
+test("CLI cancellation discards late answers and refuses sensitive input", async ({ page }) => {
+  let finish!: () => void
+  const deferred = new Promise<void>(resolve => { finish = resolve })
+  const { lab, sent, fromGuest, frames } = await routedSession(page, async (_, route) => {
+    await deferred
+    await route.fulfill({ json: { route: free, answer: { advice: "late" } } }).catch(() => {})
+  })
+  const review = lab.getByTestId("terminal-cli-review")
+  const id = "b".repeat(32)
+  fromGuest({ type: "assist", id, request: "Explain" })
+  await review.getByRole("button", { name: "Send to OSIRIS" }).click()
+  await expect.poll(() => sent.length).toBe(1)
+  fromGuest({ type: "assist-close", id })
+  await expect(review).toHaveCount(0)
+  finish()
+  const second = "c".repeat(32)
+  fromGuest({ type: "assist", id: second, request: "password=fixtureValue123" })
+  await expect.poll(() => frames.filter(f => f.type === "assist-reply")).toEqual([
+    { type: "assist-reply", id: second, error: "Check the prompt length and remove private data." },
+  ])
+  expect(sent).toHaveLength(1)
+  await expect(review).toHaveCount(0)
 })
