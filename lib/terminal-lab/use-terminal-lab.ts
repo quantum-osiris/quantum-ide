@@ -154,7 +154,9 @@ export function useTerminalLab({ onData, sourceFile }: { onData: (data: string) 
             const text = plain(frame.data)
             onData(text.replace(/\r?\n/g, "\r\n"))
             setTranscript(t => (t + text).slice(-4096))
-            append("output", frame.stream + " · " + text)
+            // Keep column zero aligned for diagrams and tabular output.
+            const separator = text.trimEnd().includes("\n") ? "\n" : " · "
+            append("output", frame.stream + separator + text)
             break
           }
           case "exit": {

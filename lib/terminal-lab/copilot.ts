@@ -11,9 +11,10 @@ const starters = {
 }
 
 export function diagnose(text: string) {
-  const line = text.split(/\r?\n/).reverse().find(l => /error|failed|not found|denied|no such|traceback|syntax/i.test(l))
+  const line = text.split(/\r?\n/).reverse().find(l => /error|failed|not found|denied|no such|traceback|syntax|context_exhausted|context window filled/i.test(l))
   if (!line) return "No recognizable error in recent output. Run a test and inspect its exit code and stderr."
-  const tip = /ModuleNotFound|ImportError/i.test(line) ? "Check the selected venv and run python3 -m pip list before installing the missing dependency."
+  const tip = /context_exhausted|context window filled/i.test(line) ? "In HORUS, check /context and use /compact. Then ask about one file at a time."
+    : /ModuleNotFound|ImportError/i.test(line) ? "Check the selected venv and run python3 -m pip list before installing the missing dependency."
     : /not found|no such/i.test(line) ? "Check the spelling, working directory and PATH with pwd and ls -la."
     : /denied/i.test(line) ? "Check file ownership. Write under /workspace. System paths are read-only."
     : /TS\d{4}/.test(line) ? "Open the indicated line in Code, check its types and rerun tsc --noEmit."
@@ -25,6 +26,16 @@ export function diagnose(text: string) {
 // Never interpolate terminal output, research records or arbitrary prose into a shell.
 export function planTask(input: string, transcript: string, current: LabFile | null): Action {
   const task = input.trim()
+  if (task.length <= 256) {
+    const question = task.replace(/\s+/g, " ").replace(/^(?:(?:ok|okay|alright|hey|hi|hello|please|horus)\b[ ,.!?:-]+){0,3}/i, "")
+    if (/^(?:what can (?:you|horus) do(?: for me)?|how can you help(?: me)?|what are your capabilities|who are you)(?:[, ]+horus)?[ .!?]*$/i.test(question)) {
+      return { advice: "I can inspect files, draft code, run tests and explain errors. Try “write a Python test”, “test bell.py” or “debug”. Use /assist verify to check a Workbench circuit or Research to find papers. Type horus in Terminal for the full console." }
+    }
+    // Fixed text only. This still needs approval through the normal proposal flow.
+    if (/^(?:(?:create|make|draw|generate|show|print|design) (?:me )?)?(?:(?:a|an|the) )?(?:enhanced )?(?:horus (?:ascii(?: art)? )?banner|(?:ascii(?: art)? )?banner for horus)[ .!?]*$/i.test(question)) {
+      return { command: "horus run 'show HORUS banner'" }
+    }
+  }
   const run = task.match(/^\/run\s+([\s\S]+)$/)
   if (run) return { command: run[1] }
   const write = input.trimStart().match(/^\/write ([\w.-]+)\n([\s\S]+)$/)

@@ -39,7 +39,9 @@ async function session(page: Page, corrupt = false) {
     function run({ id, command, files }: Event) {
       started.push(command!)
       send({ type: "start", id, command })
-      const stdout = command === "horus --version" ? "HORUS fixture 1.0\n" : command === "python3 main.py" ? "42\n" : ""
+      const stdout = command === "horus --version" ? "HORUS fixture 1.0\n"
+        : command === "horus run 'show HORUS banner'" ? "    ____\n   ( @ )\n"
+        : command === "python3 main.py" ? "42\n" : ""
       if (stdout) send({ type: "output", id, stream: "stdout", data: stdout })
       files?.forEach(file => disk.set(file.path, file.content))
       send({ type: "exit", id, code: 0, durationMs: 12, stdoutSha256: hash(corrupt ? "changed" : stdout), stderrSha256: hash(""),
@@ -90,6 +92,32 @@ async function session(page: Page, corrupt = false) {
   const button = (name: string) => lab.getByRole("button", { name, exact: true })
   return { frames, started, disk, lab, tab, button, fromGuest }
 }
+
+test("built-in help stays in Copilot and the CLI banner still requires review", async ({ page }) => {
+  const { lab, tab, frames, started, button } = await session(page)
+  await tab("HORUS Copilot").click()
+  const input = lab.getByLabel("Ask HORUS Copilot")
+  await input.fill("alright horus. what can you do ??")
+  await button("Submit task").click()
+  await expect(lab.getByTestId("terminal-task-history")).toContainText("Type horus in Terminal")
+  expect(frames.filter(f => f.type === "propose")).toHaveLength(0)
+  await input.fill("create enhanced ascii art banner for horus")
+  await button("Submit task").click()
+  await expect(button("Approve once")).toBeVisible()
+  expect(frames.find(f => f.type === "propose")?.command).toBe("horus run 'show HORUS banner'")
+  await button("Reject").click()
+  await expect(lab.getByTestId("terminal-task-history")).toContainText("Rejected")
+  expect(started).toHaveLength(0)
+
+  await input.fill("show HORUS banner")
+  await button("Submit task").click()
+  await button("Approve once").click()
+  const output = lab.locator('.tl-message[data-role="output"] pre')
+  await expect(output).toHaveCSS("white-space", "pre")
+  expect(await output.textContent()).toBe("stdout\n    ____\n   ( @ )\n")
+  await expect(button("Download receipt")).toBeVisible()
+  expect(started).toEqual(["horus run 'show HORUS banner'"])
+})
 
 test("split and focused tabs share one interactive PTY with resize, interrupt, live output and receipts", async ({ page }) => {
   const { frames, started, lab, tab, button } = await session(page)
