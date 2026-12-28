@@ -13,13 +13,15 @@
  * Erasable TypeScript only, so `node --test` can import it directly.
  */
 
-export type PlatformCopilotProvider = "anthropic" | "openai" | "mistral" | "google" | "ollama" | "gateway"
+import { neonGatewaySettings } from "./neon-models.ts"
+
+export type PlatformCopilotProvider = "anthropic" | "openai" | "mistral" | "google" | "ollama" | "gateway" | "neon"
 export type CopilotSource = "tenant_byok" | "platform_env" | "deterministic_fallback"
 export type CliExecutor = "osiris_cli_worker" | "in_process_typescript_engine"
 
 export interface DiscoveredCopilotModel {
   id: string
-  provider: "auto" | "mistral" | "google" | "ollama" | "anthropic" | "openai" | "gateway"
+  provider: "auto" | "mistral" | "google" | "ollama" | "anthropic" | "openai" | "gateway" | "neon"
   modelId: string
   label: string
   family: "auto" | "mistral" | "gemini" | "gemma" | "qwen" | "claude" | "openai" | "other"
@@ -107,9 +109,10 @@ export function cloudModelsDisabled(env: Env): boolean {
   return /^(1|true|yes)$/i.test(env.OSIRIS_NO_CLOUD?.trim() ?? "")
 }
 
-/** Same precedence as resolveCopilotModel's server-env branch (after tenant BYOK). */
+/** Same precedence as the auto-router's server-env candidates (after tenant BYOK). */
 export function platformCopilotProvider(env: Env): PlatformCopilotProvider | null {
   if (cloudModelsDisabled(env)) return null
+  if (neonGatewaySettings(env).settings) return "neon"
   if (present(env, "ANTHROPIC_API_KEY")) return "anthropic"
   if (present(env, "OPENAI_API_KEY")) return "openai"
   if (present(env, "MISTRAL_API_KEY")) return "mistral"
@@ -258,6 +261,8 @@ export function describeCapabilities(
   } else if (expectedSource === "deterministic_fallback") {
     actions.push("No language model is configured: add an Anthropic or OpenAI key in Integrations, or set a provider key on the server.")
   }
+  const neonProblem = neonGatewaySettings(env).problem
+  if (!noCloud && neonProblem) actions.push(neonProblem)
   if (!workerUrl) {
     actions.push("OSIRIS_CLI_WORKER_URL is unset: compile/sim/inspect run in the in-process TypeScript engine, not osiris-cli; other commands are refused.")
   } else if (worker && !worker.reachable) {
@@ -304,6 +309,9 @@ export function copilotSourceHeader(
  * never as an answer, and it never echoes the provider's response body (which can quote keys).
  */
 export function describeProviderError(err: unknown, provider: string): string {
+  // Our own refusal, raised before any request was sent.
+  if (err instanceof Error && err.name === "NeonSpendError") return err.message
+
   type ErrorLike = {
     statusCode?: unknown
     status?: unknown
