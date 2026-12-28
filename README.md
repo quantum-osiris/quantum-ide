@@ -101,7 +101,7 @@ corepack pnpm dev
 Open `http://localhost:3000` (or `/workbench`). Core environment variables (names only):
 * `DATABASE_URL` / `NEON_DATABASE_URL` — Neon Postgres connection string for workspaces, auth identity bridge, and benchmark ledgers.
 * `ADMIN_EMAILS` — Comma-separated operator email allowlist for administrator RBAC and hardware gate management.
-* `OPEN_QUANTUM_API_KEY`, `BLUEQUBIT_API_KEY`, `IBM_QUANTUM_TOKEN`, `IBM_QUANTUM_INSTANCE` — Optional server-side backend credentials (live job submission remains fail-closed behind administrator locks and per-job budget gates).
+* `OPENQUANTUM_CLIENT_ID`, `OPENQUANTUM_CLIENT_SECRET` ([setup](docs/HORUS_OPEN_QUANTUM.md)), `BLUEQUBIT_API_KEY`, `IBM_QUANTUM_TOKEN`, `IBM_QUANTUM_INSTANCE` — Optional server-side backend credentials (live job submission remains fail-closed behind administrator locks and per-job budget gates).
 
 ---
 

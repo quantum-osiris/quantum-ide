@@ -24,7 +24,7 @@ const workspace = ({ owner, orgId, workspaceId }: HorusIdentity) =>
   ({ kind: "workspace" as const, owner, orgId, workspaceId })
 
 /** Read server variables only. Never load a supplied path or combine two credential sources. */
-function openQuantumKey(env: Env) {
+export function openQuantumKey(env: Env) {
   let clientId: unknown = env.OPENQUANTUM_CLIENT_ID, secret: unknown = env.OPENQUANTUM_CLIENT_SECRET
   if (clientId === undefined && secret === undefined) {
     const raw = env.OPENQUANTUM_SDK_KEY_JSON
@@ -44,7 +44,7 @@ function openQuantumKey(env: Env) {
   return { clientId, secret }
 }
 
-function allowed(id: HorusIdentity, provider: Provider, env: Env) {
+export function allowed(id: HorusIdentity, provider: Provider, env: Env) {
   if (!admin(id) || !uuid(id.owner) || !uuid(id.orgId) || !uuid(id.workspaceId)
       || id.actor.userId !== id.owner || id.actor.memberships[id.orgId] !== id.role
       || env.HORUS_BACKEND_ORG_ID !== id.orgId || env.HORUS_BACKEND_WORKSPACE_ID !== id.workspaceId) return false
