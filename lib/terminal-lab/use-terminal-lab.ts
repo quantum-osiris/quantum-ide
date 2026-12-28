@@ -9,10 +9,13 @@ import { planTask, receipt, teachAfter, teachBefore, type Exit, type LabFile } f
 type Status = "connecting" | "ready" | "error" | "closed"
 type Proposal = { id: string; command: string; files?: LabFile[]; origin?: string }
 type Message = { id: string; role: "user" | "assistant" | "error" | "output"; text: string; receipt?: string }
+type ConsoleReview = { id: string; request: string }
 type Frame = { type: "ready" | "closed" } | { type: "error"; message: string }
   | { type: "file" } & LabFile | { type: "pty"; data: string }
   | { type: "proposal" | "start" } & Proposal
   | { type: "output"; stream: "stdout" | "stderr"; id: string; data: string }
+  | { type: "assist" } & ConsoleReview
+  | { type: "assist-close"; id: string }
   | { type: "exit" } & Exit
 
 const api = "/api/horus/terminal"
@@ -36,6 +39,8 @@ export function useTerminalLab({ onData, sourceFile }: { onData: (data: string) 
   const [proposal, setProposal] = useState<Proposal | null>(null)
   const [transcript, setTranscript] = useState("")
   const [busy, setBusy] = useState(false)
+  const [consoleReview, setConsoleReview] = useState<ConsoleReview | null>(null)
+  const consolePending = useRef<ConsoleReview | null>(null)
   const [assistReview, setAssistReview] = useState<RemoteRequest | null>(null)
   const [generating, setGenerating] = useState<"OSIRIS" | "Browser model" | null>(null)
   const assist = useRef<AbortController | null>(null)
@@ -51,6 +56,8 @@ export function useTerminalLab({ onData, sourceFile }: { onData: (data: string) 
   }, [])
   const close = useCallback(() => {
     setGenerating(null)
+    setConsoleReview(null)
+    consolePending.current = null
     setAssistReview(null)
     assist.current?.abort()
     assist.current = null
@@ -112,6 +119,21 @@ export function useTerminalLab({ onData, sourceFile }: { onData: (data: string) 
             clearTimeout(timer)
             setMessage("")
             setStatus("ready")
+            break
+          case "assist":
+            if (!ready || !/^[0-9a-f]{32}$/.test(frame.id) || consolePending.current) return fail("Invalid console review.")
+            if (typeof frame.request !== "string" || !validPrompt(frame.request)) {
+              ws.send(JSON.stringify({ type: "assist-reply", id: frame.id, error: "Check the prompt length and remove private data." }))
+              break
+            }
+            consolePending.current = { id: frame.id, request: frame.request }
+            setConsoleReview(consolePending.current)
+            break
+          case "assist-close":
+            if (consolePending.current?.id === frame.id) {
+              consolePending.current = null
+              setConsoleReview(null)
+            }
             break
           case "pty":
             onData(frame.data)
@@ -252,6 +274,13 @@ export function useTerminalLab({ onData, sourceFile }: { onData: (data: string) 
   return {
     status, message, connect, close, input, resize, interrupt,
     messages, file, transcript, busy, read, proposal, teach, generating, assistReview,
+    consoleReview,
+    finishConsole(reply: { answer: string } | { error: string }) {
+      if (!consoleReview || consolePending.current !== consoleReview) return
+      send({ type: "assist-reply", id: consoleReview.id, ...reply })
+      consolePending.current = null
+      setConsoleReview(null)
+    },
     compilerUnavailable() {
       append("error", "Open a DNA-Lang or OpenQASM circuit in the Workbench first.")
     },

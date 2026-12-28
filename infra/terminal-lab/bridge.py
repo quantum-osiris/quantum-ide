@@ -14,6 +14,7 @@ import re
 import resource
 import secrets
 import signal
+import socket
 import stat
 import struct
 import sys
@@ -142,16 +143,16 @@ def file_operation(request):
 def environment(diagnostic=False):
     return {
         **({} if diagnostic else {"LD_LIBRARY_PATH": "/workspace/.packages/usr/lib/x86_64-linux-gnu:/workspace/.packages/usr/lib/aarch64-linux-gnu"}),
-        "PATH": SAFE_PATH if diagnostic else SAFE_PATH + ":/workspace/.packages/usr/bin:/workspace/.local/bin",
+        "PATH": SAFE_PATH if diagnostic else SAFE_PATH + ":/workspace/.packages/usr/bin:/tmp/researcher/.local/bin:/workspace/.local/bin",
         "TERM": "xterm-256color", "COLORTERM": "truecolor", "LANG": "C.UTF-8",
-        "USER": "researcher", "LOGNAME": "researcher", "HOME": "/var/empty" if diagnostic else "/workspace",
+        "USER": "researcher", "LOGNAME": "researcher", "HOME": "/var/empty" if diagnostic else "/tmp/researcher",
         "PS1": r"\[\e[36m\]researcher@horus\[\e[0m\]:\w\$ ",
         "HISTFILE": "/dev/null", "HISTSIZE": "0", "HISTFILESIZE": "0",
         "PYTHONHISTORY": "/dev/null", "NODE_REPL_HISTORY": "", "GIT_TERMINAL_PROMPT": "0",
         "NPM_CONFIG_LOGS_MAX": "0", "NPM_CONFIG_UPDATE_NOTIFIER": "false",
         "NPM_CONFIG_USERCONFIG": "/dev/null", "PIP_DISABLE_PIP_VERSION_CHECK": "1",
         "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1",
-        **({"PYTHONNOUSERSITE": "1", "PYTHONSAFEPATH": "1"} if diagnostic else {}),
+        **({"PYTHONNOUSERSITE": "1", "PYTHONSAFEPATH": "1"} if diagnostic else {"HORUS_QAL_TERMINAL": "1"}),
     }
 
 
@@ -190,6 +191,9 @@ def enter_guest(kind, args):
 
 
 class Guest:
+    uid = UID
+    socket_path = Path("/tmp/horus-assist.sock")
+
     async def spawn(self, kind, *args, tty=None):
         pipe = asyncio.subprocess.PIPE
         return await asyncio.create_subprocess_exec(
@@ -223,6 +227,7 @@ class Session:
         self.guest = guest
         self.pending = self.job = None
         self.fd = None
+        self.assist = None
         self.last_input = time.monotonic()
 
     async def emit(self, event, **payload):
@@ -328,9 +333,68 @@ class Session:
         await self.emit("exit", id=id_, code=code, durationMs=int((time.monotonic()-started)*1000),
                         stdoutSha256=hashes["stdout"].hexdigest(), stderrSha256=hashes["stderr"].hexdigest(), **result)
 
+    async def cli(self, reader, writer):
+        # The VM has one researcher, but any program it runs could be the
+        # caller. Never grant credentials, run tools or infer from PTY bytes.
+        reply = {"error": "Invalid or sensitive HORUS request."}
+        try:
+            peer = writer.get_extra_info("socket").getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+            if struct.unpack("3i", peer)[1] != self.guest.uid:
+                return
+            async with asyncio.timeout(3):
+                raw = await reader.readuntil(b"\n")
+            msg = json.loads(raw.decode(), object_pairs_hook=object_only)
+            if not isinstance(msg, dict) or set(msg) != {"request"}:
+                return
+            text = msg["request"]
+            if (type(text) is not str or not text.strip() or len(text) > 3000 or "\r" in text
+                    or INVISIBLE.search(text) or PRIVATE_DATA.search(text)):
+                return
+            text.encode()  # reject unpaired surrogates before transmitting
+            key = secrets.token_hex(16)
+            result = asyncio.get_running_loop().create_future()
+            self.assist = (key, result)
+            eof = asyncio.create_task(reader.read(1))
+            try:
+                await self.emit("assist", id=key, request=text)
+                done, _ = await asyncio.wait([result, eof], timeout=150, return_when=asyncio.FIRST_COMPLETED)
+                if result in done:
+                    reply = result.result()
+                else:
+                    reply = {"error": "Request expired or disconnected."}
+                    await self.emit("assist-close", id=key)
+            finally:
+                self.assist = None
+                eof.cancel()
+                await asyncio.gather(eof, return_exceptions=True)
+        except (OSError, ValueError, RecursionError, asyncio.LimitOverrunError, asyncio.IncompleteReadError):
+            pass
+        finally:
+            with contextlib.suppress(OSError):
+                writer.write(json.dumps(reply, ensure_ascii=False).encode() + b"\n")
+                await asyncio.wait_for(writer.drain(), 1)
+            writer.close()
+
+    def assist_reply(self, msg):
+        if not self.assist or self.assist[0] != msg.get("id") or self.assist[1].done():
+            raise ValueError()
+        kind = "answer" if "answer" in msg else "error"
+        value = msg.get(kind)
+        result = self.assist[1]
+        if (set(msg) != {"type", "id", kind} or type(value) is not str or not value.strip()
+                or re.search(r"[\ud800-\udfff]", value)
+                or len(value.encode()) > (48000 if kind == "answer" else 512)
+                or INVISIBLE.search(value) or PRIVATE_DATA.search(value) or "\r" in value):
+            # A matching reply consumes the request even if the content is unsafe.
+            result.set_result({"error": "Invalid or sensitive OSIRIS reply withheld."})
+            return
+        result.set_result({kind: value})
+
     async def request(self, msg):
         action = msg["type"]
-        if action == "input" and msg.keys() == {"type", "data"}:
+        if action == "assist-reply":
+            self.assist_reply(msg)
+        elif action == "input" and msg.keys() == {"type", "data"}:
             data = msg["data"]
             if type(data) is not str or len(data.encode()) > 65536 or PRIVATE_DATA.search(data):
                 raise ValueError()
@@ -400,6 +464,33 @@ class Session:
             await asyncio.sleep(remaining)
 
     async def run(self, size):
+        # Bind before starting untrusted code. The socket in the sticky VM
+        # tmpfs belongs to root and only the researcher's group can connect.
+        clients = set()
+
+        def connect(reader, writer):
+            if clients:
+                writer.write(b'{"error":"Another request is active."}\n')
+                writer.close()
+                return
+            task = asyncio.create_task(self.cli(reader, writer))
+            clients.add(task)
+            task.add_done_callback(clients.discard)
+
+        path = self.guest.socket_path
+        async with await asyncio.start_unix_server(connect, path=path, limit=36864, backlog=2) as server:
+            try:
+                os.chown(path, -1, self.guest.uid)
+                path.chmod(0o660)
+                await self.terminal(size)
+            finally:
+                server.close()
+                clients_to_close = tuple(clients)
+                for task in clients_to_close:
+                    task.cancel()
+                await asyncio.gather(*clients_to_close, return_exceptions=True)
+
+    async def terminal(self, size):
         self.fd, slave = os.openpty()
         shell, tasks = None, []
         try:

@@ -24,7 +24,7 @@ function configuration(owner: string, name: string) {
   return {
     name, tags: { qalTerminal: owner }, image: "vercel/sandbox/universal", architecture: "amd64" as const,
     persistent: false, ports: [4000], timeout: lifetime, resources: { vcpus: 1 },
-    networkPolicy: { allow: [...packages, "codeload.github.com"] },
+    networkPolicy: { allow: [...packages] },
   }
 }
 
@@ -32,6 +32,9 @@ async function bundle(origin: string, ticket: string) {
   // Static reads keep Next's server bundle limited to the guest tools and compiler.
   const sources = {
     "provision.sh": readFile(join(process.cwd(), "infra/terminal-lab/provision.sh")),
+    "horus.tar.gz": readFile(join(process.cwd(), "infra/terminal-lab/horus.tar.gz")),
+    "horus.lock": readFile(join(process.cwd(), "infra/terminal-lab/horus.lock")),
+    "requirements-textual.txt": readFile(join(process.cwd(), "infra/terminal-lab/requirements-textual.txt")),
     "launch.sh": readFile(join(process.cwd(), "infra/terminal-lab/launch.sh")),
     "bridge.py": readFile(join(process.cwd(), "infra/terminal-lab/bridge.py")),
     "qal-qasm.mjs": readFile(join(process.cwd(), "infra/terminal-lab/qal-qasm.mjs")),
@@ -80,7 +83,7 @@ export async function terminalRequest(request: Request, authorize: (r: Request) 
     await guest.writeFiles(files)
     const run = (script: string, detached = false) => guest!.runCommand({ cmd: "/bin/bash", args: ["-c", script], sudo: true, detached })
     if ((await run("bash /vercel/provision.sh")).exitCode !== 0) throw new StorageError("TOOLCHAIN_UNAVAILABLE")
-    // Drop all source-host egress before a user process or public listener exists.
+    // Reassert the package allowlist before exposing the guest to the user.
     await guest.update({ networkPolicy: { allow: [...packages] } })
     const endpoint = guest.domain(4000)
     if (!/^https:\/\/[a-z0-9-]+\.vercel\.run$/.test(endpoint)) throw new StorageError("INVALID_SANDBOX_DOMAIN")

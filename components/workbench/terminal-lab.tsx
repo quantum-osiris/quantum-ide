@@ -11,6 +11,7 @@ import { nativeCommand, useNativeCompiler } from "./native-compiler"
 import { nativeIntent } from "@/lib/horus/native-client"
 import { teachBefore } from "@/lib/terminal-lab/copilot"
 import { useTerminalLab } from "@/lib/terminal-lab/use-terminal-lab"
+import { TerminalHorusReview } from "./terminal-horus-review"
 import { TerminalScreen, type TerminalScreenHandle } from "./terminal-lab-screen"
 import { downloadText, TerminalEditor, type LabFile } from "./terminal-lab-editor"
 import "./terminal-lab.css"
@@ -318,6 +319,8 @@ export function TerminalLab({ source, filename, onClose }: Props) {
         }
       }}
       onKeyDown={event => event.stopPropagation()}>
+      {lab.consoleReview && <TerminalHorusReview key={lab.consoleReview.id} prompt={lab.consoleReview.request}
+        finish={lab.finishConsole} />}
       <header className="tl-nav">
         <div className="tl-tabs" role="tablist" aria-label="Workspace view">
           {layouts.map(({ id, label, icon: Icon }, i) => <button type="button" key={id} role="tab" id={uid + id}
@@ -356,7 +359,7 @@ export function TerminalLab({ source, filename, onClose }: Props) {
             </div>}
           </div>
           <div className="tl-row tl-shellfoot">
-            <span className="tl-hint" title="Keep secrets out of the shell. Download files before leaving.">No secrets · 3 min idle · 15 min max</span>
+            <span className="tl-hint" title="No secrets. Download files before leaving.">Type <code>horus</code> for full screen · 3 min idle · 15 min max</span>
             <span className="tl-hint tl-escape tl-push">F6 · Tabs</span>
             <div className="tl-row tl-keys tl-push">
               <button type="button" className="tl-btn" disabled={!connected} onClick={() => keypress("\t")}>Tab</button>

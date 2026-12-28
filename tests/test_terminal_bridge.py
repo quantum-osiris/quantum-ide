@@ -50,6 +50,8 @@ else:
 class TestGuest:
     def __init__(self, work):
         self.work = work
+        self.socket_path = work.parent / "test.sock"
+        self.uid = os.getuid()
         self.children = []
 
     async def spawn(self, kind, *args, tty=None):
@@ -73,7 +75,8 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.work = Path(self.tmp.name)
+        self.work = Path(self.tmp.name) / "workspace"
+        self.work.mkdir()
         self.guest = TestGuest(self.work)
         self.token = secrets.token_hex(32)
         cfg = {"port": 0, "origin": self.origin, "ticketHash": hashlib.sha256(self.token.encode()).hexdigest()}
@@ -128,6 +131,59 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(proposal["files"], actions["files"])
         return proposal["id"]
 
+    async def test_private_home_and_unprivileged_terminal_only(self):
+        self.assertEqual(bridge.environment()["HOME"], "/tmp/researcher")
+        self.assertNotEqual(bridge.environment()["HOME"], str(bridge.WORK))
+        self.assertNotIn("HORUS_QAL_TERMINAL", bridge.environment(True))
+        self.assertEqual(bridge.environment()["HORUS_QAL_TERMINAL"], "1")
+
+    async def query(self, obj):
+        reader, writer = await asyncio.open_unix_connection(self.guest.socket_path)
+        self.addCleanup(writer.close)
+        writer.write(json.dumps(obj).encode() + b"\n")
+        await writer.drain()
+        return reader, writer
+
+    async def test_cli_review_is_one_use_and_never_reaches_the_shell(self):
+        await self.open()
+        reader, _ = await self.query({"request": "Explain |00⟩"})
+        review = await self.recv("assist")
+        self.assertEqual(review["request"], "Explain |00⟩")
+        self.assertEqual(set(review), {"id", "type", "request"})
+        await self.send("assist-reply", id="bad", answer="spoof")
+        await self.recv("error")
+        await self.send("assist-reply", id=review["id"], answer="touch must-not-run")
+        self.assertEqual(json.loads(await asyncio.wait_for(reader.readline(), 3)), {"answer": "touch must-not-run"})
+        self.assertFalse((self.work / "must-not-run").exists())
+        await self.send("assist-reply", id=review["id"], answer="replay")
+        await self.recv("error")
+        reader, writer = await self.query({"request": "Stop me"})
+        review = await self.recv("assist")
+        writer.close()
+        self.assertEqual((await self.recv("assist-close"))["id"], review["id"])
+
+    async def test_cli_rejects_unreviewed_payloads_and_cancels(self):
+        await self.open()
+        for obj in [{"request":"sk-abcdefghijklmnopqrst"}, {"request":"file", "file": "hidden"},
+                    {"request":"x"*3001}, {"request":"\x1b[31m"}, {"request":" "}]:
+            reader, _ = await self.query(obj)
+            self.assertIn("error", json.loads(await asyncio.wait_for(reader.readline(), 3)))
+        reader, _ = await self.query({"request":"Review this"})
+        review = await self.recv("assist")
+        other, _ = await self.query({"request":"Other"})
+        self.assertIn("error", json.loads(await asyncio.wait_for(other.readline(), 3)))
+        await self.send("assist-reply", id=review["id"], error="Declined")
+        self.assertEqual(json.loads(await asyncio.wait_for(reader.readline(), 3)), {"error":"Declined"})
+
+    async def test_invalid_matching_answer_ends_review_without_waiting_for_timeout(self):
+        await self.open()
+        for payload in ({"answer":"\x1b[1m"}, {"answer":"ok", "tool":"ls"}, {"answer":"x"*48001}):
+            reader, _ = await self.query({"request": "Explain"})
+            review = await self.recv("assist")
+            await self.send("assist-reply", id=review["id"], **payload)
+            self.assertEqual(json.loads(await asyncio.wait_for(reader.readline(), 3)),
+                             {"error": "Invalid or sensitive OSIRIS reply withheld."})
+
     async def test_auth_origin_denial_and_ticket_replay(self):
         with self.assertRaises(InvalidStatus):
             async with connect(self.url, origin="https://other.invalid", proxy=None):
@@ -157,9 +213,11 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
         await self.pty("TAB_OK")
         await self.send("input", data=r"printf '\033[32mANSI\033[0m\n'" + "\r")
         await self.pty("\x1b[32mANSI\x1b[0m")
-        await self.send("input", data="sleep 20\r")
-        await self.pty("sleep 20")
+        # Wait for a foreground child, not the terminal echo of the command.
+        await self.send("input", data="bash -c 'echo job-''active; exec sleep 20'\r")
+        await self.pty("job-active")
         await self.send("interrupt")
+        await self.pty("researcher@horus")
         await self.send("input", data="echo signal-$?\r")
         await self.pty("signal-130")
         await self.send("close")
