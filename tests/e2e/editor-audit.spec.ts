@@ -26,6 +26,17 @@ const tier = async (page: Page, name: "browser" | "preflight" | "hardware") => {
     await select.selectOption({ browser: "tier1_browser", preflight: "tier2_preflight", hardware: "tier3_hardware" }[name])
   } else await page.getByTestId("exec-tier-" + name).click()
 }
+/** Facts the reader can see any part of, and whether each one is whole. */
+const shownFacts = (page: Page) => page.getByTestId("run-status").evaluate(line => {
+  const row = line.querySelector(".wb-run-facts")!
+  const inline = getComputedStyle(row).display === "contents"
+  const clip = (inline ? line : row).getBoundingClientRect()
+  return [...row.querySelectorAll<HTMLElement>(":scope>div:not(.wb-run-text)")].flatMap(el => {
+    const box = el.getBoundingClientRect()
+    if (!box.width || box.top >= clip.bottom || box.left >= clip.right) return []
+    return [{ state: el.dataset.state, text: el.innerText, whole: box.right <= clip.right + 1 && box.bottom <= clip.bottom + 1 }]
+  })
+})
 const sourceLines = (page: Page) => page.getByTestId("dna-code-editor").locator("textarea").evaluate(input => {
   const style = getComputedStyle(input)
   return Math.floor((input.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) / parseFloat(style.lineHeight))
@@ -43,8 +54,13 @@ for (const width of WIDTHS) {
     const editor = (await page.getByTestId("dna-code-editor").boundingBox())!
     expect(box.y + box.height).toBeLessThanOrEqual(editor.y)
 
+    await expect(page.getByTestId("open-session-runs")).toContainText("(1)", { timeout: 15_000 })
+    expect((await shownFacts(page)).filter(fact => !fact.whole)).toEqual([])
     await tier(page, "preflight")
     await expect(line).toContainText("DRY RUN")
+    const dryRun = await shownFacts(page)
+    expect(dryRun.filter(fact => !fact.whole)).toEqual([])
+    expect(dryRun.filter(fact => fact.state === "missing").map(fact => fact.text).join()).toContain("No live snapshot")
     if (width < 1024) await expect(line).toContainText("Nothing executed")
     await expect(line).not.toContainText("SIMULATOR")
     await tier(page, "hardware")
@@ -60,6 +76,23 @@ test("a dry run at 1440x900 leaves at least 10 source lines in view", async ({ p
   expect(await sourceLines(page)).toBeGreaterThanOrEqual(10)
   await page.getByTestId("preflight-estimates").locator("summary").click()
   await expect(page.getByTestId("preflight-swap-inflation-alert")).toBeVisible()
+})
+
+test("a dry run at 1024x768 keeps the editor and its view buttons in reach", async ({ page }) => {
+  await open(page, 1024, 768)
+  await tier(page, "preflight")
+  expect(await sourceLines(page)).toBeGreaterThanOrEqual(4)
+  const controls = page.locator(".wb-controls")
+  expect(await controls.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1)
+})
+
+test("the filename stays on one line and activity labels fit at 1920px", async ({ page }) => {
+  await open(page, 1920, 1080)
+  await tier(page, "preflight")
+  const name = page.getByTestId("workbench-primary-toolbar").locator(".wb-document strong")
+  expect((await name.boundingBox())!.height).toBeLessThan(22)
+  for (const button of await page.getByTestId("activity-bar").getByRole("button").all())
+    expect(await button.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
 })
 
 test("an identical rerun is reported as reproduced and two runs can be compared", async ({ page }) => {
