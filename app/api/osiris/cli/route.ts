@@ -154,7 +154,7 @@ export async function GET(req: Request) {
   if (!supabase) {
     return jsonNoStore(
       {
-        error: "OSIRIS workspace store is not configured on this deployment.",
+        error: "The Quantum Agent Lab workspace store is not configured on this deployment.",
         error_code: "WORKSPACE_UNCONFIGURED",
         status: "REFUSED",
       },
@@ -209,7 +209,7 @@ export async function POST(req: Request) {
   if (!supabase) {
     return jsonNoStore(
       {
-        error: "OSIRIS workspace store is not configured on this deployment.",
+        error: "The Quantum Agent Lab workspace store is not configured on this deployment.",
         error_code: "WORKSPACE_UNCONFIGURED",
         status: "REFUSED",
       },

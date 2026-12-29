@@ -282,7 +282,7 @@ export async function POST(request: NextRequest) {
             model: resolvedModel.model,
             maxOutputTokens: 360,
             system:
-              "You are the OSIRIS Quantum Verification Council. Provide a concise 4-bullet technical audit of the compiled circuit and simulation below. Never invent hardware results; keep SIMULATED (hardware=false) explicit.",
+              "You are the Quantum Agent Lab verification council. Provide a concise 4-bullet technical audit of the compiled circuit and simulation below. Never invent hardware results; keep SIMULATED (hardware=false) explicit.",
             prompt: `Objective: ${input.objective}\n\nAIDEN compiler/sim report:\n${aidenTurn.content}\n\nProposed patch:\n${outcome.proposedPatch.slice(0, 1800)}`,
           })
           if (aiBrief.text.trim()) {

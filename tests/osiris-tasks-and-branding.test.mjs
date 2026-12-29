@@ -10,7 +10,7 @@ import {
   QUANTUM_AGENT_LAB_BRAND,
   summarizeEvidenceKpi,
 } from "../lib/brand/qal-canonical.ts"
-import { QUANTUM_TEMPLATES } from "../lib/quantum/engine.ts"
+import { compileSource, QUANTUM_TEMPLATES } from "../lib/quantum/engine.ts"
 import { VERIFIED_EVIDENCE_LEDGER } from "../lib/quantum/workspace-data.ts"
 import {
   createTask,
@@ -31,6 +31,29 @@ test("brand: canonical domain is quantumagentlab.com and product is Quantum Agen
   assert.equal(QUANTUM_AGENT_LAB_BRAND.apexDomain, "quantumagentlab.com")
   assert.equal(QUANTUM_AGENT_LAB_BRAND.canonicalDomain, "https://www.quantumagentlab.com")
   assert.doesNotMatch(read("lib/brand/config.ts"), /quantumosiris\.com/)
+})
+
+test("API copy uses current product names and retains compatibility identifiers", () => {
+  const copilot = read("app/api/osiris/copilot/route.ts")
+  assert.match(copilot, /You are HORUS, the quantum copilot in Quantum Agent Lab/)
+  assert.match(copilot, /HORUS Copilot Session/)
+  assert.match(copilot, /X-OSIRIS-Copilot-Source/)
+  assert.match(read("app/api/osiris/council/route.ts"), /Quantum Agent Lab verification council/)
+  for (const route of ["cli", "oauth/[provider]/start"]) {
+    assert.match(read(`app/api/osiris/${route}/route.ts`), /Quantum Agent Lab workspace store/)
+  }
+  const mcp = read("app/api/mcp/route.ts")
+  assert.match(mcp, /Quantum Agent Lab MCP endpoint/)
+  assert.match(mcp, /Bearer realm="osiris-mcp"/)
+})
+
+test("copilot guidance reflects the Tier 1 boundary for versioned dna::}{::lang", () => {
+  const source = "organism Demo { gene pair() on a, b { helix a; bond a, b; } genome { pair() @ [0, 1]; } }"
+  assert.equal(compileSource(source).ok, true)
+  const versioned = compileSource(`lang dna 0.5;\n${source}`)
+  assert.equal(versioned.ok, false)
+  assert.equal(versioned.programName, "UnsupportedDialect")
+  assert.match(read("app/api/osiris/copilot/route.ts"), /Only exact research catalog sources qualify for versioned dna::}{::lang/)
 })
 
 test("opportunities: NSF 26-506 PESOSE replaces archived 24-606, with verified deadline note", () => {
