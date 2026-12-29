@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useState } from "react"
 import type { QuantumAgentLabExecutionSummary } from "@/lib/osiris/research-execution-status"
 
+// Borders and hues follow result-kind.css: filled for hardware, dashed for a simulator, dotted for a model.
 const PROVENANCE_BADGE_STYLES: Record<string, string> = {
-  HARDWARE_VERIFIED: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
-  SIMULATED: "border-sky-500/40 bg-sky-500/10 text-sky-300",
-  MODELED: "border-indigo-500/40 bg-indigo-500/10 text-indigo-300",
+  HARDWARE_VERIFIED: "border-chart-5 bg-chart-5 text-primary-foreground",
+  SIMULATED: "border-dashed border-primary bg-card text-primary",
+  MODELED: "border-dotted border-chart-4 bg-card text-chart-4",
   ESTIMATED: "border-amber-500/40 bg-amber-500/10 text-amber-300",
   MIXED_ESTIMATE: "border-amber-500/40 bg-amber-500/10 text-amber-300",
 }

@@ -26,6 +26,7 @@ import {
   FolderOpen,
   GitBranch,
   GripHorizontal,
+  History,
   Info,
   KeyRound,
   Maximize2,
@@ -114,6 +115,16 @@ import type { WorkbenchLayoutPreset } from "./command-palette"
 import { DnaCodeEditor, type EditorLineRange } from "./dna-code-editor"
 import type { PassComparisonPreview } from "./dna-qasm-diff-view"
 import { EvidenceBadge } from "./evidence-badge"
+import { HashValue } from "./hash-value"
+import { FactList, ResultKindBadge } from "./result-kind"
+import { RunStatus } from "./run-status"
+import {
+  addSessionRun,
+  dryRunFacts,
+  simulatorFacts,
+  simulatorRun,
+  type SessionRun,
+} from "@/lib/workbench/result-provenance"
 import type { MintedCandidateReceiptSummary } from "./frontier-discovery-panel"
 import { HowItWorksDrawer } from "./how-it-works-drawer"
 import type { PassSearchActionPayload } from "./pass-search-panel"
@@ -152,6 +163,7 @@ const PassSearchPanel = dynamic(() => import("./pass-search-panel").then(m => m.
 const OsirisLiveTerminal = dynamic(() => import("./osiris-live-terminal").then(m => m.OsirisLiveTerminal), { loading: loading("simulation log") })
 const BenchmarkMatrix = dynamic(() => import("./benchmark-matrix").then(m => m.BenchmarkMatrix), { loading: loading("backend matrix") })
 const FrontierDiscoveryPanel = dynamic(() => import("./frontier-discovery-panel").then(m => m.FrontierDiscoveryPanel), { loading: loading("frontier discovery") })
+const SessionRuns = dynamic(() => import("./session-runs").then(m => m.SessionRuns), { loading: loading("session runs") })
 const EvidenceReceiptTab = dynamic(() => import("./evidence-receipt-tab").then(m => m.EvidenceReceiptTab), { loading: loading("receipt") })
 const DnaQasmDiffView = dynamic(() => import("./dna-qasm-diff-view").then(m => m.DnaQasmDiffView), { loading: loading("3-way lens") })
 // The Copilot brings the AI SDK with it. It mounts once its pane is on screen, then stays mounted.
@@ -241,7 +253,7 @@ export function IdeWorkbench() {
   const router = useRouter()
   const [circuitView, setCircuitView] = useState(0)
   const [centeredPlacement, setCenteredPlacement] = useState(false)
-  const [centerTab, setCenterTab] = useState<"visualizer" | "state" | "pass" | "terminal" | "benchmarks" | "receipt" | "frontier">("visualizer")
+  const [centerTab, setCenterTab] = useState<"visualizer" | "state" | "pass" | "terminal" | "benchmarks" | "runs" | "receipt" | "frontier">("visualizer")
   const [rightTab, setRightTab] = useState<"copilot" | "radar" | "integrations">("copilot")
   // Defer the research tools until first use. Hiding a panel preserves its draft,
   // results and undo state without persisting circuit source in browser storage.
@@ -304,6 +316,8 @@ export function IdeWorkbench() {
     mode: SimulationMode
     noiseKey: "ideal" | "heron" | "qccd"
   } | null>(null)
+  // In memory only: circuit results are not written to browser storage.
+  const [sessionRuns, setSessionRuns] = useState<SessionRun[]>([])
   const [sessionLedger] = useState(() => new EvidenceLedger("osiris-browser-session-ledger-v1"))
   const [, setLedgerVersion] = useState(0)
   const [terminalChunks, setTerminalChunks] = useState<LiveChunk[]>([])
@@ -445,6 +459,12 @@ export function IdeWorkbench() {
           noiseKey: preset, mode,
         })
         setSimExecutor(run.executor)
+        if (sim.ok) {
+          setSessionRuns((runs) => addSessionRun(runs, simulatorRun({
+            filename, result: sim, executor: run.executor, noise: preset,
+            receiptSha256: simulationBundle?.receipt.receipt_sha256 ?? null,
+          })))
+        }
         setSimComputeMs(run.computeMs)
         setTerminalLabel(`osiris sim ${filename} --shots ${shotCount} --seed ${seedToRun} --noise ${preset}`)
 
@@ -1148,6 +1168,12 @@ export function IdeWorkbench() {
         e.preventDefault()
         if (studio.active || !isSignedIn || (identity && !activeCloudProjectId)) studio.save()
         else void handleSaveToWorkspace()
+      } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !e.isComposing && !e.defaultPrevented) {
+        // Runs the visible primary action for a simulation or dry run. It never opens hardware staging.
+        const button = document.querySelector<HTMLButtonElement>("[data-testid=run-in-browser-btn],[data-testid=run-preflight-btn]")
+        if (!button || button.disabled) return
+        e.preventDefault()
+        button.click()
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
         e.preventDefault()
         if (isDesktopLg) setStarterRailOpen((prev) => !prev)
@@ -1504,7 +1530,20 @@ export function IdeWorkbench() {
       durationMs,
       artifactSha256: report.qasmSha256 ?? report.sourceSha256,
     })
-  }, [collapseOnFirstInteraction, source, shots, activeCircuit.filename])
+    setSessionRuns((runs) => addSessionRun(runs, {
+      kind: "dry_run",
+      filename: activeCircuit.filename,
+      at: new Date().toISOString(),
+      facts: dryRunFacts({ target: selectedHardwareBackend || null, shots }),
+      sourceSha256: report.sourceSha256,
+      qasmSha256: report.qasmSha256,
+      outputSha256: null,
+      receiptSha256: null,
+      shots,
+      counts: null,
+      summary: `Heron ${report.routingCheck.heronNative2Q ?? "n/a"} · QCCD ${report.routingCheck.qccdNative2Q} native 2Q (modeled)`,
+    }))
+  }, [collapseOnFirstInteraction, source, shots, activeCircuit.filename, selectedHardwareBackend])
 
   const handleOpenPassInDiffLens = useCallback(
     (payload: PassSearchActionPayload) => {
@@ -1694,12 +1733,18 @@ export function IdeWorkbench() {
     </aside>
   )
 
+  const resultFacts = simResult?.ok && lastRunSnapshot
+    ? simulatorFacts({ executor: simExecutor, engine: simResult.receipt?.engine ?? null, shots: simResult.shots, seed: simResult.seed, noise: lastRunSnapshot.noiseKey })
+    : []
+  const simulating = executionTier === "tier1_browser"
+
   const inspections = [
     ["visualizer", "tab-visualizer", "Circuit & Topology", "Parallel gates and routing from the current source", "Circuit"],
     ["state", "tab-state", "State & QEC", "Reduced states and fault recovery", "QEC"],
     ["pass", "tab-pass", "Pass Search & Proof", "Seeded optimization and equivalence checks", "Proof"],
     ["benchmarks", "tab-decision-matrix", "Backend Matrix", "Backend comparison (simulated + cost estimates)", "Matrix"],
     ["terminal", "tab-terminal", terminalLabel.startsWith("worker ") ? "Run Log" : "Simulation Log", terminalLabel.startsWith("worker ") ? "HORUS worker output" : "Browser simulation output", "Log"],
+    ["runs", "tab-session-runs", "Runs", "This session's simulations and dry runs, with comparison", "Runs"],
     ["receipt", "tab-evidence-receipt", "RFC 8785 Receipt", "Canonical simulation evidence and verification", "Receipt"],
     ["frontier", "tab-frontier-discovery", "Frontier Discovery", "Candidate circuits and local Pareto search", "Frontier"],
   ] as const
@@ -1747,7 +1792,10 @@ export function IdeWorkbench() {
             <option value="tier3_hardware">Hardware QPU</option>
           </select>
           <select className="wb-target" value={selectedHardwareBackend} aria-label="Backend target"
-            title="Choose an IBM staging target or open a provider panel. Browser simulation stays local."
+            data-unused={executionTier === "tier1_browser"}
+            title={executionTier === "tier1_browser"
+              ? "Not used by Browser Sim, which runs on this device. Choose an IBM target for ISA Dry-Run and Hardware QPU, or open a provider panel."
+              : "Choose an IBM staging target or open a provider panel. Browser simulation stays local."}
             data-testid="workbench-target-backend-select" disabled={!drawerHydrated}
             onChange={e => {
               const value = e.target.value
@@ -2042,12 +2090,6 @@ export function IdeWorkbench() {
               title={tierDecision.dynamicReasons.join(" · ")} onClick={() => setCliModalOpen(true)}>Dynamic CPTP</button> :
               <button type="button" data-testid="unitary-proof-status" onClick={() => revealTab("pass")}
                 title="Open Pass Search & Proof to check unitary equivalence">Unitary proof</button>}
-            {receiptBundle && !isResultStale && <button type="button" data-testid="telemetry-receipt-link" onClick={() => revealTab("receipt")}
-              title={receiptBundle.receipt.receipt_sha256} className="wb-hash">
-              SHA-256 <b>{receiptBundle.receipt.receipt_sha256.slice(0,8)}</b>
-            </button>}
-            {isResultStale && lastRunSnapshot ? <span data-testid="sim-stale-badge">Stale · Run to refresh</span>
-              : simResult?.ok && !isResultStale && <EvidenceBadge label="MEASURED" />}
           </div>
         </div>
         {compiledPreview.schedule && <p className="px-3 text-xs">Ideal idle · QASM retains timing</p>}
@@ -2074,9 +2116,7 @@ export function IdeWorkbench() {
                   {preflightReport.isaCheck.statusLabel}
                 </span>
                 <span className="text-slate-300">{preflightReport.isaCheck.detail}</span>
-                <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-300">
-                  sha256:{preflightReport.sourceSha256.slice(0, 12)}…
-                </span>
+                <HashValue label="Source" value={preflightReport.sourceSha256} />
               </div>
 
               <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
@@ -2115,8 +2155,21 @@ export function IdeWorkbench() {
               </div>
             </div>
 
+            {/* The estimates fold to one line, so a dry run leaves the editor in view. */}
             {preflightReport.ok && (
-              <div className="grid gap-2 sm:grid-cols-3 font-mono text-[10.5px]">
+              <details className="wb-estimates" data-testid="preflight-estimates">
+                <summary>
+                  <span>Heron r2 <strong>{preflightReport.routingCheck.heronNative2Q ?? "n/a"}</strong> native 2Q{" "}
+                    (+{preflightReport.routingCheck.heronSwaps ?? 0} SWAPs{preflightReport.routingCheck.heronProcessFidelity !== null &&
+                      `, est. survival ${(preflightReport.routingCheck.heronProcessFidelity * 100).toFixed(1)}%`})</span>
+                  <span>QCCD offline model <strong>{preflightReport.routingCheck.qccdNative2Q}</strong> native 2Q{" "}
+                    (est. survival {(preflightReport.routingCheck.qccdProcessFidelity * 100).toFixed(1)}%)</span>
+                  <span className="text-muted-foreground">{preflightReport.costEstimate.evidenceLabel} · show costs</span>
+                  {preflightReport.routingCheck.inflationWarning && (
+                    <span className="font-semibold text-accent">High SWAP inflation</span>
+                  )}
+                </summary>
+              <div className="mt-2 grid gap-2 sm:grid-cols-3 font-mono text-[10.5px]">
                 <div className="rounded border border-[#1a253a] bg-[#0b1220] px-2.5 py-1.5 text-slate-300">
                   <div className="text-[10px] uppercase tracking-wider text-slate-400">Heron r2 Heavy-Hex Routing</div>
                   <div className="mt-0.5 text-slate-100">
@@ -2157,13 +2210,11 @@ export function IdeWorkbench() {
                   </div>
                 </div>
               </div>
-            )}
-
-            {preflightReport.routingCheck.inflationWarning && (
+              {preflightReport.routingCheck.inflationWarning && (
               <div
-                role="status"
+                role="note"
                 data-testid="preflight-swap-inflation-alert"
-                className="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-500/40 bg-amber-950/35 px-2.5 py-1.5 text-[11px] text-amber-200"
+                className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-amber-500/40 bg-amber-950/35 px-2.5 py-1.5 text-[11px] text-amber-200"
               >
                 <span className="inline-flex items-center gap-1.5">
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
@@ -2177,6 +2228,8 @@ export function IdeWorkbench() {
                   Open Decision Matrix
                 </button>
               </div>
+            )}
+              </details>
             )}
           </div>
         )}
@@ -2361,25 +2414,27 @@ export function IdeWorkbench() {
 
               {simResult && simResult.ok && (
                 <div className="space-y-2 border-t border-[#1a2436] pt-2.5" data-testid="measurement-histogram">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
-                    <span className="flex flex-wrap items-center gap-1.5">
-                      <span>
-                        Measurement Histogram ({simResult.shots.toLocaleString()} shots · CLASSICAL_SIMULATOR ·{" "}
-                        {simResult.receipt?.engine === "STABILIZER_TABLEAU" ? "[SIM] STABILIZER_TABLEAU" : "[SIM] Statevector"} · SIMULATED · hardware=false · {simExecutor} · {formatComputeMs(simComputeMs)} · bitstrings q[n-1]…q[0])
-                      </span>
-                      <EvidenceBadge label="MEASURED" />
-                    </span>
-                    {simResult.receipt && (
-                      <span className="text-emerald-300">sha256:{simResult.receipt.receipt_sha256.slice(0, 16)}…</span>
-                    )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-semibold">Measurement histogram</h3>
+                    <ResultKindBadge kind="simulator" />
+                    <EvidenceBadge label="MEASURED" />
+                    {isResultStale && <strong className="text-xs text-accent">From an earlier version or setting</strong>}
+                    {simResult.receipt && <HashValue label="Result" value={simResult.receipt.output_sha256} className="ml-auto"
+                      title="Covers counts, shots, seed, noise and OpenQASM. An identical rerun gives the same value." />}
                   </div>
+                  <FactList label="Simulation conditions" facts={resultFacts} />
+                  <p className="font-mono text-[11px] text-muted-foreground">
+                    CLASSICAL_SIMULATOR ·{" "}
+                    {simResult.receipt?.engine === "STABILIZER_TABLEAU" ? "[SIM] STABILIZER_TABLEAU" : "[SIM] Statevector"} · SIMULATED · hardware=false · {simExecutor} · {formatComputeMs(simComputeMs)} · bitstrings q[n-1]…q[0]
+                  </p>
                   <div className="space-y-1.5">
                     {simResult.topOutcomes.slice(0, 6).map((row) => (
                       <div key={row.bitstring} className="flex items-center gap-2 font-mono text-xs">
                         <span title={row.bitstring} className="max-w-[35%] min-w-16 overflow-x-auto whitespace-nowrap text-cyan-300">|{row.bitstring}⟩</span>
                         <div className="h-2.5 flex-1 rounded-full bg-slate-800 overflow-hidden">
                           <div
-                            className="h-full bg-cyan-400"
+                            className="result-bar"
+                            data-kind="simulator"
                             style={{ width: `${Math.max(2, Math.round(row.observedProb * 100))}%` }}
                           />
                         </div>
@@ -2446,6 +2501,8 @@ export function IdeWorkbench() {
               workspaceId={workspaceId || undefined}
             />
           </div>
+        ) : centerTab === "runs" ? (
+          <SessionRuns runs={sessionRuns} />
         ) : centerTab === "frontier" ? (
           <FrontierDiscoveryPanel
             source={source}
@@ -2521,7 +2578,7 @@ export function IdeWorkbench() {
     focusInspection()
     setMobilePane(tab === "benchmarks" ? "matrix" : "editor")
     requestAnimationFrame(() => document.querySelector('[data-testid="tab-' +
-      (tab === "receipt" ? "evidence-receipt" : tab === "benchmarks" ? "decision-matrix" : tab) + '"]')?.scrollIntoView({ block: "nearest" }))
+      (tab === "receipt" ? "evidence-receipt" : tab === "benchmarks" ? "decision-matrix" : tab === "runs" ? "session-runs" : tab) + '"]')?.scrollIntoView({ block: "nearest" }))
   }
   const runEditor = () => {
     if (studio.isCircuit) runSimulation(source, activeCircuit.filename, shots, noiseKey, undefined, seed, activeCircuit.id)
@@ -2541,6 +2598,7 @@ export function IdeWorkbench() {
     terminal: studio.isCircuit && (() => revealTab("terminal")),
     matrix: studio.isCircuit && (() => revealTab("benchmarks")),
     evidence: studio.isCircuit && (() => revealTab("receipt")),
+    runs: studio.isCircuit && (() => revealTab("runs")),
     cli: studio.isCircuit && (() => setCliModalOpen(true)),
     lens: studio.isCircuit && (() => { setDiffViewOpen(prev => !prev); setMobilePane("editor") }),
   }
@@ -2728,17 +2786,30 @@ export function IdeWorkbench() {
               <BookOpen size={14} aria-hidden /> <span className="max-md:sr-only">Research programs</span>
             </button>
           <span data-testid="sim-executor" className="sr-only">{simExecutor}</span>
-          <span role="status" className="max-sm:sr-only inline-flex min-w-0 items-center gap-1.5 text-slate-300">
-            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-slate-400" />
-            {!studio.isCircuit ? "Local document" : isResultStale && simResult ? "Run out of date" : simResult?.ok ? (simExecutor === EXECUTOR_WORKER ? "Last simulation: Web Worker" : "Last simulation: UI thread") : "Simulator not verified"}
-          </span>
           <button type="button" className="shrink-0 rounded px-1 py-1 font-sans font-semibold text-primary hover:bg-muted sm:hidden"
             onClick={() => setCommandPaletteOpen(true)}>Tools</button>
           <button type="button" className="shrink-0 rounded px-1.5 py-1 font-sans font-semibold text-primary hover:bg-muted"
             onClick={() => setConnection("backends")}>Backends</button>
           <button type="button" className="shrink-0 rounded px-1.5 py-1 font-sans font-semibold text-primary hover:bg-muted"
             aria-label="Workspace account" title={identity ? "Signed in to Neon" : "Check Neon workspace access"} onClick={openAccount}>{identity ? "Neon · " + identity.role : "Neon access"}</button>
-          <span className="hidden shrink-0 whitespace-nowrap text-muted-foreground xl:inline">RFC 8785 JCS</span>
+          {studio.isCircuit ? (
+            <RunStatus
+              kind={simulating ? "simulator" : "dry_run"}
+              kindText={executionTier === "tier3_hardware" ? "STAGING ONLY" : undefined}
+              facts={simulating ? resultFacts : dryRunFacts({ target: selectedHardwareBackend || null, shots })}
+              stale={simulating && isResultStale && lastRunSnapshot !== null}
+              outputSha256={simulating && !isResultStale ? simResult?.receipt?.output_sha256 : null}
+              receiptSha256={simulating && !isResultStale ? receiptBundle?.receipt.receipt_sha256 : null}
+              runCount={sessionRuns.length}
+              onOpenReceipt={() => revealTab("receipt")}
+              onOpenRuns={() => revealTab("runs")}
+            >
+              <span role="status" className="inline-flex min-w-0 items-center gap-1.5">
+                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-muted-foreground" />
+                {executionTier === "tier2_preflight" ? "Nothing executed" : executionTier === "tier3_hardware" ? "No hardware result" : isResultStale && simResult ? "Run out of date" : simResult?.ok ? (simExecutor === EXECUTOR_WORKER ? "Last simulation: Web Worker" : "Last simulation: UI thread") : "Simulator not verified"}
+              </span>
+            </RunStatus>
+          ) : <span role="status">Local document</span>}
           {saveBanner && <span role="status" className="text-secondary">{saveBanner}</span>}
           <div className="ml-auto hidden lg:flex">
             <button
@@ -2785,7 +2856,23 @@ export function IdeWorkbench() {
 
       {/* Keep one tree mounted across resize, panel collapse and tab changes.
           Only the desktop split uses the resizer's inline flex dimensions. */}
-      <div className="min-h-0 min-w-0 lg:flex-1">
+      <div className="min-h-0 min-w-0 lg:flex lg:flex-1 lg:gap-1.5">
+        <nav aria-label="Workbench activity bar" data-testid="activity-bar"
+          className={`wb-activity hidden ${starterRailOpen ? "min-[1600px]:flex" : "lg:flex"}`}>
+          {([
+            ["Circuits", FolderOpen, "Circuits and files (Ctrl+B)", starterRailOpen, () => setStarterRailOpen((prev) => !prev)],
+            ["Runs", History, "Session runs and comparison", centerTab === "runs", () => revealTab("runs")],
+            ["Matrix", BarChart3, "Backend matrix", centerTab === "benchmarks", () => revealTab("benchmarks")],
+            ["Receipt", FileCheck2, "RFC 8785 receipt", centerTab === "receipt", () => revealTab("receipt")],
+            ["Copilot", Sparkles, "HORUS Copilot pane", copilotOpen, () => setCopilotOpen((prev) => !prev)],
+          ] as const).map(([label, Icon, title, pressed, act]) => (
+            <button key={label} type="button" title={title} aria-pressed={pressed} onClick={act}
+              disabled={!studio.isCircuit && label !== "Circuits" && label !== "Copilot"}>
+              <Icon size={16} aria-hidden /> {label}
+            </button>
+          ))}
+        </nav>
+        <div className="min-h-0 min-w-0 lg:flex-1">
         <ResizablePanelGroup direction="horizontal"
           className="gap-1.5 max-lg:grid! max-lg:h-auto! max-lg:overflow-visible! md:max-lg:grid-cols-12">
           <ResizablePanel defaultSize={17} minSize={13} maxSize={28}
@@ -2812,6 +2899,7 @@ export function IdeWorkbench() {
               orgId={orgId || undefined} workspaceId={workspaceId || undefined} />
           </div>
         )}
+        </div>
       </div>
 
       {/* Mobile (< 768px) Sticky Bottom 4-Tab Bar (Circuits · Editor · Matrix · Copilot) (D7) */}
@@ -2891,6 +2979,14 @@ export function IdeWorkbench() {
           },
         }))}
         onOpenChange={setCommandPaletteOpen}
+        settings={[
+          { label: "Target: Browser Sim", active: executionTier === "tier1_browser", action: () => chooseTier("tier1_browser") },
+          { label: "Target: ISA Dry-Run", active: executionTier === "tier2_preflight", action: () => chooseTier("tier2_preflight") },
+          { label: "Target: Hardware QPU (staging only)", active: executionTier === "tier3_hardware", action: () => chooseTier("tier3_hardware") },
+          ...([256, 1024, 4096].map((n) => ({ label: `Shots: ${n.toLocaleString("en-US")}`, active: shots === n, action: () => setShots(n) }))),
+          ...(([["ideal", "Ideal"], ["heron", "Heron r2 preset"], ["qccd", "QCCD preset"]] as const).map(([key, name]) => (
+            { label: `Noise: ${name}`, active: noiseKey === key, action: () => setNoiseKey(key) }))),
+        ]}
         starters={STARTER_CIRCUITS.map((s) => ({
           id: s.id,
           title: s.title,
