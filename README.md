@@ -26,7 +26,7 @@ Across every UI surface, API route, and worker execution path, the platform enfo
 * **Three-Tier Execution Boundary:**
   * **Tier 1 (`Browser Sim`):** Zero-network TypeScript Web Worker statevector & seeded noisy trajectory simulation with deterministic shot sampling and sub-10ms feedback.
   * **Tier 2 (`ISA Dry-Run`):** Target-specific gate decomposition, coupling-map routing estimation, unitary/local-window equivalence proofs (`max |ΔU| < 1e-7`), and governed diff proposals.
-  * **Tier 3 (`Hardware QPU`):** Fail-closed, administrator-gated dispatch to authenticated backends (**IBM Quantum Heron r2**, **BlueQubit**, **Open Quantum**) requiring explicit shot-budget reservation and signed approval tokens.
+  * **Tier 3 (approval required)** — Copilot requests a human decision and returns `AWAITING_APPROVAL_TOKEN`. Actual dispatch depends on backend configuration, authorization and budget checks. [Personal BlueQubit CPU runs](docs/BLUEQUBIT_BYOK.md) are simulations. Their cost preview sends the compiled circuit to the provider.
 * **Unified Project Explorer & Capture (HORUS Studio):** Capture research passages, import `.dna` / `.qasm` / `.horus.json` snapshots, fork revisions, and inspect grouped revision history. Legacy `/studio` and `/horus-capture.html` routes redirect cleanly to `/?studio=1` while preserving one-time `?capture=` handoffs.
 
 ### 2. Interactive Circuit, Topology & QEC Inspection Suite
@@ -48,6 +48,8 @@ Across every UI surface, API route, and worker execution path, the platform enfo
 ---
 
 ## Repository Structure
+
+Quantum Agent Lab is the product and HORUS is its engineering agent. Existing integrations depend on `/api/osiris/*`, `X-OSIRIS-*`, `OSIRIS_*`, `osiris-cli` and stored receipt identifiers. Preserve these compatibility names when updating copy. See the [project instructions](QAL-Project-Instructions.md).
 
 ```text
 quantum-ide/
@@ -73,7 +75,7 @@ quantum-ide/
 ## Local Development & Setup
 
 ### Prerequisites
-* **Node.js** 22+ with `corepack` enabled (`pnpm`)
+* **Node.js** with TypeScript stripping (22.18+ or 24 as used in CI) and `pnpm@10.34.9` via Corepack
 * **Python** 3.11+ (optional, required only for `worker/` and `osiris/` Python test suites)
 * **PostgreSQL 16 / Neon Serverless Postgres** (optional for local Tier-1 browser simulation; required for authenticated workspace persistence, organization ledgers, and revision history)
 
@@ -81,7 +83,7 @@ quantum-ide/
 
 ```bash
 corepack enable
-corepack pnpm install
+corepack pnpm install --frozen-lockfile
 ```
 
 ### 2. Configure Environment
@@ -105,26 +107,25 @@ Open `http://localhost:3000` (or `/workbench`). Core environment variables (name
 
 ---
 
-## Verification & Offline Test Suites
+## Verification
 
-All automated test suites run deterministically offline without invoking live QPU hardware, spending cloud credits, or calling external LLM APIs:
+Run these checks from the repository root. Record skipped checks separately, including any that require a database or optional provider dependencies. Keep live submissions disabled.
 
 ```bash
-# 1. TypeScript typecheck & linter
-corepack pnpm lint
-corepack pnpm exec tsc --noEmit
+pnpm lint
+pnpm exec tsc --noEmit
+bash scripts/check_brand_hygiene.sh
+pnpm test
+pnpm test:planner
+pnpm test:worker
+pnpm build
+```
 
-# 2. Unit, compiler, equivalence proof & contract test suite
-corepack pnpm test
+After a successful build, start the app with `pnpm start --port 3105`. In a second terminal, run the browser suite against that server. Install Chromium once if needed.
 
-# 3. Production build check
-corepack pnpm build
-
-# 4. Playwright Chromium e2e & HORUS Studio/Workbench regression suite
-PLAYWRIGHT_BASE_URL=http://localhost:3000 corepack pnpm exec playwright test
-
-# 5. Python execution worker & governance contract checks
-pytest worker/ osiris/tests/ -q
+```bash
+pnpm exec playwright install chromium
+PLAYWRIGHT_BASE_URL=http://localhost:3105 pnpm exec playwright test
 ```
 
 ---

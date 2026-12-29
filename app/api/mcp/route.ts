@@ -17,7 +17,7 @@ function refuse(status: number, message: string) {
 export async function POST(request: NextRequest) {
   const env = mcpEnvFromProcess()
   const auth = checkAuth(request.headers, env)
-  if (auth === "unconfigured") return refuse(503, "OSIRIS MCP is not configured on this deployment.")
+  if (auth === "unconfigured") return refuse(503, "The Quantum Agent Lab MCP endpoint is not configured on this deployment.")
   if (auth === "denied") return refuse(401, "Missing or invalid API token.")
 
   const declaredLength = Number(request.headers.get("content-length") ?? 0)

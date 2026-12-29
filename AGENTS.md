@@ -11,5 +11,5 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 ## Quantum Agent Lab operating notes
 - Site name **Quantum Agent Lab**; its engineering agent is **HORUS** (`/home/osiris/src/quantum-osiris/horus`, command `horus`). Legacy `OSIRIS`/`osiris-*` identifiers (routes `/api/osiris/*`, env `OSIRIS_*`, headers `X-OSIRIS-*`, receipt kinds, the `osiris-cli` tool) are kept for compatibility with stored data and signed evidence; do not rename them without a migration.
 - Live HORUS sessions: `horus serve --repo <path>` then `pnpm dev`; open `/horus`. The IDE reaches it only through the server-side proxy `app/api/horus/sessions` (policy in `lib/horus/sessions.ts`). A hosted deployment reports HOSTED by design.
-- Test: `node scripts/run-tests.mjs`; typecheck: `npx tsc --noEmit`; lint: `npx eslint <paths>`.
+- Follow [QAL-MES-001](QAL-Project-Instructions.md). Run `pnpm test`, `pnpm exec tsc --noEmit` and `pnpm lint`. For focused checks, use `node scripts/run-tests.mjs tests/<name>.test.mjs` and `pnpm exec eslint <paths>`.
 - Task list: `TASKS.md`. Do not commit `.env*`.

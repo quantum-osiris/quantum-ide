@@ -1,7 +1,8 @@
-# DNA-Lang: what the editor's compiler accepts
+# dna::}{::lang compiler paths
 
-Source: `dnalang` 0.4.0 (`dnalang-core`: `lexer.py`, `parser.py`, `docs/LANGUAGE.md`, `tests/test_language.py`).
-The editor sends text to OSIRIS, which calls this compiler. Nothing is translated or substituted on the way.
+The local Tier 1 engine in [engine.ts](../lib/quantum/engine.ts) accepts a subset of unversioned circuit genes and OpenQASM 3.0. Studio can preserve a versioned source such as `lang dna 0.5;` during capture. Local compilation requires an exact research catalog match for versioned sources. For other versioned files, retain the original, compile with `dnalang-core` and import the emitted OpenQASM. Removing a version header can change semantics.
+
+The reference below describes the separate `dnalang` 0.4.0 compiler and its Aer simulator path. Its limits apply to that path. Consult `dnalang-core` files `lexer.py`, `parser.py`, `docs/LANGUAGE.md` and `tests/test_language.py` for that release.
 
 ## Runnable form (circuit genes)
 

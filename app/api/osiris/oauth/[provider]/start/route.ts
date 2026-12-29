@@ -43,7 +43,7 @@ export async function GET(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: NO_STORE })
     }
     return NextResponse.json(
-      { error: "OSIRIS workspace store is not configured on this deployment." },
+      { error: "The Quantum Agent Lab workspace store is not configured on this deployment." },
       { status: 503, headers: NO_STORE },
     )
   }
