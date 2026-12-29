@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { Cpu, Download, ExternalLink, RefreshCw, ShieldCheck, X } from "lucide-react"
+import { OpenQuantumRuns } from "./open-quantum-runs"
 import type { BackendInventory } from "@/lib/horus/backends"
 import type { HorusIdentity } from "@/lib/neon/horus-access"
 import { sha256Hex } from "@/lib/quantum/engine"
@@ -143,7 +144,7 @@ export function HorusBackends({ identity, source, qasm, shots, onClose, onSignIn
           {!inventory && <button type="button" className={button} onClick={onSignIn}>{identity ? "Open account" : "Sign in"}</button>}
         </div>
         <p className="flex gap-2 text-muted-foreground"><ShieldCheck aria-hidden size={18} className="shrink-0 text-primary" />
-          Checks read provider metadata only. This panel cannot submit circuits or authorize spending.</p>
+          Checks read provider metadata only. The one thing you can submit here is an Open Quantum run, after you approve its exact quote.</p>
         <div className="divide-y divide-border rounded-lg border border-border">
           {(["ibm_quantum", "bluequbit", "open_quantum"] as const).map((id, index) => {
             const provider = inventory?.providers.find(item => item.id === id)
@@ -157,6 +158,8 @@ export function HorusBackends({ identity, source, qasm, shots, onClose, onSignIn
                 onClick={() => request("check", provider)}>{checking === id ? "Checking…" : "Check " + provider.name}</button>}
               {provider?.status === "present" && !provider.canCheck && <p>Connection checks are disabled on this server.</p>}
               <p role="status" className="text-xs text-primary">{results[id]}</p>
+              {id === "open_quantum" && inventory && provider?.status === "present" &&
+                <OpenQuantumRuns scope={inventory.scope} source={source} shots={shots} />}
             </section>
           })}
         </div>
