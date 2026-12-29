@@ -34,7 +34,7 @@ const groups = {
   local: {
     capture: "Capture source or research", import: "Open a local file", notes: "Project notes",
     convert: "Convert the selection", compile: "Compile to OpenQASM 3", circuit: "View the circuit",
-    evidence: "View the latest receipt", matrix: "Compare backends", terminal: "Simulation log",
+    evidence: "View the latest receipt", runs: "Compare this session's runs", matrix: "Compare backends", terminal: "Simulation log",
     lens: "Compare circuit changes", help: "Browse HORUS commands", account: "Workspace access",
   },
   simulate: { run: "Run with editor settings" },

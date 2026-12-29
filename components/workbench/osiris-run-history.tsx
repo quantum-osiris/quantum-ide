@@ -2,6 +2,7 @@
 
 import { useOsirisCliHistory } from "@/hooks/use-osiris-cli-history"
 import type { CliRunRecord } from "@/hooks/use-osiris-cli-stream"
+import { ResultKindBadge } from "./result-kind"
 
 export function OsirisRunHistory({
   orgId,
@@ -71,15 +72,13 @@ export function OsirisRunHistory({
                   <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400">
                     Tier {run.governance_tier}
                   </span>
-                  <span
-                    className={`rounded px-1.5 py-0.5 text-[10px] ${
-                      run.hardware
-                        ? "bg-amber-950 text-amber-300"
-                        : "bg-indigo-950 text-indigo-300"
-                    }`}
-                  >
-                    {run.hardware ? "HARDWARE" : run.evidence_class}
-                  </span>
+                  {run.hardware || run.evidence_class === "SIMULATED" ? (
+                    <ResultKindBadge kind={run.hardware ? "hardware" : "simulator"}>
+                      {run.hardware ? "HARDWARE" : run.evidence_class}
+                    </ResultKindBadge>
+                  ) : (
+                    <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400">{run.evidence_class}</span>
+                  )}
                 </div>
                 <span className="text-zinc-500">
                   {run.duration_ms !== null ? `${run.duration_ms}ms` : "—"} ·{" "}

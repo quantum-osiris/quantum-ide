@@ -6,6 +6,7 @@
  * share identical intent classification and preference ordering.
  */
 import type { DiscoveredCopilotModel } from "./capabilities.ts"
+import { NEON_ADVANCED_MODEL, NEON_EVERYDAY_MODEL } from "./neon-models.ts"
 
 export type RoutingIntent =
   | "codegen_patch"
@@ -20,6 +21,7 @@ export type RoutableProvider =
   | "openai"
   | "ollama"
   | "gateway"
+  | "neon"
 
 export interface ActiveCircuitContext {
   activeFile?: string
@@ -36,6 +38,7 @@ export interface IntentSlot {
 
 export const INTENT_PREFERENCE_MATRIX: Record<RoutingIntent, readonly IntentSlot[]> = {
   codegen_patch: [
+    { provider: "neon", defaultModelId: NEON_ADVANCED_MODEL },
     { provider: "mistral", defaultModelId: "codestral-latest" },
     { provider: "anthropic", defaultModelId: "claude-sonnet-4-5" },
     { provider: "openai", defaultModelId: "gpt-4o" },
@@ -44,6 +47,7 @@ export const INTENT_PREFERENCE_MATRIX: Record<RoutingIntent, readonly IntentSlot
     { provider: "gateway", defaultModelId: "anthropic/claude-sonnet-4.5" },
   ],
   quantum_reasoning: [
+    { provider: "neon", defaultModelId: NEON_ADVANCED_MODEL },
     { provider: "google", defaultModelId: "gemini-2.5-pro" },
     { provider: "anthropic", defaultModelId: "claude-sonnet-4-5" },
     { provider: "openai", defaultModelId: "gpt-4o" },
@@ -52,6 +56,7 @@ export const INTENT_PREFERENCE_MATRIX: Record<RoutingIntent, readonly IntentSlot
     { provider: "gateway", defaultModelId: "anthropic/claude-sonnet-4.5" },
   ],
   research_synthesis: [
+    { provider: "neon", defaultModelId: NEON_EVERYDAY_MODEL },
     { provider: "google", defaultModelId: "gemini-2.5-flash" },
     { provider: "openai", defaultModelId: "gpt-4o" },
     { provider: "anthropic", defaultModelId: "claude-sonnet-4-5" },
@@ -60,6 +65,7 @@ export const INTENT_PREFERENCE_MATRIX: Record<RoutingIntent, readonly IntentSlot
     { provider: "gateway", defaultModelId: "anthropic/claude-sonnet-4.5" },
   ],
   general: [
+    { provider: "neon", defaultModelId: NEON_EVERYDAY_MODEL },
     { provider: "anthropic", defaultModelId: "claude-sonnet-4-5" },
     { provider: "google", defaultModelId: "gemini-2.5-flash" },
     { provider: "openai", defaultModelId: "gpt-4o" },

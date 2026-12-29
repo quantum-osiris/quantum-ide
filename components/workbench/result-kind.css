@@ -1,0 +1,30 @@
+/* Simulator, dry run and hardware never share a border, a fill or a hue. Border pattern and the written label
+   carry the difference on their own, so it survives greyscale printing and colour-blind viewing. */
+.result-kind {
+  --kind:var(--primary);
+  display:inline-flex;align-items:center;gap:4px;flex:none;border-radius:4px;border:1.5px dashed var(--kind);
+  padding:1px 6px;font-family:var(--font-ibm-plex-mono,ui-monospace),monospace;font-size:10px;line-height:1.5;
+  font-weight:700;letter-spacing:.04em;white-space:nowrap;color:var(--kind);background:var(--card);
+}
+.result-kind[data-kind=dry_run] {--kind:var(--chart-4);border-style:dotted}
+.result-kind[data-kind=hardware] {--kind:var(--chart-5);border-style:solid;background:var(--kind);color:var(--primary-foreground)}
+.result-bar {display:block;height:100%;background:repeating-linear-gradient(135deg,var(--primary) 0 4px,color-mix(in srgb,var(--primary) 45%,var(--card)) 4px 7px)}
+.result-bar[data-kind=hardware] {background:var(--chart-5)}
+
+.fact-list {display:flex;flex-wrap:wrap;gap:4px 14px;margin:0;font-size:12px;line-height:1.5}
+.fact-list>div {display:flex;gap:5px;min-width:0}
+.fact-list dt {color:var(--muted-foreground)}
+.fact-list dd {margin:0;font-weight:600;color:var(--foreground);overflow-wrap:anywhere}
+.fact-list [data-state=missing] dd {color:var(--accent);text-decoration:underline dotted;text-underline-offset:3px}
+.fact-list [data-state=not_applicable] dd {color:var(--muted-foreground);font-weight:400}
+
+.hash-value {
+  display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border-radius:5px;border:1px solid var(--input);
+  background:var(--card);color:var(--foreground);font-size:11px;white-space:nowrap;cursor:pointer;
+}
+/* 24px meets WCAG 2.2 AA (2.5.8). Phones keep the 44px floor that globals.css sets for every button. */
+@media (min-width:769px) {.hash-value {min-height:24px}}
+.hash-value:hover {background:var(--muted)}
+.hash-value code {font-family:var(--font-ibm-plex-mono,ui-monospace),monospace;font-weight:600}
+.hash-value svg {color:var(--primary);flex:none}
+.hash-value:focus-visible {outline:2px solid var(--ring);outline-offset:1px}

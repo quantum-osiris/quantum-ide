@@ -57,7 +57,8 @@ test.beforeEach(t => {
     process.env[key] = value
     t.after(() => { if (prior === undefined) delete process.env[key]; else process.env[key] = prior })
   }
-  Object.assign(db, { calls: [], legacy: 0, blocked: [], sources: [], sso: false, role: "member", quotaDown: false })
+  Object.assign(db, { calls: [], legacy: 0, blocked: [], sources: [], sso: false, role: "member", quotaDown: false,
+    quotaOpen: false, models: null, spend: [], capReached: false, ledgerDown: false })
   t.mock.method(globalThis, "fetch", async (target, init) => {
     if (target === env.NEON_AUTH_BASE_URL + "/get-session?disableCookieCache=true&disableRefresh=true") {
       return Response.json({
@@ -69,6 +70,8 @@ test.beforeEach(t => {
       db.sources.push(init.headers.Authorization)
       return Response.json({ items: [], hits: { hits: [] } })
     }
+    const model = db.models?.[new URL(target).hostname]
+    if (model) return model(String(target), init)
     if (!String(target).startsWith("http://127.0.0.1:") || init?.method === "POST") db.blocked.push(String(target))
     return Response.json({}, { status: 503 })
   })
@@ -81,6 +84,10 @@ test.beforeEach(t => {
     }
     if (q.includes("from qal.organization_members")) return { rows: [{org_id: orgId, role: db.role}] }
     assert.deepEqual(actor.memberships, { [orgId]: db.role })
+    if (q.includes("qal.settle_ai_spend")) {
+      db.spend[Number(args[0])].charged = args[1]
+      return { rows: [{}] }
+    }
     assert.equal(args[0], orgId)
     if (q.includes("from qal.workspaces")) {
       assert.equal(args[1], workspaceId)
@@ -98,7 +105,13 @@ test.beforeEach(t => {
     if (q.startsWith("select provider from qal.tenant_provider_secrets")) return { rows: [{ provider: "openai" }] }
     if (q.includes("qal.consume_org_quota")) {
       assert.deepEqual(args, [orgId, 0, 0, 1000])
-      return { rows: db.quotaDown ? [] : [{ allowed: false }] }
+      return { rows: db.quotaDown ? [] : [{ allowed: db.quotaOpen }] }
+    }
+    if (q.startsWith("select encrypted_access_token")) return { rows: [] }
+    if (q.includes("qal.reserve_ai_spend")) {
+      if (db.ledgerDown) throw new Error('function qal.reserve_ai_spend does not exist')
+      db.spend.push({ model: args[1], reserved: args[2], cap: args[3] })
+      return { rows: [{ id: db.capReached ? null : String(db.spend.length - 1) }] }
     }
     assert.fail(q)
   }
@@ -193,4 +206,96 @@ test("models worker rejects missing authentication, wrong workspace and SSO befo
   const result = await models.GET(req("GET", undefined, params))
   assert.equal(result.status, 503)
   assert.equal((await result.json()).error_code, "WORKER_UNAUTHENTICATED")
+})
+
+const neonHost = "br-test-fixture-api.ai.c-1.us-east-1.aws.neon.tech"
+const uiTurn = { ...turn, messages: [{ id: "u1", role: "user", parts: [{ type: "text", text: "Explain the circuit." }] }] }
+const stream = events => new Response(events.map(e => (e.type ? `event: ${e.type}\n` : "") + `data: ${JSON.stringify(e)}\n\n`).join(""),
+  { headers: { "content-type": "text/event-stream" } })
+const message = { id: "m1", type: "message", role: "assistant", status: "completed", content: [] }
+const neonReply = () => stream([
+  { type: "response.created", response: { id: "r1", created_at: 1, model: "gpt-6-luna" } },
+  { type: "response.output_item.added", output_index: 0, item: { ...message, status: "in_progress" } },
+  { type: "response.output_text.delta", item_id: "m1", output_index: 0, content_index: 0, delta: "From Neon" },
+  { type: "response.output_item.done", output_index: 0, item: message },
+  { type: "response.completed", response: { id: "r1", usage: { input_tokens: 2000, output_tokens: 100 } } },
+])
+const mistralReply = () => stream([
+  { id: "c1", object: "chat.completion.chunk", created: 1, model: "codestral-latest", choices: [{ index: 0, delta: { role: "assistant", content: "From Mistral" }, finish_reason: null }] },
+  { id: "c1", object: "chat.completion.chunk", created: 1, model: "codestral-latest", choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } },
+])
+function neonOn(t, extra = {}) {
+  const env = { OSIRIS_NO_CLOUD: "0", NEON_AI_GATEWAY_TOKEN: "nt_test_fixture", NEON_AI_GATEWAY_BASE_URL: "https://" + neonHost,
+    QAL_NEON_AI_DAILY_CAP_USD: "5", MISTRAL_API_KEY: "", ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "", GEMINI_API_KEY: "",
+    GOOGLE_GENERATIVE_AI_API_KEY: "", AI_GATEWAY_API_KEY: "", ...extra }
+  for (const [key, value] of Object.entries(env)) {
+    const prior = process.env[key]
+    process.env[key] = value
+    t.after(() => { if (prior === undefined) delete process.env[key]; else process.env[key] = prior })
+  }
+  const calls = []
+  db.quotaOpen = true
+  db.models = {
+    [neonHost]: (url, init) => { calls.push(JSON.parse(init.body).model); return neonReply() },
+    "api.mistral.ai": () => { calls.push("mistral"); return mistralReply() },
+  }
+  return calls
+}
+
+test("a signed-in turn runs on Neon, is charged once at its real cost, and never shows the key", async t => {
+  const calls = neonOn(t)
+  const listed = await (await capabilities.GET(req("GET", undefined, params))).json()
+  assert.deepEqual(listed.copilot.availableModels.filter(m => m.provider === "neon").map(m => m.modelId),
+    ["gpt-6-luna", "claude-haiku-5-5", "claude-sonnet-5-6"])
+  assert.equal(listed.copilot.platformProvider, "neon")
+  const res = await copilot.POST(req("POST", uiTurn))
+  const body = await res.text()
+  assert.match(body, /From Neon/)
+  assert.equal(res.headers.get("X-OSIRIS-Copilot-Source"), "live; provider=neon; model=gpt-6-luna; key=platform_env")
+  assert.deepEqual(calls, ["gpt-6-luna"])
+  assert.equal(db.spend.length, 1)
+  assert.deepEqual([db.spend[0].cap, db.spend[0].charged], [5_000_000, 250])
+  assert.doesNotMatch(JSON.stringify(listed) + body + JSON.stringify([...res.headers]), /nt_test_fixture/)
+})
+
+test("signed-out, viewer and over-quota requests never reach Neon or its ledger", async t => {
+  const calls = neonOn(t)
+  assert.equal((await copilot.POST(req("POST", uiTurn, "", ""))).status, 401)
+  db.role = "viewer"
+  assert.equal((await copilot.POST(req("POST", uiTurn))).status, 403)
+  db.role = "member"
+  db.quotaOpen = false
+  assert.equal((await copilot.POST(req("POST", uiTurn))).status, 429)
+  assert.deepEqual([calls, db.spend], [[], []])
+})
+
+test("at the cap the next provider answers, or the visitor is told when it resets", async t => {
+  const calls = neonOn(t, { MISTRAL_API_KEY: "fixture" })
+  db.capReached = true
+  for (const pick of [{}, { provider: "neon", modelId: "gpt-6-luna" }]) {
+    const res = await copilot.POST(req("POST", { ...uiTurn, ...pick }))
+    assert.match(await res.text(), /From Mistral/)
+    assert.match(res.headers.get("X-OSIRIS-Copilot-Source"), /provider=mistral/)
+  }
+  process.env.MISTRAL_API_KEY = ""
+  const alone = await (await copilot.POST(req("POST", uiTurn))).text()
+  assert.match(alone, /Daily AI allowance reached/)
+  assert.deepEqual(calls, ["mistral", "mistral"])
+  // The refusal must not mark the key as failing: the next turn with room uses Neon first again.
+  db.capReached = false
+  process.env.MISTRAL_API_KEY = "fixture"
+  assert.match(await (await copilot.POST(req("POST", uiTurn))).text(), /From Neon/)
+})
+
+test("without migration 017, or for an unlisted model, Neon is not called", async t => {
+  const calls = neonOn(t)
+  db.ledgerDown = true
+  const down = await (await copilot.POST(req("POST", uiTurn))).text()
+  assert.match(down, /could not be checked/)
+  assert.doesNotMatch(down, /reserve_ai_spend/)
+  db.ledgerDown = false
+  const other = await copilot.POST(req("POST", { ...uiTurn, provider: "neon", modelId: "gpt-5-5-pro" }))
+  assert.match(other.headers.get("X-OSIRIS-Copilot-Source"), /deterministic_fallback/)
+  await other.text()
+  assert.deepEqual(calls, [])
 })

@@ -16,12 +16,14 @@ import { signedIn, storageFailure } from "@/lib/neon/identity"
 import { copilotScope } from "@/lib/neon/copilot-scope"
 import { StorageError, transact } from "@/lib/neon/database"
 import { horusBody } from "@/lib/neon/horus-access"
+import { neonSpendLedger } from "@/lib/neon/ai-spend"
 import { consumeQuota, recordRun, vaultSecret, type RunRecord } from "@/lib/neon/runs"
 import {
   buildDeterministicCopilotFallback,
   ollamaModelSupportsTools,
   resolveCopilotModelChain,
 } from "@/lib/osiris/ai-model-resolver"
+import { NeonSpendError } from "@/lib/osiris/neon-gateway"
 import {
   recordProviderFailure,
   recordProviderSuccess,
@@ -90,7 +92,7 @@ const CopilotRequestSchema = z.object({
   activeFile: z.string().max(256).optional(),
   activeSource: z.string().max(50_000).optional(),
   workbenchTelemetrySummary: z.string().max(8_000).optional(),
-  provider: z.enum(["auto", "anthropic", "openai", "mistral", "google", "ollama", "gateway"]).optional(),
+  provider: z.enum(["auto", "anthropic", "openai", "mistral", "google", "ollama", "gateway", "neon"]).optional(),
   modelId: z.string().max(120).optional(),
   messages: z.array(z.unknown()).min(1).max(60),
 })
@@ -276,6 +278,7 @@ export async function POST(request: NextRequest) {
   } : supabase
   const resolvedRoute = await resolveCopilotModelChain(vault, resolvedOrgId, {
     provider, modelId, prompt: lastPrompt, activeFile, activeSource,
+    neonSpend: actor && neonSpendLedger(actor, resolvedOrgId),
   })
   let resolvedModel = resolvedRoute.chain[0] ?? null
 
@@ -904,6 +907,8 @@ export async function POST(request: NextRequest) {
         // Mistral's low request-per-minute tiers can turn the SDK default of two
         // retries into a self-amplifying 429 burst. Report the first limit response.
         maxRetries: resolvedModel.provider === "mistral" ? 0 : 2,
+        // A Neon retry would reserve the daily allowance again.
+        ...(resolvedModel.provider === "neon" ? { maxRetries: 0 } : {}),
         system: SYSTEM_PROMPT + contextBlock,
         messages: modelMessages,
         stopWhen: stepCountIs(6),
@@ -959,11 +964,13 @@ export async function POST(request: NextRequest) {
         step0Failed &&
         idx < resolvedRoute.chain.length - 1 &&
         (resolvedRoute.mode === "auto" ||
-          /429|5\d\d|rate[-\s]?limit|quota|overloaded/i.test(
+          /429|5\d\d|rate[-\s]?limit|quota|overloaded|daily AI allowance/i.test(
             String((bufferedChunks[bufferedChunks.length - 1] as { errorText?: string } | undefined)?.errorText ?? ""),
           ))
 
-      if (step0Failed && resolvedModel.keyFingerprint) {
+      // Our own spending refusal says nothing about the key's health.
+      const refusedLocally = capturedProviderError instanceof NeonSpendError
+      if (step0Failed && !refusedLocally && resolvedModel.keyFingerprint) {
         recordProviderFailure(
           resolvedModel.keyFingerprint,
           capturedProviderError ??

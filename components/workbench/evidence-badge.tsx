@@ -1,8 +1,10 @@
 import type { EvidenceLabel } from "@/lib/quantum/decision-matrix"
 
+// Same borders as result-kind.css: dashed for a simulator run, dotted for a model. The filled style and its hue are
+// reserved for hardware, so this badge never uses them. Green stays with integrity and signature checks.
 const STYLES: Record<EvidenceLabel, string> = {
-  MEASURED: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
-  MODELED: "border-sky-500/40 bg-sky-500/10 text-sky-300",
+  MEASURED: "border-dashed border-primary bg-card text-primary",
+  MODELED: "border-dotted border-chart-4 bg-card text-chart-4",
   ESTIMATED: "border-amber-500/40 bg-amber-500/10 text-amber-300",
   UNAVAILABLE: "border-rose-500/40 bg-rose-500/10 text-rose-300",
   NOT_APPLICABLE: "border-slate-600 bg-slate-800/40 text-slate-400",
