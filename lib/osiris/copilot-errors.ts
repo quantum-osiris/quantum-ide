@@ -14,6 +14,15 @@ export function classifyCopilotError(err: Error | { message?: string } | null | 
   if (!err) return null
   const msg = typeof err.message === "string" && err.message.trim() ? err.message.trim() : "Unknown error"
 
+  if (msg.includes("Daily AI allowance")) {
+    return {
+      code: "UNCONFIGURED",
+      title: msg.includes("reached") ? "Daily AI allowance reached" : "Daily AI allowance unavailable",
+      detail: msg.replace(/^\[OSIRIS\]\s*/, ""),
+      retryable: false,
+    }
+  }
+
   // Model provider errors (e.g. "[OSIRIS] Model provider error (openai, HTTP 401): the API key was rejected")
   // come from the upstream LLM provider, NOT the user's OSIRIS Supabase session.
   if (

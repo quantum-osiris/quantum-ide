@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import pg from "pg"
 // Usage: QAL_RLS_TEST_URL=<owner URL of an EMPTY throwaway database> node scripts/check-identity-rls.mjs
-// Applies migrations 001-005 with a stub neon_auth.user table, then checks tenant isolation as qal_app.
+// Applies migrations 001-006 and 017 with a stub neon_auth.user table, then checks tenant isolation as qal_app.
 const repo = new URL("..", import.meta.url).pathname
 const url = process.env.QAL_RLS_TEST_URL
 if (!url || process.env.VERCEL) throw new Error("QAL_RLS_TEST_URL must name an empty test database")
@@ -10,7 +10,7 @@ await db.connect()
 if ((await db.query("select count(*)::int n from pg_namespace where nspname='qal'")).rows[0].n) throw new Error("database is not empty")
 await db.query(`create schema if not exists neon_auth;
   create table if not exists neon_auth."user"(id uuid primary key, email text, "emailVerified" boolean, banned boolean)`)
-for (const f of ["001_neon_research_projects.sql","002_neon_workspace.sql","003_horus_workspaces.sql","004_horus_import.sql","005_identity_orgs.sql","006_vault_runs_queue.sql"])
+for (const f of ["001_neon_research_projects.sql","002_neon_workspace.sql","003_horus_workspaces.sql","004_horus_import.sql","005_identity_orgs.sql","006_vault_runs_queue.sql","017_ai_spend.sql"])
   await db.query(readFileSync(`${repo}/db/migrations/${f}`, "utf8"))
 await db.query("grant qal_app, qal_worker to current_user")
 const [alice, bob, carol] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()]
@@ -95,5 +95,38 @@ check("holder finishes it and the run is recorded", !((await worker(() => q("sel
 const job2 = await as(carol, Cm, () => q("insert into qal.cli_job_queue(org_id,workspace_id,command,governance_tier,requested_by) values ($1,$2,'sim',1,$3) returning id", [orgA, wsA, carol]))
 check("member cancels a queued job", (await as(carol, Cm, () => db.query("update qal.cli_job_queue set status='cancelled', completed_at=now() where id=$1 and status='queued'", [job2[0].id]))).rowCount === 1)
 check("other org cannot see the queue", (await as(bob, B, () => q("select 1 from qal.cli_job_queue where org_id=$1", [orgA]))).length === 0)
+
+// ---- daily AI spending cap (017)
+const reserve = (who, m, org, amount, cap) => as(who, m, () => db.query("select qal.reserve_ai_spend($1,'gpt-6-luna',$2,$3) as id", [org, amount, cap]).then(r => r.rows[0].id))
+const settle = (who, m, id, amount) => as(who, m, () => q("select qal.settle_ai_spend($1,$2) as ok", [id, amount]).then(r => r[0].ok))
+const first = await reserve(alice, A, orgA, 600, 1000)
+check("spend within the cap is reserved", typeof first === "string")
+check("an unsettled reservation counts, across organizations", (await reserve(bob, B, orgB, 401, 1000)) === null)
+check("the cap itself can be reached exactly", typeof (await reserve(bob, B, orgB, 400, 1000)) === "string")
+check("another member cannot settle the reservation", (await settle(carol, Cm, first, 0)) === false)
+check("settling frees the unused part once", (await settle(alice, A, first, 100)) === true && (await settle(alice, A, first, 0)) === false)
+check("freed room can be reserved and no more", (await reserve(alice, A, orgA, 501, 1000)) === null && typeof (await reserve(alice, A, orgA, 500, 1000)) === "string")
+check("a viewer cannot spend", (await reserve(alice, { [orgA]: "viewer" }, orgA, 1, 1e6)) instanceof Error)
+check("cannot spend for another org", (await reserve(alice, A, orgB, 1, 1e6)) instanceof Error)
+check("zero or missing amounts are refused", (await reserve(alice, A, orgA, 0, 1e6)) instanceof Error && (await reserve(alice, A, orgA, 1, null)) instanceof Error && (await settle(alice, A, first, -1)) instanceof Error)
+check("app cannot read or change the spend ledger", (await as(alice, A, () => q("select 1 from qal.ai_spend"))) instanceof Error && (await as(alice, A, () => q("delete from qal.ai_spend"))) instanceof Error)
+check("worker cannot spend", (await worker(() => q("select qal.reserve_ai_spend($1,'m',1,10)", [orgA]))) instanceof Error)
+await db.query("update qal.ai_spend set day = day - 1")
+check("a new day starts from zero", typeof (await reserve(alice, A, orgA, 1000, 1000)) === "string")
+await db.query("delete from qal.ai_spend")
+// 40 server instances race for a cap that fits 10.
+const racers = await Promise.all(Array.from({ length: 40 }, async () => {
+  const c = new pg.Client({ connectionString: url })
+  await c.connect()
+  try {
+    await c.query("begin"); await c.query("set local role qal_app")
+    await c.query("select set_config('qal.actor',$1,true), set_config('qal.memberships',$2,true)", [alice, JSON.stringify(A)])
+    const { rows } = await c.query("select qal.reserve_ai_spend($1,'gpt-6-luna',100,1000) as id", [orgA])
+    await c.query("commit")
+    return rows[0].id
+  } finally { await c.end() }
+}))
+const held = (await q("select count(*)::int n, sum(reserved_micros)::int total from qal.ai_spend"))[0]
+check("40 concurrent reservations never pass the cap", racers.filter(Boolean).length === 10 && held.n === 10 && held.total === 1000)
 await db.end()
 console.log(fails ? `${fails} FAILED` : "ALL PASS"); process.exit(fails ? 1 : 0)

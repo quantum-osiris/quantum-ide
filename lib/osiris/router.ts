@@ -17,6 +17,8 @@ import { createAnthropic } from "@ai-sdk/anthropic"
 import { createOpenAI } from "@ai-sdk/openai"
 import type { LanguageModel } from "ai"
 import { ollamaModelSupportsTools } from "./capabilities.ts"
+import { neonChatModel, type NeonSpendLedger } from "./neon-gateway.ts"
+import type { NeonGatewaySettings } from "./neon-models.ts"
 import {
   INTENT_PREFERENCE_MATRIX,
   classifyIntent,
@@ -47,6 +49,7 @@ export interface RouterKeyring {
   mistral?: ProviderCredentialEntry
   google?: ProviderCredentialEntry
   gateway?: ProviderCredentialEntry
+  neon?: ProviderCredentialEntry & { settings: NeonGatewaySettings; ledger: NeonSpendLedger }
   ollama?: {
     baseUrl: string
     models: string[]
@@ -185,7 +188,8 @@ export function resetCircuitBreakersForTests(): void {
 }
 
 export function instantiateProviderChatModel(opts: {
-  provider: RoutableProvider
+  /** Neon models are built with their spend ledger by neonChatModel instead. */
+  provider: Exclude<RoutableProvider, "neon">
   modelId: string
   token: string
   baseUrl?: string
@@ -267,11 +271,14 @@ export function buildCandidateChain(opts: {
       const modelId = cred.modelId?.trim() || slot.defaultModelId
       const fp = maskCredentialFingerprint(slot.provider, cred.token.trim())
       rawSpecs.push({
-        model: instantiateProviderChatModel({
-          provider: slot.provider,
-          modelId,
-          token: cred.token.trim(),
-        }),
+        model:
+          slot.provider === "neon"
+            ? neonChatModel(modelId, opts.keyring.neon!.settings, opts.keyring.neon!.ledger)
+            : instantiateProviderChatModel({
+                provider: slot.provider,
+                modelId,
+                token: cred.token.trim(),
+              }),
         provider: slot.provider,
         modelId,
         source: cred.source,

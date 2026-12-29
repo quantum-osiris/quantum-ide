@@ -16,6 +16,8 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import type { VaultStore } from "./vault-store.ts"
 import { compileSource, simulateSource } from "../quantum/engine.ts"
 import { isBitFlipQecPrompt, synthesizeBitFlipQecProposal } from "./copilot-circuit.ts"
+import { neonChatModel, type NeonSpendLedger } from "./neon-gateway.ts"
+import { NEON_ADVANCED_MODEL, neonGatewaySettings, neonModel } from "./neon-models.ts"
 import { resolveTenantProviderToken } from "./oauth-providers.ts"
 import {
   buildCandidateChain,
@@ -37,7 +39,7 @@ export {
 
 export interface ResolvedCopilotModel {
   model: LanguageModel
-  provider: "anthropic" | "openai" | "mistral" | "google" | "ollama" | "gateway"
+  provider: "anthropic" | "openai" | "mistral" | "google" | "ollama" | "gateway" | "neon"
   modelId: string
   source: "tenant_byok" | "platform_env"
   keyFingerprint?: string
@@ -45,7 +47,7 @@ export interface ResolvedCopilotModel {
 }
 
 export interface CopilotModelSelection {
-  provider?: "auto" | "anthropic" | "openai" | "mistral" | "google" | "ollama" | "gateway"
+  provider?: "auto" | "anthropic" | "openai" | "mistral" | "google" | "ollama" | "gateway" | "neon"
   modelId?: string
 }
 
@@ -57,11 +59,16 @@ export interface CopilotModelSelection {
  *  3. Server `MISTRAL_API_KEY` (`codestral-latest` via OpenAI-compatible chat API)
  *  4. Server `GOOGLE_GENERATIVE_AI_API_KEY` / `GEMINI_API_KEY` (`gemini-2.5-flash` / `gemini-2.5-pro`)
  *  5. Server `AI_GATEWAY_API_KEY`
+ *
+ * Neon AI Gateway models are paid from the site's own credit, so they need the
+ * daily-cap ledger: they resolve only when `neonSpend` is passed and Neon is asked
+ * for by name here, or through the auto-router (first among server keys, after BYOK).
  */
 export async function resolveCopilotModel(
   supabase: SupabaseClient | Pick<VaultStore, "secret"> | null,
   orgId?: string | null,
   selection?: CopilotModelSelection,
+  neonSpend?: NeonSpendLedger,
 ): Promise<ResolvedCopilotModel | null> {
   const rawProvider = selection?.provider
   const requestedProvider = rawProvider === "auto" ? undefined : rawProvider
@@ -94,6 +101,20 @@ export async function resolveCopilotModel(
 
   // Checked before any tenant key is decrypted or any cloud provider client is built.
   if (cloudModelsDisabled(process.env)) return null
+
+  if (requestedProvider === "neon") {
+    const { settings } = neonGatewaySettings(process.env)
+    const modelId = requestedModelId ?? NEON_ADVANCED_MODEL
+    if (!settings || !neonSpend || !neonModel(modelId)) return null
+    return {
+      model: neonChatModel(modelId, settings, neonSpend),
+      provider: "neon",
+      modelId,
+      source: "platform_env",
+      keyFingerprint: maskCredentialFingerprint("neon", settings.token),
+      tier: 1,
+    }
+  }
 
   if (supabase && orgId) {
     const [tenantAnthropic, tenantOpenAi, tenantMistral, tenantGoogle] = await Promise.all([
@@ -280,6 +301,7 @@ export async function resolveCopilotModelChain(
     prompt?: string
     activeFile?: string
     activeSource?: string
+    neonSpend?: NeonSpendLedger
   },
 ): Promise<{
   chain: ResolvedCopilotModel[]
@@ -298,13 +320,13 @@ export async function resolveCopilotModelChain(
     const pinned = await resolveCopilotModel(supabase, orgId, {
       provider: opts?.provider,
       modelId: opts?.modelId,
-    })
+    }, opts?.neonSpend)
     if (!pinned) return { chain: [], intent, mode }
     // Also attach healthy auto-router backups behind the pinned selection for 429/5xx resilience
     if (cloudModelsDisabled(process.env)) {
       return { chain: [pinned], intent, mode }
     }
-    const autoBackups = await resolveAutoCandidates(supabase, orgId, intent)
+    const autoBackups = await resolveAutoCandidates(supabase, orgId, intent, opts?.neonSpend)
     const rest = autoBackups.filter(
       (c) => !(c.provider === pinned.provider && c.modelId === pinned.modelId),
     )
@@ -323,7 +345,7 @@ export async function resolveCopilotModelChain(
     return { chain: localOnly ? [localOnly] : [], intent, mode }
   }
 
-  const chain = await resolveAutoCandidates(supabase, orgId, intent)
+  const chain = await resolveAutoCandidates(supabase, orgId, intent, opts?.neonSpend)
   return { chain, intent, mode }
 }
 
@@ -331,6 +353,7 @@ async function resolveAutoCandidates(
   supabase: SupabaseClient | Pick<VaultStore, "secret"> | null,
   orgId: string | null | undefined,
   intent: RoutingIntent,
+  neonSpend?: NeonSpendLedger,
 ): Promise<ResolvedCopilotModel[]> {
   let tenantAnthropic: string | undefined
   let tenantOpenAi: string | undefined
@@ -352,11 +375,15 @@ async function resolveAutoCandidates(
   const envGoogle =
     process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() || process.env.GEMINI_API_KEY?.trim()
   const envGateway = process.env.AI_GATEWAY_API_KEY?.trim()
+  const neon = neonGatewaySettings(process.env).settings
 
   const ollamaBase = getOllamaBaseUrl(process.env)
   const envOllamaModel = process.env.OSIRIS_OLLAMA_MODEL?.trim()
 
   const keyring: RouterKeyring = {
+    ...(neon && neonSpend
+      ? { neon: { token: neon.token, source: "platform_env", settings: neon, ledger: neonSpend } }
+      : {}),
     ...(tenantAnthropic
       ? {
           anthropic: {
