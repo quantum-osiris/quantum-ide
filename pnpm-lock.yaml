@@ -40,6 +40,9 @@ importers:
       '@hookform/resolvers':
         specifier: 3.10.0
         version: 3.10.0(react-hook-form@7.71.2(react@19.2.0))
+      '@neon/ai-sdk-provider':
+        specifier: 1.10.0
+        version: 1.10.0(ai@6.0.97(zod@3.25.76))(zod@3.25.76)
       '@neondatabase/serverless':
         specifier: 0.10.4
         version: 0.10.4
@@ -325,6 +328,12 @@ packages:
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
 
+  '@ai-sdk/openai-compatible@2.0.96':
+    resolution: {integrity: sha512-6ofI4OK7nJYvrnm+MlQrlwVqcQvE4xQbNXiuMfsXlM/rtFY76UuSsnnQ0CqhHpUifuUgEYBDbTEZUVz4GUiPeQ==}
+    engines: {node: '>=18'}
+    peerDependencies:
+      zod: ^3.25.76 || ^4.1.8
+
   '@ai-sdk/openai@3.0.144':
     resolution: {integrity: sha512-r/L4QeJ7Y9qkQOH1/tzgzoJbbCXgvBvre0nBLzdkMFx+dPDPEu+6mXgp2K5bT2sLiNXymD0t8y8CzhHuqn3irg==}
     engines: {node: '>=18'}
@@ -339,6 +348,12 @@ packages:
 
   '@ai-sdk/provider-utils@4.0.67':
     resolution: {integrity: sha512-0WV1upni0SUAKdsMTOADbPFU0CBji/XjNPcG0J+LWb5DZFtTWRrflj/oY7qi3zbJswvE1aWv/d+h/A8BEWnAWA==}
+    engines: {node: '>=18.17'}
+    peerDependencies:
+      zod: ^3.25.76 || ^4.1.8
+
+  '@ai-sdk/provider-utils@4.0.69':
+    resolution: {integrity: sha512-j4coUNodGSDug1pGqmBOdRJKSoJ+QwbVs+gsfufLUx6YPuO87b3Q5ryUfsk1G5xL7IvGLFH+SNih26Oh8Ucv2Q==}
     engines: {node: '>=18.17'}
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
@@ -1513,6 +1528,13 @@ packages:
     resolution: {integrity: sha512-2Z0FATFHaoYJ8b+Y4y4Hgfn3FRFwuU5zRrk+9dFWp4uGAdHGqVEdP7HP+gLA3X469KXHmfupJaUbKo1b/aDKIg==}
     peerDependencies:
       three: '>= 0.159.0'
+
+  '@neon/ai-sdk-provider@1.10.0':
+    resolution: {integrity: sha512-6jSDv/j5gE6hkNLynikFGb6Z9Vy0ceuGJqbPMM22gJFQsqJ1IHLyfMKfODbAg1KfyCQgTRApGAAdL3ULzYMRTw==}
+    engines: {node: '>=20.19.0'}
+    peerDependencies:
+      ai: ^6.0.0 || ^7.0.0-0
+      zod: ^3.25.76 || ^4.1.8
 
   '@neon/functions@0.12.1':
     resolution: {integrity: sha512-MiB4y8LXmrFaf11KQ8y2Lyf5vy0IQhR9sxj3fg3VpIMOa0pct6bGGRRBysB9CRtSYihONK6m8bW+joLpLwN3kA==}
@@ -6891,6 +6913,12 @@ snapshots:
       '@vercel/oidc': 3.1.0
       zod: 3.25.76
 
+  '@ai-sdk/openai-compatible@2.0.96(zod@3.25.76)':
+    dependencies:
+      '@ai-sdk/provider': 3.0.19
+      '@ai-sdk/provider-utils': 4.0.69(zod@3.25.76)
+      zod: 3.25.76
+
   '@ai-sdk/openai@3.0.144(zod@3.25.76)':
     dependencies:
       '@ai-sdk/provider': 3.0.19
@@ -6905,6 +6933,14 @@ snapshots:
       zod: 3.25.76
 
   '@ai-sdk/provider-utils@4.0.67(zod@3.25.76)':
+    dependencies:
+      '@ai-sdk/provider': 3.0.19
+      '@standard-schema/spec': 1.1.0
+      eventsource-parser: 3.1.1
+      undici: 6.29.1
+      zod: 3.25.76
+
+  '@ai-sdk/provider-utils@4.0.69(zod@3.25.76)':
     dependencies:
       '@ai-sdk/provider': 3.0.19
       '@standard-schema/spec': 1.1.0
@@ -8289,6 +8325,16 @@ snapshots:
     dependencies:
       promise-worker-transferable: 1.0.4
       three: 0.183.1
+
+  '@neon/ai-sdk-provider@1.10.0(ai@6.0.97(zod@3.25.76))(zod@3.25.76)':
+    dependencies:
+      '@ai-sdk/anthropic': 3.0.143(zod@3.25.76)
+      '@ai-sdk/openai': 3.0.144(zod@3.25.76)
+      '@ai-sdk/openai-compatible': 2.0.96(zod@3.25.76)
+      '@ai-sdk/provider': 3.0.19
+      '@ai-sdk/provider-utils': 4.0.67(zod@3.25.76)
+      ai: 6.0.97(zod@3.25.76)
+      zod: 3.25.76
 
   '@neon/functions@0.12.1': {}
 

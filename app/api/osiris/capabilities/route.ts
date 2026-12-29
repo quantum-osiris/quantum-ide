@@ -11,6 +11,7 @@ import {
   probeOllamaModels,
   type DiscoveredCopilotModel,
 } from "@/lib/osiris/ai-model-resolver"
+import { NEON_MODELS, neonGatewaySettings } from "@/lib/osiris/neon-models"
 
 export const dynamic = "force-dynamic"
 
@@ -76,6 +77,20 @@ export async function GET(request: Request) {
 
   const report = describeCapabilities(process.env, { tenantByok, worker })
   const availableModels: DiscoveredCopilotModel[] = []
+  if (!noCloud && scope && neonGatewaySettings(process.env).settings) {
+    for (const model of NEON_MODELS) {
+      availableModels.push({
+        id: `neon:${model.id}`,
+        provider: "neon",
+        modelId: model.id,
+        label: model.label,
+        family: classifyModelFamily(model.id),
+        supportsTools: true,
+        source: "platform_env",
+        verified: true,
+      })
+    }
+  }
   const hasMistral = !noCloud && Boolean(process.env.MISTRAL_API_KEY?.trim() || tenantByok?.mistral)
   const mistralModelId = process.env.OSIRIS_MISTRAL_MODEL?.trim() || "codestral-latest"
 

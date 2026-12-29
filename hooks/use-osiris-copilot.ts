@@ -8,7 +8,7 @@ import { classifyCopilotError, type CopilotErrorInfo } from "@/lib/osiris/copilo
 export type { CopilotErrorInfo }
 
 export interface CopilotModelSelectionInput {
-  provider?: "auto" | "anthropic" | "openai" | "mistral" | "google" | "ollama" | "gateway"
+  provider?: "auto" | "anthropic" | "openai" | "mistral" | "google" | "ollama" | "gateway" | "neon"
   modelId?: string
 }
 
