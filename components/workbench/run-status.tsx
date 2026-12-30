@@ -30,7 +30,7 @@ export function RunStatus({ kind, kindText, facts, stale, outputSha256, receiptS
       <ResultKindBadge kind={kind}>{kindText}</ResultKindBadge>
       <div className="wb-run-facts">
         <div className="wb-run-text">{children}</div>
-        {stale && <div><strong data-testid="sim-stale-badge" className="text-accent">Stale · Run to refresh</strong></div>}
+        {stale && <div className="wb-run-stale"><strong data-testid="sim-stale-badge" className="text-accent">Stale · Run to refresh</strong></div>}
         {shown.map((fact) => (
           <div key={fact.key} data-fact={fact.key} data-state={fact.state} title={fact.note}>
             <span className="text-muted-foreground">{fact.label}</span> <strong>{fact.value}</strong>

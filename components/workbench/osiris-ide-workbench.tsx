@@ -1770,7 +1770,7 @@ export function IdeWorkbench() {
         <div className="wb-primary" data-testid="workbench-primary-toolbar">
           <div className="wb-document">
             <FileCode2 size={16} aria-hidden />
-            <strong>{activeCircuit.filename}</strong>
+            <strong title={activeCircuit.filename}>{activeCircuit.filename}</strong>
             <span data-testid="canonical-execution-class-badge">
               {executionTier === "tier3_hardware" ? "STAGING" : executionTier === "tier2_preflight" ? "DRY RUN" : "[SIM]"}
             </span>
@@ -2101,10 +2101,10 @@ export function IdeWorkbench() {
         {preflightReport && (executionTier === "tier2_preflight" || executionTier === "tier3_hardware") && (
           <div
             data-testid="preflight-readiness-strip"
-            className="border-b border-[#182234] bg-[#080d17] px-3 py-2 text-[11px] space-y-2"
+            className="wb-strip border-b border-[#182234] bg-[#080d17] px-3 py-2 text-[11px] space-y-2"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2 font-mono">
+            <div className="wb-strip-rows flex flex-wrap items-center justify-between gap-2 font-mono">
+              <div className="flex flex-wrap items-center gap-2">
                 <span
                   className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
                     preflightReport.isaCheck.passed
@@ -2120,7 +2120,7 @@ export function IdeWorkbench() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
-                <span className="text-muted-foreground">
+                <span className="wb-strip-target text-muted-foreground">
                   {HARDWARE_TARGET_BACKENDS.find(target => target.id === selectedHardwareBackend)?.label ?? "Select a target above"}
                 </span>
                 <label className="inline-flex items-center gap-1 text-slate-300">
@@ -2160,10 +2160,10 @@ export function IdeWorkbench() {
               <details className="wb-estimates" data-testid="preflight-estimates">
                 <summary>
                   <span>Heron r2 <strong>{preflightReport.routingCheck.heronNative2Q ?? "n/a"}</strong> native 2Q{" "}
-                    (+{preflightReport.routingCheck.heronSwaps ?? 0} SWAPs{preflightReport.routingCheck.heronProcessFidelity !== null &&
-                      `, est. survival ${(preflightReport.routingCheck.heronProcessFidelity * 100).toFixed(1)}%`})</span>
+                    <span className="wb-detail">(+{preflightReport.routingCheck.heronSwaps ?? 0} SWAPs{preflightReport.routingCheck.heronProcessFidelity !== null &&
+                      `, est. survival ${(preflightReport.routingCheck.heronProcessFidelity * 100).toFixed(1)}%`})</span></span>
                   <span>QCCD offline model <strong>{preflightReport.routingCheck.qccdNative2Q}</strong> native 2Q{" "}
-                    (est. survival {(preflightReport.routingCheck.qccdProcessFidelity * 100).toFixed(1)}%)</span>
+                    <span className="wb-detail">(est. survival {(preflightReport.routingCheck.qccdProcessFidelity * 100).toFixed(1)}%)</span></span>
                   <span className="text-muted-foreground">{preflightReport.costEstimate.evidenceLabel} · show costs</span>
                   {preflightReport.routingCheck.inflationWarning && (
                     <span className="font-semibold text-accent">High SWAP inflation</span>

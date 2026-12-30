@@ -65,8 +65,9 @@
 @container (width < 970px) {
   .wb-tier {display:none}
   .wb-primary .wb-tier-select {display:inline-flex; color:var(--primary);border-color:var(--primary)}
-  .wb-view-text {display:none}
 }
+/* The icon keeps its accessible name. Its text gives way before the filename wraps. */
+@container (width < 1040px) {.wb-view-text {display:none}}
 @container (width < 920px) {
   .wb-primary,.wb-telemetry {gap:5px;padding-inline:7px}
   .wb-stats {gap:4px}
@@ -271,14 +272,15 @@ select.wb-option {width:83px;cursor:pointer;background:var(--card)}
  .wb-stage {grid-template-rows:minmax(0,60fr) minmax(0,40fr)}
 }
 
-/* Result line in the bar above the panes. Desktop keeps one row and drops the least decisive facts first;
-   narrow screens give the line its own row and let it wrap, so nothing is cut. */
+/* Result line in the bar above the panes. Desktop keeps one row: a fact that does not fit wraps below the
+   visible row, so it is dropped whole and never cut mid-word, and a missing fact sits first so it goes last.
+   Narrow screens give the line its own row and let it wrap. */
 .wb-run-status {
-  display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 0;container-type:inline-size;
+  display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 0;container-type:inline-size;
   font-family:var(--font-sans),sans-serif;font-size:11.5px;line-height:20px;color:var(--foreground);
 }
 .wb-run-facts {display:flex;align-items:center;min-width:0;overflow:hidden;white-space:nowrap}
-.wb-run-facts>div {flex:none;padding-inline:8px;border-left:1px solid var(--input);line-height:16px}
+.wb-run-facts>div {flex:none;padding-inline:6px;border-left:1px solid var(--input);line-height:16px}
 .wb-run-facts>div:first-child {border-left:0;padding-left:0}
 .wb-run-facts strong {font-weight:600}
 .wb-run-facts [data-state=missing] strong {color:var(--accent);text-decoration:underline dotted;text-underline-offset:3px}
@@ -289,12 +291,18 @@ select.wb-option {width:83px;cursor:pointer;background:var(--card)}
 .wb-run-history:hover {background:var(--muted)}
 .wb-run-history:focus-visible {outline:2px solid var(--ring);outline-offset:1px}
 @media (min-width:1024px) {
-  @container (width < 1060px) {.wb-run-facts [data-fact=receipt] {display:none}}
-  @container (width < 900px) {.wb-run-facts [data-fact=calibration]:not([data-state=missing]) {display:none}}
+  .wb-run-facts {flex-wrap:wrap;height:24px;row-gap:24px}
+  .wb-run-facts>div {order:3;margin-block:4px}
+  .wb-run-facts>div:is(.wb-run-text,.wb-run-stale) {order:1}
+  .wb-run-facts>[data-state=missing] {order:2}
+  .wb-run-facts>:is([data-fact=result],[data-fact=receipt]) {margin-block:0}
+  .wb-run-facts>[data-fact=result] {padding-right:0}
+  @container (width < 1080px) {.wb-run-facts [data-fact=receipt] {display:none}}
+  @container (width < 930px) {.wb-run-facts [data-fact=calibration]:not([data-state=missing]) {display:none}}
   @container (width < 760px) {.wb-run-facts [data-fact=result] {display:none}}
-  @container (width < 620px) {.wb-run-facts [data-fact=calibration] {display:none}}
   @container (width < 520px) {.wb-run-facts :is([data-fact=noise],[data-state=not_applicable]) {display:none}}
-  @container (width < 460px) {.wb-run-facts .wb-run-text {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+  @container (width < 500px) {.wb-run-facts .wb-run-text {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+  @container (width < 400px) {.wb-run-facts [data-state=missing]>span {display:none}}
 }
 @media (max-width:1023px) {
   .wb-run-status {order:9;flex:1 0 100%;align-items:flex-start;padding-block:4px}
@@ -318,12 +326,27 @@ select.wb-option {width:83px;cursor:pointer;background:var(--card)}
 .wb-estimates>summary:focus-visible {outline:2px solid var(--ring);outline-offset:2px;border-radius:4px}
 
 /* Activity bar: the wide-screen counterpart of the phone tab bar. It stays when the side bar is collapsed. */
-.wb-activity {flex-direction:column;gap:4px;flex:none;width:44px;padding:4px;border:1px solid var(--border);border-radius:11px;background:var(--card)}
+.wb-activity {flex-direction:column;gap:4px;flex:none;width:48px;padding:4px;border:1px solid var(--border);border-radius:11px;background:var(--card)}
 .wb-activity button {
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:44px;border-radius:7px;
-  font-size:9.5px;font-weight:600;color:var(--muted-foreground);cursor:pointer;border-left:3px solid transparent;border-right:3px solid transparent;
+  font-size:9.5px;font-weight:600;color:var(--muted-foreground);cursor:pointer;
 }
 .wb-activity button:hover {background:var(--muted);color:var(--foreground)}
-.wb-activity button[aria-pressed=true] {color:var(--primary);border-left-color:var(--primary);background:color-mix(in srgb,var(--primary) 9%,var(--card))}
+.wb-activity button[aria-pressed=true] {color:var(--primary);box-shadow:inset 3px 0 0 var(--primary);background:color-mix(in srgb,var(--primary) 9%,var(--card))}
 .wb-activity button:focus-visible {outline:2px solid var(--ring);outline-offset:-2px}
 .wb-activity button:disabled {opacity:.5;cursor:default}
+
+/* Dry-run strip in a narrow centre pane. The target repeats the selector above it, and the routing details repeat
+   the fold's own content, so both give their rows back to the editor. */
+@container (width < 660px) {
+  .wb-strip-target,.wb-estimates>summary .wb-detail {display:none}
+  .wb-strip-rows {justify-content:flex-start;gap:4px 8px}
+  .wb-strip-rows>div {display:contents}
+}
+@media (min-width:1024px) {
+  @container (width < 660px) {
+    .wb-strip {padding-block:4px}
+    .wb-controls:has(.wb-strip) .wb-primary {padding-block:4px}
+    .wb-controls:has(.wb-strip) :is(.wb-telemetry,.wb-views) {padding-block:3px}
+  }
+}
